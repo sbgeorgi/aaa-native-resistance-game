@@ -1,0 +1,671 @@
+import * as T from 'three'
+import { Actor } from './actor'
+import { type Assets, glowTexture } from './assets'
+import type { Simulation } from './simulation'
+import { angle, clamp, dist, ground, nearSite, place, rand, step, type Point } from './world'
+import { has, target } from './journey'
+import { campaign } from './missions'
+
+import type { POI } from './places'
+import { rival } from './fleet'
+
+function gear(a: Assets, id: number) {
+  const g = new T.Group(),
+    metal = new T.MeshStandardMaterial({ color: 0xffda85, metalness: 0.45, roughness: 0.36 }),
+    wood = new T.MeshStandardMaterial({ color: 0x864429, roughness: 0.78 })
+  const add = (m: T.Material, z: number, r: number, length: number) => {
+    const obj = new T.Mesh(new T.CylinderGeometry(r * 0.8, r, length, 8), m)
+    obj.position.set(0.026, -0.26, z)
+    obj.rotation.x = Math.PI / 2
+    g.add(obj)
+    return obj
+  }
+  if (id === 1 || id === 3) {
+    const o = a.craft.getObjectByName(id === 1 ? 'CarvedClub' : 'IslandBow')!.clone()
+    if (id === 1) o.position.y = 0.172
+    else o.rotation.x = -0.19
+    g.add(o)
+  } else if (id === 0) {
+    add(wood, 0.05, 0.026, 1.84)
+    for (let l = 0; l < 5; l++) add(metal, -0.661 - l * 0.037, 0.039, 0.024)
+    const c = a.models.sovereign.getObjectByName('SunRelief')!.clone()
+    c.scale.setScalar(0.198)
+    c.rotation.y = Math.PI / 2
+    c.position.set(0, -0.26, -0.991)
+    g.add(c)
+    const stone = new T.Mesh(new T.OctahedronGeometry(0.072, 2), new T.MeshBasicMaterial({ color: 0x6effef }))
+    stone.position.copy(c.position)
+    g.add(stone)
+  } else {
+    const n = id === 4 ? 0.25 : id === 6 ? 0.69 : id === 2 ? 1.62 : 1.09
+    add(wood, 0, 0.023, n)
+    const top = add(metal, -n / 2, 0.05, 0.23)
+    top.scale.x = 0.51
+  }
+  return g
+}
+export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
+  const kit = (key: string) => a.models.sovereign.getObjectByName(key)!.clone(),
+    shortcut = (s: string) => a.craft.getObjectByName(s)!.clone(),
+    blob = glowTexture()
+  const hero = new Actor(a.models.amana, scene, blob, 1),
+    mantle = kit('Shawl'),
+    hair = kit('Hairfall')
+  hero.figure.getObjectByName('Torso')!.add(mantle)
+  hero.figure.getObjectByName('Head')!.add(hair)
+  mantle.scale.set(0.856, 0.86, 0.96)
+  mantle.position.y = 0.061
+  hair.scale.set(0.97, 1, 1.04)
+  hero.root.scale.set(0.91, 1.025, 0.97)
+  hair.traverse((o) => {
+    if (o instanceof T.Mesh) o.material.roughness = 0.73
+  })
+  hero.figure.traverse((o) => {
+    if (o instanceof T.Mesh) {
+      o.castShadow = !fast
+      o.receiveShadow = true
+    }
+  })
+  const elderHair = kit('Hairfall')
+  elderHair.traverse((o) => {
+    if (o instanceof T.Mesh) {
+      o.material = new T.MeshStandardMaterial({ color: 0x988672, roughness: 0.9 })
+    }
+  })
+  elderHair.scale.set(0.84, 0.76, 0.71)
+  const matron = new Actor(a.models.amana, scene, blob, 0.96)
+  matron.tint(0xffe1b3, 0)
+  const wrap = kit('Shawl')
+  wrap.scale.set(0.9, 0.92, 0.92)
+  wrap.position.y = 0.037
+  matron.figure.getObjectByName('Torso')!.add(wrap)
+  matron.figure.getObjectByName('Head')!.add(elderHair)
+  matron.figure.getObjectByName('Braid')!.scale.setScalar(0.0001)
+  const loadout = Array.from({ length: 7 }, (_, i) => {
+    const o = gear(a, i)
+    hero.figure.getObjectByName(i === 3 ? 'HandL' : 'HandR')!.add(o)
+    return o
+  })
+  const allies: Actor[] = [],
+    opponents: Actor[] = [],
+    ships: T.Object3D[] = [],
+    models = new Map<string, T.Object3D[]>(),
+    used = new Map<string, number>(),
+    attachments = new WeakMap<Actor, { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D }>()
+  let citizens = 0,
+    foes = 0,
+    boats = 0
+  const npc = (
+    p: Point,
+    y: number,
+    yaw: number,
+    move: number,
+    strike: number,
+    hostile: boolean,
+    index: number,
+    dt: number,
+    t: number,
+    options: {
+      boss?: boolean
+      elite?: boolean
+      hurt?: number
+      wind?: number
+      death?: number
+      shade?: boolean
+      small?: boolean
+      rowing?: boolean
+    } = {},
+  ) => {
+    const pool = hostile ? opponents : allies,
+      idx = hostile ? foes++ : citizens++
+    if (!pool[idx]) {
+      const act = new Actor(hostile ? a.models.expedition : a.models.villager, scene, blob)
+      pool.push(act)
+      act.figure.traverse((o) => {
+        if (o instanceof T.SkinnedMesh) o.castShadow = !fast
+      })
+      const cap = kit('Crest'),
+        cape = kit('Mantle')
+      act.figure.getObjectByName('Head')?.add(cap)
+      act.figure.getObjectByName('Torso')?.add(cape)
+      if (hostile) cap.position.set(0, 0.165, 0)
+      const guard = new T.Group()
+      if (hostile) {
+        const cover = new T.Mesh(
+          new T.CylinderGeometry(0.275, 0.306, 0.054, 18).rotateX(Math.PI / 2),
+          new T.MeshStandardMaterial({ color: 0x873826, roughness: 0.62, metalness: 0.28 }),
+        )
+        const rim = new T.Mesh(
+          new T.TorusGeometry(0.292, 0.024, 6, 21),
+          new T.MeshStandardMaterial({ color: 0xe7bc75, roughness: 0.49, metalness: 0.71 }),
+        )
+        const ornament = new T.Mesh(new T.OctahedronGeometry(0.104), rim.material)
+        guard.add(cover, rim, ornament)
+        guard.position.set(-0.051, -0.19, -0.155)
+        guard.rotation.set(-0.66, 0.55, 0.26)
+        act.figure.getObjectByName('HandL')?.add(guard)
+      }
+      attachments.set(act, { crest: cap, cape, guard })
+    }
+    const act = pool[idx],
+      extra = attachments.get(act)!
+    act.root.visible = true
+    act.root.position.set(p.x, y, p.z)
+    act.root.rotation.y = -yaw
+    act.root.scale.setScalar(
+      options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index)),
+    )
+    extra.crest.visible = !!options.boss || (!!options.elite && index % 3 === 0)
+    extra.cape.visible = !!options.elite || !!options.boss
+    extra.guard.visible = !!hostile && !options.shade && (!!options.boss || index % 2 === 0)
+    extra.guard.scale.setScalar(options.boss ? 1.24 : 1)
+    extra.cape.scale.set(0.84, 0.93, 0.94)
+    extra.cape.position.y = 0.04
+    const color = options.shade
+      ? 0x231846
+      : hostile
+        ? options.boss
+          ? 0xff936a
+          : 0xffffff
+        : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
+    act.tint(color, options.shade ? 0x4c0d74 : 0)
+    act.pose(dt, t, move, strike, {
+      boat: options.rowing,
+      rowing: Math.sin(t * 3.2 + 0.4) * clamp(move / 4),
+      flash: options.hurt,
+      dead: options.death,
+      brace: (options.wind || 0) > 0,
+      attack: hostile,
+    })
+    return act
+  }
+  const reuse = (tag: string, make: () => T.Object3D, pos: Point, y: number = 0, yaw = 0, scale = 1) => {
+    const pool = models.get(tag) || [],
+      idx = used.get(tag) || 0
+    if (!pool[idx]) {
+      pool[idx] = make()
+      scene.add(pool[idx])
+      models.set(tag, pool)
+    }
+    used.set(tag, idx + 1)
+    const o = pool[idx]
+    o.position.set(pos.x, y, pos.z)
+    o.visible = true
+    o.scale.setScalar(scale)
+    o.rotation.set(0, -yaw, 0)
+    return o
+  }
+  function light(p: Point, y: number, size: number, col: number, fade = 0.8) {
+    const l = reuse(
+      'glow' + col,
+      () =>
+        new T.Sprite(
+          new T.SpriteMaterial({
+            map: blob,
+            color: col,
+            depthWrite: false,
+            opacity: fade,
+            transparent: true,
+            blending: T.AdditiveBlending,
+          }),
+        ),
+      p,
+      y,
+      0,
+      size,
+    )
+    return l
+  }
+  const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number> }>()
+  const ropeGeo = new T.BufferGeometry()
+  const ropePositions = new T.Float32BufferAttribute(new Float32Array(72), 3)
+  ropePositions.setUsage(T.DynamicDrawUsage)
+  ropeGeo.setAttribute('position', ropePositions)
+  const rope = new T.Line(ropeGeo, new T.LineBasicMaterial({ color: 0xe2d6b7, transparent: true, opacity: .72 }))
+  rope.visible = false; rope.frustumCulled = false
+  const bobber = new T.Mesh(new T.SphereGeometry(.17, 12, 8), new T.MeshStandardMaterial({ color: 0xf57b3c, roughness: .5 }))
+  bobber.visible = false
+  scene.add(rope, bobber)
+  const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false) => {
+    const idx = boats++,
+      t = s.time,
+      design = type < 3 ? 'canoe' : type === 3 ? 'launch' : 'caravel'
+    let obj = ships[idx]
+    if (!obj || obj.name !== design) {
+      if (obj) scene.remove(obj)
+      const o = design === 'caravel' && (!main || fast) ? a.models['caravel-lod'] : a.models[design]
+      obj = o.clone()
+      obj.name = design
+      ships[idx] = obj
+      scene.add(obj)
+      if (design === 'caravel') {
+        const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 } }
+        cloth.set(obj, rig)
+        obj.traverse((node) => {
+          if (!(node instanceof T.Mesh) || Array.isArray(node.material)) return
+          const inherited = node.material as T.MeshLambertMaterial
+          const mat = new T.MeshStandardMaterial({map: inherited.map, vertexColors: true, roughness: .70, side:T.DoubleSide})
+          mat.onBeforeCompile = (shader) => {
+            shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own
+            shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+              #include <begin_vertex>
+              sailPoint = position;
+              float high=smoothstep(4.75,8.5,position.y);
+              float edge=smoothstep(.40,2.0,abs(position.x));
+              float fold=sin(position.x*2.8+position.y*.56-sailTime*3.1);
+              float gust=sin(sailTime*1.7-position.y*.25+position.x*.65);
+              transformed.z+=high*edge*(sailSheet*position.x*.24+sailLoad*.60+.17*gust+.09*fold*(1.-sailLoad));
+              transformed.x+=high*edge*.061*sin(sailTime*4.+position.y*.58);
+            `)
+            shader.fragmentShader = 'varying vec3 sailPoint; uniform float ownShip;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+              #include <color_fragment>
+              float upper=smoothstep(4.25,6.15,sailPoint.y);
+              float grain=.87+.15*sin(sailPoint.z*2.1+sin(sailPoint.x*8.)*3.0+sailPoint.y*45.0);
+              float seam=1.-.13*pow(abs(sin(sailPoint.y*10.7+sailPoint.x*.15)),18.);
+              float weave=.96+.055*sin(sailPoint.x*83.)*sin(sailPoint.y*123.);
+              float red=smoothstep(.10,.36,diffuseColor.r-diffuseColor.g);
+              vec3 oldCanvas=diffuseColor.rgb * vec3(.70,.71,.61)*weave;
+              vec3 linen=mix(oldCanvas,vec3(.074,.126,.115)*max(.6,diffuseColor.r*2.2),red*.84*ownShip);
+              diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.72,.61,.52)*grain,linen,upper)*seam;
+            `)
+          }
+          mat.customProgramCacheKey = () => 'tideborn-cloth-3'
+          node.material = mat
+        })
+      }
+    }
+    obj.visible = true
+    const wave = s.hull(p, yaw, type >= 4), rig = cloth.get(obj)
+    const heel = main ? -Math.sin(s.marine.wind.relative) * s.marine.canvas * .087 + s.marine.rudder * .032 + s.marine.recoil : .026 * Math.sin(t * 1.22 + idx)
+    if (rig) { rig.time.value = t + idx * .4; rig.load.value = main ? s.marine.canvas : .7; rig.sheet.value = main ? Math.sign(s.marine.wind.relative) * s.marine.trim : .43; rig.own.value = main ? 1 : 0 }
+    obj.position.set(p.x, wave.level, p.z)
+    obj.scale.setScalar(type === 5 ? 1.26 : type === 2 ? 1.35 : type === 1 ? 1.09 : 1)
+    obj.rotation.set(-wave.pitch, -yaw, wave.roll + heel, 'YXZ')
+    return obj
+  }
+  const animal = (key: string, p: Point, y: number, t: number, _d: number, spirit = false) => {
+    if (key === 'ReefGuardian') key = 'ReefTurtle'
+    const flying = key === 'Macaw' || key === 'Sunbird' || key === 'MistHeron'
+    const ocean = key === 'LaughingRay' || key === 'Dreamray' || key === 'ReefTurtle'
+    const herald = key === 'StormHerald'
+    const obj = reuse(
+      key,
+      () => {
+        const root = new T.Group(),
+          body = key === 'ReefTurtle' ? shortcut('ReefTurtle') : kit(key)
+        root.add(body)
+        if (flying) {
+          for (const h of [-1, 1]) {
+            const wing = kit(key + 'Wing')
+            wing.position.y = 0.28
+            wing.scale.x = h
+            root.add(wing)
+          }
+        }
+        if (herald)
+          for (let i = 0; i < 34; i++) {
+            const o = new T.Mesh(
+              new T.SphereGeometry(0.55 * (1 - i / 39), 14, 8),
+              new T.MeshStandardMaterial({ color: i % 3 ? 0x0ba8af : 0xb5edeb, emissive: 0x126878 }),
+            )
+            root.add(o)
+          }
+        return root
+      },
+      p,
+      y + (ocean ? 0.04 : flying ? 1.17 : herald ? 3.7 : 0),
+      Math.sin(t * 0.17 + p.z) * 0.71,
+      spirit ? (herald ? 2.54 : 2) : 1,
+    )
+    if (flying) {
+      obj.position.y += 0.28 * Math.sin(t * 2)
+      for (const wing of obj.children.slice(1)) wing.rotation.z = Math.sin(t * 6.6) * wing.scale.x * 0.52
+    }
+    if (ocean) {
+      obj.rotation.z = 0.13 * Math.sin(t * 1.8)
+      obj.position.y += Math.sin(t * 1.3) * 0.107
+    }
+    if (herald) {
+      obj.children
+        .slice(1)
+        .forEach((part, k) =>
+          part.position.set(
+            Math.sin(k * 0.42) * (0.17 * k),
+            -0.16 * k + Math.sin(t * 2 + k * 0.31) * 0.13,
+            Math.cos(k * 0.42) * (0.19 * k),
+          ),
+        )
+      obj.rotation.y += Math.PI
+    }
+    if (spirit) light(p, obj.position.y + 1.05, 5.9 + Math.sin(t), 0x4dfde8, 0.6)
+    return obj
+  }
+  const loose = (o: POI, s: Simulation, d: number, dt: number) => {
+    const t = s.time,
+      j = s.j,
+      h = o.y,
+      view = angle(o, j)
+    if (d > 76) return
+    switch (o.kind) {
+      case 'guide':
+      case 'chief':
+        if (s.task?.speaker !== o.name || !s.goal || dist(s.goal, o) > 5)
+          npc(o, h, view, 0, 0, false, o.n, dt, t, { elite: o.kind === 'chief', small: o.name === 'Liani' })
+        break
+      case 'fire':
+        light(o, h + 0.46, 2.2 + 0.58 * Math.sin(t * 7), 0xff6323)
+        light(o, h + 0.51, 0.68 + 0.15 * Math.cos(t * 16), 0xffaf24)
+        break
+      case 'cache':
+      case 'flotilla':
+        reuse('cache', () => shortcut('CampCache'), o, h, 0.64)
+        break
+      case 'vessel':
+      case 'pier':
+        if (!s.sailing && d > 3) sail(s, o, 0, j.ship.type === 4 ? 1 : j.ship.type)
+        break
+      case 'loot':
+        {
+          if (d > (fast ? 14 : 26)) return
+          if (['guava', 'leaf', 'yuca'].includes(o.name))
+            reuse('flowers', () => kit('Flowers'), o, h, -o.z, 0.81)
+          else reuse('vase', () => kit('Vessel'), o, h, -o.z, 0.54)
+          if (d < 8 || s.combat.vision > 0) light(o, h + 0.73, 0.58 + Math.cos(t * 4 + o.x) * 0.19, 0xffdc7e)
+        }
+        break
+      case 'animal':
+        if (s.task?.statue !== o.name && d < (fast ? 29 : 74)) animal(o.name, o, Math.max(-0.22, h), t, d)
+        break
+      case 'song':
+      case 'relic':
+      case 'inscription':
+      case 'echo':
+        reuse('glyph', () => kit('SunRelief'), o, h + 1, t * 0.46, 0.38)
+        light(o, h + 1, 1.6, 0xffd363)
+        break
+      case 'outpost':
+        reuse('watchFlag', () => kit('Banner'), o, h, 0.31, 1.6)
+        if (!s.inBattle && d < 60) npc(step(o, view, 2.18), h, view, 0, 0, true, 1, dt, t)
+        break
+      case 'bounty':
+        if (!s.inBattle) sail(s, o, 1.8, 4)
+        break
+    }
+  }
+  const rng = rand(492)
+  const residents = Array.from({ length: 34 }, (_, k) => ({
+    offset: 11 * rng(),
+    side: k % 2 ? 1 : -1,
+    u: 3.2 + rng() * 28,
+    v: 10 + rng() * 45,
+    pace: rng() * 0.5 + 0.09,
+  }))
+  const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
+  return (s: Simulation, dt: number, keels: T.Vector4[]) => {
+    const j = s.j,
+      t = s.time,
+      c = s.combat,
+      water = s.swimming,
+      aboard = s.sailing
+    citizens = foes = boats = 0
+    used.clear()
+    matron.root.visible = false
+    const goal = s.goal,
+      task = s.task
+    hero.root.visible = !s.first
+    hero.root.position.set(j.x, s.y, j.z)
+    hero.root.rotation.y = -s.facing
+    hero.pose(dt, t, s.speed, c.strike, {
+      swim: water,
+      submerged: s.diving,
+      diveVelocity: s.vy,
+      glideBank: s.glideBank,
+      jump: Math.min(1, s.air * 3),
+      boat: aboard && j.aboard < 4,
+      rowing: Math.sin(t * 3.22) * clamp(s.speed / 4),
+      flash: c.flash,
+      brace: c.guard,
+      shield: c.shield > 0,
+      roll: c.dodge,
+      climb: s.climb,
+      sneak: s.crouch,
+      charge: c.pending ? c.pending.heavy ? .31 : .14 : c.charge,
+      combo: c.combo,
+      glide: s.glide,
+    })
+    if (!water && !s.below && !aboard && !s.glide) {
+      const h = ground(j)
+      hero.slope(
+        (ground({ x: j.x + 0.18, z: j.z }) - h) / 0.18,
+        (ground({ x: j.x, z: j.z + 0.18 }) - h) / 0.18,
+      )
+    }
+    mantle.visible = !water
+    mantle.rotation.set(Math.sin(t * 1.4) * 0.063 - s.speed * 0.012, 0, Math.sin(t * 3.9) * 0.032)
+    hair.rotation.set(
+      -0.06 - s.speed * 0.011 + Math.cos(4.3 * t) * 0.035,
+      Math.sin(t * 3.13) * 0.06,
+      Math.sin(t * 2.2) * 0.042,
+    )
+    for (let i = 0; i < 7; i++)
+      loadout[i].visible =
+        i === j.weapon &&
+        !water &&
+        !aboard &&
+        !s.climb &&
+        (j.weapon !== 1 || s.inBattle || c.charge > 0 || c.strike > 0)
+    if (aboard) {
+      const vessel = sail(s, j, s.boatYaw, j.aboard, true)
+      hero.root.rotation.z = vessel.rotation.z
+      keels[3].set(j.x, j.z, s.boatYaw, j.aboard >= 4 ? -(s.speed + .1) : s.speed)
+    } else {
+      hero.root.rotation.z = 0
+      keels[3].set(3000, 3000, 0, 0)
+    }
+    for (let n = 0; n < 3; n++) keels[n].set(3000, 3000, 0, 0)
+    if (s.drowning) hero.root.rotation.x = -.46
+    else hero.root.rotation.x = aboard ? -s.hull(j, s.boatYaw, j.aboard >= 4).pitch : 0
+    const hook = s.marine.hook
+    rope.visible = bobber.visible = !!hook && aboard
+    if (hook && aboard) {
+      const tip = step(j, s.boatYaw + Math.PI*.5, j.aboard >= 4 ? 3.65 : .7), f = hook.progress * .79
+      const end = { x: T.MathUtils.lerp(hook.float.x, tip.x, f), z: T.MathUtils.lerp(hook.float.z, tip.z, f) }
+      const endY = s.surface(end) + .105 + (hook.phase === 'hooked' ? .12 * Math.sin(t * 7) : 0)
+      bobber.position.set(end.x, endY, end.z)
+      for (let n = 0; n < ropePositions.count; n++) {
+        const u = n / (ropePositions.count - 1), sag = Math.sin(Math.PI*u) * (.8 - .7*hook.tension)
+        ropePositions.setXYZ(n, T.MathUtils.lerp(tip.x,end.x,u), T.MathUtils.lerp(s.y+.41,endY,u)-sag, T.MathUtils.lerp(tip.z,end.z,u))
+      }
+      ropePositions.needsUpdate = true
+    }
+    const current = nearSite(j)
+    if (!s.below && !s.drowning) {
+      if (current.id < 8) {
+        const anchor = place(current.id, 0, 22),
+          distance = dist(j, anchor)
+        if (distance < 223) {
+          s.traffic.update(j, current.id, t)
+          let large = 0
+          for (const ship of s.traffic.vessels) {
+            if (fast && dist(j, ship) > 78 && ship.type < 3) continue
+            sail(s, ship, ship.yaw, ship.type)
+            if (ship.type >= 4 && large < 3) keels[large++].set(ship.x, ship.z, ship.yaw, ship.speed)
+            if (ship.type <= 2 && dist(j, ship) < (fast ? 42 : 72))
+              npc(ship, s.surface(ship) + 0.29, ship.yaw, ship.speed, 0, false, ship.index, dt, t, {
+                rowing: true,
+              })
+          }
+          for (let k = 0; k < (current.id === 0 ? (fast ? 12 : 27) : current.id === 6 ? 0 : 9); k++) {
+            const item = residents[k],
+              v = 19 + Math.sin(item.offset + t * 0.134) * 11,
+              clock = item.offset + t * item.pace
+            const p = place(current.id, item.side * (item.u + Math.cos(clock) * 1.66), k % 2 ? v : item.v),
+              d = dist(p, j)
+            if (
+              d > (fast ? 26 : 61) ||
+              d < 1.6 ||
+              s.barriers.some((w) => Math.abs(p.x - w.x) < w.r && Math.abs(p.z - w.z) < w.r)
+            )
+              continue
+            npc(
+              p,
+              ground(p),
+              Math.sin(clock) * 1.32 + item.offset,
+              Math.abs(Math.cos(clock)) * 0.87,
+              0,
+              current.id === 7 && !has(j, 'liani_free'),
+              k,
+              dt,
+              t,
+            )
+          }
+        }
+      }
+      if (
+        !water &&
+        !aboard &&
+        ((has(j, 'council_called') && !has(j, 'sairo_gone')) ||
+          (has(j, 'sairo_ally') && !has(j, 'sairo_dead')))
+      ) {
+        const p = step(j, s.facing + 2.45, 2.9)
+        npc(p, Math.max(ground(p), -0.71), s.facing, s.speed, 0, false, 4, dt, t, { elite: true })
+      }
+      if (aboard && task?.kind === 'race') {
+        const ahead = rival(t - s.raceTime)
+        if (ground(ahead) < 0.2) {
+          sail(s, ahead, ahead.yaw, 0)
+          npc(ahead, s.surface(ahead) + 0.29, ahead.yaw, ahead.speed, 0, false, 2, dt, t, { rowing: true })
+        }
+      }
+    }
+    for (const o of s.points) loose(o, s, dist(o, j), dt)
+    if (task && goal && s.questPresent && dist(j, goal) < (task.kind === 'race' ? 109 : 73)) {
+      const y = s.drowning ? -3.66 : task.kind === 'dive' ? -2.8 : Math.max(-0.11, s.floor(goal)),
+        toward = angle(goal, j)
+      if (task.speaker === 'Elder Iri' || task.speaker === 'Araya') {
+        matron.root.visible = true
+        matron.root.position.set(goal.x, y, goal.z)
+        matron.root.rotation.y = -toward
+        matron.pose(dt, t, 0, 0)
+      } else if (task.speaker) {
+        const bad = /Ibarra|Vela|Valderrama/.test(task.speaker)
+        npc(goal, y, toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t, {
+          elite: true,
+          boss: bad,
+          small: task.speaker === 'Liani',
+        })
+      }
+      if (task.kind === 'collect')
+        for (let i = j.done; i < task.points.length; i++) {
+          const p = task.points[i],
+            h = ground(p)
+          reuse('basket', () => kit('Vessel'), p, h, 0, 0.69)
+          for (let k = 0; k < 7; k++)
+            reuse(
+              'fruit',
+              () => trail.clone(),
+              step(p, k * 1.31, 0.135),
+              h + 0.593 + (k === 5 ? 0.155 : 0),
+              k,
+              0.88,
+            )
+          light(p, h + 0.84, 0.68 + Math.sin(t * 4) * 0.12, 0xffbc52)
+        }
+      if (task.statue) animal(task.statue, goal, y, t, 1, true)
+      if (s.drowning) {
+        light(goal, y + 1.35, 4.65, 0x49fff3, 0.49)
+        light(goal, y + 0.68, 0.73, 0xf9ffd2, 0.82)
+      }
+      if (task.kind === 'race' || task.kind === 'trail') {
+        const sea = task.kind === 'race'
+        const ring = reuse(
+          'race',
+          () =>
+            new T.Mesh(
+              new T.TorusGeometry(1, 0.027, 6, 50),
+              new T.MeshBasicMaterial({ color: 0x7ffff3, transparent: true, opacity: 0.95 }),
+            ),
+          goal,
+          y + (sea ? 0.33 : 0.75),
+          toward,
+          sea ? 5.34 : 1.7,
+        )
+        const dest = task.points[j.done - 1] ?? j
+        ring.rotation.y = -angle(goal, dest)
+        ring.rotation.z = t * 0.6
+        light(goal, y + 1, sea ? 9 : 2.2, 0x46edfa, 0.21)
+      }
+      if (
+        task.kind === 'touch' ||
+        task.kind === 'dive' ||
+        task.kind === 'seal' ||
+        task.kind === 'puzzle' ||
+        task.kind === 'night'
+      ) {
+        reuse('seal', () => kit('SunRelief'), goal, y + 1.23, toward + Math.PI, 0.72)
+        light(goal, y + 1.31, 2.58, seaColor(task.kind === 'dive'))
+      }
+      if (task.kind === 'board') sail(s, goal, 0.81, 4)
+    }
+    for (const mob of c.mobs) {
+      if (!mob.hp && mob.dead <= 0) continue
+      if (mob.boat) {
+        const ship = sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
+        ship.rotation.z += mob.dead > 0 ? 1 - mob.dead : 0
+        continue
+      }
+      const h = Math.max(s.floor(mob), -0.72)
+      const body = npc(mob, h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
+        boss: mob.boss,
+        hurt: mob.hurt,
+        wind: mob.wind,
+        shade: mob.name === 'Cage Shade',
+        death: mob.hp > 0 ? 0 : 1 - mob.dead,
+      })
+      body.root.rotation.z = mob.hp <= 0 ? 1 - mob.dead : 0
+      if (mob.wind > 0) {
+        light(mob, h + 1.19, 2.1, 0xff3820)
+        const danger = reuse(
+          'warning',
+          () =>
+            new T.Mesh(
+              new T.RingGeometry(0.91, 1, 38, 1, 0, Math.PI * 2),
+              new T.MeshBasicMaterial({
+                color: 0xff7840,
+                side: T.DoubleSide,
+                transparent: true,
+                opacity: 0.64,
+                blending: T.AdditiveBlending,
+                depthWrite: false,
+              }),
+            ),
+          mob,
+          h + 0.059,
+          0,
+          mob.heavy ? 4.56 : 1.14,
+        )
+        danger.rotation.x = -Math.PI / 2
+      }
+    }
+    if (c.shield > 0) {
+      light(j, s.y + 1.2, 4, 0xffb537, 0.27)
+    }
+    if (c.vision > 0) {
+      const dest = target(j)
+      if (dest) {
+        const length = Math.min(60, dist(j, dest))
+        for (let d = 1; d < length; d += 1.41) {
+          const point = step(j, angle(j, dest), d)
+          light(point, Math.max(0.41, s.floor(point) + 0.24), 0.46 + Math.sin(t * 2 - d) * 0.14, 0x6bfffb)
+        }
+      }
+    }
+    models.forEach((pool, key) => {
+      for (let i = used.get(key) ?? 0; i < pool.length; i++) pool[i].visible = false
+    })
+    for (let k = boats; k < ships.length; k++) ships[k].visible = false
+    for (let i = citizens; i < allies.length; i++) allies[i].root.visible = false
+    for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
+  }
+}
+const seaColor = (isSea: boolean) => (isSea ? 0x39eee3 : 0xfac862)

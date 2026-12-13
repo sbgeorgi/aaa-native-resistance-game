@@ -1,0 +1,50 @@
+// Deterministic game checks driven through the real field simulation, without WebGL.
+const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
+require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
+const { fieldJourney } = require('../src/game/field.ts')
+const { Simulation } = require('../src/game/simulation.ts')
+const { windAt, Marine, buoyancy } = require('../src/game/marine.ts')
+const { dist, bare, step } = require('../src/game/world.ts')
+class TestInput {
+  x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
+  keys = new Set(); press = new Set(); release = new Set()
+  holding(key) { return this.keys.has(key) }
+  hit(key) { return this.press.delete(key) }
+  lifted(key) { return this.release.delete(key) }
+  up(key) { this.keys.delete(key); this.release.add(key) }
+  reset() { this.keys.clear(); this.press.clear(); this.release.clear() }
+  clean() { this.press.clear(); this.release.clear() }
+}
+function create(mode) { const i = new TestInput(), overlays = [], s = new Simulation(fieldJourney(mode, 'Balanced'), i, overlay => overlays.push(overlay.type), mode); s.paused = false; return { i,s,overlays } }
+function tick(s, seconds) { for (let t=0; t<seconds; t+=1/60) { s.update(1/60); s.input.clean() } }
+const p={x:0,z:0}, from = windAt(p, 0, false, 0, 0).from
+assert.ok(windAt(p,0,false,from+1.65,0).drive > windAt(p,0,false,from,0).drive * 10, 'beam reach versus wind stall')
+const probes = buoyancy(p, Math.PI/2, 8, 3, (q)=>q.x*.2+q.z*.1)
+assert.ok(Math.abs(probes.level) < 1e-12 && Math.abs(probes.pitch) > .1 && Math.abs(probes.roll) > .05)
+const aquatic = new Marine()
+assert.equal(aquatic.fish(p, 0, .016, { cast: true, reel: false, speed: 0 }), 'cast')
+let caught=false, reeling=true
+for(let n=0;n<2400&&!caught;n++){
+  if (aquatic.hook?.phase === 'hooked') { if (aquatic.hook.tension >= .78) reeling=false; if (aquatic.hook.tension <= .39) reeling=true }
+  caught = aquatic.fish(p,0,1/60,{cast:false,reel:reeling,speed:0})==='landed'
+}
+assert.ok(caught && aquatic.catchCount===1, 'fish landed by managing tension')
+const all=['sail','broadside','fishing','duel','gauntlet','swim','glide','magic','wilds','falls','volcano']
+for(const mode of all) {
+  const {s}=create(mode);assert.ok(s.field && s.j.roam); assert.ok(Number.isFinite(s.y));tick(s,.1)
+  assert.ok(s.field.metrics().seconds >= 1)
+}
+const sea=create('sail');const origin={x:sea.s.j.x,z:sea.s.j.z}; assert.ok(bare(origin)<-1)
+sea.i.z=1;tick(sea.s,3);assert.ok(dist(origin,sea.s.j)>4 && sea.s.sailSpeed>1)
+for(const gate of sea.s.field.gates) { Object.assign(sea.s.j,gate);tick(sea.s,.04) }
+assert.equal(sea.s.field.metrics().complete,true)
+const naval=create('broadside');const ship=naval.s.combat.mobs[0]; assert.ok(ship)
+naval.i.press.add('call');tick(naval.s,.55);assert.ok(naval.s.combat.reload[1]>0 && naval.s.combat.reload[0]===0); assert.ok(ship.hp<ship.max)
+const swim=create('swim');swim.i.keys.add('dive');tick(swim.s,2.75);assert.ok(swim.s.diving && swim.s.y<-1.8)
+swim.i.up('dive');tick(swim.s,2.75);assert.ok(!swim.s.diving && swim.s.y > -1.5)
+const glide=create('glide');glide.i.keys.add('jump');glide.i.z=1;tick(glide.s,3.2);assert.ok(glide.s.field.glide>1.8 && glide.s.field.traveled>12)
+const {s,i}=create('duel'), foe=s.combat.mobs[0]
+Object.assign(foe,step(s.j,s.facing,2.55)); s.combat.safe=0; s.combat.guard=true; s.combat.guardAt=s.time
+s.combat.damage(22,foe);assert.ok(s.combat.counter>0 && s.field.parries===1)
+i.release.add('attack');tick(s,.06);assert.ok(s.combat.pending);const hp=foe.hp;tick(s,.25);assert.ok(foe.hp<hp && s.j.stamina<100)
+console.log('11 trial starts; wind polar, four-point buoyancy, fishing tension, three sailing marks, cannon reload and impact, diving, glide, and timed counter passed.')

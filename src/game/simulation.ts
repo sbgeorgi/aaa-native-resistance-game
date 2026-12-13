@@ -1,0 +1,1199 @@
+import {
+  angle,
+  bare,
+  caveFloor,
+  clamp,
+  daylight,
+  delta,
+  dist,
+  ground,
+  islands,
+  LIMIT,
+  mix,
+  nearSite,
+  place,
+  step,
+  tide,
+  village,
+  zone,
+  type Point,
+} from './world'
+import {
+  add,
+  advance,
+  consume,
+  count,
+  current,
+  flag,
+  has,
+  maxHp,
+  maxStamina,
+  restore,
+  returnPoint,
+  save,
+  unity,
+  waypoint,
+  xp,
+  type Journey,
+} from './journey'
+import { elders, items, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
+import {
+  cavePoints,
+  echoes,
+  header,
+  inscriptions,
+  markers,
+  populateMap,
+  trapAt,
+  trapCycle,
+  traps,
+  type POI,
+} from './places'
+import { campaign, gate, type Beat, type Choice } from './missions'
+import type { Input } from './input'
+import { sound } from './sound'
+import { Combat } from './combat'
+import { Traffic, festivalResult } from './fleet'
+import { Marine, buoyancy } from './marine'
+import { FieldTrial } from './field'
+import type { ScenarioId } from '@/lib/trials'
+
+export type Panel =
+  | 'dialogue'
+  | 'rest'
+  | 'sail'
+  | 'market'
+  | 'storage'
+  | 'puzzle'
+  | 'shipName'
+  | 'defeat'
+  | 'pause'
+  | 'atlas'
+  | 'inventory'
+  | 'journal'
+  | 'settings'
+  | 'codex'
+  | 'controls'
+  | 'credits'
+  | 'backup'
+  | 'confirm'
+export type Overlay = {
+  type: Panel
+  lines?: string[]
+  choice?: Choice
+  finish?: (answer?: string) => void
+  title?: string
+  value?: number
+}
+export type Pulse = {
+  p: Point
+  y: number
+  kind: 'spray' | 'burst' | 'spark' | 'shot' | 'wave' | 'slash' | 'vision' | 'storm' | 'step' | 'hurt'
+  radius: number
+  dest?: Point
+  color: number
+  angle: number
+}
+export type Barrier = Point & { r: number; h: number; rock?: boolean }
+export type Prompt = { label: string; key: string; use: () => void }
+export const blue = 0x56f4f3,
+  gold = 0xffcf62
+export class Simulation {
+  j: Journey
+  input: Input
+  combat: Combat
+  traffic = new Traffic()
+  readonly marine = new Marine()
+  readonly field?: FieldTrial
+  glideBank = 0
+  open: (panel: Overlay) => void
+  emit: (e: Pulse) => void = () => {}
+  notice = { title: '', time: 0 }
+  paused = true
+  barriers: Barrier[] = []
+  location = 0
+  landName = 'Aroa'
+  weather = 'Golden'
+  time = 0
+  y = 0
+  facing = 0
+  pitch = 0.137
+  speed = 0
+  air = 0
+  vy = 0
+  vx = 0
+  vz = 0
+  breath = 20
+  swimming = false
+  diving = false
+  climb = false
+  crouch = false
+  first = false
+  glide = false
+  sailSpeed = 0
+  boatYaw = 0
+  dockTimer = 0
+  lastLook = 0
+  staminaTime = 0
+  stepTime = 0
+  dodgeAngle = 0
+  prompt: Prompt | null = null
+  focus?: POI
+  points: POI[] = []
+  caveSites: POI[] = []
+  nearby: POI[] = []
+  room = -1
+  memory = ''
+  raceTime = 0
+  trigger = 0
+  lastSave = 0
+  hazardTime = 0
+  shake = 0
+  recentMove = 0
+  deferSave = 0
+  constructor(j: Journey, input: Input, open: (panel: Overlay) => void, scenario?: ScenarioId) {
+    this.j = j
+    this.input = input
+    this.open = open
+    this.time = j.playtimeMs / 1000
+    this.raceTime = j.checkpoint || this.time
+    populateMap()
+    this.combat = new Combat(this)
+    this.position()
+    if (scenario) this.field = new FieldTrial(scenario, this)
+    this.refresh()
+    this.seek(0)
+  }
+  get settings() {
+    return this.j.settings
+  }
+  configure(options: Journey['settings']) {
+    this.j.settings = options
+    this.persist()
+  }
+  followStory(turn = true) {
+    this.j.pin = null
+    const p = this.goal
+    if (p && turn) this.j.yaw = angle(this.j, p)
+    this.persist()
+  }
+  get sailing() {
+    return this.j.aboard !== -1
+  }
+  get below() {
+    return this.j.cave >= 0
+  }
+  get night() {
+    return daylight(this.j.hour) < 0.23
+  }
+  get flashback() {
+    return campaign[this.j.mission]?.id === '1-1' && this.j.beat === 2
+  }
+  get drowning() {
+    return campaign[this.j.mission]?.id === 'P-2' && this.j.beat === 1
+  }
+  get task() {
+    return current(this.j)
+  }
+  get goal() {
+    return waypoint(this.j)
+  }
+  get storm() {
+    return this.weather === 'Storm'
+  }
+  get inBattle() {
+    return this.combat.live.length > 0
+  }
+  get maxBreath() {
+    return has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 20
+  }
+  get atSea() {
+    return this.swimming || this.sailing
+  }
+  get riding() {
+    return this.sailing ? vessels[this.j.aboard].name : ''
+  }
+  get questPresent() {
+    return !!this.task && !!this.task.inside === this.below
+  }
+  floor(p: Point) {
+    return this.below ? caveFloor(p) : ground(p)
+  }
+  get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : 1 }
+  surface(p: Point) {
+    return tide(p.x, p.z, this.time, this.swell)
+  }
+  hull(p: Point, yaw: number, large: boolean) {
+    return buoyancy(p, yaw, large ? 9.2 : 2.3, large ? 3.4 : .68, (sample) => this.surface(sample))
+  }
+  get fishingMode() {
+    const depth = this.floor(this.j)
+    return this.sailing && !this.inBattle && this.task?.kind !== 'race' && this.task?.kind !== 'cast' &&
+      (this.field?.mode === 'fishing' || this.marine.hook !== null || (depth < -1.5 && depth > -14.5))
+  }
+  fish(dt: number) {
+    if (!this.fishingMode) { this.marine.hook = null; return }
+    const cast = this.input.hit('tidecall')
+    if (cast && !this.marine.hook && Math.abs(this.sailSpeed) > 1.75) this.brief('Ease off the sails before casting', 1.6)
+    const result = this.marine.fish(this.j, this.boatYaw, dt, { cast, reel: this.input.holding('tidecall'), speed: this.sailSpeed })
+    if (!result) return
+    const point = this.marine.hook?.float ?? this.j
+    this.pulse(result === 'landed' ? 'spark' : 'spray', 1.2, point, 0xb7eedd)
+    if (result === 'landed') {
+      add(this.j.inventory, 'reef_fish'); this.brief('Reef fish landed · added to your pack'); sound.play('clear')
+    } else {
+      sound.play(result === 'bite' ? 'bell' : 'water')
+      this.brief(result === 'cast' ? 'Line cast · wait for a bite' : result === 'bite' ? 'Fish on! Hold ' + this.key('tidecall') + ' to reel · release for slack' : 'The fish broke free · cast again', 2.2)
+    }
+  }
+  brief(title: string, n = 3) {
+    this.notice = { title, time: n }
+  }
+  key(k: Action) {
+    return keyLabel(this.settings.binds[k])
+  }
+  pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing) {
+    this.emit({
+      kind,
+      radius,
+      p: { x: p.x, z: p.z },
+      y: p === this.j ? this.y : Math.max(-0.35, this.floor(p)),
+      color,
+      dest: dest && { x: dest.x, z: dest.z },
+      angle,
+    })
+  }
+  menu(panel: Overlay) {
+    this.paused = true
+    this.input.reset()
+    this.open(panel)
+  }
+  talk(lines: string[], finish?: Overlay['finish'], choice?: Choice, title?: string) {
+    this.menu({ type: 'dialogue', lines, finish, choice, title })
+    sound.play('select')
+  }
+  persist() {
+    this.deferSave = this.time + 0.25
+  }
+  store() {
+    this.lastSave = this.time
+    this.deferSave = 0
+    return save(this.j)
+  }
+  position() {
+    const j = this.j
+    this.facing = j.yaw
+    this.boatYaw = j.yaw
+    this.pitch = 0.14
+    this.vx = this.vz = this.vy = this.speed = this.air = this.sailSpeed = 0
+    this.breath = this.maxBreath
+    this.y = this.drowning ? -3.5 : j.aboard >= 0 ? 0 : Math.max(-0.87, this.floor(j))
+    this.swimming = !this.sailing && this.y < -0.58
+    this.diving = this.drowning
+    this.combat.reset()
+    this.refresh()
+  }
+  warp(p: Point, yaw: number, cave = -1) {
+    Object.assign(this.j, { x: p.x, z: p.z, yaw, cave, aboard: -1, pin: null })
+    this.position()
+    this.persist()
+  }
+  travel(site: number) {
+    if (this.inBattle || this.below) return
+    if (site < 8) this.j.home = site
+    this.warp(site < 8 ? place(site, 0, 40) : place(site, 0, islands[site].rz * 0.4), site < 8 ? 0 : Math.PI)
+    this.brief('Arrived · ' + islands[site].name)
+    sound.play('water')
+  }
+  rest(hour: number) {
+    this.j.hour = hour
+    restore(this.j)
+    this.j.spent = []
+    this.j.hull = vessels[this.j.ship.type].hull
+    this.brief('Rested until ' + String(hour).padStart(2, '0') + ':00')
+    this.persist()
+  }
+  enter(site: number) {
+    this.warp({ x: 0, z: 2.5 }, 0, site)
+    this.brief(header(site))
+    sound.play('bell')
+  }
+  exit() {
+    const n = this.j.cave
+    if (n < 0) return
+    const p = markers.find((o) => o.site === n && o.kind === 'door')!
+    this.warp({ x: p.x, z: p.z - 2.2 }, 0)
+    sound.play('water')
+  }
+  board(type: number, p: Point, yaw = 0) {
+    const j = this.j
+    Object.assign(j, {
+      x: p.x,
+      z: p.z,
+      yaw,
+      cave: -1,
+      aboard: type,
+      hull: vessels[type].hull + 100 * j.ship.tiers[0],
+    })
+    this.boatYaw = this.facing = yaw
+    this.marine.reset()
+    this.sailSpeed = this.vx = this.vz = this.vy = 0
+    this.pitch = 0.19
+    this.dockTimer = 0.5
+    this.diving = this.swimming = false
+    this.y = 0
+    this.brief(
+      (type === 4 ? j.ship.name : vessels[type].name) + ' · ' + this.key('interact') + ' to disembark',
+    )
+    sound.play('water')
+    this.persist()
+  }
+  leave() {
+    const j = this.j
+    if (!this.sailing) return
+    const a = nearSite(j),
+      dock = place(a.id, 0, -11),
+      d = dist(j, dock)
+    j.aboard = -1
+    this.marine.hook = null
+    this.sailSpeed = 0
+    this.dockTimer = 0.4
+    if (a.id < 8 && d <= 24) {
+      j.x = dock.x
+      j.z = dock.z
+      j.yaw = Math.PI
+      this.facing = j.yaw
+    }
+    this.y = Math.max(-0.7, this.floor(j))
+    this.swimming = this.y < -0.5
+    this.vy = 0
+    sound.play('water')
+    this.persist()
+  }
+  die() {
+    const j = this.j,
+      m = campaign[j.mission]
+    if (m && j.missionTimes[m.id]) j.missionTimes[m.id].deaths++
+    restore(j)
+    const room = this.below,
+      point = room ? { x: 0, z: 3 } : returnPoint(j)
+    this.warp(point, 0, room ? j.cave : -1)
+    if (this.task?.kind === 'fight' || this.task?.kind === 'fleet') j.done = 0
+    this.menu({ type: 'defeat' })
+    this.store()
+  }
+  progress(choice = '') {
+    const j = this.j,
+      prev = campaign[j.mission],
+      before = this.task
+    if (!before || !prev) return
+    const message = advance(j, choice)
+    if (message) {
+      this.brief(message, 4)
+      sound.play('clear')
+    } else sound.play('bell')
+    const t = this.task
+    const p = this.goal
+    this.trigger = 0.3
+    if (t?.kind === 'race' && !this.sailing) {
+      this.board(0, place(0, 0, -17))
+      this.raceTime = this.time
+      j.checkpoint = this.time
+    }
+    if (this.drowning) {
+      this.warp(gate, angle(gate, p!))
+      this.y = -3.6
+      this.shake = 0.41
+      this.pitch = 0.09
+      sound.play('burst')
+    }
+    if (prev.id === 'P-2' && message) {
+      this.warp(place(0, -5, 17), 0)
+      this.brief('The Tide Answers · ' + this.key('tidecall') + '  Tidecall', 4)
+    }
+    if (before.kind === 'door') this.enter(prev.site)
+    if (before.kind === 'exit') this.exit()
+    if (t?.kind === 'night') this.brief('Rest at the marked site until nightfall')
+    if (t?.kind === 'talk' && this.sailing && p && this.floor(p) > 0) this.leave()
+    if (t?.kind === 'fight' && this.sailing) this.leave()
+    if (
+      t &&
+      p &&
+      !this.sailing &&
+      !this.drowning &&
+      !this.flashback &&
+      this.questPresent &&
+      dist(j, p) > 1.3
+    ) {
+      j.yaw = angle(j, p)
+      this.pitch = 0.15
+    }
+    if (choice === 'ibarra_ally') this.brief('Ibarra · The water gate will open.')
+    if (choice === 'sairo_ally') this.brief('Sairo has rejoined your journey.')
+    if (choice === 'ibarra_dead') this.combat.start('Raider', 3, j, 'optional')
+    if (message && prev.id === '1-1') this.pulse('burst', 15, j, gold)
+    this.refresh()
+    this.persist()
+  }
+  finish(t = this.task) {
+    if (!t || t.label !== this.task?.label) return
+    if (t.lines.length) {
+      this.talk(t.lines, (choice) => this.progress(choice), t.choice, campaign[this.j.mission]?.name)
+    } else this.progress()
+  }
+  increment(t: Beat) {
+    const j = this.j
+    j.done++
+    this.pulse('wave', 3, j, gold)
+    sound.play('bell')
+    this.persist()
+    if (j.done >= t.count) {
+      if (t.kind === 'race' && j.mission === 1) {
+        const result = festivalResult(j, this.time - this.raceTime)
+        this.finish({
+          ...t,
+          lines: [
+            `First Catch|${result.text}`,
+            result.victory
+              ? 'Sairo|All right, I’ll clean the fish. You can stop grinning now.'
+              : 'Sairo|Don’t worry. Liani says she’ll show you how to clean them.',
+            ...t.lines,
+          ],
+        })
+        return
+      }
+      this.finish(t)
+      return
+    }
+    const q = this.goal
+    if (q && !this.sailing && dist(j, q) > 1) j.yaw = angle(j, q)
+  }
+  activate(t: Beat) {
+    const j = this.j,
+      p = this.goal
+    if (!p) return
+    if (t.kind === 'puzzle') {
+      this.puzzle(true, 5)
+      return
+    }
+    if (t.kind === 'name') {
+      this.menu({
+        type: 'shipName',
+        finish: (n) => {
+          j.ship.name = n?.trim().slice(0, 22) || 'Free Tide'
+          this.finish(t)
+        },
+      })
+      return
+    }
+    if (t.kind === 'night') this.rest(21)
+    if (t.kind === 'board') {
+      this.board(4, p, angle(p, place(4, -39, -68)))
+      j.ship.type = 4
+    }
+    if (t.kind === 'seal' || t.kind === 'spirit') {
+      this.pulse('burst', 9, j, gold)
+      if (t.statue) {
+        const w = wildlife.findIndex((v) => v[0] === t.statue)
+        if (w >= 0 && !j.fauna.includes(w)) j.fauna.push(w)
+      }
+    }
+    if (t.kind === 'collect') {
+      add(j.inventory, 'guava')
+      this.brief('+1  Wild guava')
+    }
+    if (t.kind === 'talk' || t.kind === 'ending') {
+      this.facing = angle(j, p)
+      this.finish(t)
+      return
+    }
+    if (t.kind === 'touch' && t.label.includes('logging')) {
+      this.combat.start('Corsair', 2, p, 'camp')
+      return
+    }
+    if (t.kind === 'touch' && t.label.includes('salt pans')) {
+      this.combat.start('Raider', 2, p, 'camp')
+      return
+    }
+    if (t.kind === 'touch' && t.label.includes('terraces')) {
+      this.combat.start('Ironclad', 2, p, 'camp')
+      return
+    }
+    this.increment(t)
+  }
+  puzzle(main: boolean, site: number) {
+    this.menu({
+      type: 'puzzle',
+      title: main ? 'Stars Over Itana' : header(site),
+      value: site,
+      finish: () => {
+        if (main) this.finish()
+        else {
+          flag(this.j, `ruin_${site}`)
+          this.j.stones++
+          add(this.j.inventory, 'jade', 2)
+          xp(this.j, 90)
+          this.brief('Disc restored · +1 sunstone · +2 greenstone')
+          this.persist()
+        }
+        sound.play('clear')
+        this.pulse('burst', 12, this.j, gold)
+      },
+    })
+  }
+  side(n: number) {
+    const j = this.j,
+      [name, title, ask, item, num, reply] = elders[n],
+      started = `quest_${n}_begun`,
+      done = `quest_${n}_done`
+    if (has(j, done)) {
+      this.talk([
+        `${name}|${reply}`,
+        `Amana|${unity(j) >= 52 ? 'The shores stand together now.' : 'One more fire for the council.'}`,
+      ])
+      return
+    }
+    if (!has(j, started)) {
+      this.talk(
+        [`${name}|${ask}`, `Amana|I’ll see what I can find.`],
+        () => {
+          flag(j, started)
+          j.tracks.push(n)
+          this.brief('New island story · ' + title)
+          this.persist()
+        },
+        undefined,
+        title,
+      )
+      return
+    }
+    if ((j.inventory[item] || 0) < num) {
+      this.talk([
+        `${name}|${ask}`,
+        `Amana|${j.inventory[item] || 0} of ${num} so far. I’ll check the trails and the market.`,
+      ])
+      return
+    }
+    this.talk(
+      [`${name}|${reply}`],
+      () => {
+        flag(j, done)
+        add(j.inventory, item, -num)
+        xp(j, 100)
+        j.gold += 20
+        if (n === 0 || n === 3 || n === 5) add(j.inventory, 'knot')
+        if (n === 2) add(j.inventory, 'salve', 2)
+        if (n === 4) j.ship.tiers[1] = Math.max(2, j.ship.tiers[1])
+        if (n === 6) j.stones++
+        this.brief(`${title} · +3 unity`)
+        this.persist()
+        sound.play('clear')
+      },
+      undefined,
+      title,
+    )
+  }
+  use(o: POI) {
+    const j = this.j,
+      n = o.n
+    this.persist()
+    if (o.flag && has(j, o.flag)) return
+    switch (o.kind) {
+      case 'market':
+        this.menu({ type: 'market', value: o.site })
+        return
+      case 'cache':
+        this.menu({ type: 'storage' })
+        return
+      case 'pier':
+        this.menu({ type: 'sail', value: o.site })
+        return
+      case 'fire':
+        j.home = o.site
+        this.menu({ type: 'rest' })
+        return
+      case 'guide':
+        this.talk([
+          `${o.name}|${n === 1 ? (has(j, 'sairo_ally') ? 'I have a boat to mend and a race to lose.' : 'Save some energy for the race, pilot.') : n === 2 ? 'Do you think they’ll let me race next year?' : has(j, 'iri_returned') ? 'She never missed a race, your mother. She said it was the best way to see every family at once.' : 'When the shallows shine silver, the fish are close. The tide remembers what people forget.'}`,
+        ])
+        return
+      case 'chief':
+        this.side(n)
+        return
+      case 'door':
+        this.enter(o.site)
+        return
+      case 'exit':
+        this.exit()
+        return
+      case 'ruin':
+        this.puzzle(false, n)
+        return
+      case 'inscription':
+        this.talk([`${header(o.site)}|${inscriptions[o.site][n]}`], () => {
+          const key = `inscription_${o.site * 2 + n}`
+          if (!has(j, key)) {
+            flag(j, key)
+            xp(j, 30)
+            this.persist()
+          }
+        })
+        return
+      case 'loot':
+        add(j.inventory, o.name)
+        j.spent.push(o.id)
+        this.brief('+1  ' + items[o.name].name)
+        break
+      case 'relic':
+        flag(j, o.flag)
+        this.brief('A voice returns to the shrine · +½ unity')
+        break
+      case 'song':
+        flag(j, o.flag)
+        if (count(j, 'song_') % 2 === 0) j.stones++
+        this.brief('Fisher song · ' + count(j, 'song_') + ' / 10 fragments')
+        break
+      case 'echo':
+        flag(j, o.flag)
+        this.talk([`Echo of the sea|${echoes[n]}`])
+        break
+      case 'courts':
+        flag(j, o.flag)
+        j.stones++
+        restore(j)
+        this.brief(o.name + ' awakened · +20 vitality · +2 unity')
+        break
+      case 'flotilla':
+        flag(j, o.flag)
+        add(j.inventory, 'part')
+        j.gold += 35
+        if (count(j, 'cargo_') % 3 === 0) add(j.inventory, 'knot')
+        this.brief('Flotilla cargo · +35 guanín · ship parts')
+        break
+      case 'animal':
+        if (!j.fauna.includes(n)) {
+          j.fauna.push(n)
+          if (j.fauna.length === 7) add(j.inventory, 'sunbird')
+          xp(j, 25)
+        }
+        this.talk([`${wildlife[n][1]}|${wildlife[n][2]}`])
+        return
+      case 'outpost':
+        this.talk(
+          [
+            `Officer|A pilot of ${islands[j.home].name}. What is your business here?`,
+            `Amana|I’ve come for the people in your camp.`,
+          ],
+          (answer) => {
+            if (answer === 'parley' && unity(j) >= 5 + n * 2) {
+              flag(j, o.flag)
+              this.brief('Parley accepted · Watch liberated')
+              xp(j, 100)
+              this.persist()
+            } else {
+              if (answer === 'parley') this.brief('Not enough unity · Parley refused')
+              this.combat.start('Officer', 5, o, 'watch', o.flag)
+            }
+          },
+          ['Parley · ' + (5 + n * 2) + ' unity', 'Challenge', 'parley', 'challenge'],
+          o.name,
+        )
+        return
+      case 'bounty':
+        this.combat.start(o.name, 1, o, 'bounty', o.flag)
+        return
+    }
+    sound.play('bell')
+    this.pulse('spark', 2, o, gold)
+    xp(j, o.kind === 'loot' ? 4 : 25)
+  }
+  refresh() {
+    const j = this.j,
+      s = nearSite(j)
+    this.location = s.id
+    if (this.room !== j.cave) {
+      this.room = j.cave
+      this.caveSites = this.below ? cavePoints(j.cave) : []
+    }
+    const poi = this.below ? this.caveSites : markers
+    this.points = poi.filter(
+      (o) =>
+        Math.abs(j.x - o.x) < 184 &&
+        Math.abs(j.z - o.z) < 184 &&
+        (!o.flag || !has(j, o.flag)) &&
+        (o.kind !== 'echo' || this.night || this.combat.vision > 0) &&
+        (o.kind !== 'loot' || !j.spent.includes(o.id)) &&
+        (o.kind !== 'guide' || o.n === 0
+          ? !(o.kind === 'guide' && has(j, 'iri_gone') && !has(j, 'iri_returned'))
+          : o.n === 1
+            ? !has(j, 'council_called') || (has(j, 'sairo_ally') && !has(j, 'sairo_dead'))
+            : !has(j, 'p_drowned') || has(j, 'liani_free')),
+    )
+    this.nearby = this.points.filter((o) => dist(j, o) < 39)
+    this.landName = this.below ? header(j.cave) : dist(s, j) > Math.max(s.rx, s.rz) + 45 ? zone(j) : s.name
+    if (!this.below && bare(j, s) > 0 && s.id < 26 && !j.discovered.includes(s.id)) {
+      j.discovered.push(s.id)
+      xp(j, 25)
+      this.brief('Discovered · ' + s.name)
+      this.persist()
+    }
+    if (!this.below && s.id < 8 && dist(j, village(s.id)) < 43) j.home = s.id
+    for (const a of islands)
+      if (dist(a, j) < Math.min(a.rx, a.rz) + 230 && !j.seen.includes(a.id)) j.seen.push(a.id)
+    const h = j.hour
+    this.weather = this.below
+      ? 'Underground'
+      : this.drowning
+        ? 'Beneath the tide'
+        : this.flashback ||
+            (campaign[j.mission]?.act === 4 && !has(j, 'valderrama_dead')) ||
+            (has(j, 'sovereign') && Math.floor(this.time / 158) % 6 === 2)
+          ? 'Storm'
+          : this.night
+            ? 'Night'
+            : h < 9 || h > 16
+              ? 'Golden'
+              : Math.floor(this.time / 127) % 4 === 2
+                ? 'Mist'
+                : Math.floor(this.time / 127) % 4 === 3
+                  ? 'Breeze'
+                  : 'Clear'
+  }
+  seek(dt: number) {
+    const j = this.j,
+      t = this.task,
+      goal = this.goal,
+      d = goal ? dist(j, goal) : Infinity
+    const offer = (label: string, action: () => void, key: Action = 'interact') => {
+      this.prompt = { label, key: this.key(key), use: action }
+      if (key === 'interact' && this.input.hit(key)) action()
+    }
+    this.prompt = null
+    this.focus = undefined
+    if (this.trigger > 0 || (this.paused && dt > 0)) return
+    if (this.combat.mobs.length) {
+      if (this.sailing && this.combat.canGrapple())
+        offer('Board the vessel', () => this.combat.grapple(), 'dive')
+      return
+    }
+    if (t && this.questPresent && goal) {
+      const range =
+        t.kind === 'fleet'
+          ? 75
+          : t.kind === 'reach'
+            ? 13
+            : t.kind === 'race'
+              ? 8
+              : t.kind === 'trail'
+                ? 7
+                : t.kind === 'fight'
+                  ? 14
+                  : t.kind === 'cast'
+                    ? 14
+                    : t.kind === 'board'
+                      ? 14
+                      : t.kind === 'dive'
+                        ? 6.5
+                        : t.kind === 'collect'
+                          ? 3.9
+                          : t.kind === 'talk'
+                            ? j.mission === 0 && j.beat === 0
+                              ? 7.68
+                              : 5.15
+                            : t.kind === 'touch' && this.atSea
+                              ? 9
+                              : 4.5
+      if (d < range) {
+        if (t.kind === 'fleet' || t.kind === 'fight') {
+          this.combat.start(t.enemy ?? 'Patrol', t.count, goal, t.kind === 'fleet' ? 'naval' : 'quest')
+          return
+        }
+        if (t.kind === 'race' || t.kind === 'reach' || t.kind === 'trail' || t.kind === 'dive') {
+          if (t.kind === 'dive' && this.y > -1.5) {
+            if (this.sailing) offer('Disembark to dive', () => this.leave())
+            else offer('Hold to dive', () => {}, 'dive')
+            return
+          }
+          this.increment(t)
+          return
+        }
+        if (t.kind === 'cast') {
+          offer(
+            t.label,
+            () => {
+              this.combat.power(t.key as Action, true)
+            },
+            t.key as Action,
+          )
+          return
+        }
+        if (this.sailing && t.kind !== 'board' && this.floor(goal) > -0.5) {
+          offer('Disembark', () => this.leave())
+          return
+        }
+        const label = t.speaker
+          ? 'Speak with ' + t.speaker
+          : t.kind === 'collect'
+            ? 'Pick up wild guava'
+            : t.kind === 'spirit'
+              ? t.label
+              : t.label
+        offer(label, () => this.activate(t))
+        return
+      }
+    }
+    const ship = this.traffic.nearby(j)
+    if (
+      ship &&
+      this.atSea &&
+      !this.drowning &&
+      this.dockTimer <= 0 &&
+      t?.kind !== 'race' &&
+      t?.kind !== 'dive'
+    ) {
+      const claim = () => {
+        this.traffic.chartered.add(ship.index)
+        this.board(ship.type, ship, ship.yaw)
+        j.ship.type = ship.type
+        j.ship.crew = Math.min(30, j.ship.crew + (ship.type === 0 ? 1 : 4))
+        this.brief('Crew joined · ' + vessels[ship.type].name)
+      }
+      if (ship.friendly || ship.type < 3) {
+        offer('Board ' + vessels[ship.type].name, claim)
+        return
+      }
+      if (ship.type >= 3 && has(j, 'p_drowned')) {
+        offer('Challenge the patrol', () => {
+          this.traffic.chartered.add(ship.index)
+          this.combat.start('Patrol', 1, ship, 'bounty', `bounty_${ship.index + 20}`)
+        })
+        return
+      }
+    }
+    if (this.sailing) {
+      if (this.fishingMode && !this.marine.hook && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
+        offer('Cast fishing line', () => {}, 'tidecall')
+        return
+      }
+      if (this.dockTimer <= 0 && t?.kind !== 'race')
+        offer(dist(j, place(this.location, 0, -11)) <= 24 ? 'Step onto the pier' : 'Disembark', () =>
+          this.leave(),
+        )
+      return
+    }
+    let best = Infinity
+    for (const o of this.nearby) {
+      const delta = dist(j, o),
+        r =
+          o.kind === 'exit'
+            ? 1.99
+            : o.kind === 'loot'
+              ? 2.5
+              : o.kind === 'pier'
+                ? 8
+                : o.kind === 'outpost'
+                  ? 13
+                  : o.kind === 'bounty'
+                    ? 22
+                    : 4.3
+      if (delta > r) continue
+      if (t?.speaker === o.name && this.goal && dist(o, this.goal) < 6) continue
+      const score = delta + (o.kind === 'loot' ? 0.5 : 0) + (o.kind === 'animal' ? 1 : 0)
+      if (score < best) {
+        this.focus = o
+        best = score
+      }
+    }
+    if (this.focus) {
+      const o = this.focus
+      offer(
+        o.kind === 'loot'
+          ? 'Gather ' + items[o.name].name
+          : o.kind === 'chief' || o.kind === 'guide'
+            ? 'Speak with ' + o.name
+            : o.kind === 'door'
+              ? 'Enter ' + o.name
+              : o.kind === 'animal'
+                ? 'Observe ' + wildlife[o.n][1]
+                : o.kind === 'bounty'
+                  ? 'Challenge ' + o.name
+                  : o.name,
+        () => {
+          this.use(o)
+          this.refresh()
+        },
+      )
+      return
+    }
+    if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
+      offer('Call your vessel', () => this.board(j.ship.type, j, j.yaw))
+  }
+  castProgress(a: Action) {
+    const t = this.task
+    if (this.questPresent && this.goal && t?.kind === 'cast' && t.key === a && dist(this.j, this.goal) < 15)
+      this.finish(t)
+  }
+  setWeapon(i: number) {
+    const j = this.j
+    if (!has(j, weapons[i]?.requires)) {
+      this.brief(weapons[i].hint)
+      return
+    }
+    if (i === 0 && j.weapon === 0 && has(j, 'spirit_ray')) this.combat.chain = !this.combat.chain
+    j.weapon = i
+    this.brief(i === 0 && this.combat.chain ? 'Stormsong' : weapons[i].name, 1.7)
+  }
+  move(dt: number) {
+    const j = this.j,
+      i = this.input,
+      t = this.time,
+      c = this.combat
+    const sprint = i.holding('sprint') && j.stamina > 1
+    const norm = Math.hypot(i.x, i.z),
+      dir = j.yaw + Math.atan2(i.x, i.z),
+      forward = i.z
+    if (norm > 0) this.recentMove = t
+    if (i.hit('camera')) this.first = !this.first
+    if (this.sailing) {
+      const sh = vessels[j.aboard],
+        cap = sh.speed + j.ship.tiers[1]
+      const ship = j.aboard >= 4
+      const target = this.marine.update(j, dt, t, this.swell > 2, this.boatYaw, this.sailSpeed, ship,
+        forward, i.x, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
+      this.sailSpeed = mix(this.sailSpeed,
+        ship ? target : forward * cap * (sprint ? 1.35 : 1) * (forward < 0 ? .57 : 1),
+        1 - Math.exp(-dt * (ship ? .82 : norm > 0 ? 1.46 : 1.85)))
+      const turn = ship ? this.marine.rudder * (.47 + .33 * clamp(Math.abs(this.sailSpeed) / 5)) : i.x * 1.64 * (Math.abs(this.sailSpeed) < 3 ? 1.18 : 1)
+      this.boatYaw += turn * dt
+      this.facing = this.boatYaw
+      if (t - this.lastLook > 0.65) j.yaw += delta(j.yaw, this.facing) * clamp(dt * (ship ? 2 : 4.5))
+      const p = step(step(j, this.boatYaw, dt * this.sailSpeed), this.boatYaw + Math.PI / 2, dt * this.marine.leeway)
+      if (this.task?.kind !== 'race' && this.traffic.resolve(p)) {
+        if (Math.abs(this.sailSpeed) > 4) {
+          this.pulse('spray', 2)
+          sound.play('water')
+          this.shake = 0.14
+        }
+        this.sailSpeed *= 0.36
+      }
+      if (bare(p) < -0.12) {
+        j.x = clamp(p.x, -LIMIT, LIMIT)
+        j.z = clamp(p.z, -LIMIT, LIMIT)
+      } else {
+        this.sailSpeed *= -0.3
+        this.brief(this.key('interact') + '  ·  Disembark', 1.2)
+      }
+      this.speed = Math.abs(this.sailSpeed)
+      if (ship && this.speed > 3.6 && t - this.stepTime > .35) {
+        this.stepTime = t
+        const p = step(j,this.boatYaw,10.4)
+        this.emit({ kind: 'spray', radius: 1.3 + this.speed*.09, p, y: this.surface(p) + .13, color: 0xcbebec, angle: this.boatYaw })
+      }
+      this.y = this.hull(j, this.boatYaw, ship).level + (ship ? 2.8 : .31)
+      this.fish(dt)
+      this.vy = this.air = 0
+      return
+    }
+    const spend = (cost: number) => {
+      j.stamina = Math.max(0, j.stamina - cost)
+      this.staminaTime = t
+    }
+    this.crouch = i.holding('crouch') && !this.swimming
+    if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= 18 || j.settings.difficulty === 'Story')) {
+      c.pending = null
+      c.dodge = 0.36
+      c.safe = Math.max(0.3, c.safe)
+      this.dodgeAngle = norm ? dir : j.yaw
+      c.stormGain(6)
+      if (j.settings.difficulty !== 'Story') spend(18)
+      this.pulse('wave', 2)
+      sound.play('water')
+      if (j.tidePath.includes(13)) c.slow = 3
+    }
+    const floor = this.floor(j),
+      prevWater = this.swimming,
+      seaHeight = this.surface(j),
+      water = !this.below && floor < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
+    this.swimming = water
+    this.diving = water && (i.holding('dive') || this.drowning)
+    if (!prevWater && water) {
+      sound.play('water')
+      this.pulse('spray', 1.4)
+    }
+    this.glide =
+      !water && i.holding('jump') && this.vy < 0 && this.air > 0.25 && has(j, 'echoes_heard') && j.stamina > 0
+    this.glideBank = mix(this.glideBank, this.glide ? i.x * .38 : 0, 1 - Math.exp(-dt * 4.1))
+    const max = water
+      ? sprint
+        ? 5.05
+        : this.diving ? 3.15 : 3.65
+      : this.glide
+        ? 10.2
+        : this.crouch
+          ? 2.45
+          : c.guard
+            ? 3
+            : sprint
+              ? 8.8
+              : 5.05
+    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * max * (c.pending && !water ? .58 : 1),
+      amount = 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : this.air > 0.27 ? 5.6 : 16))
+    this.vx = mix(this.vx, Math.sin(dir) * sp, amount)
+    this.vz = mix(this.vz, -Math.cos(dir) * sp, amount)
+    const roll = c.dodge > 0.05
+    const dx = dt * (roll ? Math.sin(this.dodgeAngle) * 12.9 : this.vx),
+      dz = dt * (roll ? -Math.cos(this.dodgeAngle) * 12.9 : this.vz)
+    this.speed = Math.hypot(this.vx, this.vz)
+    if (norm > 0.01 || this.first || c.guard)
+      this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * 15)
+    const next = { x: clamp(j.x + dx, -LIMIT, LIMIT), z: clamp(j.z + dz, -LIMIT, LIMIT) }
+    if (this.below) {
+      const width = next.z < -39 ? 8.65 : 7.2
+      next.x = clamp(next.x, -width, width)
+      next.z = clamp(next.z, -55.8, 6)
+      for (const z of [-4, -14, -24, -34, -44, -54])
+        for (const x of [-6.3, 6.3]) this.resolve(next, { x, z, r: 1.06, h: 10 })
+    } else if (!water) {
+      for (const w of this.barriers)
+        if (Math.abs(next.x - w.x) < w.r + 0.45 && Math.abs(next.z - w.z) < w.r + 0.45 && this.y < w.h)
+          this.resolve(next, w)
+    }
+    const nextY = this.floor(next),
+      slope = (nextY - floor) / Math.max(0.003, Math.hypot(dx, dz))
+    this.climb = slope > 1.18 && nextY > this.y - 0.12 && norm > 0 && !water
+    if (!this.climb || j.stamina > 0.16) {
+      if (this.climb) {
+        const f = clamp((dt * 3.8) / Math.max(0.001, nextY - floor))
+        j.x = mix(j.x, next.x, f)
+        j.z = mix(j.z, next.z, f)
+        spend(8 * dt * (j.tidePath.includes(7) ? 0.7 : 1))
+      } else {
+        j.x = next.x
+        j.z = next.z
+      }
+    }
+    if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : 12))
+    const under = this.floor(j)
+    if (water) {
+      const desired = this.drowning ? -3.5 : this.diving ? Math.max(-9, under + .34) : seaHeight - .74
+      const ascent = clamp((desired - this.y) * (this.diving ? .9 : 2.8), -2.9, 4.3)
+      this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))
+      this.y = Math.max(under, this.y + this.vy * dt)
+      this.air = 0
+      this.breath = this.y < -1.72 && !this.drowning ? Math.max(0, this.breath - dt) : this.maxBreath
+      if (!this.breath) {
+        this.diving = false
+        this.y = -1
+        this.breath = this.maxBreath
+        this.combat.damage(12)
+        i.up('dive')
+      }
+    } else {
+      if (i.hit('jump') && (this.air < 0.13 || this.climb) && this.y <= floor + 0.13) {
+        this.vy = 6.4
+        if (this.climb && j.stamina > 20) {
+          this.vy = 8
+          spend(20)
+        }
+      }
+      this.vy -= dt * 15.7
+      if (this.glide) this.vy = Math.max(-2.55 + .55 * clamp(this.speed / 8) - .4 * Math.abs(this.glideBank), this.vy)
+      this.y += this.vy * dt
+      if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && this.y - under < 0.22)) {
+        if (this.vy < -17) this.combat.damage(Math.floor((-this.vy - 17) * 2.5))
+        this.y = under
+        this.vy = 0
+        this.air = 0
+      } else this.air += dt
+    }
+    if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt)
+    if (this.speed > 0.8 && this.air < 0.08 && t - this.stepTime > (water ? 0.62 : 1.56 / this.speed)) {
+      this.stepTime = t
+      sound.play(water ? 'water' : 'step')
+      if (!this.diving) this.pulse(water ? 'wave' : 'step', water ? 1.9 : 0.38, j, water ? blue : 0xffdeb4)
+    }
+  }
+  resolve(p: Point, w: Barrier) {
+    const d = dist(p, w),
+      r = w.r + 0.31
+    if (d < r && d > 0.0001) {
+      p.x = w.x + ((p.x - w.x) * r) / d
+      p.z = w.z + ((p.z - w.z) * r) / d
+    }
+  }
+  update(dt: number) {
+    if (this.paused) return
+    const j = this.j,
+      i = this.input
+    this.time += dt
+    j.playtimeMs += dt * 1000
+    j.hour = (j.hour + dt / 60) % 24
+    this.trigger -= dt
+    this.dockTimer -= dt
+    this.shake = Math.max(0, this.shake - dt)
+    this.notice.time -= dt
+    if (i.spin || i.pitch || i.holding('lookLeft') || i.holding('lookRight')) this.lastLook = this.time
+    j.yaw += i.spin + dt * 2.14 * (+i.holding('lookRight') - +i.holding('lookLeft'))
+    this.pitch = clamp(
+      this.pitch + i.pitch + dt * 1.3 * (+i.holding('lookDown') - +i.holding('lookUp')),
+      -0.51,
+      1.12,
+    )
+    if (i.equip >= 0) this.setWeapon(i.equip)
+    if (i.wheel) {
+      let n = j.weapon
+      for (let k = 0; k < 7; k++) {
+        n = (n + i.wheel + 7) % 7
+        if (has(j, weapons[n].requires)) break
+      }
+      this.setWeapon(n)
+    }
+    if (i.hit('eat')) {
+      const id = ['guava', 'reef_fish', 'bread', 'salve', 'leaf'].find((k) => j.inventory[k])
+      if (id && consume(j, id)) {
+        this.brief(items[id].name)
+        this.pulse('spark', 1.5)
+      } else this.brief(j.hp >= maxHp(j) ? 'Full vitality' : 'No food in pack')
+    }
+    this.traffic.update(j, this.location, this.time)
+    this.move(dt)
+    if (this.paused) return
+    this.memory = ''
+    if (this.below && this.hazardTime < this.time) {
+      for (let n = 0; n < traps.length; n++)
+        if (
+          trapCycle(n, this.time, j.cave) > 2.71 &&
+          dist(j, trapAt(n, this.time, j.cave)) < trapAt(n, this.time, j.cave).r &&
+          this.y < caveFloor(j) + 0.75
+        ) {
+          this.hazardTime = this.time + 1.45
+          this.pulse('burst', 3, j, 0xff6237)
+          this.combat.damage(18)
+          this.brief('Tide trap · Jump over the glowing rings')
+          break
+        }
+    }
+    if (this.paused) return
+    if (Math.floor(this.time * 6) !== Math.floor((this.time - dt) * 6)) this.refresh()
+    if (j.pin && dist(j, j.pin) < 4.5) {
+      j.pin = null
+      this.brief('Waypoint reached')
+    }
+    if (
+      j.roam && !this.field &&
+      this.location === 7 &&
+      !this.below &&
+      !this.inBattle &&
+      !has(j, 'found_77') &&
+      dist(j, place(7, 0, 24)) < 14
+    ) {
+      flag(j, 'found_77')
+      this.combat.start('Sentinel', 4, place(7, 0, 14), 'optional')
+    }
+    this.seek(dt)
+    if (this.paused) return
+    this.combat.update(dt)
+    if (!this.paused) this.field?.update(this, dt)
+    if (this.time - this.lastSave > 30 || (this.deferSave && this.time >= this.deferSave)) this.store()
+  }
+}

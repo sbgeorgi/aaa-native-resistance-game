@@ -1,0 +1,97 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { grove, type Scatter } from './foliage'
+import { rand, smooth, type Site } from './world'
+
+type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
+type Primitive = { geometry: T.BufferGeometry; bark: boolean }
+type Plant = { meshes: Primitive[]; height: number }
+const packs = new Map<Habit, Promise<Plant[]>>()
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+function asFloat(attr: T.BufferAttribute | T.InterleavedBufferAttribute) {
+  const points = new Float32Array(attr.count * 3)
+  for (let i = 0; i < attr.count; i++) { points[i*3] = attr.getX(i); points[i*3+1] = attr.getY(i); points[i*3+2] = attr.getZ(i) }
+  return new T.BufferAttribute(points, 3)
+}
+function pack(habitat: Habit) {
+  if (!packs.has(habitat)) packs.set(habitat, loader.loadAsync(`/flora/pack-${habitat}.glb`).then(({ scene }) => {
+    scene.updateMatrixWorld(true)
+    return scene.children.map((node) => {
+      let height = 0
+      const meshes: Primitive[] = []
+      node.traverse((m) => {
+        if (!(m instanceof T.Mesh)) return
+        const geometry = m.geometry.clone()
+        geometry.setAttribute('position', asFloat(geometry.attributes.position))
+        if (geometry.attributes.normal) geometry.setAttribute('normal', asFloat(geometry.attributes.normal))
+        geometry.applyMatrix4(m.matrixWorld)
+        geometry.computeBoundingBox(); geometry.computeBoundingSphere()
+        height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
+        meshes.push({ geometry, bark: !Array.isArray(m.material) && m.material.name.includes('Bark') })
+      })
+      return { meshes, height }
+    }).filter((p) => p.meshes.length)
+  }).catch((error) => { packs.delete(habitat); throw error }))
+  return packs.get(habitat)!
+}
+export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean) {
+  let alive = true, loaded = false
+  const root = new T.Group(), draw: { far: number; show: ReturnType<typeof grove> }[] = []
+  parent.add(root)
+  const index = island.id
+  const habitat: Habit = index === 6 || index === 3 || index === 7 ? 'dry' : index === 5 || (index > 7 && island.peak > 100) ? 'cloud' : index === 2 || index === 1 || (index > 7 && island.peak >= 68) ? 'rainforest' : 'coast'
+  const rng = rand(7177 + island.id * 1777)
+  function start() {
+    loaded = true
+    pack(habitat).then((models) => {
+      if (!alive || !models.length) return
+      const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .51, color: 0xe5efc2 })
+      const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .89, color: 0xf4e5cc, side: T.FrontSide })
+      const flutter = (material: T.MeshStandardMaterial, gain: number) => {
+        material.onBeforeCompile = (shader) => {
+          shader.uniforms.floraclock = clock; shader.uniforms.florawind = wind
+          shader.vertexShader = `uniform float floraclock; uniform float florawind;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+            #include <begin_vertex>
+            float height=max(0.,position.y);
+            vec3 offset=instanceMatrix[3].xyz;
+            float gust=sin(floraclock*1.4+offset.x*.103+offset.z*.079)+.37*sin(floraclock*2.2+offset.z*.18);
+            float flex=height*(.21+.31*tanh(height*.32))*${gain.toFixed(3)};
+            transformed.x+=flex*gust*(.8+florawind*.30)+.016*sin(floraclock*5.8+position.z*5.1)*smoothstep(.18,1.1,height)*${gain.toFixed(3)};
+            transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
+          `)
+        }
+        material.customProgramCacheKey = () => `flora-${gain}`
+      }
+      flutter(leaf, .195); flutter(bark, .16)
+      const types = compact ? 9 : 17
+      const offset = Math.floor(rng() * models.length)
+      const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))
+      for (const [points, wantTree] of [[trees, true], [understory, false]] as const) {
+        const choices = list.filter((entry) => (entry.model.height > 2.82) === wantTree)
+        if (!choices.length) continue
+        const count = Math.min(points.length, (compact ? 52 : 138) * (wantTree ? .68 : 1.4)), stride = Math.max(1, Math.floor(points.length / Math.max(1, count)))
+        for (let i = 0; i < points.length && i < count * stride; i += stride) {
+          const p = points[i], height = p.y
+          const coastalRoot = habitat === 'coast' ? -0.16 : 1.0
+          if (height < coastalRoot || (habitat === 'dry' && height > 73)) continue
+          const entry = choices[Math.floor(rng() * choices.length)]
+          const age = .57 + rng() * .58
+          entry.points.push({ x: p.x + (rng() - .5) * 1.1, z: p.z + (rng() - .5) * 1.1, y: p.y - .055, yaw: p.yaw + rng() * 4, scale: age * (wantTree ? .82 : .96), light: .79 + rng() * .27 + smooth(0, 90, height) * .1 })
+        }
+      }
+      for (const { model, points } of list) if (points.length) for (const part of model.meshes) {
+        draw.push({ show: grove(root, part.geometry, part.bark ? bark : leaf, points, !compact && model.height > 3.3), far: model.height > 3 ? (compact ? 98 : 155) : (compact ? 45 : 72) })
+      }
+      if (!draw.length) { leaf.dispose(); bark.dispose() }
+      root.updateMatrixWorld(true)
+    }).catch(() => { /* Keep the original grove available on interrupted/failed loads. */ })
+  }
+  return {
+    update(frustum: T.Frustum, eye: T.Camera, quality: number) {
+      if (!loaded) start()
+      for (const batch of draw) batch.show(frustum, eye, batch.far * quality)
+    },
+    dispose() { alive = false },
+  }
+}

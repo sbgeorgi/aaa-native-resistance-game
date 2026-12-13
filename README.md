@@ -1,20 +1,30 @@
-# AAA Native Resistance Game
+# Tideborn: Sovereign Isles — Living World playtest
 
-Two builds of **Tideborn: Sovereign Isles**, a single-player 3D browser game, plus the game direction they follow.
+The homepage launches eleven isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
-| Item | What it is | Stack |
-| --- | --- | --- |
-| [`GAME_INSTRUCTIONS.md`](GAME_INSTRUCTIONS.md) | The corrected game direction: story, missions, systems, numbers and build plan | — |
-| [`develop-hyper-realistic-aaa-game/`](develop-hyper-realistic-aaa-game/) | Tideborn: Sovereign Isles: third-person WebGL2 adventure with the story campaign and a World Atlas explore mode | Next.js + Three.js |
-| [`develop-hyper-realistic-aaa-game-1/`](develop-hyper-realistic-aaa-game-1/) | Tideborn: Sovereign Isles: campaign hub with a live 3D archipelago, journal, armory and Temple depths expedition | Next.js + Three.js |
+## Run locally
 
-Folder names come from the archives the builds arrived in (`develop-hyper-realistic-aaa-game.zip` and `develop-hyper-realistic-aaa-game (1).zip`).
+Use Node 22, PostgreSQL, `npm install`, and the supplied `DATABASE_URL`. Apply the tables with `npx drizzle-kit push`, then `npm run dev`. `/api/health` checks PostgreSQL. The game uses WebGL 2; the trial pause menu and renderer error screen also provide a playable Canvas 2D chart. Use a hardware-accelerated browser for the Cinematic setting. The hub artwork is concept art, not an in-engine screenshot.
 
-To play one, open its folder and run:
+## Source integration
 
-```
-npm install
-npm run dev
-```
+- Based on `develop-hyper-realistic-aaa-game/` (`d22c643`) at [the supplied source repository](https://github.com/sbgeorgi/aaa-native-resistance-game). Campaign events, dialogue, objectives, and endings are unchanged. `GAME_INSTRUCTIONS.md` is retained for reference.
+- Archives at `361b674` restored the shipped Amana, caravel, fauna, villages, equipment, and surface textures. This build rebuilds the Sovereign kit with its original Blender sources, refits the character joints and sail cloth, and uses terrain-derived charts.
+- The sibling build’s shared hydrology and four-probe approach informed hull attitude. The earlier Araya iteration’s tactical chart and native botany informed the fallback and procedural vegetation design. The existing consolidated campaign contains the earlier versions’ campaign, atlas, sea traffic, powers, and exploration systems.
+- All physics are game models: the wind polar is intentionally forgiving, collisions are approximate, and the browser animation is procedural rather than motion capture. The preview is not a claim of AAA production fidelity or a geospatial reconstruction.
 
-The four earlier iterations are in the repository history at commit `361b674`.
+## Blender pipeline
+
+`tools/flora-species.tsv` defines 60 plants from Mesoamerican-region habitat references; 5 deterministically seeded growth variants each produce **300 high-detail GLBs** and corresponding compact world meshes. Height, leaf topology, branch structure, color, prop roots, palms, ferns, flowers, and epiphytes vary by morphology and seed. These models are interpretive game assets rather than specimens for botanical identification.
+
+From this directory use `blender -b --factory-startup -t 4 --python-exit-code 1 --python tools/forge-flora.py -- --render`, or run `python tools/forge-flora.py --render` with the Blender 4.2 `bpy` wheel. `--render-only` outputs the four catalog plates without touching GLBs. Output: `public/flora/catalog.json`, high-detail `specimens/`, 4 biome `pack-*.glb` files, and Blender-rendered `plates/`. The runtime decodes and scatters habitat packs along validated foliage locations, instancing low-detail meshes with deterministic scaling and gusts. The hub inspector loads each full-detail specimen and can download the GLB.
+
+Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf-transform/core`, `@gltf-transform/extensions`, `@gltf-transform/functions`, and `meshoptimizer` installed. Pass the absolute `public/flora` path if the tool is run outside the project. The checked-in assets have Meshopt compression; the runtime also accepts uncompressed generator output. Regenerate the campaign chart with `node tools/cartography.cjs`.
+
+## Checks
+
+- `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
+- `node tools/campaign.cjs`, `node tools/storage.cjs`, `node tools/prologue.cjs`, and `node tools/route.cjs`: campaign data, save isolation, prologue, and both accelerated story routes.
+- `npx next typegen`, `npm exec tsc -- --noEmit --pretty false`, and `npm run build`: production checks.
+
+Tideborn depicts an invented archipelago inspired by early Caribbean and Mesoamerican maritime environments. It is not a depiction of sacred practices or a historical reconstruction; cultural review and human playtesting remain important before a public release.

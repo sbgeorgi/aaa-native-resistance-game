@@ -1,0 +1,133 @@
+import type { LabQuality, ScenarioId } from '@/lib/trials'
+import { defaults, vessels } from './catalog'
+import { expedition, type Journey } from './journey'
+import { angle, bare, dist, ground, islands, place, step, type Point } from './world'
+import type { Simulation } from './simulation'
+
+const sites: Record<ScenarioId, number> = { sail: 0, broadside: 1, fishing: 4, duel: 0, gauntlet: 0, swim: 4, glide: 5, magic: 5, wilds: 2, falls: 1, volcano: 6 }
+const isBoat = (mode: ScenarioId) => mode === 'sail' || mode === 'broadside' || mode === 'fishing'
+function water(reference: Point, min: number, max: number) {
+  for (let radius = 0; radius <= 105; radius += 7) for (let a = 0; a < (radius ? 12 : 1); a++) {
+    const p = step(reference, a / 12 * Math.PI * 2, radius), depth = -bare(p)
+    if (depth >= min && depth <= max) return p
+  }
+  return reference
+}
+function cliff() {
+  const a = islands[5]
+  let found = step(a, 1.95, 56), toward = 1.95, score = -1000
+  for (let r = 44; r <= 151; r += 10) for (let i = 0; i < 22; i++) {
+    const yaw = i / 22 * Math.PI * 2, p = step(a, yaw, r), h = ground(p)
+    const drop = h - ground(step(p, yaw, 25))
+    if (h > 20 && drop * 2 + h > score) { found = p; toward = yaw; score = drop * 2 + h }
+  }
+  return { p: found, toward }
+}
+
+function court(site: number) {
+  let result = place(site,-38,97), best = Infinity
+  for (let x = -73; x <= 79; x += 8) for (let z = 90; z <= 142; z += 6) {
+    const p = place(site,x,z), h = ground(p)
+    if (h < 4 || h > 32) continue
+    const range = Math.max(...[0,1.57,3.14,4.71].map(q => Math.abs(ground(step(p,q,9)) - h)))
+    const score = range * 5 + Math.abs(Math.abs(x)-47)*.065 + (z-90)*.036
+    if (score < best) { result = p; best = score }
+  }
+  return result
+}
+
+export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
+  const site = sites[mode], j = expedition({ ...defaults, quality, binds: { ...defaults.binds } }, site, false)
+  let p: Point = place(site, 12, 69), yaw = 0
+  if (mode === 'sail' || mode === 'broadside') { p = water({ x: 272, z: mode === 'sail' ? 18 : 84 }, 6, 35); yaw = 1.98 }
+  if (mode === 'fishing') { p = water(place(4, -14, -10), 2.2, 12); yaw = angle(p, islands[4]) }
+  if (mode === 'swim') { p = water(place(4, 44, -10), 5, 14); yaw = angle(islands[4], p) + .12 }
+  if (mode === 'duel' || mode === 'gauntlet') { p = court(0); yaw = 0; j.weapon = 1; j.level = 2 }
+  if (mode === 'magic') { p = court(5); yaw = 0; j.weapon = 0 }
+  if (mode === 'glide') { const view = cliff(); p = view.p; yaw = view.toward }
+  if (mode === 'wilds') { p = place(2, 34, 75); yaw = 2.18 }
+  if (mode === 'falls') { p = step(step(islands[1], .28, 91), 1.78, 18); yaw = -1.25 }
+  if (mode === 'volcano') { p = step(islands[6], 3.02, 99); yaw = angle(p, islands[6]) }
+  Object.assign(j, p, { yaw, hour: mode === 'volcano' ? 17.3 : mode === 'broadside' ? 16.8 : mode === 'sail' ? 15.26 : 10.5 })
+  if (isBoat(mode)) { j.aboard = 4; j.hull = vessels[4].hull + 100 }
+  return j
+}
+
+type Gate = Point & { label: string; radius: number; depth?: number }
+export type FieldMetrics = { seconds: number; meters: number; actions: number; parries: number; dodges: number; shots: number; fish: number; gates: number; complete: boolean }
+
+export class FieldTrial {
+  gates: Gate[] = []
+  last: Point
+  done = false
+  traveled = 0
+  elapsed = 0
+  glide = 0
+  reached = 0
+  hits = 0
+  casts = 0
+  shots = 0
+  fish = 0
+  parries = 0
+  dodges = 0
+  startX: number
+  startZ: number
+  usedGifts = new Set<string>()
+  constructor(readonly mode: ScenarioId, s: Simulation) {
+    const j = s.j
+    this.last = { x: j.x, z: j.z }
+    this.startX = j.x; this.startZ = j.z
+    if (s.sailing) { s.y = s.surface(j) + 2.8; s.pitch = .27 }
+    if (mode === 'sail') {
+      const origin = { ...this.last }
+      this.gates = [50,105,165].map((d, i) => ({ ...water(step(origin, j.yaw + .11 * i, d), 4, 30), label: `Channel mark ${i+1} / 3`, radius: 14 }))
+    } else if (mode === 'swim') {
+      s.y = s.surface(j) - .66
+      this.gates = [13,28,48].map((d, i) => ({ ...water(step(j, j.yaw + i * .2, d), 4, 16), label: i === 2 ? 'Surface past the reef' : `Dive marker ${i+1} / 2`, radius: i === 2 ? 7 : 8, depth: i === 2 ? 0 : -1.85 - i * 1.23 }))
+    } else if (mode === 'broadside') {
+      s.combat.start('Rival caravel', 1, step(j, j.yaw + 1.57, 50), 'naval')
+      const opponent = s.combat.mobs[0]
+      if (opponent) { Object.assign(opponent, water(step(j, j.yaw + 1.42, 47), 4, 30)); opponent.hp = opponent.max = 235; opponent.timer = 3.8; opponent.yaw = j.yaw + .7 }
+    } else if (mode === 'duel' || mode === 'gauntlet' || mode === 'magic') {
+      s.combat.start(mode === 'magic' ? 'Cage Shade' : 'Officer', mode === 'duel' ? 1 : 3, step(j, j.yaw, mode === 'magic' ? 7 : 5.4), 'optional')
+      for (const enemy of s.combat.mobs) { enemy.timer += .85; if (mode === 'duel') enemy.hp = enemy.max = 194 }
+    } else if (mode === 'glide') {
+      s.y += 4.1; s.vy = -.26; s.air = .44; s.pitch = .21
+    } else if (mode === 'wilds') {
+      this.gates = [ { ...step(j, j.yaw, 33), label: 'Rainwood understory', radius: 10 }, { ...place(2, 54, 144), label: 'Canopy overlook', radius: 14 } ]
+    } else if (mode === 'falls') {
+      this.gates = [ { ...step(islands[1], .28, 100), label: 'Lower watercourse', radius: 11 }, { ...step(islands[1], .28, 53), label: 'Falls overlook', radius: 13 } ]
+    } else if (mode === 'volcano') {
+      this.gates = [ { ...step(islands[6], 3.02, 67), label: 'Basalt shelf', radius: 13 }, { ...step(islands[6], 3.02, 36), label: 'Caldera rim', radius: 14 } ]
+    }
+    this.pin(s)
+  }
+  get goal() { return this.gates[this.reached] }
+  get clearing() {
+    return this.mode === 'duel' || this.mode === 'gauntlet' || this.mode === 'magic' ? { x: this.startX, z: this.startZ - 3.5 } : undefined
+  }
+  pin(s: Simulation) { const gate = this.goal; s.j.pin = gate ? { x: gate.x, z: gate.z, label: gate.label } : null }
+  update(s: Simulation, dt: number) {
+    const j = s.j
+    if (this.done) return
+    this.elapsed += dt
+    const moved = dist(j, this.last)
+    if (moved < 10) this.traveled += moved
+    this.last = { x: j.x, z: j.z }
+    if (s.glide) this.glide += dt
+    this.fish = s.marine.catchCount
+    const gate = this.goal
+    if (gate && dist(gate, j) < gate.radius && (gate.depth == null || (gate.depth === 0 ? !s.diving && s.y >= -1.16 : s.y <= gate.depth))) {
+      this.reached++; this.pin(s)
+      s.brief(`${gate.label} · reached`, 1.85)
+      s.pulse('spark', 1.2, j, 0xeac27a)
+    } else if (gate && !j.pin) this.pin(s)
+    const complete = this.gates.length ? this.reached >= this.gates.length
+      : this.mode === 'glide' ? this.glide >= 2.7 && this.traveled > 16
+      : this.mode === 'fishing' ? this.fish >= 1
+      : this.mode === 'magic' ? this.usedGifts.size >= 3
+      : this.hits > 0 && !s.combat.live.length && dist({ x: this.startX, z: this.startZ }, j) < 82
+    if (complete) { this.done = true; s.brief('Playtest objective complete', 4); s.pulse('spark', 2, j, 0xeac27a) }
+  }
+  metrics(): FieldMetrics { return { seconds: Math.max(1, Math.round(this.elapsed)), meters: Math.round(this.traveled), actions: this.hits + this.casts, parries: this.parries, dodges: this.dodges, shots: this.shots, fish: this.fish, gates: this.reached, complete: this.done } }
+}
