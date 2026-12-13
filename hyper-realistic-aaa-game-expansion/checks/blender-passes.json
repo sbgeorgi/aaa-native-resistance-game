@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Equipment and wildlife: silhouette",
+    "tool": "execute_blender_code",
+    "version": "Blender 4.2.13 / blender-mcp 1.9.1",
+    "output": "CRAFT PASS: silhouette bytes: 74684 vertices: 1036"
+  },
+  {
+    "name": "Equipment and wildlife: refined",
+    "tool": "execute_blender_code",
+    "version": "Blender 4.2.13 / blender-mcp 1.9.1",
+    "output": "CRAFT PASS: finish bytes: 694832 vertices: 12494"
+  },
+  {
+    "name": "Palm house: silhouette",
+    "tool": "execute_blender_code",
+    "version": "Blender 4.2.13 / blender-mcp 1.9.1",
+    "output": "ARCHITECTURE PASS: silhouette faces: 834 bytes: 842392"
+  },
+  {
+    "name": "Palm house: textured finish",
+    "tool": "execute_blender_code",
+    "version": "Blender 4.2.13 / blender-mcp 1.9.1",
+    "output": "ARCHITECTURE PASS: textured finish faces: 1936 bytes: 1504748"
+  }
+]

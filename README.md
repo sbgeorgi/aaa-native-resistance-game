@@ -1,15 +1,17 @@
 # AAA Native Resistance Game
 
-Two single-player 3D browser games built with React, TypeScript and Three.js, each in its own folder:
+Four iterations of a single-player 3D browser game, each in its own folder (named after the archive it came from):
 
-- [`araya/`](araya/) — **Araya: Tides of Resistance**
-- [`tideborn/`](tideborn/) — **Tideborn: Isles of Resistance**
+| Folder | Title | Stack |
+| --- | --- | --- |
+| [`hyper-realistic-aaa-game-expansion/`](hyper-realistic-aaa-game-expansion/) | Tideborn: Isles of Resistance | Vite + React + Three.js |
+| [`hyper-realistic-game-expansion/`](hyper-realistic-game-expansion/) | Araya · Isles of Resistance | Next.js + Three.js |
+| [`hyper-realistic-aaa-game-expansion-1/`](hyper-realistic-aaa-game-expansion-1/) | Araya: Tideborn — Sovereign Isles | Next.js + Three.js |
+| [`develop-ultra-realistic-aaa-game/`](develop-ultra-realistic-aaa-game/) | ARAYA: TIDEBORN — Sovereign Isles | Next.js + Three.js |
 
 To play one, open its folder and run:
 
 ```
-npm ci
+npm install
 npm run dev
 ```
-
-See each folder's README for controls and details.

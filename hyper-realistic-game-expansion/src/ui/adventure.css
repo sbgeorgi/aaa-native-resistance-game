@@ -1,0 +1,54 @@
+.voyage {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #031415fa, transparent 87%), #05161747;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.67rem;
+  text-align: center;
+  backdrop-filter: blur(6px);
+  padding: 1.5em;
+}
+.voyage > svg {
+  width: clamp(70px, 8.4vw, 130px);
+  color: var(--gold);
+  animation: shimmer 2.4s ease-in-out infinite alternate;
+}
+.voyage h2 {
+  font: 600 clamp(21px, 2.08vw, 37px) var(--display);
+  color: #ffefd1;
+  letter-spacing: 0.127em;
+}
+.voyage p {
+  font: 400 italic 1.08rem var(--serif);
+  color: #eddbb8;
+}
+.voyage > div {
+  height: 2px;
+  background: #e5bc7436;
+  width: min(67vw, 405px);
+}
+.voyage i {
+  height: 100%;
+  background: #f7d69c;
+  box-shadow: 0 0 6px #ffc6559c;
+  display: block;
+  transition: width 0.23s;
+}
+@keyframes shimmer {
+  0% {
+    filter: drop-shadow(0 0 8px #ee943556);
+    opacity: 0.72;
+  }
+  100% {
+    filter: drop-shadow(0 0 17px #ee943559);
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .voyage p {
+    display: none;
+  }
+}

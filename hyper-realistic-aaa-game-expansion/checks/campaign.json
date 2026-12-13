@@ -1,0 +1,78 @@
+{
+  "results": [
+    "Elder conversation is recorded in the journal",
+    "Physical camp chest opens persistent storage",
+    "Village stall adds real provisions",
+    "Canoe can be boarded from the pier",
+    "Canoe responds to sailing controls",
+    "Vessel steering changes heading",
+    "Vessel disembarkation",
+    "Yara: climbable sun court and permanent vitality upgrade",
+    "Yara: both landings and commander defeated",
+    "Cayama: climbable sun court and permanent vitality upgrade",
+    "Cayama: both landings and commander defeated",
+    "Itabo: climbable sun court and permanent vitality upgrade",
+    "Itabo: both landings and commander defeated",
+    "Aroa: climbable sun court and permanent vitality upgrade",
+    "Aroa: both landings and commander defeated",
+    "Maruva: climbable sun court and permanent vitality upgrade",
+    "Maruva: both landings and commander defeated",
+    "Itana: climbable sun court and permanent vitality upgrade",
+    "Itana: both landings and commander defeated",
+    "Six-island campaign victory, not premature three-island victory",
+    "Fictional reef guardian can be encountered at Itabo",
+    "Caravel can be seized and piloted",
+    "Captured caravel sails",
+    "Defeat event",
+    "Respawn retains campaign completion and upgrades",
+    "All six fast-travel destinations unlocked by landfall",
+    "Fast travel to the expanded western harbor"
+  ],
+  "events": [
+    "cache",
+    "victory",
+    "lost"
+  ],
+  "settlements": [
+    {
+      "island": "Yara",
+      "houses": 6,
+      "enemies": 6
+    },
+    {
+      "island": "Cayama",
+      "houses": 6,
+      "enemies": 7
+    },
+    {
+      "island": "Itabo",
+      "houses": 6,
+      "enemies": 9
+    },
+    {
+      "island": "Aroa",
+      "houses": 38,
+      "enemies": 7
+    },
+    {
+      "island": "Maruva",
+      "houses": 9,
+      "enemies": 8
+    },
+    {
+      "island": "Itana",
+      "houses": 9,
+      "enemies": 9
+    }
+  ],
+  "initialRender": {
+    "drawCalls": 66,
+    "triangles": 97986,
+    "renderSize": [
+      788,
+      423
+    ]
+  },
+  "maxVitality": 220,
+  "liberated": 6
+}

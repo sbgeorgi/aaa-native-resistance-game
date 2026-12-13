@@ -1,0 +1,11 @@
+{
+  "results": [
+    "Both original saves migrate into separate eastern and western campaign milestones",
+    "Reset confirmation, cancellation, and fresh campaign without erasing legacy saves",
+    "Native fullscreen toggle",
+    "High-detail models, normal maps, ocean shader, and shadows render without shader errors",
+    "Mobile WebGL and real touch-joystick movement",
+    "Unsupported WebGL has a readable recovery flow and working atlas"
+  ],
+  "errors": []
+}
