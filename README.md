@@ -1,13 +1,14 @@
 # AAA Native Resistance Game
 
-Four iterations of a single-player 3D browser game, each in its own folder (named after the archive it came from):
+Two builds of **Tideborn: Sovereign Isles**, a single-player 3D browser game, plus the game direction they follow.
 
-| Folder | Title | Stack |
+| Item | What it is | Stack |
 | --- | --- | --- |
-| [`hyper-realistic-aaa-game-expansion/`](hyper-realistic-aaa-game-expansion/) | Tideborn: Isles of Resistance | Vite + React + Three.js |
-| [`hyper-realistic-game-expansion/`](hyper-realistic-game-expansion/) | Araya · Isles of Resistance | Next.js + Three.js |
-| [`hyper-realistic-aaa-game-expansion-1/`](hyper-realistic-aaa-game-expansion-1/) | Araya: Tideborn — Sovereign Isles | Next.js + Three.js |
-| [`develop-ultra-realistic-aaa-game/`](develop-ultra-realistic-aaa-game/) | ARAYA: TIDEBORN — Sovereign Isles | Next.js + Three.js |
+| [`GAME_INSTRUCTIONS.md`](GAME_INSTRUCTIONS.md) | The corrected game direction: story, missions, systems, numbers and build plan | — |
+| [`develop-hyper-realistic-aaa-game/`](develop-hyper-realistic-aaa-game/) | Tideborn: Sovereign Isles: third-person WebGL2 adventure with the story campaign and a World Atlas explore mode | Next.js + Three.js |
+| [`develop-hyper-realistic-aaa-game-1/`](develop-hyper-realistic-aaa-game-1/) | Tideborn: Sovereign Isles: campaign hub with a live 3D archipelago, journal, armory and Temple depths expedition | Next.js + Three.js |
+
+Folder names come from the archives the builds arrived in (`develop-hyper-realistic-aaa-game.zip` and `develop-hyper-realistic-aaa-game (1).zip`).
 
 To play one, open its folder and run:
 
@@ -15,3 +16,5 @@ To play one, open its folder and run:
 npm install
 npm run dev
 ```
+
+The four earlier iterations are in the repository history at commit `361b674`.

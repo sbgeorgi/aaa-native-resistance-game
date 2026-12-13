@@ -2,6 +2,8 @@
 
 This file tells whoever builds the next iteration (a person or an AI app builder) exactly what to make: the story, every main mission, the side content, the systems, the numbers, and the order to build it in. It merges the four iterations in this repository into one game and gives it a campaign of about **6 h 25 min on the main path** (at least 5 hours even for a fast player) and **about 15 hours to finish everything**.
 
+> **Where the old folders went:** the four iterations this file names (`hyper-realistic-aaa-game-expansion/`, `hyper-realistic-game-expansion/`, `hyper-realistic-aaa-game-expansion-1/`, `develop-ultra-realistic-aaa-game/`) were removed from the main branch when the two builds made from this file replaced them. They remain in the repository history at commit `361b674`: `git checkout 361b674 -- <folder>` restores one.
+
 Read sections 0–2 first. Section 4 is the story. Sections 5–9 are the systems and data. Sections 10–13 are the build plan, the checks, the assets and the rules.
 
 ---

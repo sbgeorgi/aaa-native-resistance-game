@@ -1,0 +1,18 @@
+{
+  "passed": true,
+  "steps": [
+    "Cinematic region carousel",
+    "Historical field guide and keyboard dismissal",
+    "Interactive atlas, zoom, and persistent waypoint",
+    "Wild-island cargo routing",
+    "Equip, deposit, withdraw, and item accounting",
+    "Branching conversation, journal progression, and single-use reward",
+    "3D temple, pressure trap, glyph sequence, narrative choice, and reward",
+    "PostgreSQL restoration after clearing browser storage",
+    "One-time Tide Path upgrade purchase",
+    "Malformed save rejected",
+    "Responsive screens at 390 px",
+    "No uncaught browser exceptions"
+  ],
+  "errors": []
+}

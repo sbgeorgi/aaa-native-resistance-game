@@ -1,0 +1,36 @@
+{
+  "blender": "4.2.13 LTS",
+  "bridge": "blender-mcp 1.9.1",
+  "passes": [
+    {
+      "phase": "silhouette",
+      "vertices": 2816
+    },
+    {
+      "phase": "detail",
+      "vertices": 13536
+    },
+    {
+      "phase": "material-and-architecture",
+      "vertices": 16340
+    }
+  ],
+  "exports": [
+    {
+      "phase": "silhouette",
+      "file": "star-vault-lod.glb",
+      "bytes": 299100,
+      "meshes": 1,
+      "primitives": 3,
+      "embeddedTextures": 0
+    },
+    {
+      "phase": "material-and-architecture",
+      "file": "star-vault.glb",
+      "bytes": 2660028,
+      "meshes": 1,
+      "primitives": 4,
+      "embeddedTextures": 1
+    }
+  ]
+}

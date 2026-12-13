@@ -1,0 +1,871 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Anchor,
+  BookOpen,
+  ChevronRight,
+  Clock,
+  Cloud,
+  Compass,
+  Copy,
+  Download,
+  FileUp,
+  Keyboard,
+  LogOut,
+  Map as MapIcon,
+  Moon,
+  PackageOpen,
+  Play,
+  RotateCcw,
+  Save,
+  ScrollText,
+  Settings as Cog,
+  ShipWheel,
+  Sun as Sunrise,
+} from 'lucide-react'
+import { Atlas } from './Atlas'
+import { Pack } from './Pack'
+import { Codex, Journal } from './Journal'
+import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
+import { add, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
+import { dialogueNames } from '@/game/missions'
+import { place, islands } from '@/game/world'
+import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
+import { sound } from '@/game/sound'
+import type { Engine } from '@/game/engine'
+import type { Overlay, Panel } from '@/game/simulation'
+
+export type PanelProps = {
+  panel: Overlay
+  game: Engine | null
+  j: Journey | null
+  options: Settings
+  configure: (v: Settings) => void
+  open: (p: Overlay) => void
+  close: () => void
+  finish: (answer?: string) => void
+  home: () => void
+  recover: (j: Journey) => void
+  refresh: () => void
+  fullscreen: () => void
+  fs: boolean
+  note: (message: string) => void
+  version: number
+  explore: (id: number, cave: boolean) => void
+}
+const headings: Record<Panel, [string, string]> = {
+  atlas: ['Navigator’s chart', 'World Atlas'],
+  journal: ['Amana’s record', 'Journal'],
+  market: ['Harbor exchange', 'Market'],
+  storage: ['Stores of the isles', 'Storage'],
+  inventory: ['Amana · Harbor pilot', 'Inventory'],
+  codex: ['Lore of the isles', 'Codex'],
+  settings: ['Tideborn', 'Settings'],
+  controls: ['Command list', 'Controls'],
+  backup: ['Your progress', 'Journey saves'],
+  credits: ['Sovereign Isles', 'Credits'],
+  rest: ['Camp', 'Rest at the fire'],
+  sail: ['Boatyard', 'Set sail'],
+  dialogue: ['', ''],
+  puzzle: ['', ''],
+  shipName: ['', ''],
+  defeat: ['', ''],
+  pause: ['', ''],
+  confirm: ['', ''],
+}
+
+function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
+  const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText') => (
+    <div className="setting">
+      <span>{label}</span>
+      <button
+        className="switch"
+        role="switch"
+        aria-label={label}
+        aria-checked={o[k]}
+        onClick={() => {
+          configure({ ...o, [k]: !o[k] })
+          if (k === 'sound' && !o.sound) {
+            sound.unlock()
+            sound.play('bell')
+          }
+        }}
+      >
+        <i />
+      </button>
+    </div>
+  )
+  const range = (label: string, k: 'sensitivity' | 'volume') => (
+    <label className="setting">
+      <span>{label}</span>
+      <div className="range">
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={o[k]}
+          onChange={(e) => configure({ ...o, [k]: Number(e.currentTarget.value) })}
+        />
+        <b>{o[k]}</b>
+      </div>
+    </label>
+  )
+  return (
+    <div className="settings-page">
+      <div className="settings-scroll">
+        <section>
+          <h3>Gameplay</h3>
+          <div className="setting">
+            <span>Difficulty</span>
+            <Stepper
+              options={['Story', 'Normal', 'Hard']}
+              name="difficulty"
+              value={o.difficulty}
+              change={(difficulty) => configure({ ...o, difficulty })}
+            />
+          </div>
+          {switcher('Objective markers', 'labels')}
+          {switcher('Large subtitles', 'largeText')}
+          {switcher('Toggle sprint, dive and crouch', 'toggle')}
+          {range('Camera sensitivity', 'sensitivity')}
+        </section>
+        <section>
+          <h3>Display & sound</h3>
+          <div className="setting">
+            <span>Visual quality</span>
+            <Stepper
+              name="quality"
+              options={['Performance', 'Balanced', 'Cinematic']}
+              value={o.quality}
+              change={(quality) => configure({ ...o, quality })}
+            />
+          </div>
+          {switcher('Camera motion', 'motion')}
+          <div className="setting">
+            <span>Fullscreen</span>
+            <button
+              className="switch"
+              role="switch"
+              aria-label="Fullscreen"
+              aria-checked={fs}
+              onClick={fullscreen}
+            >
+              <i />
+            </button>
+          </div>
+          {switcher('Game audio', 'sound')}
+          {range('Master volume', 'volume')}
+        </section>
+      </div>
+      <div className="settings-nav">
+        <button onClick={() => open({ type: 'controls' })}>
+          <Keyboard />
+          Controls
+        </button>
+        <button onClick={() => open({ type: 'backup' })}>
+          <Save />
+          Journey saves
+        </button>
+        <button onClick={() => open({ type: 'credits' })}>
+          <ScrollText />
+          Credits
+        </button>
+        <button className="muted" onClick={() => configure(defaults)}>
+          <RotateCcw />
+          Reset settings
+        </button>
+      </div>
+    </div>
+  )
+}
+const labels: Record<Action, string> = {
+  forward: 'Forward / raise sail',
+  back: 'Back / lower sail',
+  left: 'Left',
+  right: 'Right',
+  sprint: 'Sprint / full sail',
+  jump: 'Jump / glide',
+  interact: 'Interact / board / leave',
+  dive: 'Dive / grapple',
+  dodge: 'Dodge / Tide Step',
+  crouch: 'Crouch',
+  tidecall: 'Tidecall',
+  sunburst: 'Sunburst',
+  vision: 'Spirit Vision',
+  call: 'Conch Call',
+  storm: 'Unbound Storm',
+  lock: 'Focus opponent',
+  camera: 'First person',
+  eat: 'Eat',
+  atlas: 'Atlas',
+  journal: 'Journal',
+  inventory: 'Inventory',
+  pause: 'Pause',
+}
+function Controls({ options: o, configure, note }: PanelProps) {
+  const [held, setHeld] = useState<Action | null>(null)
+  useEffect(() => {
+    if (!held) return
+    const bind = (e: KeyboardEvent) => {
+      e.stopImmediatePropagation()
+      e.preventDefault()
+      const key = e.key.toLowerCase()
+      if (key === 'escape') {
+        setHeld(null)
+        return
+      }
+      if (e.ctrlKey || e.altKey || e.metaKey || !/^[a-z ]$|^shift$|^tab$/.test(key)) {
+        note('Choose a letter, Tab, Space, or Shift.')
+        return
+      }
+      if (Object.entries(o.binds).some(([id, n]) => n === key && id !== held)) {
+        note('This key is already assigned.')
+        return
+      }
+      configure({ ...o, binds: { ...o.binds, [held]: key } })
+      setHeld(null)
+    }
+    window.addEventListener('keydown', bind, true)
+    return () => window.removeEventListener('keydown', bind, true)
+  }, [held, configure, o, note])
+  return (
+    <div className="scroll-body">
+      <div className="stat-info">
+        Drag to look or use the arrow keys. Click to strike, hold to charge, and right-click to guard. Use the
+        wheel or 1–7 to change equipment. Select a control to rebind it. Esc cancels.
+      </div>
+      <div className="bindings">
+        {(Object.keys(labels) as Action[]).map((n) => (
+          <button key={n} onClick={() => setHeld(n)}>
+            {labels[n]}
+            <Key>{n === held ? 'Press a key' : keyLabel(o.binds[n])}</Key>
+          </button>
+        ))}
+      </div>
+      <button
+        className="subtle-link"
+        onClick={() => {
+          configure({ ...o, binds })
+          setHeld(null)
+        }}
+      >
+        Reset bindings
+      </button>
+    </div>
+  )
+}
+function download(data: unknown, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  a.download = 'tideborn-' + name + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000)
+}
+function Backup({ j, note, recover, open }: PanelProps) {
+  const [code, setCode] = useState(''),
+    [busy, setBusy] = useState(false),
+    [generated, setGenerated] = useState(false),
+    file = useRef<HTMLInputElement>(null)
+  const verify = (data: unknown) => {
+    if (!validJourney(data)) {
+      note('This file is not a valid journey.')
+      return
+    }
+    open({
+      type: 'confirm',
+      title: 'Restore this journey?',
+      lines: [
+        `${getTitle(data)} · ${duration(data.playtimeMs)} · Level ${data.level}`,
+        'This replaces your current local journey.',
+      ],
+      finish: () => recover(data),
+    })
+  }
+  async function request(snapshot?: Journey) {
+    try {
+      setBusy(true)
+      const res = await fetch('/api/voyage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(snapshot ? { snapshot } : { code: code.trim() }),
+      })
+      const body = await res.json()
+      if (!res.ok) {
+        note(body.error || 'Unable to use this code.')
+        return
+      }
+      if (snapshot) {
+        setGenerated(true)
+        setCode(body.code)
+      } else verify(body.snapshot)
+    } catch {
+      note('Can’t reach the service. Try a file backup instead.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="backup scroll-body">
+      <section>
+        <h3>On this device</h3>
+        <p>
+          Story progress saves to this browser automatically. Free-roam expeditions are temporary. Download a
+          file to keep your own copy.
+        </p>
+        {j && (
+          <div className="save-card">
+            <Sun />
+            <div>
+              <h3>{getTitle(j)}</h3>
+              <p>
+                Level {j.level} · {duration(j.playtimeMs)} · {islands[j.home].name}
+              </p>
+            </div>
+          </div>
+        )}
+        <div className="stack-actions">
+          <button className="secondary" disabled={!j} onClick={() => download(j, 'journey')}>
+            <Download />
+            Export journey
+          </button>
+          <button className="secondary" onClick={() => file.current?.click()}>
+            <FileUp />
+            Import journey
+          </button>
+        </div>
+        <button className="subtle-link" disabled={!j} onClick={() => download(j?.missionTimes, 'playtime')}>
+          Export playtime
+        </button>
+        <input
+          ref={file}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={async (e) => {
+            const f = e.target.files?.[0]
+            if (!f) return
+            try {
+              if (f.size > 125000) throw new Error()
+              verify(JSON.parse(await f.text()))
+            } catch {
+              note('Unable to read that file.')
+            }
+            e.target.value = ''
+          }}
+        />
+      </section>
+      <section>
+        <h3>Optional online backup</h3>
+        <p>Store a copy on this server. Keep your code private. Anyone with it can load the copy.</p>
+        <button disabled={!j || busy} className="secondary" onClick={() => j && request(j)}>
+          <Cloud />
+          Create recovery code
+        </button>
+        <div className="field-row">
+          <input
+            aria-label="Recovery code"
+            placeholder="Enter recovery code"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value)
+              setGenerated(false)
+            }}
+            maxLength={64}
+          />
+          {generated && (
+            <button
+              aria-label="Copy recovery code"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(code)
+                  note('Recovery code copied.')
+                } catch {
+                  note('Select the code to copy it.')
+                }
+              }}
+            >
+              <Copy />
+            </button>
+          )}
+        </div>
+        {generated ? (
+          <p>Backup created. Save this code somewhere safe.</p>
+        ) : (
+          <button className="primary" disabled={!code.trim() || busy} onClick={() => request()}>
+            Restore by code
+          </button>
+        )}
+      </section>
+    </div>
+  )
+}
+function Credits() {
+  return (
+    <div className="credits scroll-body">
+      <Sun />
+      <h2>Tideborn: Sovereign Isles</h2>
+      <p>
+        An original historical fantasy following Amana, her family, and the coastal communities of a fictional
+        archipelago. It is inspired by Taíno culture, not a reconstruction. The Taíno are Indigenous peoples
+        of the Caribbean. Their communities and descendants are alive today.
+      </p>
+      <p>
+        <a
+          href="https://americanindian.si.edu/nk360/pdf/Taino-Gallery-Guide-English.pdf"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Smithsonian · Taíno gallery guide ↗
+        </a>
+      </p>
+      <h3>Sources & craft</h3>
+      <p>
+        Campaign and original models from the four{' '}
+        <a href="https://github.com/sbgeorgi/aaa-native-resistance-game" target="_blank" rel="noreferrer">
+          Tideborn & Araya iterations ↗
+        </a>
+        . New modeling in Blender, rendered in Three.js. Character portraits and cinematic vistas are
+        illustrations.
+      </p>
+      <p>
+        Island relief adapted from{' '}
+        <a
+          href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Mapzen Terrain Tiles ↗
+        </a>{' '}
+        including SRTM and GMTED2010, USGS / NASA. Horizontal and vertical scales are compressed. Shorelines,
+        settlements, and subterranean ruins are fictional.
+      </p>
+    </div>
+  )
+}
+
+function Dialogue({ panel, finish }: PanelProps) {
+  const lines = panel.lines || [],
+    [idx, setIdx] = useState(0),
+    [answer, setAnswer] = useState(0),
+    choice = panel.choice
+  const last = idx === lines.length - 1,
+    hold = useRef(0),
+    skipped = useRef(false)
+  const [speaker, text] = (lines[idx] || '').split('|'),
+    portrait = dialogueNames[speaker]
+  const still =
+    speaker === 'The Reef Guardian' || speaker === 'A whisper' || speaker === 'A vision'
+      ? 'itabo'
+      : speaker === 'Twelve years earlier' ||
+          speaker === 'A memory' ||
+          speaker === 'The last wave' ||
+          speaker === 'The horizon'
+        ? 'ceniza'
+        : speaker === 'The Living Tide' || speaker === 'Below deck' || speaker === 'The Herald'
+          ? 'itana'
+          : speaker === 'One Tide' ||
+              speaker === 'The Tide Remembers' ||
+              speaker === 'Tideborn: Sovereign Isles'
+            ? 'aroa'
+            : ''
+  const next = () => {
+    if (last) finish(choice?.[2 + answer])
+    else {
+      setIdx((n) => n + 1)
+      sound.play('hover')
+    }
+  }
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.repeat) return
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') setAnswer((n) => 1 - n)
+      if (![' ', 'Enter', 'e'].includes(e.key)) return
+      e.preventDefault()
+      skipped.current = false
+      clearTimeout(hold.current)
+      hold.current = window.setTimeout(() => {
+        if (!last) {
+          setIdx(lines.length - 1)
+          skipped.current = true
+        }
+      }, 600)
+    }
+    const up = (e: KeyboardEvent) => {
+      if (![' ', 'Enter', 'e'].includes(e.key)) return
+      e.preventDefault()
+      if (!hold.current) return
+      clearTimeout(hold.current)
+      hold.current = 0
+      if (!skipped.current) next()
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      clearTimeout(hold.current)
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  })
+  return (
+    <div className="dialogue-layer" role="dialog" aria-label="Conversation">
+      {still && (
+        <div
+          className="memory-still"
+          key={still}
+          style={{
+            backgroundImage: `linear-gradient(transparent 44%,#07171685 65%,#041114f7),url(/scenes/${still}.jpg)`,
+          }}
+        />
+      )}
+      <div className="dialogue-caption">
+        {panel.title}
+        <span>
+          {idx + 1} / {lines.length}
+        </span>
+      </div>
+      <div className="speech">
+        <div className="dialogue-main" key={idx}>
+          {portrait !== undefined ? (
+            <div
+              aria-hidden
+              className="portrait"
+              style={{
+                backgroundImage: `url(/art/${portrait > 5 ? 'rivals' : 'voices'}.jpg)`,
+                backgroundPosition: `${(portrait % 3) * 50}% ${portrait % 6 > 2 ? 100 : 0}%`,
+              }}
+            />
+          ) : (
+            <Sun />
+          )}
+          <div className="dialogue-line">
+            <h2>
+              <GoldDiamond size={15} />
+              {speaker}
+            </h2>
+            <p>{text}</p>
+          </div>
+        </div>
+        <div className="dialogue-actions">
+          {last && choice ? (
+            <>
+              {[0, 1].map((k) => (
+                <button
+                  key={k}
+                  className={answer === k ? 'primary' : 'secondary'}
+                  onMouseEnter={() => setAnswer(k)}
+                  onClick={() => finish(choice[2 + k])}
+                >
+                  {choice[k]}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              {!last && (
+                <button className="skip" onClick={() => setIdx(lines.length - 1)}>
+                  Skip to end
+                </button>
+              )}
+              <button className="advance-line" onClick={next} aria-label={last ? 'Finish' : 'Continue'}>
+                <Key>Enter</Key>
+                {last ? 'Finish' : 'Continue'}
+                <ChevronRight />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+function Pause({ j, close, open, home }: PanelProps) {
+  return (
+    <div className="pause-layer" role="dialog" aria-label="Game paused">
+      <nav>
+        <Sun />
+        <p className="eyebrow">Tideborn · Sovereign Isles</p>
+        <h1>Paused</h1>
+        <div className="pause-location">
+          {j ? getTitle(j) : ''} · {j ? duration(j.playtimeMs) : ''}
+        </div>
+        <button className="resume" onClick={close}>
+          <Play />
+          Resume
+        </button>
+        {(
+          [
+            ['atlas', 'World Atlas', MapIcon],
+            ['journal', 'Journal', BookOpen],
+            ['inventory', 'Inventory', PackageOpen],
+            ['codex', 'Codex', ScrollText],
+            ['controls', 'Controls', Keyboard],
+            ['settings', 'Settings', Cog],
+            ['backup', 'Journey saves', Cloud],
+          ] as const
+        ).map(([id, name, Icon]) => (
+          <button key={id} hidden={id === 'backup' && !!j?.roam} onClick={() => open({ type: id })}>
+            <Icon />
+            {name}
+          </button>
+        ))}
+        <button onClick={() => home()}>
+          <LogOut />
+          {j?.roam ? 'End expedition' : 'Save & return to title'}
+        </button>
+      </nav>
+      <Close onClick={close} />
+    </div>
+  )
+}
+function StoneDial({ panel, finish }: PanelProps) {
+  const n = panel.value || 0,
+    goal = [(n + 1) % 4, (n + 3) % 4, (n + 2) % 4],
+    names = ['north', 'east', 'south', 'west']
+  const [dials, set] = useState([0, 0, 0]),
+    [attempts, tryAgain] = useState(0)
+  const align = () => {
+    if (dials.every((v, i) => v === goal[i])) finish()
+    else {
+      tryAgain((n) => n + 1)
+      sound.play('hurt')
+    }
+  }
+  return (
+    <>
+      <div className="eyebrow">Stone inscription</div>
+      <h2>{panel.title}</h2>
+      <p>
+        “The first light turns {names[goal[0]]}. The second faces {names[goal[1]]}. The youngest looks{' '}
+        {names[goal[2]]}.”
+      </p>
+      <div className="stone-dials">
+        {dials.map((d, k) => (
+          <button
+            key={k}
+            aria-label={`Turn stone ${k + 1}, now ${names[d]}`}
+            onClick={() => {
+              set(dials.map((v, i) => (k === i ? (v + 1) % 4 : v)))
+              sound.play('hover')
+            }}
+          >
+            <span style={{ rotate: `${d * 90}deg` }}>
+              <Sun />
+              <i />
+            </span>
+            <small>{names[d]}</small>
+          </button>
+        ))}
+      </div>
+      {attempts > 0 && <p>The stone hums. Try a different alignment.</p>}
+      <button className="primary" onClick={align}>
+        Awaken the disc
+      </button>
+      {attempts >= 3 && (
+        <button className="subtle-link" onClick={() => finish()}>
+          Skip puzzle
+        </button>
+      )}
+    </>
+  )
+}
+function PromptPanel(props: PanelProps) {
+  const { j, game, panel, finish, close, note, refresh } = props
+  const [hour, setHour] = useState(7),
+    [name, setName] = useState('Free Tide'),
+    type = panel.type
+  const ship = j?.ship
+  return (
+    <div className="prompt-layer">
+      <section className="prompt-card" role="dialog" aria-label={panel.title || headings[type][1]}>
+        {type !== 'defeat' && <Close onClick={close} />}
+        {type === 'puzzle' ? (
+          <StoneDial {...props} />
+        ) : type === 'confirm' ? (
+          <>
+            <Sun />
+            <h2>{panel.title}</h2>
+            {panel.lines?.map((l) => (
+              <p key={l}>{l}</p>
+            ))}
+            <div className="stack-actions">
+              <button className="secondary" onClick={close}>
+                Cancel
+              </button>
+              <button className="primary" onClick={() => finish()}>
+                Confirm
+              </button>
+            </div>
+          </>
+        ) : !game || !j || !ship ? null : type === 'rest' ? (
+          <>
+            <Clock />
+            <h2>Rest at the fire</h2>
+            <p>Restore vitality, spirit and stamina. Choose when to wake.</p>
+            <div className="rest-hour">
+              {hour < 6 || hour > 18 ? <Moon /> : <Sunrise />}
+              {String(hour).padStart(2, '0')}:00
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="23"
+              aria-label="Wake hour"
+              value={hour}
+              onChange={(e) => setHour(Number(e.target.value))}
+            />
+            <button
+              className="primary"
+              onClick={() => {
+                game.sim.rest(hour)
+                close()
+              }}
+            >
+              Rest until {String(hour).padStart(2, '0')}:00
+            </button>
+          </>
+        ) : type === 'shipName' ? (
+          <>
+            <ShipWheel />
+            <h2>A name for our ship</h2>
+            <input
+              className="text-field"
+              aria-label="Ship name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={22}
+            />
+            <button className="primary" onClick={() => finish(name)}>
+              Claim the helm
+            </button>
+          </>
+        ) : type === 'sail' ? (
+          <>
+            <Anchor />
+            <div className="eyebrow">{islands[panel.value ?? 0].name} harbor</div>
+            <h2>Set sail</h2>
+            <p>Choose a vessel. Use {keyLabel(j.settings.binds.interact)} to step ashore.</p>
+            <div className="boat-options">
+              {vessels.slice(0, 5).map((v, i) => {
+                const available =
+                  i === 0 ||
+                  (i === 1 && has(j, 'cayama_free')) ||
+                  (i === 2 && has(j, 'quest_1_done')) ||
+                  (i === 3 && j.ship.type === 3) ||
+                  (i === 4 && has(j, 'ship_caravel'))
+                return (
+                  <button
+                    disabled={!available}
+                    key={v.name}
+                    onClick={() => {
+                      game.sim.board(i, place(panel.value ?? 0, 0, -18))
+                      close()
+                    }}
+                  >
+                    <span>{i === 4 ? ship.name : v.name}</span>
+                    <small>
+                      {available
+                        ? `${v.speed + ship.tiers[1]} m/s  ·  ${v.hull + 100 * ship.tiers[0]} hull`
+                        : [null, 'Cayama', 'Arani’s story', 'Board at sea', 'Guaní'][i]}
+                    </small>
+                    <ChevronRight />
+                  </button>
+                )
+              })}
+            </div>
+            {has(j, 'cayama_free') && (
+              <>
+                <p>Shipwright · 2 hardwood + 1 cotton cord per tier</p>
+                <div className="stack-actions">
+                  {['Hull', 'Sails', 'Surge'].map((l, i) => (
+                    <button
+                      key={i}
+                      className="secondary"
+                      disabled={(j.inventory.wood || 0) < 2 || !j.inventory.cord || ship.tiers[i] >= 3}
+                      onClick={() => {
+                        ship.tiers[i]++
+                        add(j.inventory, 'wood', -2)
+                        add(j.inventory, 'cord', -1)
+                        refresh()
+                        note(l + ' upgraded.')
+                      }}
+                    >
+                      {l} +{ship.tiers[i]}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <Sun />
+            <h2>The resistance endures</h2>
+            <p>You wake beside a familiar fire. Your story and belongings are safe.</p>
+            <button className="primary" onClick={() => finish()}>
+              Stand again
+            </button>
+          </>
+        )}
+      </section>
+    </div>
+  )
+}
+export function Panels(props: PanelProps) {
+  const { panel, j, close } = props,
+    p = panel.type
+  if (p === 'dialogue') return <Dialogue {...props} />
+  if (p === 'pause') return <Pause {...props} />
+  if (['rest', 'sail', 'defeat', 'confirm', 'puzzle', 'shipName'].includes(p))
+    return <PromptPanel {...props} />
+  const [tag, title] = headings[p]
+  return (
+    <div
+      className="panel-scrim"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      <section className={'panel panel-' + p} role="dialog" aria-label={title} aria-modal>
+        <Heading tag={tag} title={title}>
+          <div className="head-actions">
+            {p === 'atlas' && (
+              <span>
+                <Compass /> {j ? j.discovered.length + ' / 26 discovered' : '26 islands · 4 seas'}
+              </span>
+            )}
+            <Close onClick={close} />
+          </div>
+        </Heading>
+        {p === 'atlas' ? (
+          <Atlas {...props} />
+        ) : p === 'journal' ? (
+          <Journal {...props} />
+        ) : p === 'inventory' || p === 'storage' || p === 'market' ? (
+          <Pack {...props} />
+        ) : p === 'controls' ? (
+          <Controls {...props} />
+        ) : p === 'settings' ? (
+          <SettingsMenu {...props} />
+        ) : p === 'credits' ? (
+          <Credits />
+        ) : p === 'backup' ? (
+          <Backup {...props} j={j?.roam ? null : j} />
+        ) : (
+          <Codex {...props} />
+        )}
+        <footer className="panel-foot">
+          <button onClick={close}>
+            <Key>Esc</Key>Back
+          </button>
+          {p === 'atlas' ? (
+            <span>Drag to pan · Scroll to zoom</span>
+          ) : p === 'inventory' ? (
+            <span>Sunstone & guanín</span>
+          ) : (
+            <span>Tideborn · Sovereign Isles</span>
+          )}
+        </footer>
+      </section>
+    </div>
+  )
+}

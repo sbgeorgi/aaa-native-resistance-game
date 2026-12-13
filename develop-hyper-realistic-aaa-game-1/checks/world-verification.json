@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "renderer": "WebGL2 / Chromium SwiftShader",
+  "regions": 8,
+  "movementMeters": 11.411458495927489,
+  "errors": []
+}

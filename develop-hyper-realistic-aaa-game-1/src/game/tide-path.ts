@@ -1,0 +1,1 @@
+export const tideNodes=[{id:'path-deep-breath',name:'Deep Breath',cost:2,detail:'Swim 20% faster.'},{id:'path-sure-draw',name:'Sure Draw',cost:3,detail:'Island bow deals +1 impact.'},{id:'path-endurance',name:'Harbor Heart',cost:4,detail:'Gain 20 maximum vitality.'}] as const

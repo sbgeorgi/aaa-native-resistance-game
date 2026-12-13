@@ -1,0 +1,406 @@
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import {
+  Anchor,
+  BookOpen,
+  ChevronDown,
+  Eye,
+  Gem,
+  Heart,
+  Map as MapIcon,
+  Menu,
+  Mouse,
+  MoveUp,
+  PackageOpen,
+  Shell,
+  Shield,
+  Sun as SunIcon,
+  Waves,
+  Wind,
+  Zap,
+} from 'lucide-react'
+import type { Engine, Frame } from '@/game/engine'
+import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
+import { angle, clamp, delta, dist } from '@/game/world'
+import { acts, campaign } from '@/game/missions'
+import type { Control, Input } from '@/game/input'
+import { weapons } from '@/game/catalog'
+import { GoldDiamond, Key, Sun } from './Ornaments'
+
+function Pad({ input }: { input: Input }) {
+  const ref = useRef<HTMLDivElement>(null),
+    [d, setD] = useState({ x: 0, y: 0 })
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const el = ref.current
+    if (!el?.hasPointerCapture(e.pointerId)) return
+    const rect = el.getBoundingClientRect(),
+      x = e.clientX - rect.x - rect.width * 0.5,
+      y = e.clientY - rect.y - rect.height * 0.5
+    const r = Math.max(rect.width * 0.31, Math.hypot(x, y))
+    input.steer(x / r, -y / r)
+    setD({ x: (x * 34) / r, y: (y * 34) / r })
+  }
+  function end() {
+    input.steer(0, 0)
+    setD({ x: 0, y: 0 })
+  }
+  return (
+    <div
+      ref={ref}
+      className="stick"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        move(e)
+      }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+    >
+      <i style={{ left: 50 + d.x + '%', top: 50 + d.y + '%' }} />
+    </div>
+  )
+}
+function Hold({
+  input,
+  action,
+  children,
+  label,
+  className = '',
+}: {
+  input: Input
+  action: Control
+  children: ReactNode
+  label: string
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      className={className}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        input.down(action)
+      }}
+      onPointerUp={() => input.up(action)}
+      onPointerCancel={() => input.up(action)}
+      onLostPointerCapture={() => input.up(action)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+    </button>
+  )
+}
+export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
+  const s = engine.sim,
+    j = s.j,
+    c = s.combat,
+    input = s.input,
+    active = target(j),
+    t = s.task,
+    objectiveText = objective(j),
+    m = campaign[j.mission],
+    compass = Math.round((j.yaw * 180) / Math.PI),
+    heading = Math.round(compass / 15) * 15
+  const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
+    offset = clamp(bearing * 38, -48, 48)
+  const { marker } = frame
+  const hints = s.time - s.recentMove > 5 || j.playtimeMs < 75000 || s.sailing || s.swimming
+  const mapStyle = {
+    backgroundImage: 'url(/art/chart.webp)',
+    backgroundSize: '1560% 1560%',
+    backgroundPosition: `${50 + (100 * j.x) / 2527}% ${50 + (100 * j.z) / 2527}%`,
+  }
+
+  return (
+    <div
+      className={
+        'hud' +
+        (s.inBattle ? ' fighting' : '') +
+        (c.vision > 0 ? ' spirit-view' : '') +
+        (s.y < -1.72 ? ' underwater' : '')
+      }
+    >
+      <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
+      <div className="sky-shade" />
+      <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
+        <span className="chapter-tag">
+          <GoldDiamond size={17} />
+          {j.roam ? 'Expedition' : m ? acts[m.act] : 'Epilogue'}
+        </span>
+        <h2>{j.roam ? 'Free roam' : (m?.name ?? 'Open Waters')}</h2>
+        <p>
+          {objectiveText}
+          {!j.pin && t && t.count > 1 && (
+            <b>
+              {j.done + c.mobs.filter((e) => e.hp <= 0).length} / {t.count}
+            </b>
+          )}
+        </p>
+      </button>
+      <div className="compass-bar">
+        <div className="bearings">
+          {Array.from({ length: 11 }, (_, k) => {
+            const n = heading + (k - 5) * 15
+            const text = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][(((n / 45) % 8) + 8) % 8]
+            return (
+              <span key={k} style={{ left: 50 + (n - compass) * 0.66 + '%' }}>
+                {text || '│'}
+              </span>
+            )
+          })}
+        </div>
+        <i className="compass-tick" />
+        {active && (
+          <div className="needle" style={{ left: `${50 + offset}%` }}>
+            <GoldDiamond size={17} />
+            <em>{Math.round(dist(j, active))} m</em>
+          </div>
+        )}
+      </div>
+      <div className="quick-nav">
+        <button title={`Atlas (${s.key('atlas')})`} aria-label="Atlas" onClick={() => engine.pause('atlas')}>
+          <MapIcon />
+        </button>
+        <button
+          title={`Inventory (${s.key('inventory')})`}
+          aria-label="Inventory"
+          onClick={() => engine.pause('inventory')}
+        >
+          <PackageOpen />
+        </button>
+        <button title="Pause" aria-label="Pause" onClick={() => engine.pause('pause')}>
+          <Menu />
+        </button>
+      </div>
+      {marker && marker.visible && (j.settings.labels || c.vision > 0) && !s.inBattle && marker.d > 2 && (
+        <div
+          className={'objective-marker' + (j.pin ? ' pinned' : '')}
+          style={{ left: marker.x * 100 + '%', top: marker.y * 100 + '%' }}
+        >
+          <GoldDiamond size={26} />
+          <ChevronDown size={18} />
+        </div>
+      )}
+      {frame.labels.map((v, k) => (
+        <div
+          className={'actor-label' + (v.warning ? ' hostile' : '')}
+          key={k}
+          style={{ left: v.x * 100 + '%', top: v.y * 100 + '%' }}
+        >
+          <span>
+            {v.warning ? '! ' : ''}
+            {v.name}
+          </span>
+          {v.danger && (
+            <i>
+              <b style={{ width: 100 * (v.health || 0) + '%' }} />
+            </i>
+          )}
+        </div>
+      ))}
+      {(c.guard || c.charge > 0 || s.first) && (
+        <div className="crosshair">
+          <i style={{ scale: 1 + clamp(c.charge) }} />
+        </div>
+      )}
+      <div className="vitals">
+        <button
+          className="hud-map"
+          aria-label="World atlas"
+          style={s.below ? {} : mapStyle}
+          onClick={() => engine.pause('atlas')}
+        >
+          {s.below ? (
+            <Sun />
+          ) : (
+            <>
+              <em>N</em>
+              <i style={{ rotate: `${j.yaw}rad` }} />
+              {active && (
+                <span
+                  style={{
+                    left: `${50 + Math.sin(angle(j, active)) * Math.min(41, dist(j, active) / 1.73)}%`,
+                    top: `${50 - Math.cos(angle(j, active)) * Math.min(41, dist(j, active) / 1.73)}%`,
+                  }}
+                >
+                  <GoldDiamond size={12} />
+                </span>
+              )}
+            </>
+          )}
+        </button>
+        <div className="player-stats">
+          <h3>{s.landName}</h3>
+          <div className="hud-clock">
+            {timeStamp(j)} <b>·</b> {s.weather}
+          </div>
+          {[
+            [<Heart key="hp" />, j.hp / maxHp(j)],
+            [<Waves key="mp" />, j.spirit / maxSpirit(j)],
+            [<Wind key="stamina" />, j.stamina / maxStamina(j)],
+          ].map(([icon, n], idx) => (
+            <div key={idx} className={'gauge gauge-' + idx}>
+              {icon}
+              <span>
+                <i style={{ width: 100 * clamp(Number(n)) + '%' }} />
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="gear-hud">
+        <div className="powers">
+          <button
+            className="equipped"
+            title="Change equipment"
+            onClick={() => {
+              input.cycle()
+            }}
+          >
+            <span>
+              <Gem />
+            </span>
+            <em>{s.sailing ? <Anchor size={18} /> : String(j.weapon + 1)}</em>
+          </button>
+          {has(j, 'p_drowned') && (
+            <Hold input={input} action="tidecall" label="Tidecall">
+              <Waves />
+              <em>{s.key('tidecall')}</em>
+            </Hold>
+          )}
+          {(s.flashback || has(j, 'court_aroa')) && (
+            <Hold input={input} action="sunburst" label="Sunburst">
+              {c.cool.sunburst > 0 ? Math.ceil(c.cool.sunburst) : <SunIcon />}
+              <em>{s.key('sunburst')}</em>
+            </Hold>
+          )}
+          {has(j, 'p_tideborn') && (
+            <Hold input={input} action="vision" label="Spirit vision">
+              <Eye />
+              <em>{s.key('vision')}</em>
+            </Hold>
+          )}
+          {has(j, 'council_three') && (
+            <Hold input={input} action="call" label="Conch call">
+              <Shell />
+              <em>{s.key('call')}</em>
+            </Hold>
+          )}
+          {has(j, 'herald_pact') && (
+            <Hold input={input} action="storm" label="Unbound storm">
+              <Zap />
+              <em>
+                {s.key('storm')} · {Math.floor(j.storm)}%
+              </em>
+            </Hold>
+          )}
+          <button title="Inventory" onClick={() => engine.pause('inventory')}>
+            <PackageOpen />
+            <em>{s.key('inventory')}</em>
+          </button>
+        </div>
+        <div className="gear-title">
+          {s.sailing
+            ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
+            : s.swimming
+              ? s.diving
+                ? 'Breath · ' + Math.ceil(s.breath) + ' s'
+                : 'Swimming'
+              : s.climb
+                ? 'Climbing'
+                : c.guard
+                  ? 'Guarding'
+                  : j.weapon === 0 && c.chain
+                    ? 'Stormsong'
+                    : weapons[j.weapon].name}
+        </div>
+      </div>
+      {s.prompt && !s.paused && (
+        <button className="use-prompt" onClick={s.prompt.use}>
+          <Key>{s.prompt.key}</Key>
+          {s.prompt.label}
+        </button>
+      )}
+      {t?.kind === 'race' && (
+        <div className="race-timer">
+          <span>First Catch</span>
+          <b>{(s.time - s.raceTime).toFixed(1)} s</b>
+        </div>
+      )}
+      {s.notice.time > 0 && s.notice.title && (
+        <div className="game-toast" key={s.notice.title}>
+          {s.notice.title}
+        </div>
+      )}
+      {hints && (
+        <div className="hints">
+          {s.inBattle ? (
+            <>
+              <span>
+                <Mouse /> Strike
+              </span>
+              <span>
+                <Key>{s.key('dodge')}</Key> Dodge
+              </span>
+              <span>
+                <Key>{s.key('lock')}</Key> Focus
+              </span>
+            </>
+          ) : s.sailing ? (
+            <>
+              <span>
+                <Key>
+                  {s.key('forward')} {s.key('back')}
+                </Key>{' '}
+                Sail
+              </span>
+              <span>
+                <Key>
+                  {s.key('left')} {s.key('right')}
+                </Key>{' '}
+                Steer
+              </span>
+              <span>
+                <Key>{s.key('sprint')}</Key> Full sail
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                <Key>W A S D</Key> Move
+              </span>
+              <span>
+                <Mouse /> Drag to look
+              </span>
+              <span>
+                <Key>{s.key(s.swimming ? 'dive' : 'interact')}</Key> {s.swimming ? 'Dive' : 'Interact'}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+      <div className="touch-controls">
+        <Pad input={input} />
+        <div className="touch-actions">
+          <Hold input={input} action={s.swimming ? 'dive' : 'jump'} label={s.swimming ? 'Dive' : 'Jump'}>
+            <MoveUp />
+          </Hold>
+          <Hold input={input} action="dodge" label="Dodge">
+            <Wind />
+          </Hold>
+          <Hold input={input} action="guard" label="Guard">
+            <Shield />
+          </Hold>
+          <Hold input={input} action="attack" label="Strike">
+            <Zap />
+          </Hold>
+        </div>
+        <button className="touch-journal" aria-label="Journal" onClick={() => engine.pause('journal')}>
+          <BookOpen />
+        </button>
+      </div>
+    </div>
+  )
+}

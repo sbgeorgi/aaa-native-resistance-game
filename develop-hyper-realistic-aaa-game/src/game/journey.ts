@@ -1,0 +1,570 @@
+import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
+import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
+import { campaign, type Beat } from './missions'
+
+export const key = 'tideborn:sovereign:journey:3'
+export const settingsKey = 'tideborn:sovereign:settings:3'
+export const freeFlags = ['aroa_free', 'cayama_free', 'maruva_free', 'itabo_free', 'guani_free', 'itana_free']
+export const courtFlags = [
+  'court_aroa',
+  'court_cayama',
+  'court_maruva',
+  'court_itabo',
+  'court_guani',
+  'court_itana',
+  'court_ceniza',
+]
+export const has = (j: Journey, f: string) => !f || j.flags.includes(f)
+export const flag = (j: Journey, f: string) => {
+  if (f && !has(j, f)) j.flags.push(f)
+}
+export const add = (bag: Stock, id: string, n = 1) => {
+  bag[id] = clamp((bag[id] || 0) + n, 0, 9999)
+  if (bag[id] === 0) delete bag[id]
+}
+export const count = (j: Journey, prefix: string) => j.flags.filter((f) => f.startsWith(prefix)).length
+export const unity = (j: Journey) =>
+  clamp(
+    freeFlags.filter((f) => has(j, f)).length * 5 +
+      Number(has(j, 'council_full')) * 10 +
+      courtFlags.filter((f) => has(j, f)).length * 2 +
+      count(j, 'outpost_') +
+      count(j, 'quest_') * 3 +
+      count(j, 'zemi_returned_') * 0.5 +
+      Number(has(j, 'met_oyani')) * 0.5 +
+      Number(has(j, 'court_itana')) * 1.5,
+    0,
+    100,
+  )
+export const maxHp = (j: Journey) =>
+  120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0)
+export const maxSpirit = (j: Journey) =>
+  100 +
+  (j.level - 1) * 12 +
+  15 * (count(j, 'spirit_') + Number(has(j, 'echoes_heard'))) +
+  count(j, 'echo_') * 5
+export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(5))
+export const xpTarget = (j: Journey) => 120 + (j.level - 1) * 95
+export const xp = (j: Journey, n: number) => {
+  j.xp += n
+  while (j.xp >= xpTarget(j) && j.level < 30) {
+    j.xp -= xpTarget(j)
+    j.level++
+    restore(j)
+  }
+}
+export const restore = (j: Journey) => {
+  j.hp = maxHp(j)
+  j.spirit = maxSpirit(j)
+  j.stamina = maxStamina(j)
+}
+export function consume(j: Journey, id: string) {
+  const heal = items[id]?.heal
+  if (!heal || !j.inventory[id] || (heal > 0 ? j.hp >= maxHp(j) : j.spirit >= maxSpirit(j))) return false
+  add(j.inventory, id, -1)
+  if (heal > 0) j.hp = Math.min(maxHp(j), j.hp + heal)
+  else j.spirit = maxSpirit(j)
+  return true
+}
+export const getTitle = (j: Journey) => (j.roam ? 'Free roam' : campaign[j.mission]?.name || 'Open Waters')
+export const timeStamp = (j: Journey) =>
+  `${String(Math.floor(j.hour) % 24).padStart(2, '0')}:${String(Math.floor(j.hour * 60) % 60).padStart(2, '0')}`
+export const duration = (n: number) =>
+  `${Math.floor(n / 3600000)}h ${String(Math.floor((n / 60000) % 60)).padStart(2, '0')}m`
+type Times = Record<string, { startedAt: number; finishedAt: number; deaths: number }>
+export function fresh(settings: Settings = defaults) {
+  return {
+    roam: false,
+    schemaVersion: 3,
+    ...spawn,
+    yaw: 0,
+    cave: -1,
+    aboard: -1,
+    hull: 60,
+    mission: 0,
+    beat: 0,
+    done: 0,
+    level: 1,
+    xp: 0,
+    hp: 120,
+    spirit: 100,
+    stamina: 100,
+    storm: 0,
+    weapon: 1,
+    gold: 12,
+    stones: 0,
+    settings,
+    flags: [] as string[],
+    playtimeMs: 0,
+    savedAt: 0,
+    missionTimes: { 'P-1': { startedAt: 0, finishedAt: 0, deaths: 0 } } as Times,
+    discovered: [0],
+    seen: [] as number[],
+    home: 0,
+    inventory: { guava: 2, cord: 1, bread: 1, yuca: 2 } as Stock,
+    vault: { wood: 4, leaf: 2 } as Stock,
+    hold: {} as Stock,
+    ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
+    pin: null as (Point & { label: string }) | null,
+    hour: 7 + 40 / 60,
+    tidePath: [] as number[],
+    tracks: [] as number[],
+    fauna: [] as number[],
+    checkpoint: 0,
+    spent: [] as string[],
+    shipyard: 0,
+  }
+}
+export type Journey = ReturnType<typeof fresh>
+// Atlas expeditions are deliberately volatile. Do not touch the campaign slot.
+export function expedition(settings: Settings, site: number, cave: boolean) {
+  const j = fresh(settings)
+  const start = cave ? { x: 0, z: 2.5 } : place(site, 0, site < 8 ? 40 : Math.round(islands[site].rz * 0.32))
+  Object.assign(j, start, {
+    roam: true,
+    cave: cave ? site : -1,
+    mission: campaign.length,
+    weapon: 0,
+    level: 7,
+    home: site < 8 ? site : 0,
+    discovered: [site],
+    seen: islands.map((a) => a.id),
+    gold: 370,
+    stones: 14,
+    storm: 100,
+    ship: { name: 'Free Tide', type: 4, crew: 18, tiers: [1, 1, 1] },
+    hour: site === 5 ? 16 : site === 6 ? 18.3 : 7.93,
+    yaw: site < 8 || cave ? 0 : Math.PI,
+  })
+  j.flags = [
+    'p_drowned',
+    'p_tideborn',
+    'court_aroa',
+    'cayama_free',
+    'met_arani',
+    'aroa_free',
+    'council_three',
+    'ship_caravel',
+    'spirit_ray',
+    'itana_free',
+    'deep_breath',
+    'herald_pact',
+    'echoes_heard',
+    'quest_7_done',
+    'quest_1_done',
+    'vision_chests',
+  ]
+  j.inventory = { guava: 5, salve: 3, cord: 10, leaf: 4, wood: 9, pearl: 3, tonic: 4, bread: 2, yuca: 3 }
+  restore(j)
+  return j
+}
+export function current(j: Journey): Beat | undefined {
+  const m = campaign[j.mission],
+    s = m?.steps[j.beat]
+  if (!s) return
+  if (m.id === '4-2' && j.beat === 0) {
+    if (has(j, 'ibarra_ally'))
+      return {
+        ...s,
+        label: 'Sail through the open water gate',
+        lines: ['Ibarra|When the water gate opens, it won’t be by accident. I told you.'],
+      }
+    if (has(j, 'sairo_ally'))
+      return {
+        ...s,
+        label: 'Meet Sairo at the bridge',
+        points: [place(7, 37, 35)],
+        lines: [
+          'Sairo|Go! I’ll hold the bridge. Last one to the reef gate cleans the fish.',
+          'Amana|Then I’ll clean. Go on.',
+          'The signal tower|The bridge holds long enough. Sairo never reaches the other side.',
+        ],
+      }
+    return {
+      ...s,
+      kind: 'dive',
+      label: 'Dive into the cistern passage',
+      points: [place(7, -42, -25)],
+      lines: ['Amana|No one on the wall heard us. Up through the cistern.'],
+    }
+  }
+  if (m.id === '2-8' && s.speaker === 'Sairo' && has(j, 'sairo_stung'))
+    return { ...s, lines: ['Sairo|You said it at the council fire. Now watch me do it.', ...s.lines] }
+  if (m.id === '4-5' && s.kind === 'cast')
+    return {
+      ...s,
+      lines:
+        unity(j) >= 70
+          ? [
+              'Araya|Hear them? Let go of me.',
+              'The last wave|The elders sing from the canoes. A hundred more voices join them. The tide carries you both ashore.',
+            ]
+          : [
+              'Araya|Give me your tide, child. Only one of us walks home.',
+              'The last wave|You let go. The wave takes the fleet and with it, your mother.',
+            ],
+    }
+  if (m.id === '4-6') return { ...s, lines: ending(j) }
+  return s
+}
+export const waypoint = (j: Journey): Point | undefined => {
+  const t = current(j)
+  if (j.cave >= 0 && !t?.inside) return has(j, `ruin_${j.cave}`) ? { x: 0, z: 5 } : { x: 0, z: -51 }
+  if (!t) return
+  if (j.cave < 0 && t.inside) return digSite(campaign[j.mission].site)
+  return t.points[Math.min(j.done, t.points.length - 1)]
+}
+export function target(j: Journey) {
+  return j.cave < 0 && j.pin ? j.pin : waypoint(j)
+}
+export function ending(j: Journey) {
+  const araya = unity(j) >= 70,
+    ibarra = has(j, 'ibarra_ally'),
+    sairo = has(j, 'sairo_ally')
+  return [
+    araya
+      ? 'One Tide|The canoe song brings Araya back. At the next First Catch, she is waiting for you at the fire.'
+      : 'The Tide Remembers|Araya becomes the sea. In the quiet at the turn of each tide, you still hear her breathe.',
+    ibarra
+      ? 'Ibarra|“These isles are sovereign.” I took your words home. No fleet came for a generation.'
+      : 'The horizon|Years later, red sails were seen again. The isles were ready.',
+    !sairo
+      ? 'Liani|Where is my brother? Far beyond the reef a lone canoe turns toward home.'
+      : ibarra
+        ? 'The pier|Sairo and Liani meet on Aroa’s pier. He races you again, and loses.'
+        : 'The Sentinel|Liani lights a fire for her brother. Every home on Aroa answers.',
+    'Tideborn: Sovereign Isles|Open Waters · The archipelago is yours to explore. Araya’s Mantle is now yours.',
+  ]
+}
+export function advance(j: Journey, choice = '') {
+  const m = campaign[j.mission],
+    t = current(j)
+  if (!t || !m) return ''
+  if (t.choice && ![t.choice[2], t.choice[3]].includes(choice)) return ''
+  if (t.choice) flag(j, choice)
+  if (m.id === '4-2' && has(j, 'ibarra_dead') && has(j, 'sairo_ally')) flag(j, 'sairo_dead')
+  j.pin = null
+  j.done = 0
+  j.beat++
+  if (j.beat < m.steps.length) return ''
+  const time = j.missionTimes[m.id] ?? { startedAt: j.playtimeMs, finishedAt: 0, deaths: 0 }
+  time.finishedAt = j.playtimeMs
+  j.missionTimes[m.id] = time
+  m.flags.forEach((f) => flag(j, f))
+  j.stones += m.stones
+  xp(j, m.xp)
+  j.beat = 0
+  j.mission++
+  if (campaign[j.mission])
+    j.missionTimes[campaign[j.mission].id] = { startedAt: j.playtimeMs, finishedAt: 0, deaths: 0 }
+  switch (m.id) {
+    case 'P-1':
+      j.gold += 10
+      add(j.inventory, 'guava', 2)
+      break
+    case 'P-2':
+      j.weapon = 0
+      break
+    case '1-3':
+      j.gold += 25
+      break
+    case '1-4':
+      add(j.inventory, 'wood', 4)
+      break
+    case '1-5':
+      j.ship.type = 1
+      break
+    case '1-6':
+      add(j.inventory, 'charm')
+      break
+    case '2-3':
+      flag(j, 'deep_breath')
+      break
+    case '2-5':
+      j.ship.crew = 18
+      break
+    case '2-6':
+      j.ship.type = 4
+      break
+    case '2-7':
+      j.hour = 19.2
+      break
+    case '2-8':
+      j.hour = 5.9
+      break
+    case '3-1':
+      j.hour = 19.9
+      break
+    case '3-7':
+      j.storm = 100
+      break
+    case '4-6':
+      j.hour = 7.5
+      if (unity(j) >= 70) flag(j, 'araya_lives')
+      break
+  }
+  restore(j)
+  const hint = weapons.find((w) => w.requires && m.flags.includes(w.requires))?.name
+  return `${m.name} complete${hint ? ` · ${hint} unlocked` : m.xp ? ' · +' + m.xp + ' XP' : ''}`
+}
+const legalFlags = new Set([
+  ...campaign.flatMap((m) => m.flags),
+  ...courtFlags,
+  'araya_lives',
+  'deep_breath',
+  'sairo_ally',
+  'sairo_exiled',
+  'sairo_dead',
+  'ibarra_ally',
+  'ibarra_dead',
+  'sairo_stung',
+  'sairo_stayed',
+  'surveyed',
+  'legacy',
+  'ghost_sails',
+])
+export function validSettings(t: unknown): t is Settings {
+  if (typeof t !== 'object' || !t) return false
+  const s = t as Settings
+  return (
+    ['Balanced', 'Cinematic', 'Performance'].includes(s.quality) &&
+    ['Story', 'Normal', 'Hard'].includes(s.difficulty) &&
+    ['motion', 'sound', 'labels', 'largeText', 'toggle'].every(
+      (k) => typeof s[k as keyof Settings] === 'boolean',
+    ) &&
+    [s.volume, s.sensitivity].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) &&
+    !!s.binds &&
+    Object.keys(binds).every(
+      (k) =>
+        typeof s.binds[k as keyof typeof binds] === 'string' && s.binds[k as keyof typeof binds].length < 15,
+    )
+  )
+}
+export function validJourney(value: unknown): value is Journey {
+  if (!value || typeof value !== 'object') return false
+  const j = value as Journey,
+    integer = (n: number, m = 100000) => Number.isInteger(n) && n >= 0 && n <= m
+  if (
+    j.roam ||
+    j.schemaVersion !== 3 ||
+    !validSettings(j.settings) ||
+    !integer(j.mission, campaign.length) ||
+    !integer(j.beat, (campaign[j.mission]?.steps.length ?? 1) - 1) ||
+    !integer(j.done, 30)
+  )
+    return false
+  if (
+    ![j.x, j.z, j.yaw].every(Number.isFinite) ||
+    Math.abs(j.yaw) > 100000 ||
+    Math.abs(j.x) > 1325 ||
+    Math.abs(j.z) > 1325 ||
+    !integer(j.cave + 1, 8) ||
+    !integer(j.aboard + 1, 6) ||
+    !integer(j.home, 7)
+  )
+    return false
+  if (
+    ![
+      j.hp,
+      j.spirit,
+      j.stamina,
+      j.storm,
+      j.hour,
+      j.playtimeMs,
+      j.savedAt,
+      j.hull,
+      j.level,
+      j.gold,
+      j.xp,
+      j.stones,
+    ].every((n) => Number.isFinite(n) && n >= 0) ||
+    !integer(j.level, 30) ||
+    !j.level ||
+    j.hour >= 24 ||
+    j.storm > 100 ||
+    !integer(j.weapon, 6) ||
+    !integer(j.stones, 999) ||
+    j.gold > 1000000
+  )
+    return false
+  if (
+    !j.ship ||
+    !integer(j.ship.crew, 30) ||
+    typeof j.ship.name !== 'string' ||
+    j.ship.name.length > 30 ||
+    !integer(j.ship.type, 5) ||
+    !Array.isArray(j.ship.tiers) ||
+    j.ship.tiers.length !== 3 ||
+    !j.ship.tiers.every((n) => integer(n, 3))
+  )
+    return false
+  if (
+    !j.missionTimes ||
+    typeof j.missionTimes !== 'object' ||
+    !Array.isArray(j.spent) ||
+    j.spent.some((s) => typeof s !== 'string')
+  )
+    return false
+  if (
+    !Array.isArray(j.flags) ||
+    new Set(j.flags).size !== j.flags.length ||
+    j.flags.some(
+      (f) =>
+        typeof f !== 'string' ||
+        (!legalFlags.has(f) &&
+          !/^(outpost|quest|echo|song|bounty|ruin|cache|talk|zemi_returned|cargo|found|inscription|legend|race)_\d+(_(done|free|begun|lifted))?$/.test(
+            f,
+          )),
+    )
+  )
+    return false
+  if (
+    (has(j, 'ibarra_ally') && has(j, 'ibarra_dead')) ||
+    (has(j, 'sairo_ally') && has(j, 'sairo_exiled')) ||
+    (has(j, 'sairo_dead') && !(has(j, 'sairo_ally') && has(j, 'ibarra_dead')))
+  )
+    return false
+  if (
+    ![j.inventory, j.hold, j.vault].every(
+      (b) =>
+        b &&
+        typeof b === 'object' &&
+        !Array.isArray(b) &&
+        Object.entries(b).every(([id, n]) => Object.hasOwn(items, id) && integer(n, 9999)),
+    )
+  )
+    return false
+  if (
+    ![j.discovered, j.seen, j.tidePath, j.tracks, j.fauna].every(
+      (a) => Array.isArray(a) && a.every((n) => integer(n, 37)),
+    )
+  )
+    return false
+  if (
+    j.pin &&
+    (!Number.isFinite(j.pin.x) ||
+      !Number.isFinite(j.pin.z) ||
+      Math.max(Math.abs(j.pin.x), Math.abs(j.pin.z)) > 1350 ||
+      typeof j.pin.label !== 'string' ||
+      j.pin.label.length > 120)
+  )
+    return false
+  if (
+    !Number.isFinite(j.checkpoint) ||
+    j.checkpoint < 0 ||
+    j.checkpoint > j.playtimeMs / 1000 + 0.1 ||
+    j.done > (campaign[j.mission]?.steps[j.beat].count ?? 0)
+  )
+    return false
+  if (
+    Object.entries(j.missionTimes).some(
+      ([key, v]) =>
+        !campaign.some((m) => m.id === key) ||
+        !v ||
+        !integer(v.deaths) ||
+        ![v.startedAt, v.finishedAt].every((n) => Number.isFinite(n) && n >= 0),
+    )
+  )
+    return false
+  return (
+    j.hp <= maxHp(j) + 0.01 &&
+    j.spirit <= maxSpirit(j) + 0.01 &&
+    j.stamina <= maxStamina(j) + 0.01 &&
+    j.tidePath.every((n) => n < tidePath.length) &&
+    j.tracks.every((n) => n < elders.length) &&
+    j.fauna.every((n) => n < 7)
+  )
+}
+export function save(j: Journey) {
+  if (j.roam) return false
+  try {
+    j.savedAt = Date.now()
+    localStorage.setItem(key, JSON.stringify(j))
+    return true
+  } catch {
+    return false
+  }
+}
+export function legacy(settings: Settings) {
+  const j = fresh(settings)
+  for (const oldKey of ['tideborn:united:journey:2', 'tideborn:journey:1', 'araya.v1']) {
+    try {
+      const raw = localStorage.getItem(oldKey)
+      if (!raw) continue
+      const old = JSON.parse(raw),
+        idx = oldKey === 'araya.v1' ? [0, 2, 5] : [0, 1, 3, 0, 2, 5]
+      if (!Array.isArray(old.defeated)) continue
+      const totals = oldKey.includes('united')
+        ? [6, 7, 9, 7, 8, 9]
+        : oldKey === 'araya.v1'
+          ? [5, 6, 7]
+          : [6, 7, 9]
+      idx.forEach((id, k) => {
+        const score = Array.isArray(old.defeated[k]) ? new Set(old.defeated[k]).size : old.defeated[k]
+        const won = old.won || old.finished || old.freed?.[k] || score >= (old.total?.[k] || totals[k])
+        if (won) flag(j, freeFlags[id])
+        if (old.shrines?.[k] || old.restored?.[k]) flag(j, courtFlags[id])
+        if ((won || old.visited?.includes(k) || old.landed?.[k]) && !j.discovered.includes(id))
+          j.discovered.push(id)
+      })
+      j.playtimeMs += Math.max(0, Number(old.elapsed ?? old.playtime) || 0) * 1000
+      flag(j, 'legacy')
+      if (oldKey.includes('united')) break
+    } catch {
+      continue
+    }
+  }
+  if (!has(j, 'legacy')) return null
+  restore(j)
+  return validJourney(j) ? j : null
+}
+export function readSlot(settings: Settings) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return { journey: legacy(settings), error: '' }
+    try {
+      const slot: unknown = JSON.parse(raw)
+      if (validJourney(slot)) return { journey: slot, error: '' }
+    } catch {}
+    localStorage.setItem(key + ':corrupt:' + Date.now(), raw)
+    return {
+      journey: null,
+      error: 'The previous save failed its integrity check. A copy was preserved on this device.',
+    }
+  } catch {
+    return { journey: null, error: 'Local storage is unavailable. Export your journey before leaving.' }
+  }
+}
+export function routeTo(j: Journey, p: Point, label: string) {
+  j.pin = { ...p, label }
+  j.yaw = angle(j, p)
+}
+export function objective(j: Journey) {
+  const t = current(j)
+  if (j.pin && j.cave < 0) return j.pin.label
+  if (j.cave >= 0 && !t?.inside)
+    return has(j, `ruin_${j.cave}`)
+      ? 'Return through the arch'
+      : 'Cross the trapped gallery and read the sun disc'
+  if (t?.inside && j.cave < 0) return 'Return to the underground temple'
+  return t?.label ?? (j.roam ? 'Visit the atlas to choose another shore.' : 'Explore the Sovereign Isles')
+}
+export function returnPoint(j: Journey) {
+  const task = current(j)
+  if (task?.inside) return mouth(campaign[j.mission].site)
+  if (j.cave >= 0) return digSite(j.cave)
+  return place(j.home, 0, 31)
+}
+export const siteName = (j: Journey) =>
+  j.cave >= 0
+    ? [
+        'Chamber of Dawn',
+        'Hall of Rain',
+        'Root Sanctuary',
+        'Sunken Choir',
+        'Salt Archive',
+        'Star Temple',
+        'Heart of Ash',
+        'Captive Zemí Vault',
+      ][j.cave]
+    : islands[j.home].name
