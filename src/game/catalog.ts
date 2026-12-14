@@ -208,6 +208,75 @@ export const elders = [
   ],
 ] as const
 export const eldersAt = [0, 1, 2, 3, 4, 5, 3, 0]
+export const keeperChoices: Record<
+  number,
+  { prompt: string; options: readonly [string, string]; replies: readonly [string, string] }
+> = {
+  0: {
+    prompt: 'Who is the first bite for?',
+    options: ['Salt on the fruit, for Mama', 'The watch eats first'],
+    replies: [
+      'Toaro|She did like it salty. Eat, little tide. Remember her laughing.',
+      'Toaro|Spoken like a pilot. A watch that is fed does not sleep on the headland.',
+    ],
+  },
+  1: {
+    prompt: 'Under whose name do we launch her?',
+    options: ['Sail her under your sister’s name', 'Sail her for every yard'],
+    replies: [
+      'Arani|Then the water will know her name. She would have hated the fuss, and loved it.',
+      'Arani|A canoe belongs to the whole shore. Good. The yards will sing of it.',
+    ],
+  },
+  2: {
+    prompt: 'Where should the leaves go first?',
+    options: ['The loggers first', 'The healers first'],
+    replies: [
+      'Nima|A burned hand has no side. You heard me say it, and you did it.',
+      'Nima|Those who tend others need tending too. The leaves go where the hands are.',
+    ],
+  },
+  3: {
+    prompt: 'Which harbor gets the next stone?',
+    options: ['Yours, Tona', 'The harbors still in chains'],
+    replies: [
+      'Tona|Mine, then. An old woman’s harbor, carved on a young woman’s errand.',
+      'Tona|The chained ones first. A name carved there is a promise to come back.',
+    ],
+  },
+  4: {
+    prompt: 'Where shall the lanterns hang?',
+    options: ['Hang the lanterns on the ships', 'Set them in the shallows'],
+    replies: [
+      'Keru|On the masts. Pilots read a sky that answers back.',
+      'Keru|In the shallows. A little light lets a lost canoe find the reef gap.',
+    ],
+  },
+  5: {
+    prompt: 'Or should the children choose the pattern?',
+    options: ['Lay them out like the stars', 'Let the children choose'],
+    replies: [
+      'Oyaní|The temple pattern, then. They will walk the sky before they learn its name.',
+      'Oyaní|Children rarely get a pattern wrong. They only teach us another one.',
+    ],
+  },
+  6: {
+    prompt: 'Who learns the first song?',
+    options: ['Teach me the first song', 'Teach the children first'],
+    replies: [
+      'Yanel|Badly, then. The first lesson is that the sea forgives a bad singer.',
+      'Yanel|The children will have it by dawn. You may hum along from the back.',
+    ],
+  },
+  7: {
+    prompt: 'Who keeps the black glass?',
+    options: ['Keep it for the guard', 'Share it with every harbor'],
+    replies: [
+      'Tibán|A watch is only as sharp as its edge. The glass will earn its keep.',
+      'Tibán|Black glass for every shore. The island meant it that way, I think.',
+    ],
+  },
+}
 export const enemies: Record<string, [number, number, number, number]> = {
   Raider: [70, 11, 2.25, 1.9],
   Corsair: [80, 9, 2.2, 1.17],

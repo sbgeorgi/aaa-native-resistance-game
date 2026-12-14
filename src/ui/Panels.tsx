@@ -27,7 +27,7 @@ import { Pack } from './Pack'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { add, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
-import { dialogueNames } from '@/game/missions'
+import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
 import { sound } from '@/game/sound'
@@ -446,7 +446,8 @@ function Dialogue({ panel, finish }: PanelProps) {
   const lines = panel.lines || [],
     [idx, setIdx] = useState(0),
     [answer, setAnswer] = useState(0),
-    choice = panel.choice
+    choice = panel.choice,
+    opts = choice ? options(choice) : []
   const last = idx === lines.length - 1,
     hold = useRef(0),
     skipped = useRef(false)
@@ -468,7 +469,7 @@ function Dialogue({ panel, finish }: PanelProps) {
             ? 'aroa'
             : ''
   const next = () => {
-    if (last) finish(choice?.[2 + answer])
+    if (last) finish(opts[answer]?.flag)
     else {
       setIdx((n) => n + 1)
       sound.play('hover')
@@ -477,7 +478,8 @@ function Dialogue({ panel, finish }: PanelProps) {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') setAnswer((n) => 1 - n)
+      if (opts.length && (e.key === 'ArrowRight' || e.key === 'ArrowLeft'))
+        setAnswer((n) => (n + (e.key === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length)
       if (![' ', 'Enter', 'e'].includes(e.key)) return
       e.preventDefault()
       skipped.current = false
@@ -547,14 +549,14 @@ function Dialogue({ panel, finish }: PanelProps) {
         <div className="dialogue-actions">
           {last && choice ? (
             <>
-              {[0, 1].map((k) => (
+              {opts.map((opt, k) => (
                 <button
                   key={k}
                   className={answer === k ? 'primary' : 'secondary'}
                   onMouseEnter={() => setAnswer(k)}
-                  onClick={() => finish(choice[2 + k])}
+                  onClick={() => finish(opt.flag)}
                 >
-                  {choice[k]}
+                  {opt.label}
                 </button>
               ))}
             </>

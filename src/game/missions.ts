@@ -30,7 +30,11 @@ export type Kind =
   | 'seal'
   | 'name'
   | 'ending'
-export type Choice = [string, string, string, string]
+export type Choice = readonly string[]
+export const options = (c: Choice) => {
+  const n = c.length / 2
+  return c.slice(0, n).map((label, i) => ({ label, flag: c[n + i] }))
+}
 export type Beat = {
   kind: Kind
   label: string
@@ -214,11 +218,17 @@ M(
   25,
   0,
   'council_called',
-  talk('Cacique Toaro', 'Attend the council at the batey', toaro, [
-    'Toaro|Six places set, and not a single chief. Only messengers.',
-    'Amana|Call them again.',
-    'Toaro|Twelve years of silence, and now they want my conch to sound like a plea.',
-  ]),
+  talk(
+    'Cacique Toaro',
+    'Attend the council at the batey',
+    toaro,
+    [
+      'Toaro|Six places set, and not a single chief. Only messengers.',
+      'Amana|Call them again.',
+      'Toaro|Twelve years of silence, and now they want my conch to sound like a plea. Whose voice should the council hear first?',
+    ],
+    ['The fishers’ voice', 'The elders’ voice', 'voice_fishers', 'voice_elders'],
+  ),
   talk('Cayama runner', 'Hear the Cayama runner', p(0, -7, 27), [
     'Runner|Our boats are burning. Your friends in Maruva have gone silent.',
     'Sairo|So we go to them. Easier to argue face to face.',
@@ -425,12 +435,18 @@ M(
   45,
   0,
   'knows_cage yanel_joined',
-  talk('Elder Tona', 'Listen to the sun song', p(3, 4, 31), [
-    'Tona|No zemí sings alone. That is the whole secret, and now they know it too.',
-    'Tona|Cage enough of them and the storm sleeps. Cage the Tideborn among them and it never wakes.',
-    'Amana|Who would know to do such a thing?',
-    'Tona|A man called Toribio. Ask the navigators of Guaní where his ships go.',
-  ]),
+  talk(
+    'Elder Tona',
+    'Listen to the sun song',
+    p(3, 4, 31),
+    [
+      'Tona|No zemí sings alone. That is the whole secret, and now they know it too.',
+      'Tona|Cage enough of them and the storm sleeps. Cage the Tideborn among them and it never wakes.',
+      'Amana|Who would know to do such a thing?',
+      'Tona|A man called Toribio. Ask the navigators of Guaní where his ships go. And tell me, child, which song do we carry first?',
+    ],
+    ['The harbor songs', 'Araya’s song', 'tona_harbors', 'tona_araya'],
+  ),
   talk('Yanel', 'Learn the route to Guaní', p(3, -5, 34), [
     'Yanel|Let me sail with you. My first lesson is simple.',
     'Amana|I can’t sing.',
@@ -533,11 +549,17 @@ M(
   0,
   'met_oyani',
   b('reach', 'Climb the Miststone ridges', p(5, -26, 118)),
-  talk('Keeper Oyaní', 'Find Keeper Oyaní', p(5, -37, 132), [
-    'Oyaní|Your elder came ahead of you. She’s helping move the children.',
-    'Amana|I don’t want to see her.',
-    'Oyaní|Then read the stone. It was written for you. But first, stop that cart.',
-  ]),
+  talk(
+    'Keeper Oyaní',
+    'Find Keeper Oyaní',
+    p(5, -37, 132),
+    [
+      'Oyaní|Your elder came ahead of you. She’s helping move the children.',
+      'Amana|I don’t want to see her.',
+      'Oyaní|Then read the stone. It was written for you. Stars or roots first? But stop that cart.',
+    ],
+    ['In the stars', 'In the roots', 'oyani_stars', 'oyani_roots'],
+  ),
   touch('Free the zemí from the cart', p(5, 13, 128), [
     'Oyaní|I’ll carry this one home. The others are inside.',
   ]),
@@ -561,6 +583,48 @@ M(
         { x: -4, z: -29 },
       ],
       ['Oyaní|Three voices coming back into tune. There’s one missing.'],
+    ),
+  ),
+  inside(
+    b(
+      'trail',
+      'Cross the whispering floor',
+      [
+        { x: 4, z: -32 },
+        { x: -4, z: -35 },
+        { x: 3, z: -39 },
+      ],
+      [
+        'Oyaní|Hollow stones drink the water and hum. Walk the broad dry ones, the quiet ones.',
+        'Amana|The ones that hum are the ones that give way.',
+      ],
+    ),
+  ),
+  inside(
+    b(
+      'touch',
+      'Press the Wave, Shell and Sun seals',
+      [
+        { x: -5, z: -41 },
+        { x: 0, z: -43 },
+        { x: 5, z: -41 },
+      ],
+      [
+        'Oyaní|“The sea carries the shell to meet the rising sun.” Wave first, then shell, then sun.',
+        'Amana|Three marks, one memory.',
+      ],
+    ),
+  ),
+  inside(
+    talk(
+      'Araya',
+      'Hear the voice in the stone',
+      { x: 0, z: -38 },
+      [
+        'Araya|Float first, child. The sea cannot hold what does not fight it.',
+        'Amana|The chains are quiet. How do I carry her?',
+      ],
+      ['Return her memory to the tide', 'Keep her memory in the stone', 'memory_tide', 'memory_stone'],
     ),
   ),
 )
@@ -612,7 +676,7 @@ M(
     'Decide Ibarra’s fate',
     p(5, 44, 76),
     ['Ibarra|I know the way into the fortress. If you let me sail, watch for the water gate.'],
-    ['Spare Ibarra', 'Strike', 'ibarra_ally', 'ibarra_dead'],
+    ['Spare him, take his plans', 'Strike', 'Let him go, ask nothing', 'ibarra_ally', 'ibarra_dead', 'ibarra_gone'],
   ),
 )
 M(

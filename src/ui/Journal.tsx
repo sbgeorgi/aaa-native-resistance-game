@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BookOpen, Check, Circle, Compass, MapPin } from 'lucide-react'
 import { acts, campaign, chapters } from '@/game/missions'
-import { count, current, duration, has, routeTo, unity } from '@/game/journey'
+import { charts, count, current, duration, has, routeTo, unity } from '@/game/journey'
 import { islands } from '@/game/world'
 import { elders, items, wildlife } from '@/game/catalog'
 import { chiefPoints, header, inscriptions } from '@/game/places'
@@ -156,6 +156,20 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               </section>
             )
           })}
+          {charts.map(({ id, title, detail, xp, gold }) => (
+            <section key={id}>
+              <small className="eyebrow">Chart</small>
+              <h3>{title}</h3>
+              <p>{detail}</p>
+              {has(j, 'chart_' + id) ? (
+                <span className="text-gold">Complete</span>
+              ) : (
+                <strong>
+                  +{xp} XP{gold > 0 ? ` · +${gold} guanín` : ''}
+                </strong>
+              )}
+            </section>
+          ))}
         </div>
       ) : tab === 'The Quiet' ? (
         <div className="journal-mystery">

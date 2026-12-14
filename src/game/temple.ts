@@ -249,11 +249,13 @@ export function buildChamber(scene: T.Scene, a: Assets, low: boolean) {
       oblique.color.copy(moon.color)
       center.material.color.copy(moon.color)
       vault.visible = j.cave === 7 || j.cave === 5
+      // Cave 5 appends beats after the cages; once past them all three basins stay open.
+      const opened = s.task?.inside && j.cave === 5 ? (s.task.label === 'Open the three cages' ? j.done : 3) : 0
       if (vault.visible)
         vault.children.forEach((o, n) => {
           o.visible =
             !(j.cave === 7 ? j.flags.includes('araya_free') : j.flags.includes('court_itana')) &&
-            n >= (s.task?.inside && s.task.kind === 'touch' ? j.done : 0)
+            n >= (j.cave === 5 ? opened : s.task?.inside && s.task.kind === 'touch' ? j.done : 0)
         })
       rayMat.uniforms.tint.value.copy(moon.color)
       for (let i = 0; i < flames.length; i++) {

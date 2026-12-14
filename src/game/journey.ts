@@ -1,6 +1,6 @@
 import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
-import { campaign, type Beat } from './missions'
+import { campaign, options, type Beat } from './missions'
 
 export const key = 'tideborn:sovereign:journey:3'
 export const settingsKey = 'tideborn:sovereign:settings:3'
@@ -217,32 +217,112 @@ export const waypoint = (j: Journey): Point | undefined => {
 export function target(j: Journey) {
   return j.cave < 0 && j.pin ? j.pin : waypoint(j)
 }
+export const charts: {
+  id: string
+  title: string
+  detail: string
+  xp: number
+  gold: number
+  done: (j: Journey) => boolean
+}[] = [
+  {
+    id: 'beyond_blue',
+    title: 'Beyond the Blue',
+    detail: 'Set foot on all eight inhabited isles.',
+    xp: 100,
+    gold: 40,
+    done: (j) => [0, 1, 2, 3, 4, 5, 6, 7].every((n) => j.discovered.includes(n)),
+  },
+  {
+    id: 'keepers_sun',
+    title: 'The Keepers’ Sun',
+    detail: 'Win every court of the archipelago.',
+    xp: 150,
+    gold: 0,
+    done: (j) => courtFlags.every((f) => has(j, f)),
+  },
+  {
+    id: 'lost_flotilla',
+    title: 'The Lost Flotilla',
+    detail: 'Recover eighteen drifted cargo crates.',
+    xp: 150,
+    gold: 60,
+    done: (j) => count(j, 'cargo_') >= 18,
+  },
+  {
+    id: 'voices_water',
+    title: 'Voices of the Water',
+    detail: 'Hear the Mist Heron, the Laughing Ray and the Reef Guardian.',
+    xp: 100,
+    gold: 0,
+    done: (j) => ['spirit_heron', 'spirit_ray', 'spirit_reef'].every((f) => has(j, f)),
+  },
+]
+export function claimCharts(j: Journey) {
+  const out: string[] = []
+  for (const c of charts)
+    if (!has(j, `chart_${c.id}`) && c.done(j)) {
+      flag(j, `chart_${c.id}`)
+      j.gold += c.gold
+      xp(j, c.xp)
+      out.push(`Chart complete · ${c.title} · +${c.xp} XP`)
+    }
+  return out
+}
 export function ending(j: Journey) {
   const araya = unity(j) >= 70,
     ibarra = has(j, 'ibarra_ally'),
-    sairo = has(j, 'sairo_ally')
+    sairo = has(j, 'sairo_ally'),
+    gone = has(j, 'ibarra_gone'),
+    charted = charts.filter((c) => has(j, `chart_${c.id}`) || c.done(j)).length
   return [
     araya
       ? 'One Tide|The canoe song brings Araya back. At the next First Catch, she is waiting for you at the fire.'
       : 'The Tide Remembers|Araya becomes the sea. In the quiet at the turn of each tide, you still hear her breathe.',
+    has(j, 'memory_tide')
+      ? 'The tide|You gave her memory back to the sea. It is why the harbors still sing her name.'
+      : has(j, 'memory_stone')
+        ? 'The stone|You kept her memory in the stone. It is why the old walls still stand.'
+        : '',
     ibarra
       ? 'Ibarra|“These isles are sovereign.” I took your words home. No fleet came for a generation.'
-      : 'The horizon|Years later, red sails were seen again. The isles were ready.',
+      : gone
+        ? ''
+        : 'The horizon|Years later, red sails were seen again. The isles were ready.',
+    gone
+      ? 'The horizon|Ibarra sailed with no pact. Some say he still watches the reef from far out. Years later, red sails were seen again, and the isles were ready.'
+      : '',
     !sairo
       ? 'Liani|Where is my brother? Far beyond the reef a lone canoe turns toward home.'
       : ibarra
         ? 'The pier|Sairo and Liani meet on Aroa’s pier. He races you again, and loses.'
         : 'The Sentinel|Liani lights a fire for her brother. Every home on Aroa answers.',
+    has(j, 'voice_fishers')
+      ? 'Toaro|The fishers sit at my council now, and the nets are mended before we ask.'
+      : has(j, 'voice_elders')
+        ? 'Toaro|My elders still hold the council fire. We listen longer, since that night.'
+        : '',
+    has(j, 'tona_harbors')
+      ? 'Tona|The harbor songs were carved first. Every tide, the harbors are full.'
+      : has(j, 'tona_araya')
+        ? 'Tona|Araya’s song is sung at every hearth, and the children know it.'
+        : '',
+    has(j, 'oyani_stars')
+      ? 'Oyaní|My star-readers teach the young to steer by night. No canoe is lost to the dark.'
+      : has(j, 'oyani_roots')
+        ? 'Oyaní|My root-keepers tend the old groves. Nothing planted is forgotten.'
+        : '',
+    charted ? `The charts|${charted} of ${charts.length} island charts are complete.` : '',
     'Tideborn: Sovereign Isles|Open Waters · The archipelago is yours to explore. Araya’s Mantle is now yours.',
-  ]
+  ].filter(Boolean)
 }
 export function advance(j: Journey, choice = '') {
   const m = campaign[j.mission],
     t = current(j)
   if (!t || !m) return ''
-  if (t.choice && ![t.choice[2], t.choice[3]].includes(choice)) return ''
+  if (t.choice && !options(t.choice).some((o) => o.flag === choice)) return ''
   if (t.choice) flag(j, choice)
-  if (m.id === '4-2' && has(j, 'ibarra_dead') && has(j, 'sairo_ally')) flag(j, 'sairo_dead')
+  if (m.id === '4-2' && (has(j, 'ibarra_dead') || has(j, 'ibarra_gone')) && has(j, 'sairo_ally')) flag(j, 'sairo_dead')
   j.pin = null
   j.done = 0
   j.beat++
@@ -317,6 +397,10 @@ const legalFlags = new Set([
   'sairo_dead',
   'ibarra_ally',
   'ibarra_dead',
+  'ibarra_gone',
+  ...['voice_fishers', 'voice_elders', 'tona_harbors', 'tona_araya', 'oyani_stars', 'oyani_roots', 'memory_tide', 'memory_stone'],
+  ...Array.from({ length: 8 }, (_, n) => ['a', 'b'].map((k) => `keeper_${n}_${k}`)).flat(),
+  ...['beyond_blue', 'keepers_sun', 'lost_flotilla', 'voices_water'].map((c) => `chart_${c}`),
   'sairo_stung',
   'sairo_stayed',
   'surveyed',
@@ -419,9 +503,9 @@ export function validJourney(value: unknown): value is Journey {
   )
     return false
   if (
-    (has(j, 'ibarra_ally') && has(j, 'ibarra_dead')) ||
+    ['ibarra_ally', 'ibarra_dead', 'ibarra_gone'].filter((f) => has(j, f)).length > 1 ||
     (has(j, 'sairo_ally') && has(j, 'sairo_exiled')) ||
-    (has(j, 'sairo_dead') && !(has(j, 'sairo_ally') && has(j, 'ibarra_dead')))
+    (has(j, 'sairo_dead') && !(has(j, 'sairo_ally') && (has(j, 'ibarra_dead') || has(j, 'ibarra_gone'))))
   )
     return false
   if (

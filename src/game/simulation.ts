@@ -32,11 +32,12 @@ import {
   returnPoint,
   save,
   unity,
+  claimCharts,
   waypoint,
   xp,
   type Journey,
 } from './journey'
-import { elders, items, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
+import { elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
 import {
   cavePoints,
   echoes,
@@ -431,8 +432,17 @@ export class Simulation {
     if (choice === 'ibarra_ally') this.brief('Ibarra · The water gate will open.')
     if (choice === 'sairo_ally') this.brief('Sairo has rejoined your journey.')
     if (choice === 'ibarra_dead') this.combat.start('Raider', 3, j, 'optional')
+    if (choice === 'ibarra_gone') this.brief('Ibarra · His ship slips out past the reef. No pact.')
     if (message && prev.id === '1-1') this.pulse('burst', 15, j, gold)
+    this.claim()
     this.refresh()
+    this.persist()
+  }
+  claim() {
+    const got = claimCharts(this.j)
+    if (!got.length) return
+    this.brief(got.join(' | '), 4)
+    sound.play('clear')
     this.persist()
   }
   finish(t = this.task) {
@@ -574,10 +584,13 @@ export class Simulation {
       ])
       return
     }
+    const k = keeperChoices[n]
     this.talk(
-      [`${name}|${reply}`],
-      () => {
+      [`${name}|${reply}`, `${name}|${k.prompt}`],
+      (answer) => {
+        const pick = answer === `keeper_${n}_b` ? 1 : 0
         flag(j, done)
+        flag(j, `keeper_${n}_${pick ? 'b' : 'a'}`)
         add(j.inventory, item, -num)
         xp(j, 100)
         j.gold += 20
@@ -585,11 +598,12 @@ export class Simulation {
         if (n === 2) add(j.inventory, 'salve', 2)
         if (n === 4) j.ship.tiers[1] = Math.max(2, j.ship.tiers[1])
         if (n === 6) j.stones++
-        this.brief(`${title} · +3 unity`)
+        this.brief(`${title} · +3 unity`, 5)
+        this.talk([k.replies[pick]])
         this.persist()
         sound.play('clear')
       },
-      undefined,
+      [k.options[0], k.options[1], `keeper_${n}_a`, `keeper_${n}_b`],
       title,
     )
   }
@@ -737,6 +751,7 @@ export class Simulation {
       this.brief('Discovered · ' + s.name)
       this.persist()
     }
+    this.claim()
     if (!this.below && s.id < 8 && dist(j, village(s.id)) < 43) j.home = s.id
     for (const a of islands)
       if (dist(a, j) < Math.min(a.rx, a.rz) + 230 && !j.seen.includes(a.id)) j.seen.push(a.id)

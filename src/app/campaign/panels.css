@@ -1340,6 +1340,7 @@
   letter-spacing: 0.011em;
 }
 .dialogue-actions {
+  flex-wrap: wrap;
   gap: 20px;
   justify-content: flex-end;
   align-items: center;
