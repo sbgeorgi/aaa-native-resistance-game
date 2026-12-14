@@ -1061,18 +1061,8 @@ export class Simulation {
     this.speed = Math.hypot(this.vx, this.vz)
     if (norm > 0.01 || this.first || c.guard)
       this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * 15)
-    const next = { x: clamp(j.x + dx, -LIMIT, LIMIT), z: clamp(j.z + dz, -LIMIT, LIMIT) }
-    if (this.below) {
-      const width = next.z < -39 ? 8.65 : 7.2
-      next.x = clamp(next.x, -width, width)
-      next.z = clamp(next.z, -55.8, 6)
-      for (const z of [-4, -14, -24, -34, -44, -54])
-        for (const x of [-6.3, 6.3]) this.resolve(next, { x, z, r: 1.06, h: 10 })
-    } else if (!water) {
-      for (const w of this.barriers)
-        if (Math.abs(next.x - w.x) < w.r + 0.45 && Math.abs(next.z - w.z) < w.r + 0.45 && this.y < w.h)
-          this.resolve(next, w)
-    }
+    const next = { x: j.x + dx, z: j.z + dz }
+    this.confine(next, water)
     const nextY = this.floor(next),
       slope = (nextY - floor) / Math.max(0.003, Math.hypot(dx, dz))
     this.climb = slope > 1.18 && nextY > this.y - 0.12 && norm > 0 && !water
@@ -1116,6 +1106,11 @@ export class Simulation {
       this.y += this.vy * dt
       if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && this.y - under < 0.22)) {
         if (this.vy < -17) this.combat.damage(Math.floor((-this.vy - 17) * 2.5))
+        else if (this.vy < -6.2 && this.air > 0.28) {
+          this.pulse(this.y < 0.2 ? 'wave' : 'step', this.y < 0.2 ? 2.2 : 0.95, j, this.y < 0.2 ? blue : 0xffdeb4)
+          this.shake = Math.max(this.shake, clamp((-this.vy - 6) * 0.015, 0.04, 0.16))
+          sound.play(this.y < 0.2 ? 'water' : 'step')
+        }
         this.y = under
         this.vy = 0
         this.air = 0
@@ -1127,6 +1122,31 @@ export class Simulation {
       sound.play(water ? 'water' : 'step')
       if (!this.diving) this.pulse(water ? 'wave' : 'step', water ? 1.9 : 0.38, j, water ? blue : 0xffdeb4)
     }
+  }
+  // Walking's bounds, cave walls and pillars, and barriers (not in water); lunges share it
+  confine(next: Point, water: boolean) {
+    next.x = clamp(next.x, -LIMIT, LIMIT)
+    next.z = clamp(next.z, -LIMIT, LIMIT)
+    if (this.below) {
+      const width = next.z < -39 ? 8.65 : 7.2
+      next.x = clamp(next.x, -width, width)
+      next.z = clamp(next.z, -55.8, 6)
+      for (const z of [-4, -14, -24, -34, -44, -54])
+        for (const x of [-6.3, 6.3]) this.resolve(next, { x, z, r: 1.06, h: 10 })
+    } else if (!water) {
+      for (const w of this.barriers)
+        if (Math.abs(next.x - w.x) < w.r + 0.45 && Math.abs(next.z - w.z) < w.r + 0.45 && this.y < w.h)
+          this.resolve(next, w)
+    }
+  }
+  // A lunge is a step: same confinement as walking, and it must not end in water or need a climb
+  lungeSpot(p: Point): Point | null {
+    const next = { x: p.x, z: p.z }
+    this.confine(next, false)
+    const here = this.floor(this.j), there = this.floor(next)
+    if (!this.below && there < -0.85) return null
+    if (there - here > 1.18 * dist(this.j, next)) return null
+    return next
   }
   resolve(p: Point, w: Barrier) {
     const d = dist(p, w),

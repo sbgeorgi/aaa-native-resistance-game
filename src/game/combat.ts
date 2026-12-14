@@ -31,6 +31,10 @@ export type Mob = Point & {
   intent: number
   heavy: boolean
   poise: number
+  // Real stagger (poise break or parry) for the STAGGERED label and buckle pose; flinch is stun only
+  staggered: number
+  // Attacks started, so every third swing of Officer/Ironclad is heavy
+  swings: number
 }
 export type Encounter = 'naval' | 'quest' | 'optional' | 'camp' | 'watch' | 'bounty'
 export class Combat {
@@ -55,6 +59,8 @@ export class Combat {
   strike = 0
   strikeDelay = 0
   pending: { left: number; heavy: boolean; wave: boolean } | null = null
+  buffered: { left: number; heavy: boolean; wave: boolean } | null = null
+  parryFlash = 0
   reload = [0, 0]
   rounds: { delay: number; target: Mob; aim: Point; damage: number }[] = []
   impact = 0
@@ -141,6 +147,8 @@ export class Combat {
         intent: 0,
         heavy: false,
         poise: 0,
+        staggered: 0,
+        swings: 0,
       })
     }
     j.pin = null
@@ -181,15 +189,22 @@ export class Combat {
       j = s.j
     if (this.safe > 0 || s.paused) return
     const frontal = !source || Math.abs(delta(s.facing, angle(j, source))) < 1.44
-    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < (j.weapon === 6 ? .32 : .24)) {
+    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < (j.weapon === 6 ? .32 : .26)) {
       if (s.field) s.field.parries++
-      source.stun = 1.8
-      this.counter = 2.2
-      this.stormGain(8)
-      this.safe = 0.35
-      s.pulse('spark', 1.9, j, sun)
-      sound.play('bell')
-      s.brief('Parry · double impact', 1.4)
+      source.stun = 2.1
+      source.staggered = 2.1
+      source.poise = Math.min(source.boss ? 100 : 60, source.poise + 35)
+      this.counter = 2.4
+      this.parryFlash = 1
+      this.impact = 0.095
+      this.slow = 0.32
+      s.shake = Math.max(s.shake, 0.24)
+      j.stamina = Math.min(maxStamina(j), j.stamina + 18)
+      this.stormGain(10)
+      this.safe = 0.42
+      s.pulse('spark', 2.2, j, sun)
+      sound.play('parry')
+      s.brief('Perfect Parry · Riposte ready', 1.5)
       if (j.tidePath.includes(12)) for (const m of this.live) this.hit(m, 18, 0, 0, true)
       return
     }
@@ -225,14 +240,32 @@ export class Combat {
     if (m.name === 'Cage Shade' && !energy && s.night) amount = 1
     if (m.name === 'Ironclad' && !energy && n < 48) amount *= 0.58
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
+    const riposte = this.counter > 0 || m.stun > 0.65
     if (this.counter > 0) {
-      amount *= 2
+      amount *= 2.1
       this.counter = 0
+    } else if (m.stun > 0.65) {
+      amount *= 1.35
     }
     if (s.field) s.field.hits++
     m.hp = Math.max(0, m.hp - amount)
-    m.hurt = 0.22
-    m.stun = Math.max(m.stun, knock > 4 ? 0.59 : 0.13)
+    m.hurt = 0.26
+    // Posture / poise stagger accumulation (non-boat enemies)
+    if (!m.boat && m.hp > 0) {
+      const cap = m.boss ? 100 : 60
+      m.poise += knock > 4 ? 26 : 11
+      if (m.poise >= cap) {
+        m.poise = 0
+        m.stun = Math.max(m.stun, m.boss ? 1.55 : 2.0)
+        m.staggered = Math.max(m.staggered, m.stun)
+        m.wind = 0 // a staggered mob loses its wind-up and releases the attack token
+        s.pulse('spark', 2.0, m, sun)
+        s.brief(`${m.name} staggered · strike!`, 1.4)
+        this.impact = Math.max(this.impact, 0.085)
+      }
+    }
+    m.stun = Math.max(m.stun, knock > 4 ? 0.62 : 0.14)
+    if (riposte && knock > 0) s.pulse('spark', 1.85, m, sun)
     if (!m.boat) {
       const to = step(m, dir, Math.min(knock * 0.12, 2.2))
       if (!s.below || (Math.abs(to.x) < 6 && to.z < 4 && to.z > -53)) Object.assign(m, to)
@@ -308,12 +341,15 @@ export class Combat {
     }
     if (energy && !naval) j.spirit -= this.chain ? 8 : 4
     if (s.field && wave && !naval) { s.field.casts++; s.field.usedGifts.add('tidecall') }
-    this.combo = s.time - this.stamp < 1.25 ? (this.combo + 1) % 3 : 0
+    this.combo = s.time - this.stamp < 1.32 ? (this.combo + 1) % 4 : 0
+    const finisher = this.combo === 3 && !naval && !energy
+    const sprintLunge = !naval && !energy && s.speed > 5.2 && this.combo === 0
     this.stamp = s.time
     this.strike = 1
-    this.strikeDelay = naval ? 0.72 : heavy ? 0.72 : idx === 4 ? 0.24 : 0.41
+    this.strikeDelay = naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38
     const surge = heavy && energy && !naval,
-      d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy ? 1 : 0)
+      d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0)
+    const comboMult = finisher ? 1.48 : this.combo === 2 ? 1.24 : sprintLunge ? 1.22 : 1
     const n = naval
       ? 74 + j.ship.tiers[2] * 21
       : energy && this.chain
@@ -321,10 +357,26 @@ export class Combat {
         : w.power *
           (heavy ? 1.85 : 1) *
           (1 + 0.075 * (j.level - 1)) *
-          (this.combo === 2 ? 1.27 : 1) *
+          comboMult *
           (idx === 4 && Math.random() < 0.34 ? 2 : 1)
-    const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .46) &&
-      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.64 : 1.03)))
+    // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
+    if (!naval && !energy && !s.swimming) {
+      const cand = this.live
+        .filter((m) => !m.boat && dist(m, j) < d + 1.45 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1))
+        .sort((u, v) => dist(u, j) - dist(v, j))[0]
+      if (cand) {
+        const toAng = angle(j, cand)
+        s.facing = toAng
+        const gap = dist(j, cand)
+        if (gap > 1.35) {
+          const lunge = Math.min(gap - 1.2, finisher || sprintLunge ? 1.15 : heavy ? 0.85 : 0.52)
+          const spot = s.lungeSpot(step(j, toAng, lunge))
+          if (spot) { j.x = spot.x; j.z = spot.z }
+        }
+      }
+    }
+    const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .52) &&
+      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.68 : 1.08)))
       .sort((u, v) => dist(u, j) - dist(v, j))
     const focus = list[0]
     if (focus && !naval) s.facing = angle(j, focus)
@@ -333,8 +385,8 @@ export class Combat {
       this.shield = Math.max(this.shield, j.tidePath.includes(3) ? 3 : 1.25)
     } else if (d > 5) {
       s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
-    } else s.pulse('slash', d * 0.84, j, heavy ? sun : 0xffedd9)
-    sound.play(energy ? 'cast' : 'step')
+    } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9)
+    sound.play(energy ? 'cast' : 'slash')
     if (heavy) s.shake = 0.12
     let index = 0
     for (const m of list) {
@@ -422,9 +474,10 @@ export class Combat {
     this.flash = Math.max(0, this.flash - dt)
     this.dodge = Math.max(0, this.dodge - dt)
     this.safe -= dt
-    this.strike = Math.max(0, this.strike - dt * 2.54)
+    this.strike = Math.max(0, this.strike - dt * 2.45)
+    this.parryFlash = Math.max(0, this.parryFlash - dt * 3.8)
     this.strikeDelay -= dt
-    this.slow -= dt
+    this.slow = Math.max(0, this.slow - dt)
     this.vision = Math.max(0, this.vision - dt)
     this.shield -= dt
     this.counter -= dt
@@ -462,8 +515,18 @@ export class Combat {
       const heavy = this.charge > .43
       if (s.sailing && (cast || !large)) this.action(heavy, cast)
       else if (large && strike) s.brief(this.sim.key('sunburst') + ' Port  /  ' + this.sim.key('call') + ' Starboard', 1.45)
-      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) this.pending = { left: heavy ? .26 : .125, heavy, wave: cast }
+      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) this.pending = { left: heavy ? .24 : .115, heavy, wave: cast }
+      else if (this.strikeDelay < 0.22 && !this.guard) this.buffered = { left: 0.20, heavy, wave: cast }
       this.charge = 0
+    }
+    // Drain 200ms combat input buffer as soon as recovery opens
+    if (this.buffered) {
+      this.buffered.left -= dt
+      if (this.buffered.left <= 0) this.buffered = null
+      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .04 && !this.guard) {
+        this.pending = { left: this.buffered.heavy ? .22 : .105, heavy: this.buffered.heavy, wave: this.buffered.wave }
+        this.buffered = null
+      }
     }
     const questGift = s.questPresent && s.task?.kind === 'cast' ? s.task.key : undefined
     if (i.hit('sunburst')) {
@@ -543,9 +606,13 @@ export class Combat {
       this.hit(nearest, 8 + unity(j) * 0.18, 0, 0, true)
       s.pulse('shot', 0.7, step(j, j.yaw + 1.8, 3), sun, nearest)
     }
+    // Attack tokens held by mobs winding up now, counted once per frame; a stunned mob holds none
+    let winding = 0
+    for (const o of this.mobs) if (o.hp > 0 && !o.boat && o.wind > 0 && o.stun <= 0) winding++
     for (const m of this.mobs) {
       m.hurt = Math.max(0, m.hurt - dt)
       m.stun -= dt
+      m.staggered = Math.max(0, m.staggered - dt)
       m.action = Math.max(0, m.action - dt * 2.8)
       m.dead = Math.max(0, m.dead - dt)
       m.speed = 0
@@ -574,17 +641,26 @@ export class Combat {
               sidestep < (ranged ? Math.max(0.108, 2.4 / Math.max(1, d)) : 1.51)
           if (connects && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
           else if (this.dodge > 0.01) {
-            this.stormGain(6)
+            this.stormGain(8)
+            this.slow = Math.max(this.slow, 0.45)
+            this.counter = Math.max(this.counter, 1.6)
+            j.stamina = Math.min(maxStamina(j), j.stamina + 14)
+            s.pulse('spark', 1.4, j, sea)
             if (s.field) s.field.dodges++
-            s.brief('Perfect dodge', 1)
+            s.brief('Tide Slip · Perfect dodge', 1.2)
           }
           if (s.paused) return
         }
         continue
       }
-      if (d > (m.boat ? 9 : m.range * 0.81)) {
+      // Slowly decay enemy poise when unpressured
+      if (!m.boat && m.hurt <= 0 && m.poise > 0) m.poise = Math.max(0, m.poise - dt * 2.4)
+      // Tactical group AI: flanking strafe when another ally is already winding up
+      const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81
+      if (d > desiredRange) {
         m.speed = speed * rate
-        const to = step(m, m.boat ? m.yaw : turn, Math.min(d - 0.75, dt * m.speed))
+        const flank = !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
+        const to = step(m, (m.boat ? m.yaw : turn) + flank, Math.min(d - 0.75, dt * m.speed))
         for (const a of this.mobs)
           if (m !== a && a.hp > 0) {
             const sep = dist(a, to)
@@ -600,10 +676,14 @@ export class Combat {
         }
         if (!m.boat || s.floor(to) < -0.13) Object.assign(m, to)
       }
-      if (m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
-        m.heavy = d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad') && ++m.poise % 3 === 0)
-        m.wind = m.heavy ? 1.09 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .51
+      // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
+      const canSwing = m.boat || m.boss || winding < 1
+      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
+        m.swings++
+        m.heavy = d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad') && m.swings % 3 === 0)
+        m.wind = m.heavy ? 1.05 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52
         m.intent = turn
+        if (!m.boat) winding++
       }
       if (m.boat && s.sailing && d < 8 && Math.abs(s.sailSpeed) > 7) {
         this.hit(m, 68, 0, 0, true)

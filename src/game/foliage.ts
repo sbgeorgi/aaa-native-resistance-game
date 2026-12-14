@@ -1,60 +1,116 @@
 import * as T from 'three'
-
 import { noise, rand, tau } from './world'
 
 export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number }
 
-// Warped palm trunks and overlapping, folded fronds. Each grove is instanced.
+// Sculpted ringed palm trunks with flared root buttress & 24 layered V-folded arched fronds.
 export function palmGeometry(leaves: boolean) {
   const coords: number[] = [],
     uvs: number[] = [],
     colors: number[] = [],
     index: number[] = []
   const random = rand(2213)
-  const vertex = (x: number, y: number, z: number, u: number, v: number, brightness: number) => {
+  const vertex = (x: number, y: number, z: number, u: number, v: number, r: number, g = r, b = r) => {
     coords.push(x, y, z)
     uvs.push(u, v)
-    colors.push(brightness, brightness, brightness)
+    colors.push(r, g, b)
   }
   if (!leaves) {
-    for (let i = 0; i <= 15; i++) {
-      const t = i / 15,
-        r = 0.262 - t * 0.101 + (i === 0 ? 0.142 : 0) + (i > 13 ? 0.047 : 0) + random() * 0.018
-      for (let j = 0; j <= 8; j++) {
-        const a = (j * tau) / 8,
-          id = coords.length / 3
+    const rings = 24,
+      radial = 11
+    for (let i = 0; i <= rings; i++) {
+      const t = i / rings
+      // Flared root buttress + subtle leaf-scar rings + swollen green-tinted crownshaft
+      const buttress = Math.pow(Math.max(0, 1 - t * 6.5), 2) * 0.19
+      const scar = (i % 2 === 0 ? 0.014 : -0.008) * (1 - t * 0.4)
+      const crown = t > 0.9 ? (t - 0.9) * 0.48 : 0
+      const r = 0.258 - t * 0.104 + buttress + scar + crown + random() * 0.01
+      const ao = 0.64 + 0.34 * Math.min(1, t * 2.4) + (i % 2 === 0 ? 0.05 : -0.04)
+      for (let j = 0; j <= radial; j++) {
+        const a = (j * tau) / radial
+        const rootFlute = buttress > 0.01 ? 1 + 0.16 * Math.sin(a * 5) * (buttress / 0.19) : 1
+        const id = coords.length / 3
+        const cr = t > 0.9 ? ao * 0.88 : ao
+        const cg = t > 0.9 ? ao * 1.04 : ao * 0.97
+        const cb = t > 0.9 ? ao * 0.78 : ao * 0.92
         vertex(
-          1.25 * t * t + r * Math.sin(a),
+          1.25 * t * t + r * rootFlute * Math.sin(a),
           8.25 * t - 0.26,
-          r * Math.cos(a),
-          j / 8,
-          3 * t,
-          0.69 + random() * 0.27,
+          r * rootFlute * Math.cos(a),
+          j / radial,
+          4.5 * t,
+          cr,
+          cg,
+          cb,
         )
-        if (i > 0 && j > 0) index.push(id - 10, id - 9, id - 1, id - 1, id - 9, id)
+        if (i > 0 && j > 0) {
+          const stride = radial + 1
+          index.push(id - stride - 1, id - stride, id - 1, id - 1, id - stride, id)
+        }
+      }
+    }
+    // Add a cluster of 5 coconuts nestled under the crownshaft
+    for (let c = 0; c < 5; c++) {
+      const ca = (c / 5) * tau + 0.3
+      const cx = 1.25 + Math.cos(ca) * 0.22
+      const cy = 7.62 + (c % 2) * 0.11
+      const cz = Math.sin(ca) * 0.22
+      const base = coords.length / 3
+      const nr = 5, ns = 6
+      for (let ri = 0; ri <= nr; ri++) {
+        const phi = (ri / nr - 0.5) * Math.PI
+        for (let si = 0; si <= ns; si++) {
+          const th = (si / ns) * tau
+          vertex(
+            cx + 0.12 * Math.cos(phi) * Math.cos(th),
+            cy + 0.14 * Math.sin(phi),
+            cz + 0.12 * Math.cos(phi) * Math.sin(th),
+            si / ns,
+            ri / nr,
+            0.55,
+            0.58,
+            0.34,
+          )
+        }
+      }
+      for (let ri = 0; ri < nr; ri++) {
+        for (let si = 0; si < ns; si++) {
+          const p = base + ri * (ns + 1) + si
+          index.push(p, p + 1, p + ns + 1, p + 1, p + ns + 2, p + ns + 1)
+        }
       }
     }
   } else {
-    for (let j = 0; j < 18; j++) {
-      const a = j * 2.399 + random() * 0.2,
-        lift = 1.54 + j * 0.204,
-        droop = 5.95 - j * 0.194
-      const w = (j > 13 ? 2.35 : 3.58) + random() * 1.22,
-        tone = 0.71 + 0.019 * j
-      for (let i = 0; i <= 7; i++) {
-        const t = i / 7,
-          mid = t * w,
-          y = 7.9 + lift * t - droop * t * t
+    const fronds = 24
+    const segs = 9
+    for (let j = 0; j < fronds; j++) {
+      const a = j * 2.39996 + random() * 0.18 // golden angle phyllotaxis
+      const tier = j / (fronds - 1)
+      const lift = 1.25 + tier * 3.85
+      const droop = 6.2 - tier * 3.1
+      const w = (tier > 0.78 ? 2.25 : tier < 0.18 ? 3.35 : 3.72) + random() * 1.05
+      // Lower older fronds slightly warmer golden-olive; upper shoots fresh sunlit emerald
+      const tone = 0.68 + 0.36 * tier
+      const oldWarm = tier < 0.22 ? 1.16 : 1.0
+      const oldGreen = tier < 0.22 ? 0.92 : 1.06
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs
+        const mid = t * w
+        const y = 7.9 + lift * t - droop * t * t
+        const tipFade = 0.58 + t * 0.54
         for (let k = -1; k <= 1; k++) {
-          const side = k * w * 0.205 + Math.sin(t * 4.8) * 0.23,
-            id = coords.length / 3
+          const side = k * w * 0.215 * (1 - 0.18 * t * t) + Math.sin(t * 4.8 + j) * 0.14
+          const id = coords.length / 3
+          const vFold = -Math.abs(k) * (0.36 + 0.14 * t) + Math.sin(j * 1.7) * 0.08 * k
           vertex(
             1.25 + Math.sin(a) * mid + side * Math.cos(a),
-            y - Math.abs(k) * 0.337 + Math.sin(j) * 0.11 * k,
+            y + vFold,
             Math.cos(a) * mid - Math.sin(a) * side,
             (k + 1) * 0.5,
             t,
-            tone * (0.64 + t * 0.46),
+            tone * tipFade * oldWarm,
+            tone * tipFade * oldGreen,
+            tone * tipFade * 0.86,
           )
           if (i > 0 && k > -1) index.push(id - 4, id - 1, id - 3, id - 3, id - 1, id)
         }
@@ -70,6 +126,7 @@ export function palmGeometry(leaves: boolean) {
   return g
 }
 
+// 3-card curved arched grass/fern/banana spray with rich root AO and sunlit tips
 export function sprays(ratio: number) {
   const geometry = new T.BufferGeometry()
   const vertices: number[] = [],
@@ -77,18 +134,24 @@ export function sprays(ratio: number) {
     index: number[] = [],
     colors: number[] = [],
     normals: number[] = []
-  for (let j = 0; j < 2; j++) {
-    const angle = j * Math.PI * 0.5
-    for (const y of [0, 1])
+  const cards = 3
+  for (let j = 0; j < cards; j++) {
+    const angle = (j * Math.PI) / cards
+    const ca = Math.cos(angle), sa = Math.sin(angle)
+    const rows = [0, 0.5, 1]
+    const base = vertices.length / 3
+    for (const y of rows) {
+      const bend = y * y * 0.14 * (j % 2 === 0 ? 1 : -1)
       for (const x of [-0.5, 0.5]) {
-        vertices.push(Math.cos(angle) * x * ratio, y, Math.sin(angle) * x * ratio)
+        vertices.push(ca * x * ratio + sa * bend, y * (1 - 0.04 * y), sa * x * ratio - ca * bend)
         uv.push(x + 0.5, y)
-        normals.push(Math.sin(angle) * 0.34, 0.88, -Math.cos(angle) * 0.34)
-        const shade = 0.32 + 0.73 * y
-        colors.push(shade, shade, shade)
+        normals.push(sa * 0.28, 0.92, -ca * 0.28)
+        const shade = 0.26 + 0.82 * Math.pow(y, 0.85)
+        colors.push(shade * 0.96, shade * 1.03, shade * 0.88)
       }
-    const i = j * 4
-    index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
+    }
+    index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3)
+    index.push(base + 2, base + 3, base + 4, base + 4, base + 3, base + 5)
   }
   geometry.setIndex(index)
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
@@ -98,15 +161,20 @@ export function sprays(ratio: number) {
   return geometry
 }
 
+// Sculpted stratified coastal limestone boulder (subdiv 2 with natural bedding planes)
 export function wildStone() {
-  const g = new T.DodecahedronGeometry(1, 0)
+  const g = new T.IcosahedronGeometry(1, 2)
   const p = g.getAttribute('position')
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i),
       y = p.getY(i),
       z = p.getZ(i)
-    const s = 0.86 + noise(x * 11, z * 5 + y * 3) * 0.35
-    p.setXYZ(i, 1.03 * x * s, y * 0.85 * s + 0.22, y * 0.15 + z * 0.69 * s)
+    const n1 = noise(x * 3.8 + 2.1, z * 3.4 + y * 2.2)
+    const n2 = noise(x * 9.5 - 1.4, z * 8.7 + y * 6.3)
+    const strata = 0.06 * Math.sin(y * 7.5 + n1 * 2.5)
+    const s = 0.80 + n1 * 0.30 + n2 * 0.10 + strata
+    const fy = y < -0.35 ? -0.35 + (y + 0.35) * 0.38 : y
+    p.setXYZ(i, 1.06 * x * s, fy * 0.82 * s + 0.24, y * 0.12 + z * 0.74 * s)
   }
   g.computeVertexNormals()
   return g
@@ -129,13 +197,14 @@ export function grove(
     transform.scale.setScalar(scale)
     transform.updateMatrix()
     obj.setMatrixAt(i, transform.matrix)
-    obj.setColorAt(i, color.setRGB(light * (0.921 + Math.abs(Math.sin(yaw)) * 0.1), light, light * 0.952))
+    obj.setColorAt(
+      i,
+      color.setRGB(light * (0.91 + Math.abs(Math.sin(yaw)) * 0.12), light * 1.01, light * 0.92),
+    )
   })
   obj.castShadow = shadows
   obj.receiveShadow = true
   parent.add(obj)
-  // Retain the source transforms: rendering the full island in every grove
-  // wastes most vertices, particularly on mobile and integrated graphics.
   const transforms = obj.instanceMatrix.array.slice(),
     colors = obj.instanceColor!.array.slice()
   const sphere = new T.Sphere()
@@ -164,8 +233,17 @@ export function grove(
   }
 }
 
+// PBR foliage shader with hierarchical wind gusts & warm backlit subsurface leaf translucency
 export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number) {
-  const material = new T.MeshLambertMaterial({ map, side: T.DoubleSide, alphaTest: 0.39, vertexColors: true })
+  const material = new T.MeshStandardMaterial({
+    map,
+    side: T.DoubleSide,
+    alphaTest: 0.37,
+    vertexColors: true,
+    roughness: 0.62,
+    metalness: 0.0,
+    envMapIntensity: 0.65,
+  })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clock = clock
     shader.uniforms.strength = { value: speed }
@@ -175,18 +253,35 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number)
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
-      float sway = clock*1.45 + instanceMatrix[3].x + 1.3*instanceMatrix[3].z + position.z*1.08;
-      transformed.x += sin(sway)*uv.y*strength;
-      transformed.y += sin(sway*1.48)*uv.y*strength*.64;
+      vec3 instPos = instanceMatrix[3].xyz;
+      float gust = sin(clock * 0.85 + instPos.x * 0.09 + instPos.z * 0.07) * 0.65 + 0.35;
+      float sway = clock * 1.48 + instPos.x * 0.8 + 1.15 * instPos.z + position.z * 1.05;
+      float flutter = sin(clock * 5.2 + position.x * 6.4 + position.z * 5.1) * 0.22;
+      float w = uv.y * uv.y * strength;
+      transformed.x += (sin(sway) * (0.7 + 0.6 * gust) + flutter) * w;
+      transformed.y += sin(sway * 1.42) * w * 0.58;
+      transformed.z += cos(sway * 0.92) * w * 0.42;
     `,
       )
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      `
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <normal_fragment_begin>',
+        `
       #include <normal_fragment_begin>
-      if(!gl_FrontFacing) normal = -normal;
+      if (!gl_FrontFacing) normal = -normal;
     `,
-    )
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `
+      #include <lights_fragment_end>
+      // Warm tropical backlit leaf subsurface scattering (SSS)
+      vec3 viewDir = normalize(vViewPosition);
+      float sssRim = pow(1.0 - max(0.0, abs(dot(normalize(normal), viewDir))), 2.2);
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.32, 0.48) * (0.12 + 0.28 * sssRim);
+    `,
+      )
   }
+  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}`
   return material
 }

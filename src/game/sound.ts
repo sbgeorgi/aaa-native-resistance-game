@@ -1,6 +1,6 @@
 type Settings = { volume: number; sound: boolean }
 
-type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step'
+type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step' | 'slash' | 'parry'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
 class Soundscape {
@@ -202,10 +202,24 @@ class Soundscape {
         this.gust(1700, 120, 1.42, 0.57)
         this.tone(200, 45, 1.8, 0.41)
         break
-      case 'hit':
-        this.gust(692, 94, 0.46, 0.35)
-        this.tone(132, 44, 0.45, 0.27)
+      case 'slash': {
+        const j = 0.88 + Math.random() * 0.26
+        this.gust(1480 * j, 240 * j, 0.22, 0.28)
+        this.gust(3200 * j, 780 * j, 0.14, 0.12)
         break
+      }
+      case 'parry':
+        this.gust(4200, 900, 0.26, 0.36)
+        ;[980, 1490, 2340, 3180].forEach((v, i) => this.tone(v, v * 0.96, 0.72 - i * 0.12, 0.11 / (i + 1), 0.004, i * 0.012))
+        this.tone(160, 58, 0.28, 0.22)
+        break
+      case 'hit': {
+        const j = 0.9 + Math.random() * 0.22
+        this.gust(980 * j, 94, 0.34, 0.42)
+        this.tone(142 * j, 42, 0.36, 0.31)
+        this.tone(520 * j, 180, 0.09, 0.09)
+        break
+      }
       case 'hurt':
         this.gust(855, 69, 0.75, 0.54)
         this.tone(86, 30, 0.72, 0.38)
@@ -221,9 +235,11 @@ class Soundscape {
       case 'water':
         this.gust(1663, 273, 0.72, 0.224)
         break
-      case 'step':
-        this.gust(356, 92, 0.21, 0.205)
+      case 'step': {
+        const j = 0.86 + Math.random() * 0.28
+        this.gust(356 * j, 92 * j, 0.19, 0.19)
         break
+      }
     }
   }
 }

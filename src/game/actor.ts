@@ -2,10 +2,57 @@ import * as T from 'three'
 import { clamp, mix } from './world'
 import { bindFigure } from './rig'
 
+// Smooth cubic ease helpers for mocap-like anticipation, snap & follow-through curves
+const smooth01 = (x: number) => {
+  const t = clamp(x)
+  return t * t * (3 - 2 * t)
+}
+const easeOutCubic = (x: number) => 1 - Math.pow(1 - clamp(x), 3)
+const easeInOutQuint = (x: number) => {
+  const t = clamp(x)
+  return t < 0.5 ? 16 * t ** 5 : 1 - Math.pow(-2 * t + 2, 5) / 2
+}
+
+// Critically-damped exponential lerp (frame-rate independent)
+const damp = (cur: number, target: number, lambda: number, dt: number) =>
+  mix(cur, target, 1 - Math.exp(-lambda * dt))
+
+// Leg angles for a gait cycle position (0..1). The swing opens at the stance's toe-off knee and ankle
+// pose and fades the knee bend out, so the stance->swing hand-off has no one-frame pop.
+export function legGait(cyc: number, spr: number) {
+  const stanceFrac = mix(0.60, 0.38, spr)
+  const reach = mix(0.46, 0.78, spr)
+  const trail = mix(-0.44, -0.82, spr)
+  if (cyc < stanceFrac) {
+    const u = cyc / stanceFrac // 0=heel strike, 0.5=mid-stance, 1=toe-off
+    // Subtle shock-absorption knee bend at loading response, then extend to push off
+    const loadBend = Math.sin(clamp(u / 0.45) * Math.PI) * mix(0.22, 0.42, spr)
+    const pushBend = smooth01((u - 0.78) / 0.22) * mix(0.28, 0.55, spr)
+    // Ankle: dorsiflex at heel strike -> flat -> plantarflex push-off
+    const ankleX = u < 0.2
+      ? mix(0.24, -0.04, u / 0.2)
+      : u < 0.72
+        ? mix(-0.04, 0.08, (u - 0.2) / 0.52)
+        : mix(0.08, -0.46 * (1 + spr * 0.4), (u - 0.72) / 0.28)
+    return { hipX: mix(reach, trail, u), kneeX: -(loadBend + pushBend), ankleX }
+  }
+  const u = (cyc - stanceFrac) / (1 - stanceFrac) // 0=toe-off, 0.5=mid-swing, 1=heel-strike
+  // High knee fold for ground clearance (much higher in sprint); the toe-off knee bend carries in and fades
+  const fold = Math.sin(Math.pow(u, 0.78) * Math.PI)
+  const carry = mix(0.28, 0.55, spr) * (1 - smooth01(u / 0.3))
+  return {
+    hipX: mix(trail, reach, easeInOutQuint(u)),
+    kneeX: -fold * mix(0.82, 1.48, spr) - carry,
+    // Foot leaves at the toe-off ankle angle and tilts heel-first for contact
+    ankleX: mix(-0.46 * (1 + spr * 0.4), 0.24, smooth01(u)),
+  }
+}
+
 export class Actor {
   readonly root: T.Group
   readonly figure: T.Group
   private readonly torso: T.Object3D
+  private readonly chest: T.Object3D
   private readonly head: T.Object3D
   private readonly braid?: T.Object3D
   private readonly sides: {
@@ -19,15 +66,41 @@ export class Actor {
   }[]
   private readonly material: T.MeshStandardMaterial
   private readonly shadow: T.Mesh
+
+  // Continuous biomechanical & spring-damper state
   private phase = Math.random() * Math.PI * 2
+  private idleSeed = Math.random() * 100
   private stride = 0
+  private sprintBlend = 0
+  private combatBlend = 0
+  private sneakBlend = 0
+  private guardBlend = 0
   private swimBlend = 0
   private diveBlend = 0
   private glideBlend = 0
+  private climbBlend = 0
+  private stunBlend = 0
   private stroke = 0
+  private prevSpeed = 0
+  private accelLean = 0
+  private prevYaw = 0
+  private turnBank = 0
+  private prevAir = 0
+  private landSquash = 0
+  private slopePitch = 0
+  private slopeRoll = 0
+  // Secondary spring-damper physics for braid/hair inertia
+  private braidX = -0.13
+  private braidVX = 0
+  private braidZ = 0
+  private braidVZ = 0
   private readonly height: number
   private stature = 1
   private shade = 0
+  // Exposed inertia values for external attachments (Hairfall, Shawl)
+  inertiaPitch = 0
+  inertiaRoll = 0
+
   tint(color: number, shade: number) {
     this.material.color.setHex(color)
     this.shade = shade
@@ -38,13 +111,15 @@ export class Actor {
       captain ? [0xe3ccb6, 0xebaa98, 0xb6c7c1, 0xd6c494, 0xa3afb5, 0xe3cb8c][site] : 0xffffff,
     )
   }
+
   constructor(model: T.Group, scene: T.Scene, shadowMap: T.Texture, height = 1) {
     this.height = height
     this.root = new T.Group()
     const rig = bindFigure(model)
     this.figure = rig.figure
-    const part = (name: string) => this.figure.getObjectByName(name) as T.Mesh
+    const part = (name: string) => this.figure.getObjectByName(name) as T.Object3D
     this.torso = part('Torso')
+    this.chest = part('Chest') ?? this.torso
     this.head = part('Head')
     this.braid = part('Braid')
     this.material = rig.material
@@ -53,14 +128,15 @@ export class Actor {
         hand = part('Hand' + label),
         leg = part('Leg' + label),
         foot = part('Foot' + label),
-        elbow = part('Elbow' + label), knee = part('Knee' + label)
+        elbow = part('Elbow' + label),
+        knee = part('Knee' + label)
       ;(elbow ?? arm).attach(hand)
       ;(knee ?? leg).attach(foot)
-      this.torso.attach(arm)
+      this.chest.attach(arm)
       return { arm, hand, elbow, knee, leg, foot, sign: i === 0 ? -1 : 1 }
     })
-    this.torso.attach(this.head)
-    if (this.braid) this.torso.attach(this.braid)
+    this.chest.attach(this.head)
+    if (this.braid) this.head.attach(this.braid)
     this.figure.scale.setScalar(height)
     this.root.add(this.figure)
     this.shadow = new T.Mesh(
@@ -68,22 +144,26 @@ export class Actor {
       new T.MeshBasicMaterial({
         map: shadowMap,
         transparent: true,
-        color: 0x1b1110,
-        opacity: 0.74,
+        color: 0x18100e,
+        opacity: 0.56,
         depthWrite: false,
       }),
     )
     this.shadow.rotation.x = -Math.PI / 2
-    this.shadow.position.set(-0.063, 0.074, 0.032)
+    this.shadow.position.set(-0.04, 0.055, 0.02)
     this.root.add(this.shadow)
     scene.add(this.root)
   }
+
   slope(dx: number, dz: number) {
     const a = this.root.rotation.y,
       u = dx * Math.cos(a) - dz * Math.sin(a),
       v = dx * Math.sin(a) + dz * Math.cos(a)
-    this.shadow.rotation.set(-Math.PI / 2 - Math.atan(v), 0, Math.atan(u), 'ZXY')
+    this.slopePitch = clamp(Math.atan(v), -0.48, 0.48)
+    this.slopeRoll = clamp(Math.atan(u), -0.42, 0.42)
+    this.shadow.rotation.set(-Math.PI / 2 - this.slopePitch, 0, this.slopeRoll, 'ZXY')
   }
+
   pose(
     dt: number,
     t: number,
@@ -109,155 +189,431 @@ export class Actor {
       glide?: boolean
       climb?: boolean
       charge?: number
+      inBattle?: boolean
+      stun?: number
+      heavy?: boolean
+      parry?: number
+      wind?: number
     } = {},
   ) {
+    const safeDt = Math.min(0.08, Math.max(0.001, dt))
     const { swim, boat, brace } = options
     const air = options.jump || 0,
-      dive = options.dead || 0,
-      hurt = options.flash || 0
-    this.stride = mix(this.stride, clamp(speed / 3.25), clamp(dt * 11))
-    this.phase += dt * Math.min(15.2, 3.4 + speed * 1.57)
-    this.swimBlend = mix(this.swimBlend, Number(!!swim), 1 - Math.exp(-dt * 6.6))
-    this.diveBlend = mix(this.diveBlend, Number(!!options.submerged), 1 - Math.exp(-dt * 4.8))
-    this.glideBlend = mix(this.glideBlend, Number(!!options.glide), 1 - Math.exp(-dt * 4.2))
-    this.stroke = (this.stroke + dt * (.54 + Math.min(5, speed) * .111)) % 1
-    const aquatic = this.swimBlend, deep = this.diveBlend, airborne = this.glideBlend
-    const propulsion = clamp(speed / 1.8), cycle = this.stroke * Math.PI * 2
-    const bodyRoll = Math.cos(cycle) * .26 * propulsion * (1 - .55 * deep)
+      dead = clamp(options.dead || 0),
+      hurt = clamp(options.flash || 0),
+      parry = clamp(options.parry || 0),
+      wind = options.wind ?? 1
 
-    const lean = this.stride,
-      breathe = Math.sin(t * 2.63 + this.phase * 0.019)
-    const stride = Math.cos(this.phase) * lean
-    const action = Math.sin(clamp(strike) * Math.PI)
-    const swing = stride * (0.58 + clamp(speed / 8) * 0.24)
-    this.figure.position.y = Math.abs(stride) * 0.062 + 0.007 * breathe - (boat ? 0.34 : 0) - dive * 0.82
-    this.figure.position.y = mix(this.figure.position.y, (.30 + Math.sin(cycle * 2) * .034 * propulsion) * (1 - deep * .28), aquatic)
-    this.figure.position.z = 0
-    this.figure.rotation.x = mix(dive * .51, mix(-.36, -1.25, propulsion) + (options.diveVelocity ?? 0) * .08, aquatic)
-    this.figure.rotation.y = aquatic * bodyRoll * .27
-    this.figure.rotation.z = bodyRoll * aquatic + airborne * (options.glideBank ?? 0)
-    this.figure.scale.setScalar(this.height * this.stature * (1 - dive * 0.65))
-    this.torso.rotation.x = -0.042 - 0.128 * lean + breathe * 0.021 + hurt * 0.232 + (brace ? -0.19 : 0)
-    this.torso.rotation.z = 0.041 * stride
-    this.torso.rotation.y = -0.184 * stride + action * 0.43
-    this.head.rotation.x = 0.048 + 0.041 * lean
-    this.head.rotation.y = 0.12 * stride - 0.25 * action + Math.sin(t * 1.1) * 0.042
-    if (this.braid) {
-      this.braid.rotation.x = -0.133 - 0.11 * lean + Math.sin(this.phase * 2) * 0.066 * lean
-      this.braid.rotation.z = 0.166 * stride + 0.044 * breathe
+    // 1. Track acceleration & angular yaw rate for inertial lean & centrifugal banking
+    const rawAccel = clamp((speed - this.prevSpeed) / safeDt, -14, 14)
+    this.prevSpeed = speed
+    this.accelLean = damp(this.accelLean, rawAccel * 0.016, 8.5, safeDt)
+
+    let dYaw = this.root.rotation.y - this.prevYaw
+    if (dYaw > Math.PI) dYaw -= Math.PI * 2
+    if (dYaw < -Math.PI) dYaw += Math.PI * 2
+    this.prevYaw = this.root.rotation.y
+    const yawRate = clamp(dYaw / safeDt, -6, 6)
+    this.turnBank = damp(this.turnBank, yawRate * clamp(speed / 5.5) * 0.045, 7.5, safeDt)
+
+    // Landing compression spring (knees bend & absorb impact when touching down)
+    if (this.prevAir > 0.18 && air < 0.05) {
+      this.landSquash = Math.min(1, this.prevAir * 0.95)
     }
-    this.torso.rotation.z = mix(this.torso.rotation.z, bodyRoll, aquatic)
-    this.head.rotation.x = mix(this.head.rotation.x, .25 + .15 * propulsion - deep * .19, aquatic)
-    this.head.rotation.y += aquatic * (1 - deep) * propulsion * Math.pow(Math.max(0, Math.cos(cycle)), 4) * .68
+    this.prevAir = air
+    this.landSquash = damp(this.landSquash, 0, 10.5, safeDt)
+
+    // 2. Smooth state blend weights
+    const moveTarget = clamp(speed / 3.1)
+    const sprintTarget = clamp((speed - 4.2) / 3.4)
+    this.stride = damp(this.stride, moveTarget, 11.5, safeDt)
+    this.sprintBlend = damp(this.sprintBlend, sprintTarget, 8.0, safeDt)
+    this.combatBlend = damp(this.combatBlend, options.inBattle || options.attack ? 1 : 0, 6.5, safeDt)
+    this.sneakBlend = damp(this.sneakBlend, options.sneak ? 1 : 0, 9.0, safeDt)
+    this.guardBlend = damp(this.guardBlend, brace ? 1 : 0, 14.0, safeDt)
+    this.swimBlend = damp(this.swimBlend, swim ? 1 : 0, 6.6, safeDt)
+    this.diveBlend = damp(this.diveBlend, options.submerged ? 1 : 0, 4.8, safeDt)
+    this.glideBlend = damp(this.glideBlend, options.glide ? 1 : 0, 4.5, safeDt)
+    this.climbBlend = damp(this.climbBlend, options.climb ? 1 : 0, 8.0, safeDt)
+    this.stunBlend = damp(this.stunBlend, (options.stun ?? 0) > 0.02 ? 1 : 0, 11.0, safeDt)
+
+    // Cadence scales naturally from leisurely walk -> brisk jog -> explosive sprint
+    const cadence = mix(2.8 + speed * 1.48, 3.6 + speed * 1.72, this.sprintBlend)
+    this.phase += safeDt * Math.min(16.2, cadence) * (0.15 + 0.85 * this.stride)
+    this.stroke = (this.stroke + safeDt * (0.54 + Math.min(5, speed) * 0.115)) % 1
+
+    const loc = this.stride
+    const spr = this.sprintBlend
+    const idle = 1 - loc
+    const aquatic = this.swimBlend
+    const deep = this.diveBlend
+    const airborne = this.glideBlend
+    const propulsion = clamp(speed / 1.8)
+    const swimCycle = this.stroke * Math.PI * 2
+    const bodyRoll = Math.cos(swimCycle) * 0.28 * propulsion * (1 - 0.55 * deep)
+
+    // 3. Living idle: diaphragmatic breathing, contrapposto hip shift & periodic glances
+    const breathRate = mix(2.1, 3.8, this.combatBlend * 0.6 + spr * 0.4)
+    const breathe = Math.sin(t * breathRate + this.idleSeed)
+    const weightShift = Math.sin(t * 0.52 + this.idleSeed) * idle * (1 - this.combatBlend * 0.6)
+    const glance = Math.sin(t * 0.78 + this.idleSeed * 2.1) * Math.max(0, Math.sin(t * 0.29 + this.idleSeed)) * idle * (1 - this.combatBlend)
+
+    // 4. Biomechanical bipedal gait (walk 60/40 stance/swing -> sprint flight phase)
+    const p = this.phase
+    const strideSin = Math.sin(p)
+    const strideCos = Math.cos(p)
+    // Double-frequency vertical CoM bob: dip on mid-stance contact, rise at push-off
+    const walkBob = -Math.cos(p * 2) * 0.036 + 0.018
+    const runBob = Math.max(0, Math.sin(p * 2 - 0.4)) * 0.095 - 0.024
+    const comBob = mix(walkBob, runBob, spr) * loc
+    // Subtle lateral pelvis sway over the stance foot
+    const hipSway = strideCos * mix(0.032, 0.018, spr) * loc + weightShift * 0.028
+    // Pelvic drop (Trendelenburg) & axial yaw opposing the ribcage
+    const pelvisDrop = strideCos * mix(0.055, 0.085, spr) * loc + weightShift * 0.042
+    const pelvisYaw = strideCos * mix(0.11, 0.19, spr) * loc
+
+    // Combat stance lowers CoM with athletic bounce
+    const combatBounce = Math.sin(t * 4.8 + this.idleSeed) * 0.014 * this.combatBlend * idle
+    const combatDrop = 0.09 * this.combatBlend * (1 - spr * 0.7)
+
+    // Slope-adaptive pelvis drop (analytic ground-IK offset prevents floating uphill foot)
+    const slopeAmt = (!boat && !swim && air < 0.08) ? 1 : 0
+    const slopeDrop = (Math.abs(this.slopePitch) + Math.abs(this.slopeRoll)) * 0.14 * slopeAmt
+
+    // Base root/figure placement
+    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - (boat ? 0.34 : 0)
+    let figZ = 0
+    let figRotX = -this.accelLean * (1 - aquatic) - this.slopePitch * 0.22 * slopeAmt
+    let figRotY = pelvisYaw
+    let figRotZ = this.turnBank * (1 - aquatic) + pelvisDrop * 0.55
+
+    // Torso (lower spine/waist) & Chest (upper ribcage) counter-rotation
+    let torsoX = -0.04 - mix(0.11, 0.28, spr) * loc - this.accelLean * 0.8 + breathe * 0.014 + hurt * 0.26 - this.landSquash * 0.22 - this.slopePitch * 0.35 * slopeAmt
+    let torsoY = -pelvisYaw * 0.55 + this.combatBlend * idle * -0.22
+    let torsoZ = -pelvisDrop * 0.75 + this.turnBank * 0.45
+
+    let chestX = -0.02 - mix(0.05, 0.12, spr) * loc + breathe * 0.022 - this.combatBlend * 0.08 + hurt * 0.16
+    let chestY = -pelvisYaw * 1.15 + this.combatBlend * idle * -0.18
+    let chestZ = -pelvisDrop * 0.35 + weightShift * -0.03
+
+    let headX = 0.04 + mix(0.06, 0.18, spr) * loc - breathe * 0.012 + hurt * -0.22 + this.slopePitch * 0.28 * slopeAmt
+    let headY = pelvisYaw * 0.55 + glance * 0.34 + this.combatBlend * idle * 0.34
+    let headZ = -this.turnBank * 0.5 + weightShift * -0.025
+
+    // 5. Per-limb mocap-style kinematics (heel-strike -> flat -> toe-off -> swing knee clearance)
     for (const { arm, hand, elbow, knee, leg, foot, sign: s } of this.sides) {
-      const kick = (1 + Math.sin(this.phase) * s) * 0.4 * lean
-      leg.rotation.x = boat ? 1.44 : s * swing + kick * 0.36 + Math.min(air, 0.55) * (s === 1 ? 0.6 : 1.32)
-      leg.rotation.z = boat ? s * 0.32 : s * 0.052
-      foot.rotation.x = boat ? -1.26 : -0.054 - kick - 0.7 * clamp(air)
-      arm.rotation.x = -.147 - s * swing * .8
-      arm.rotation.z = s * (0.073 + air * 0.73 + 0.024 * breathe)
-      hand.rotation.x = .19 + lean * .22 + .043 * breathe
-      if (elbow) elbow.rotation.x = .14 + .32 * clamp(s * stride) + air * .19
-      if (knee) knee.rotation.x = -clamp(s * stride + air * .42) * .92
-      if (aquatic > .01) {
-        const phase = (this.stroke + (s < 0 ? .5 : 0)) % 1
-        const ease = (f: number) => clamp(f) ** 2 * (3 - 2 * clamp(f))
-        const pull = ease((phase - .16) / .45), recover = ease((phase - .65) / .35)
-        const freestyle = mix(mix(-2.72, .67, pull), -2.72, recover)
+      const lp = p + (s > 0 ? 0 : Math.PI)
+      const cyc = ((lp / (Math.PI * 2)) % 1 + 1) % 1 // 0..1 gait cycle
+      const { hipX, kneeX, ankleX } = legGait(cyc, spr)
+      const hipZ = s * 0.048
+
+      // Blend idle contrapposto & athletic combat staggered stance
+      const idleHipX = (s > 0 ? 0.06 : -0.05) * weightShift + this.combatBlend * (s > 0 ? -0.26 : 0.28)
+      const idleKneeX = -Math.max(0, s * weightShift) * 0.16 - this.combatBlend * 0.28 - this.landSquash * 0.58
+      const idleHipZ = s * (0.048 + 0.095 * this.combatBlend) + weightShift * 0.03
+
+      leg.rotation.x = mix(idleHipX, hipX, loc) + this.landSquash * 0.34
+      leg.rotation.z = mix(idleHipZ, hipZ, loc) - pelvisDrop * 0.35
+      if (knee) knee.rotation.x = mix(idleKneeX, kneeX, loc)
+      foot.rotation.x = mix(-idleHipX * 0.65 - this.slopePitch * 0.65 * slopeAmt, ankleX - this.slopePitch * 0.45 * slopeAmt, loc)
+      foot.rotation.z = -this.slopeRoll * 0.5 * slopeAmt
+
+      // Airborne jump/fall pose (dynamic split-stride, arms spread for balance)
+      if (air > 0.01) {
+        const aAmt = clamp(air * 1.4)
+        leg.rotation.x = mix(leg.rotation.x, s === 1 ? 0.52 : 1.08, aAmt)
+        if (knee) knee.rotation.x = mix(knee.rotation.x, s === 1 ? -0.65 : -1.22, aAmt)
+        foot.rotation.x = mix(foot.rotation.x, -0.58, aAmt)
+      }
+
+      // Arms: natural counter-swing with bent elbows (tighter high-drive pump in sprint!)
+      const armSwing = -Math.cos(lp) * mix(0.46, 0.92, spr) * loc
+      const idleArmX = -0.10 + breathe * 0.025 + this.combatBlend * (s > 0 ? 0.52 : 0.38)
+      const idleArmZ = s * (0.095 + breathe * 0.02 + this.combatBlend * (s > 0 ? 0.24 : 0.32))
+      const idleElbow = 0.22 + this.combatBlend * (s > 0 ? 0.72 : 0.58)
+      arm.rotation.x = mix(idleArmX, -0.14 + armSwing, loc * (1 - this.combatBlend * 0.45))
+      arm.rotation.z = mix(idleArmZ, s * (0.10 + spr * 0.14 + air * 0.68), loc) + s * air * 0.55
+      arm.rotation.y = s * (this.combatBlend * -0.18 + spr * 0.12 * loc)
+      if (elbow) {
+        const runElbow = mix(0.28 + 0.34 * Math.max(0, -armSwing), 1.05 + 0.35 * Math.max(0, -armSwing), spr)
+        elbow.rotation.x = mix(idleElbow, runElbow, loc * (1 - this.combatBlend * 0.35)) + air * 0.24
+      }
+      hand.rotation.x = 0.14 + loc * 0.18 + breathe * 0.03 + this.combatBlend * 0.22
+      hand.rotation.z = s * -0.05
+
+      // Aquatic freestyle / dive / treading water
+      if (aquatic > 0.01) {
+        const ph = (this.stroke + (s < 0 ? 0.5 : 0)) % 1
+        const pull = smooth01((ph - 0.14) / 0.44)
+        const recover = smooth01((ph - 0.62) / 0.38)
+        const freestyle = mix(mix(-2.78, 0.72, pull), -2.78, recover)
         const lift = Math.sin(Math.PI * recover)
-        const sweep = Math.sin(cycle * 2 - s * .4)
-        arm.rotation.x = mix(arm.rotation.x, mix(-.63 + Math.sin(cycle + s) * .12, mix(freestyle, -1.64 + .61 * sweep, deep), propulsion), aquatic)
-        arm.rotation.z = mix(arm.rotation.z, s * (.46 + propulsion * (.16 + lift * .61)) * (1 - deep * .12), aquatic)
-        hand.rotation.x = mix(hand.rotation.x, .10 + pull * .30, aquatic)
-        leg.rotation.x = mix(leg.rotation.x, (s * Math.sin(cycle * 2 + .49) * .22 * propulsion) + deep * .085, aquatic)
-        foot.rotation.x = mix(foot.rotation.x, .38 + s * Math.sin(cycle * 2) * .19 * propulsion, aquatic)
-        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, .26 + .73 * Math.sin(pull * Math.PI) + .64 * lift, aquatic)
-        if (knee) knee.rotation.x = mix(knee.rotation.x, -.15 - .40 * Math.max(0, s * Math.sin(cycle * 2 - .72)) * propulsion, aquatic)
+        const sweep = Math.sin(swimCycle * 2 - s * 0.4)
+        arm.rotation.x = mix(arm.rotation.x, mix(-0.62 + Math.sin(swimCycle + s) * 0.14, mix(freestyle, -1.68 + 0.62 * sweep, deep), propulsion), aquatic)
+        arm.rotation.z = mix(arm.rotation.z, s * (0.48 + propulsion * (0.16 + lift * 0.64)) * (1 - deep * 0.12), aquatic)
+        hand.rotation.x = mix(hand.rotation.x, 0.12 + pull * 0.34, aquatic)
+        leg.rotation.x = mix(leg.rotation.x, s * Math.sin(swimCycle * 3 + 0.49) * 0.24 * propulsion + deep * 0.09, aquatic)
+        foot.rotation.x = mix(foot.rotation.x, 0.42 + s * Math.sin(swimCycle * 3) * 0.22 * propulsion, aquatic)
+        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.28 + 0.78 * Math.sin(pull * Math.PI) + 0.68 * lift, aquatic)
+        if (knee) knee.rotation.x = mix(knee.rotation.x, -0.16 - 0.44 * Math.max(0, s * Math.sin(swimCycle * 3 - 0.72)) * propulsion, aquatic)
       }
+
+      // Seated rowing / sailing
       if (boat) {
-        arm.rotation.x = 0.672 + s * 0.26 + (options.rowing ?? 0) * 0.56
-        hand.rotation.x = 0.83
-        arm.rotation.z = -0.396
-        if (knee) knee.rotation.x = -.80
-        if (elbow) elbow.rotation.x = .56
+        const row = options.rowing ?? 0
+        leg.rotation.x = 1.44; leg.rotation.z = s * 0.30; foot.rotation.x = -1.22
+        if (knee) knee.rotation.x = -0.82
+        arm.rotation.x = 0.68 + s * 0.22 + row * 0.58
+        arm.rotation.z = -0.34 * s
+        hand.rotation.x = 0.78
+        if (elbow) elbow.rotation.x = 0.54 + Math.max(0, -row) * 0.42
       }
-      if (brace) {
-        arm.rotation.x = -0.52
-        hand.rotation.x = .71
-        if (elbow) elbow.rotation.x = 1.14
+    }
+
+    // 6. Active guard & enemy wind-up telegraph
+    if (this.guardBlend > 0.01) {
+      const g = this.guardBlend
+      if (options.attack) {
+        // Enemy wind-up telegraph: dramatic coiled backswing (extra high for unblockable heavy!)
+        const hv = options.heavy ? 1.35 : 1.0
+        torsoY = mix(torsoY, -0.68 * hv, g)
+        chestY = mix(chestY, -0.38 * hv, g)
+        torsoX = mix(torsoX, options.heavy ? 0.24 : -0.12, g)
+        this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, options.heavy ? 2.65 : 1.55, g)
+        this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, 0.92, g)
+        if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 0.95, g)
+        this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.55, g)
+        figY -= 0.08 * g
+      } else {
+        // Player poised raised-blade guard
+        torsoX = mix(torsoX, -0.18, g)
+        torsoY = mix(torsoY, -0.34, g)
+        chestY = mix(chestY, -0.22, g)
+        figY -= 0.06 * g
+        this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, 1.08, g)
+        this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, -0.36, g)
+        if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 1.28, g)
+        this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.96, g)
+        this.sides[0].arm.rotation.z = mix(this.sides[0].arm.rotation.z, -0.42, g)
+        if (this.sides[0].elbow) this.sides[0].elbow.rotation.x = mix(this.sides[0].elbow.rotation.x, 1.15, g)
       }
-      if (s > 0 || options.shield) {
-        arm.rotation.x = mix(arm.rotation.x, options.attack ? 1.31 : 1.56, action)
-        hand.rotation.x = mix(hand.rotation.x, 0.13, action)
-        arm.rotation.z += s * (options.shield ? 0.92 : 0.26) * action
-      } else arm.rotation.z += s * action * 0.39
     }
-    const roll = clamp((options.roll ?? 0) / 0.36),
-      wind = clamp((options.charge ?? 0) * 2)
-    if (wind > 0) {
-      this.torso.rotation.y -= 0.62 * wind
-      this.sides[1].arm.rotation.x += 1.92 * wind
-      this.sides[1].arm.rotation.z += 0.7 * wind
+
+    // 7. Charged heavy attack anticipation coil
+    const chg = clamp((options.charge ?? 0) * 2.1)
+    if (chg > 0.01) {
+      const c = easeOutCubic(chg)
+      torsoY -= 0.58 * c
+      chestY -= 0.42 * c
+      torsoX += 0.14 * c
+      figY -= 0.09 * c
+      this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, 2.48, c)
+      this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, 0.78, c)
+      if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 0.85, c)
+      this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.95, c)
+      this.sides[0].arm.rotation.z = mix(this.sides[0].arm.rotation.z, -0.48, c)
     }
-    if (options.attack) {
-      this.torso.rotation.y += 0.43 * action
-      this.figure.position.z = -action * 0.29
-      this.sides[0].arm.rotation.x += 0.63 * (1 - action)
+
+    // 8. 4-hit mocap-inspired melee combo choreography (anticipation -> snap -> follow-through)
+    if (strike > 0.005) {
+      const prog = 1 - clamp(strike) // 0 -> 1 over swing lifetime
+      // Fast whip snap around 0.22..0.48, smooth damped recovery 0.48..1.0
+      const snap = prog < 0.36 ? easeOutCubic(prog / 0.36) : 1 - smooth01((prog - 0.36) / 0.64) * 0.68
+      const follow = Math.sin(clamp(strike) * Math.PI)
+      const combo = (options.combo ?? 0) % 4
+      const R = this.sides[1], L = this.sides[0]
+
+      // Forward step-in lunge on every strike
+      figZ -= follow * (combo === 3 ? 0.42 : 0.26)
+      figY -= follow * (combo === 3 ? -0.14 : 0.06)
+
+      if (combo === 0) {
+        // Hit 1: Diagonal forehand slash (right-high to left-low)
+        torsoY += mix(-0.48, 0.68, snap) * follow
+        chestY += mix(-0.35, 0.52, snap) * follow
+        torsoX -= 0.18 * follow
+        R.arm.rotation.x = mix(R.arm.rotation.x, mix(2.05, 0.88, snap), follow)
+        R.arm.rotation.z = mix(R.arm.rotation.z, mix(0.85, -0.68, snap), follow)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, mix(0.95, 0.22, snap), follow)
+        L.arm.rotation.z -= 0.52 * follow
+        L.arm.rotation.x -= 0.35 * follow
+      } else if (combo === 1) {
+        // Hit 2: Rising backhand cross-cut (left-low to right-high)
+        torsoY += mix(0.62, -0.78, snap) * follow
+        chestY += mix(0.45, -0.58, snap) * follow
+        torsoX -= 0.14 * follow
+        R.arm.rotation.x = mix(R.arm.rotation.x, mix(0.72, 1.98, snap), follow)
+        R.arm.rotation.z = mix(R.arm.rotation.z, mix(-0.72, 1.05, snap), follow)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, mix(0.82, 0.28, snap), follow)
+        L.arm.rotation.z -= 0.46 * follow
+      } else if (combo === 2) {
+        // Hit 3: Spinning horizontal crescent sweep with low crouch
+        figRotY += (1 - clamp(strike)) * Math.PI * 2 * (options.attack ? 0 : 1)
+        figY -= 0.12 * follow
+        torsoX -= 0.24 * follow
+        chestY += 0.65 * follow
+        R.arm.rotation.x = mix(R.arm.rotation.x, 1.48, follow)
+        R.arm.rotation.z = mix(R.arm.rotation.z, 1.18, follow)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.18, follow)
+        L.arm.rotation.z -= 0.78 * follow
+      } else {
+        // Hit 4 (Finisher): Leaping two-handed overhead cleave slam
+        const leap = Math.sin(clamp(prog / 0.62) * Math.PI)
+        figY += leap * 0.36 - smooth01((prog - 0.55) / 0.45) * 0.14
+        torsoX += mix(0.28, -0.46, snap) * follow
+        chestX += mix(0.20, -0.32, snap) * follow
+        R.arm.rotation.x = mix(R.arm.rotation.x, mix(2.85, 0.52, snap), follow)
+        R.arm.rotation.z = mix(R.arm.rotation.z, -0.18, follow)
+        L.arm.rotation.x = mix(L.arm.rotation.x, mix(2.65, 0.58, snap), follow)
+        L.arm.rotation.z = mix(L.arm.rotation.z, 0.18, follow)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.24, follow)
+        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 0.28, follow)
+      }
+      headY -= torsoY * 0.45 // eyes stay locked on target during torso whip!
     }
-    if (options.brace && options.attack) {
-      this.torso.rotation.y = -0.61
-      this.sides[1].arm.rotation.x = 1.34
-      this.sides[1].arm.rotation.z = 0.96
-      this.sides[1].hand.rotation.x = 1.1
+
+    // Perfect parry sweeping deflection snap
+    if (parry > 0.01) {
+      const pf = Math.sin(parry * Math.PI)
+      chestY += 0.62 * pf
+      this.sides[1].arm.rotation.x += 0.85 * pf
+      this.sides[1].arm.rotation.z += 0.92 * pf
     }
-    if (options.combo === 1) {
-      this.torso.rotation.y -= 1.36 * action
-      this.sides[1].arm.rotation.z += 0.81 * action
-    }
-    if (options.combo === 2) this.sides[1].arm.rotation.x += 0.74 * action
-    if (options.sneak) {
-      this.figure.position.y -= 0.24
-      this.torso.rotation.x -= 0.44
+
+    // 9. Sneak / crouch
+    if (this.sneakBlend > 0.01) {
+      const sn = this.sneakBlend
+      figY -= 0.26 * sn
+      torsoX -= 0.38 * sn
+      chestX -= 0.16 * sn
+      headX += 0.32 * sn
       for (const s of this.sides) {
-        s.leg.rotation.x += 0.68
-        s.foot.rotation.x -= 1.35
+        s.leg.rotation.x += 0.68 * sn
+        if (s.knee) s.knee.rotation.x -= 0.92 * sn
+        s.foot.rotation.x += 0.24 * sn
       }
     }
-    if (airborne > .01) {
-      this.torso.rotation.x = mix(this.torso.rotation.x, -.55, airborne)
-      this.figure.rotation.x = mix(this.figure.rotation.x, -.38, airborne)
+
+    // 10. Glide with wind-buffet micro-oscillation & dynamic wing bank
+    if (airborne > 0.01) {
+      const buffet = Math.sin(t * 6.4) * 0.035 + Math.cos(t * 9.7) * 0.02
+      torsoX = mix(torsoX, -0.52 + buffet, airborne)
+      figRotX = mix(figRotX, -0.40, airborne)
+      figRotZ = mix(figRotZ, (options.glideBank ?? 0) * 1.15, airborne)
       for (const limb of this.sides) {
-        limb.arm.rotation.z = mix(limb.arm.rotation.z, limb.sign * 1.43, airborne)
-        limb.arm.rotation.x = mix(limb.arm.rotation.x, -.32 + limb.sign * (options.glideBank ?? 0), airborne)
-        if (limb.elbow) limb.elbow.rotation.x = mix(limb.elbow.rotation.x, .24, airborne)
-        if (limb.knee) limb.knee.rotation.x = mix(limb.knee.rotation.x, -.23, airborne)
+        limb.arm.rotation.z = mix(limb.arm.rotation.z, limb.sign * (1.44 + buffet), airborne)
+        limb.arm.rotation.x = mix(limb.arm.rotation.x, -0.30 + limb.sign * (options.glideBank ?? 0), airborne)
+        if (limb.elbow) limb.elbow.rotation.x = mix(limb.elbow.rotation.x, 0.22, airborne)
+        limb.leg.rotation.x = mix(limb.leg.rotation.x, -0.22 + limb.sign * 0.08 * Math.sin(t * 2.5), airborne)
+        if (limb.knee) limb.knee.rotation.x = mix(limb.knee.rotation.x, -0.28, airborne)
       }
     }
-    if (options.climb) {
+
+    // 11. Climb (alternating 3-point reach & pull, head angled up)
+    if (this.climbBlend > 0.01) {
+      const cb = this.climbBlend
+      const cs = strideSin * loc
+      headX = mix(headX, 0.42, cb)
+      torsoX = mix(torsoX, -0.18, cb)
       for (const s of this.sides) {
-        s.arm.rotation.x = 2.56 + s.sign * stride * 0.73
-        s.hand.rotation.x = 0.41
-        s.leg.rotation.x = 0.43 + s.sign * stride
-        s.foot.rotation.x = -0.63
+        s.arm.rotation.x = mix(s.arm.rotation.x, 2.52 + s.sign * cs * 0.72, cb)
+        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.65 - s.sign * cs * 0.45, cb)
+        s.hand.rotation.x = mix(s.hand.rotation.x, 0.42, cb)
+        s.leg.rotation.x = mix(s.leg.rotation.x, 0.48 - s.sign * cs * 0.85, cb)
+        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + s.sign * cs * 0.42, cb)
+        s.foot.rotation.x = mix(s.foot.rotation.x, -0.52, cb)
       }
     }
-    if (roll > 0) {
+
+    // 12. Poise-break stagger (buckled knees, hunched swaying torso)
+    if (this.stunBlend > 0.01) {
+      const st = this.stunBlend
+      const wobble = Math.sin(t * 11.0 + this.idleSeed)
+      figY -= 0.18 * st
+      torsoX = mix(torsoX, -0.42 + wobble * 0.08, st)
+      chestZ = mix(chestZ, wobble * 0.18, st)
+      headX = mix(headX, -0.35, st)
+      for (const s of this.sides) {
+        s.leg.rotation.x = mix(s.leg.rotation.x, 0.42, st)
+        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.78, st)
+        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 0.52, st)
+      }
+    }
+
+    // 13. Tactical tucked shoulder-roll dodge
+    const roll = clamp((options.roll ?? 0) / 0.36)
+    if (roll > 0.005) {
       const bend = Math.sin(Math.PI * roll)
-      this.figure.rotation.x = roll * Math.PI * 2
-      this.figure.position.y += 0.89 * (1 - Math.cos(roll * Math.PI * 2)) - 0.28 * bend
-      this.torso.rotation.x -= 0.51 * bend
+      figRotX = roll * Math.PI * 2
+      figRotZ += 0.24 * bend // slight diagonal shoulder-roll realism
+      figY += 0.84 * (1 - Math.cos(roll * Math.PI * 2)) - 0.26 * bend
+      torsoX -= 0.56 * bend
+      chestX -= 0.32 * bend
+      headX -= 0.42 * bend
       for (const s of this.sides) {
-        s.leg.rotation.x += 1.51 * bend
-        s.foot.rotation.x -= 1.47 * bend
-        s.arm.rotation.x += 1.09 * bend
+        s.leg.rotation.x += 1.48 * bend
+        if (s.knee) s.knee.rotation.x -= 1.32 * bend
+        s.foot.rotation.x -= 0.65 * bend
+        s.arm.rotation.x += 1.05 * bend
+        if (s.elbow) s.elbow.rotation.x += 0.92 * bend
       }
     }
+
+    // 14. Aquatic body pitch & roll blend
+    if (aquatic > 0.005) {
+      figY = mix(figY, (0.30 + Math.sin(swimCycle * 2) * 0.036 * propulsion) * (1 - deep * 0.28), aquatic)
+      figRotX = mix(figRotX, mix(-0.36, -1.26, propulsion) + (options.diveVelocity ?? 0) * 0.08, aquatic)
+      figRotY = mix(figRotY, bodyRoll * 0.27, aquatic)
+      figRotZ = mix(figRotZ, bodyRoll, aquatic)
+      torsoZ = mix(torsoZ, bodyRoll * 0.8, aquatic)
+      headX = mix(headX, 0.26 + 0.16 * propulsion - deep * 0.18, aquatic)
+      headY += aquatic * (1 - deep) * propulsion * Math.pow(Math.max(0, Math.cos(swimCycle)), 4) * 0.72
+    }
+
+    // 15. Dramatic defeat collapse (knees buckle, falls backward/sideways instead of shrinking)
+    if (dead > 0.001) {
+      const df = easeOutCubic(dead)
+      figY -= df * 0.62
+      figRotX = mix(figRotX, 1.32, df)
+      figRotZ = mix(figRotZ, 0.38, df)
+      torsoX = mix(torsoX, 0.28, df)
+      for (const s of this.sides) {
+        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15, df)
+        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.45, df)
+      }
+    }
+
+    // Commit transforms
+    this.figure.position.set(hipSway * (1 - aquatic), figY, figZ)
+    this.figure.rotation.set(figRotX, figRotY, figRotZ)
+    this.figure.scale.setScalar(this.height * this.stature * (1 - dead * 0.22))
+    this.torso.rotation.set(torsoX, torsoY, torsoZ)
+    this.chest.rotation.set(chestX, chestY, chestZ)
+    this.head.rotation.set(headX, headY, headZ)
+
+    // 16. Secondary spring-damper physics on braid (reacts to speed, accel, turns, wind, jumps)
+    const targetBX = -0.14 - speed * 0.055 - this.accelLean * 1.6 - air * 0.45 + Math.sin(t * 3.1 + this.idleSeed) * 0.04 * wind
+    const targetBZ = -this.turnBank * 2.4 + strideCos * 0.18 * loc + Math.sin(t * 2.2 + this.idleSeed) * 0.06 * wind
+    const stiff = 62, dampK = 9.5
+    this.braidVX += ((targetBX - this.braidX) * stiff - this.braidVX * dampK) * safeDt
+    this.braidVZ += ((targetBZ - this.braidZ) * stiff - this.braidVZ * dampK) * safeDt
+    this.braidX += this.braidVX * safeDt
+    this.braidZ += this.braidVZ * safeDt
+    this.inertiaPitch = this.braidX
+    this.inertiaRoll = this.braidZ
+    if (this.braid) {
+      this.braid.rotation.x = this.braidX
+      this.braid.rotation.z = this.braidZ
+    }
+
+    // Emissive telegraph / hit flash / spirit shield / parry glow
+    const warn = brace && options.attack ? (options.heavy ? 0.58 : 0.30) : 0
     this.material.emissive.setRGB(
-      hurt * 0.84 + (brace ? 0.33 : 0),
-      hurt * 0.25 + (options.shield ? 0.21 : 0),
-      hurt * 0.067 + (options.shield ? 0.33 : 0),
+      hurt * 0.92 + warn + parry * 0.85,
+      hurt * 0.24 + (options.heavy && brace ? 0.08 : warn * 0.68) + (options.shield ? 0.24 : 0) + parry * 0.65,
+      hurt * 0.06 + (options.shield ? 0.38 : 0) + parry * 0.22,
     )
     if (this.shade && !hurt) this.material.emissive.setHex(this.shade)
-    this.shadow.visible = !boat && !swim && air < 0.26 && (options.toSea ?? 1) > 0
+    this.shadow.visible = !boat && !swim && air < 0.32 && (options.toSea ?? 1) > 0
   }
 }

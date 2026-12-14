@@ -146,8 +146,10 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const stone = new T.MeshStandardMaterial({
     map: tx.limestone,
     normalMap: tx['limestone-normal'],
-    normalScale: new T.Vector2(0.9, 0.9),
-    roughness: 0.93,
+    roughnessMap: tx['limestone-rough'],
+    normalScale: new T.Vector2(1.05, 1.05),
+    roughness: 0.96,
+    envMapIntensity: 0.85,
   })
   const mark = (p: Point, r: number, h: number) => barriers.push({ ...p, r, h: h + ground(p, a) })
   const busy = (p: Point, r: number) =>
@@ -383,8 +385,11 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const bark = new T.MeshStandardMaterial({
     map: tx.bark,
     normalMap: tx.barkNormal,
-    roughness: 0.92,
-    color: 0xe2d1b3,
+    roughnessMap: tx['palm-bark-rough'],
+    normalScale: new T.Vector2(1.15, 1.15),
+    roughness: 0.95,
+    envMapIntensity: 0.72,
+    color: 0xe6d6ba,
     vertexColors: true,
   })
   const rock = new T.MeshStandardMaterial({

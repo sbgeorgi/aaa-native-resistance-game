@@ -2,7 +2,7 @@ import * as T from 'three'
 import { Actor } from './actor'
 import { type Assets, glowTexture } from './assets'
 import type { Simulation } from './simulation'
-import { angle, clamp, dist, ground, nearSite, place, rand, step, type Point } from './world'
+import { angle, clamp, delta, dist, ground, nearSite, place, rand, step, type Point } from './world'
 import { has, target } from './journey'
 import { campaign } from './missions'
 
@@ -114,6 +114,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       shade?: boolean
       small?: boolean
       rowing?: boolean
+      stun?: number
+      heavy?: boolean
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -176,6 +178,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       dead: options.death,
       brace: (options.wind || 0) > 0,
       attack: hostile,
+      inBattle: hostile,
+      stun: options.stun,
+      heavy: options.heavy,
     })
     return act
   }
@@ -243,8 +248,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         cloth.set(obj, rig)
         obj.traverse((node) => {
           if (!(node instanceof T.Mesh) || Array.isArray(node.material)) return
-          const inherited = node.material as T.MeshLambertMaterial
-          const mat = new T.MeshStandardMaterial({map: inherited.map, vertexColors: true, roughness: .70, side:T.DoubleSide})
+          const inherited = node.material as T.MeshStandardMaterial
+          const mat = new T.MeshStandardMaterial({
+            map: inherited.map,
+            normalMap: inherited.normalMap,
+            normalScale: new T.Vector2(0.88, 0.88),
+            roughnessMap: inherited.roughnessMap,
+            metalnessMap: inherited.metalnessMap,
+            vertexColors: true,
+            roughness: 1.0,
+            metalness: 1.0,
+            envMapIntensity: 0.95,
+            side: T.DoubleSide,
+          })
           mat.onBeforeCompile = (shader) => {
             shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own
             shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
@@ -401,6 +417,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     pace: rng() * 0.5 + 0.09,
   }))
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
+  let heroYaw = 0
   return (s: Simulation, dt: number, keels: T.Vector4[]) => {
     const j = s.j,
       t = s.time,
@@ -414,7 +431,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       task = s.task
     hero.root.visible = !s.first
     hero.root.position.set(j.x, s.y, j.z)
-    hero.root.rotation.y = -s.facing
+    // Eased toward the sim facing, which snaps on lunges and strikes
+    heroYaw = s.first ? -s.facing : heroYaw + delta(heroYaw, -s.facing) * clamp(dt * 18)
+    hero.root.rotation.y = heroYaw
     hero.pose(dt, t, s.speed, c.strike, {
       swim: water,
       submerged: s.diving,
@@ -429,9 +448,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       roll: c.dodge,
       climb: s.climb,
       sneak: s.crouch,
-      charge: c.pending ? c.pending.heavy ? .31 : .14 : c.charge,
+      charge: c.pending ? c.pending.heavy ? .36 : .16 : c.charge,
       combo: c.combo,
       glide: s.glide,
+      inBattle: s.inBattle,
+      parry: c.parryFlash,
+      wind: s.swell,
     })
     if (!water && !s.below && !aboard && !s.glide) {
       const h = ground(j)
@@ -441,11 +463,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       )
     }
     mantle.visible = !water
-    mantle.rotation.set(Math.sin(t * 1.4) * 0.063 - s.speed * 0.012, 0, Math.sin(t * 3.9) * 0.032)
+    const gust = 0.7 + 0.35 * s.swell
+    mantle.rotation.set(
+      hero.inertiaPitch * 0.62 + Math.sin(t * 1.8) * 0.055 * gust,
+      hero.inertiaRoll * 0.18,
+      hero.inertiaRoll * 0.48 + Math.sin(t * 3.6) * 0.032 * gust,
+    )
     hair.rotation.set(
-      -0.06 - s.speed * 0.011 + Math.cos(4.3 * t) * 0.035,
-      Math.sin(t * 3.13) * 0.06,
-      Math.sin(t * 2.2) * 0.042,
+      hero.inertiaPitch * 0.85 + Math.cos(4.3 * t) * 0.036 * gust,
+      hero.inertiaRoll * 0.32 + Math.sin(t * 3.13) * 0.045,
+      hero.inertiaRoll * 0.72 + Math.sin(t * 2.2) * 0.042 * gust,
     )
     for (let i = 0; i < 7; i++)
       loadout[i].visible =
@@ -620,11 +647,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         hurt: mob.hurt,
         wind: mob.wind,
         shade: mob.name === 'Cage Shade',
-        death: mob.hp > 0 ? 0 : 1 - mob.dead,
+        death: mob.hp > 0 ? 0 : clamp((0.66 - mob.dead) / 0.66),
+        stun: mob.staggered,
+        heavy: mob.heavy,
       })
-      body.root.rotation.z = mob.hp <= 0 ? 1 - mob.dead : 0
+      body.root.rotation.z = 0
       if (mob.wind > 0) {
-        light(mob, h + 1.19, 2.1, 0xff3820)
+        light(mob, h + 1.24, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
         const danger = reuse(
           'warning',
           () =>

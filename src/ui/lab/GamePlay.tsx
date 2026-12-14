@@ -160,7 +160,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       </aside>
       <div className="lab-world-markers" aria-hidden="true">
         {frame.marker?.visible && <div className="lab-waypoint" style={{ left: `${frame.marker.x * 100}%`, top: `${frame.marker.y * 100}%` }}><i /><span>{r.distance !== null ? `${r.distance} m` : 'Waypoint'}</span></div>}
-        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.warning ? n.heavy ? 'HEAVY · DODGE' : 'WIND-UP' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}</div>)}
+        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.stunned ? 'STAGGERED · RIPOSTE' : n.warning ? n.heavy ? 'HEAVY · DODGE' : 'PARRY · WIND-UP' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
       </div>
       <span className="lab-crosshair" aria-hidden="true" />
       {!panel && (r.notice || r.scenePrompt) && <div className="lab-game-notice">{r.notice || r.scenePrompt}</div>}

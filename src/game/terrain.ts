@@ -34,10 +34,11 @@ export function oceanDepth() {
   texture.needsUpdate = true
   return texture
 }
+
 function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<number>) {
   const mat = fast
     ? new T.MeshLambertMaterial()
-    : new T.MeshStandardMaterial({ roughness: 0.9, metalness: 0 })
+    : new T.MeshStandardMaterial({ roughness: 0.92, metalness: 0.0, envMapIntensity: 0.78 })
   mat.onBeforeCompile = (s) => {
     s.uniforms.currentClock = clock
     for (const [id, texture] of Object.entries({
@@ -45,62 +46,146 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
       sandMap: textures.sand,
       grassMap: textures.grass,
       rockMap: textures.rock,
+      limeMap: textures.limestone,
       sandN: textures['sand-normal'],
       rockN: textures['rock-normal'],
+      grassN: textures['grass-normal'],
+      sandR: textures['sand-rough'],
+      rockR: textures['rock-rough'],
+      caustMap: textures.caustics,
+      cloudMap: textures['cloud-noise'],
     }))
       s.uniforms[id] = { value: texture }
-    const vary = 'varying vec3 gPos; varying vec4 biome; varying float vDepth;\n'
+    const vary = 'varying vec3 gPos; varying vec3 gWorld; varying vec3 gNorm; varying vec4 biome; varying float vDepth;\n'
     s.vertexShader =
       vary +
       'attribute vec4 ecology;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-    gPos=position; biome=ecology;vDepth=length((modelViewMatrix*vec4(position,1.)).xyz);`,
+    gPos = position;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    gWorld = wp.xyz;
+    gNorm = normalize(mat3(modelMatrix) * objectNormal);
+    biome = ecology;
+    vDepth = length((modelViewMatrix * vec4(position, 1.0)).xyz);`,
       )
     s.fragmentShader =
       vary +
-      'uniform float currentClock; uniform sampler2D forest,sandMap, grassMap, rockMap, sandN, rockN;\n' +
+      `uniform float currentClock;
+       uniform sampler2D forest, sandMap, grassMap, rockMap, limeMap, sandN, rockN, grassN, sandR, rockR, caustMap, cloudMap;
+       float tWet = 1.0; float tMixG = 0.0; float tMixR = 0.0; vec3 tTriW = vec3(0.0, 1.0, 0.0);
+      ` +
       s.fragmentShader.replace(
         '#include <map_fragment>',
         `
-   vec2 uvG=gPos.xz;
-   vec2 uvR=(uvG+gPos.y*vec2(.51,.732))*.102;
-   vec3 detail=texture2D(grassMap,uvG*.236).rgb;
-   float wet=smoothstep(.06,.64,gPos.y);
-   float mixG=smoothstep(.18,.82,biome.x+detail.r*.7-.066);
-   vec3 moss=(detail+vec3(.006,.012,.004))*vec3(.994,1.622,.88);
-   vec3 sand=texture2D(sandMap,uvG*.143).rgb*vec3(.98,.921,.838);
-   sand*=mix(vec3(.53,.51,.444),vec3(1.),wet);
-   vec3 rock=texture2D(rockMap,uvR).rgb;
-   float farCliffs=smoothstep(33.,127.,vDepth)*smoothstep(2.,6.,gPos.y);
-   vec3 canopy=texture2D(forest,(gPos.xz+vec2(.47,-.06)*gPos.y)*.013,-1.1).rgb;
-   vec3 jungle=canopy*vec3(1.16,1.22,1.36)+vec3(.005,.012,.008);
-   moss=mix(moss,jungle,farCliffs);
-   rock=mix(rock,rock*.47+jungle*.64,farCliffs);
-   rock*=mix(vec3(.8,.88,.74),vec3(.69,.78,.71),smoothstep(.5,44.,gPos.y));
-   float mixR=clamp((biome.y+max(0.,rock.g-.21)*biome.y)*(1.-farCliffs*.47),0.,1.);
-   vec3 soil=mix(mix(sand,moss,mixG),rock,mixR);
-   soil=mix(soil,rock*vec3(.285,.26,.262),biome.w);
-   float t=currentClock*.89;
-   float raysA=sin(uvG.x*1.56+t+sin(uvG.y*.86+t*.43)),raysB=cos(uvG.y*1.44-t*.89+cos(uvG.x*1.18+t*.36));
-   float bands=pow(clamp(1.-abs(raysA+raysB*.84),0.,1.),5.);
-   float submerged=(1.-smoothstep(-.88,-.09,gPos.y))*smoothstep(-13.,-1.1,gPos.y);
-   vec3 aqua=vec3(.23,.64,.71);
-   diffuseColor.rgb=soil*biome.z*(1.+submerged*.2)+submerged*aqua*(.052+.22*bands)*(1.-smoothstep(24.,58.,vDepth));`,
+   vec2 uvG = gPos.xz;
+   // Triplanar blending weights for steep cliffs (eliminates stretched rock UVs!)
+   vec3 an = abs(gNorm);
+   tTriW = pow(an, vec3(4.0));
+   tTriW /= max(0.0001, tTriW.x + tTriW.y + tTriW.z);
+
+   // Dual-scale anti-tiling grass & sand sampling
+   vec3 grassNear = texture2D(grassMap, uvG * 0.28).rgb;
+   vec3 grassFar  = texture2D(grassMap, uvG * 0.067 + vec2(0.37, 0.19)).rgb;
+   vec3 detail = mix(grassNear, grassFar, 0.42);
+
+   vec3 sandNear = texture2D(sandMap, uvG * 0.19).rgb;
+   vec3 sandFar  = texture2D(sandMap, uvG * 0.043 + vec2(0.61, 0.23)).rgb;
+   vec3 sand = mix(sandNear, sandFar, 0.38) * vec3(1.02, 0.94, 0.83);
+
+   // Subtle micro-sparkle coral sand grains in close-up
+   float grain = fract(sin(dot(floor(uvG * 38.0), vec2(12.9898, 78.233))) * 43758.5453);
+   sand += vec3(0.04, 0.036, 0.028) * smoothstep(0.92, 1.0, grain) * (1.0 - smoothstep(4.0, 22.0, vDepth));
+
+   // Dynamic lapping wet-sand shoreline band (darkened albedo + mirror-glossy roughness below)
+   float tide = 0.12 * sin(currentClock * 1.15 + gWorld.x * 0.12 + gWorld.z * 0.09);
+   tWet = smoothstep(0.04 + tide, 0.78 + tide, gPos.y);
+   sand *= mix(vec3(0.46, 0.43, 0.37), vec3(1.0), tWet);
+
+   // Height-blended grass transition with warm tropical loam edge
+   float grassH = biome.x + (detail.r - 0.35) * 0.62;
+   tMixG = smoothstep(0.18, 0.76, grassH);
+   float loamBand = smoothstep(0.08, 0.34, grassH) * (1.0 - smoothstep(0.34, 0.62, grassH));
+   vec3 moss = (detail + vec3(0.008, 0.014, 0.004)) * vec3(0.94, 1.52, 0.78);
+   // Subtle golden-olive patch variation across meadows
+   float patchN = texture2D(cloudMap, gWorld.xz * 0.008).r;
+   moss *= mix(vec3(0.84, 0.94, 0.80), vec3(1.16, 1.08, 0.86), patchN);
+
+   // Triplanar cliff rock blended with coastal limestone strata
+   float rs = 0.115;
+   vec3 rockX = texture2D(rockMap, gPos.zy * rs).rgb;
+   vec3 rockY = texture2D(rockMap, gPos.xz * rs).rgb;
+   vec3 rockZ = texture2D(rockMap, gPos.xy * rs).rgb;
+   vec3 rock = rockX * tTriW.x + rockY * tTriW.y + rockZ * tTriW.z;
+   vec3 lime = texture2D(limeMap, vec2(uvG.x + uvG.y, gPos.y * 1.6) * 0.08).rgb;
+   float strata = 0.5 + 0.5 * sin(gPos.y * 1.35 + patchN * 3.0);
+   rock = mix(rock, lime * vec3(0.96, 0.94, 0.88), strata * 0.32 * smoothstep(1.0, 14.0, gPos.y));
+
+   // Distant jungle canopy synthesis on steep ridges
+   float farCliffs = smoothstep(34.0, 132.0, vDepth) * smoothstep(2.0, 6.5, gPos.y);
+   vec3 canopy = texture2D(forest, (gPos.xz + vec2(0.47, -0.06) * gPos.y) * 0.013, -1.0).rgb;
+   vec3 jungle = canopy * vec3(1.10, 1.24, 1.18) + vec3(0.006, 0.014, 0.008);
+   moss = mix(moss, jungle, farCliffs);
+   rock = mix(rock, rock * 0.48 + jungle * 0.62, farCliffs * smoothstep(0.32, 0.78, gNorm.y));
+   rock *= mix(vec3(0.84, 0.88, 0.78), vec3(0.72, 0.78, 0.74), smoothstep(0.5, 44.0, gPos.y));
+
+   // Height-blended cliff transition (rock pokes crisply through grass!)
+   tMixR = clamp((biome.y + max(0.0, rock.g - 0.18) * biome.y * 1.15) * (1.0 - farCliffs * 0.42), 0.0, 1.0);
+   vec3 loam = vec3(0.28, 0.21, 0.14);
+   vec3 soil = mix(sand, moss, tMixG);
+   soil = mix(soil, loam, loamBand * 0.28 * (1.0 - tMixR));
+   soil = mix(soil, rock, tMixR);
+
+   // Volcanic basalt on Ceniza (biome.w)
+   soil = mix(soil, rock * vec3(0.26, 0.24, 0.25), biome.w);
+
+   // Drifting cloud shadows across island slopes
+   float cShadow = smoothstep(0.46, 0.76, texture2D(cloudMap, gWorld.xz * 0.0018 + vec2(currentClock * 0.0042, currentClock * 0.0019)).r);
+   soil *= 1.0 - cShadow * 0.22 * smoothstep(-0.2, 1.5, gPos.y);
+
+   // Animated Voronoi optical caustics on submerged seabed
+   float t = currentClock;
+   float submerged = (1.0 - smoothstep(-0.75, -0.04, gPos.y)) * smoothstep(-13.5, -0.9, gPos.y);
+   vec3 ca1 = texture2D(caustMap, gWorld.xz * 0.16 + vec2(t * 0.036, -t * 0.028)).rgb;
+   vec3 ca2 = texture2D(caustMap, gWorld.xz * 0.23 - vec2(t * 0.029, t * 0.041)).rgb;
+   float caust = (ca1.r * 0.6 + ca2.g * 0.55);
+   vec3 aqua = vec3(0.22, 0.68, 0.74);
+   diffuseColor.rgb = soil * biome.z * (1.0 + submerged * 0.16)
+     + submerged * aqua * (0.045 + 0.34 * caust) * (1.0 - smoothstep(26.0, 68.0, vDepth));`,
       )
-    if (!fast)
+    if (!fast) {
       s.fragmentShader = s.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `
-   vec3 nrm=mix(texture2D(sandN,uvG*.143).xyz,texture2D(rockN,uvR).xyz,mixR)*2.-1.;
-   vec3 change=vec3(-nrm.x,nrm.z-1.,nrm.y)*mix(.43,.77,mixR);
-   normal=normalize(normal+mat3(viewMatrix)*change);`,
+   vec3 nSand = texture2D(sandN, gPos.xz * 0.19).xyz * 2.0 - 1.0;
+   vec3 nGrass = texture2D(grassN, gPos.xz * 0.28).xyz * 2.0 - 1.0;
+   float nrs = 0.115;
+   vec3 nRockX = texture2D(rockN, gPos.zy * nrs).xyz * 2.0 - 1.0;
+   vec3 nRockY = texture2D(rockN, gPos.xz * nrs).xyz * 2.0 - 1.0;
+   vec3 nRockZ = texture2D(rockN, gPos.xy * nrs).xyz * 2.0 - 1.0;
+   vec3 nRock = nRockX * tTriW.x + nRockY * tTriW.y + nRockZ * tTriW.z;
+   vec3 nrm = mix(mix(nSand, nGrass, tMixG), nRock, tMixR);
+   float nFade = 1.0 - smoothstep(55.0, 220.0, vDepth);
+   vec3 change = vec3(-nrm.x, nrm.z - 1.0, nrm.y) * mix(mix(0.48, 0.62, tMixG), 1.05, tMixR) * nFade;
+   normal = normalize(normal + mat3(viewMatrix) * change);`,
       )
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+   float rSand = texture2D(sandR, gPos.xz * 0.19).r;
+   float rRock = texture2D(rockR, gPos.xz * 0.115).r;
+   float rBase = mix(mix(rSand, 0.86, tMixG), rRock, tMixR);
+   // Wet shoreline sand & tide-washed coastal rocks gleam with sky reflections!
+   float wetGloss = mix(0.14, 1.0, tWet);
+   roughnessFactor = clamp(rBase * wetGloss, 0.12, 0.98);`,
+      )
+    }
   }
-  mat.customProgramCacheKey = () => (fast ? 'islandLO' : 'islandPBR')
+  mat.customProgramCacheKey = () => (fast ? 'islandLO-v2' : 'islandPBR-v2')
   return mat
 }
+
 function tile(a: Site, skip: number, mat: T.Material) {
   const { heights, rx, rz, w } = groundGrid(a),
     xs = Math.ceil((2 * rx) / skip),
@@ -124,18 +209,17 @@ function tile(a: Site, skip: number, mat: T.Material) {
     const rock =
       (smooth(0.89, 0.59, (normal || 1) - gravel * 0.102) + 0.17 * smooth(4, 20, y)) * smooth(0.34, 3.4, r)
     const ao = clamp(
-      1 - (heights[i - 1] + heights[i + 1] + heights[i - w] + heights[i + w] - 4 * y || 0) * 0.25,
-      0.6,
-      1.03,
+      1 - (heights[i - 1] + heights[i + 1] + heights[i - w] + heights[i + w] - 4 * y || 0) * 0.28,
+      0.56,
+      1.05,
     )
     eco[4 * k] = grass
     eco[4 * k + 1] = rock
-    eco[4 * k + 2] = (0.682 + moss * 0.282 + gravel * 0.098) * ao
+    eco[4 * k + 2] = (0.69 + moss * 0.28 + gravel * 0.098) * ao
     eco[4 * k + 3] = a.id === 6 ? smooth(3, 36, y) * 0.97 : 0
   }
   geo.setAttribute('ecology', new T.BufferAttribute(eco, 4))
   geo.computeVertexNormals()
-  // Eliminate submerged triangles far from the coast. Swimming gets a finer ocean floor.
   const indices = geo.index!.array,
     visible = []
   for (let i = 0; i < indices.length; i += 3)
@@ -194,6 +278,32 @@ function tile(a: Site, skip: number, mat: T.Material) {
   }
   return mesh
 }
+
+// 3-plane crossed volumetric canopy card for rich 3D distant jungle silhouette (no flat paper billboards!)
+function crossedCrownGeometry() {
+  const pos: number[] = [], uvs: number[] = [], cols: number[] = [], idx: number[] = []
+  const planes = 3
+  for (let p = 0; p < planes; p++) {
+    const a = (p / planes) * Math.PI
+    const ca = Math.cos(a), sa = Math.sin(a)
+    const base = pos.length / 3
+    for (const [vx, vy] of [[-0.82, -0.18], [0.82, -0.18], [-0.82, 1.08], [0.82, 1.08]]) {
+      pos.push(vx * ca, vy, vx * sa)
+      uvs.push(vx > 0 ? 1 : 0, vy > 0 ? 1 : 0)
+      const shade = vy > 0 ? 1.05 : 0.48
+      cols.push(shade * 0.96, shade, shade * 0.90)
+    }
+    idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3)
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  g.setAttribute('color', new T.Float32BufferAttribute(cols, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
 export function createTerrain(
   scene: T.Scene,
   textures: Textures,
@@ -209,19 +319,22 @@ export function createTerrain(
   scene.add(surf, sky)
   const flock = seabirds(scene)
   const mat = landMaterial(textures, fast, clock)
-  const crown = new T.PlaneGeometry(1.6, 1.26).translate(0, 0.432, 0),
-    foliage = new T.MeshLambertMaterial({
-      map: textures.tree,
-      alphaTest: 0.38,
-      color: 0x91aa88,
-      side: T.DoubleSide,
-    })
+  const crown = fast ? new T.PlaneGeometry(1.6, 1.26).translate(0, 0.432, 0) : crossedCrownGeometry()
+  const foliage = new T.MeshStandardMaterial({
+    map: textures.tree,
+    alphaTest: 0.36,
+    color: 0x9ab58d,
+    roughness: 0.78,
+    vertexColors: !fast,
+    side: T.DoubleSide,
+  })
   const tiles = islands.map((site) => {
     const low = tile(site, site.id >= 26 ? 4 : site.id >= 8 ? 6 : 10, mat)
     scene.add(low)
     const rng = rand(site.id * 3913 + 7),
       trees = new T.InstancedMesh(crown, foliage, fast ? 380 : 1240),
-      dummy = new T.Object3D()
+      dummy = new T.Object3D(),
+      tintCol = new T.Color()
     let n = 0
     for (let k = 0; k < trees.count; k++) {
       const x = site.x + (rng() - 0.5) * site.rx * 1.98,
@@ -254,9 +367,13 @@ export function createTerrain(
       dummy.scale.setScalar(4.7 + rng() * 6.2)
       dummy.rotation.y = 6.28 * rng()
       dummy.updateMatrix()
-      trees.setMatrixAt(n++, dummy.matrix)
+      trees.setMatrixAt(n, dummy.matrix)
+      const v = 0.80 + rng() * 0.34
+      trees.setColorAt(n, tintCol.setRGB(v * (0.92 + rng() * 0.14), v, v * (0.86 + rng() * 0.12)))
+      n++
     }
     trees.count = n
+    if (trees.instanceColor) trees.instanceColor.needsUpdate = true
     scene.add(trees)
     return { site, low, trees, high: null as T.Mesh | null }
   })
@@ -270,8 +387,8 @@ export function createTerrain(
         const { site, low } = group,
           d = dist(p, site) - Math.max(site.rx, site.rz)
         const nearby = d < (site.id < 8 ? 112 : 78) || (nearest === site && d < 180)
-        group.trees.visible = d > 23 && d < (fast ? 390 : 540)
-        low.visible = !nearby && d < (fast ? 455 : 720)
+        group.trees.visible = d > 23 && d < (fast ? 390 : 580)
+        low.visible = !nearby && d < (fast ? 455 : 760)
         if (nearby && !group.high) {
           group.high = tile(site, site.id >= 8 || !fast ? 2 : 3, mat)
           scene.add(group.high)

@@ -20,17 +20,29 @@ const models = [
 const cutouts = ['banana', 'tree', 'fern', 'frond', 'grassTuft'] as const
 const surfaces = [
   'woven',
+  'woven-normal',
+  'woven-rough',
+  'woven-metal',
   'sand',
+  'sand-normal',
+  'sand-rough',
   'rock',
+  'rock-normal',
+  'rock-rough',
   'grass',
+  'grass-normal',
   'sky',
   'sea',
+  'foam',
+  'caustics',
+  'cloud-noise',
+  'detail-normal',
   'bark',
   'barkNormal',
+  'palm-bark-rough',
   'limestone',
   'limestone-normal',
-  'rock-normal',
-  'sand-normal',
+  'limestone-rough',
   'canopy',
   'dawn',
 ] as const
@@ -48,6 +60,18 @@ export type Assets = {
 let assets: Assets | undefined
 let reduced = false
 
+const isDataMap = (name: string) =>
+  name === 'sea' ||
+  name === 'barkNormal' ||
+  name === 'foam' ||
+  name === 'caustics' ||
+  name === 'cloud-noise' ||
+  name.includes('-normal') ||
+  name.includes('-rough') ||
+  name.includes('-metal')
+
+const isAtlasMap = (name: string) => name.startsWith('woven')
+
 export async function loadAssets(
   progress: (n: number) => void,
   compact = navigator.hardwareConcurrency <= 2,
@@ -58,7 +82,8 @@ export async function loadAssets(
   const meshes = {} as Assets['models'],
     textures = {} as Textures
   let count = 0
-  const done = () => progress(++count / (models.length + surfaces.length + cutouts.length + 4))
+  const total = models.length + surfaces.length + cutouts.length + 4
+  const done = () => progress(++count / total)
   let craft!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   await Promise.all([
     gltf.loadAsync(`/models/palm-house${compact ? '-lod' : ''}.glb`).then((f) => {
@@ -77,11 +102,12 @@ export async function loadAssets(
       legacyTexture = t
       t.flipY = false
       t.colorSpace = T.SRGBColorSpace
+      t.anisotropy = compact ? 2 : 8
       done()
     }),
     ...models.map(async (name) => {
       const detail =
-        compact && ['sovereign', 'amana', 'villager', 'expedition', 'bohio', 'stall', 'fire'].includes(name)
+        compact && ['sovereign', 'amana', 'villager', 'expedition', 'bohio', 'stall', 'fire', 'caravel'].includes(name)
           ? '-lod'
           : ''
       meshes[name] = (await gltf.loadAsync(`/models/${name}${detail}.glb`)).scene
@@ -98,79 +124,214 @@ export async function loadAssets(
               ? 'palm-bark-normal'
               : name
       const tex = await images.loadAsync(`/textures/${file}${ext}`)
-      if (name !== 'sea' && name !== 'barkNormal' && !name.includes('-normal'))
-        tex.colorSpace = T.SRGBColorSpace
-      if (name === 'woven') tex.flipY = false
-      if (
-        [
-          'rock',
-          'sand',
-          'grass',
-          'sea',
-          'sky',
-          'bark',
-          'barkNormal',
-          'limestone',
-          'limestone-normal',
-          'rock-normal',
-          'sand-normal',
-          'canopy',
-          'dawn',
-        ].includes(name)
-      )
+      if (!isDataMap(name)) tex.colorSpace = T.SRGBColorSpace
+      if (isAtlasMap(name)) tex.flipY = false
+      if (!isAtlasMap(name) && !(cutouts as readonly string[]).includes(name)) {
         tex.wrapS = tex.wrapT = T.RepeatWrapping
-      tex.anisotropy = name === 'sea' ? 1 : 4
+      }
+      tex.anisotropy = name === 'sea' ? 2 : compact ? 2 : 8
       textures[name] = tex
       done()
     }),
   ])
-  const shared = new T.MeshLambertMaterial({ map: textures.woven, vertexColors: true, side: T.DoubleSide })
-  const people = new T.MeshStandardMaterial({
-    map: textures.woven,
-    vertexColors: true,
-    side: T.DoubleSide,
-    roughness: 0.74,
+
+  // Rich atlas-matched PBR materials (normal + roughness + metalness per 4x4 tile of woven.jpg)
+  const makeAtlasPBR = (opts: {
+    normalScale?: number
+    roughness?: number
+    metalness?: number
+    env?: number
+    sheen?: number
+    sheenRough?: number
+    sheenColor?: number
+    clearcoat?: number
+    emissiveEmbers?: boolean
+  } = {}) => {
+    const mat = compact
+      ? new T.MeshStandardMaterial({
+          map: textures.woven,
+          normalMap: textures['woven-normal'],
+          normalScale: new T.Vector2(opts.normalScale ?? 0.82, opts.normalScale ?? 0.82),
+          roughnessMap: textures['woven-rough'],
+          metalnessMap: textures['woven-metal'],
+          roughness: opts.roughness ?? 1.0,
+          metalness: opts.metalness ?? 1.0,
+          vertexColors: true,
+          side: T.DoubleSide,
+          envMapIntensity: opts.env ?? 0.85,
+        })
+      : new T.MeshPhysicalMaterial({
+          map: textures.woven,
+          normalMap: textures['woven-normal'],
+          normalScale: new T.Vector2(opts.normalScale ?? 0.95, opts.normalScale ?? 0.95),
+          roughnessMap: textures['woven-rough'],
+          metalnessMap: textures['woven-metal'],
+          roughness: opts.roughness ?? 1.0,
+          metalness: opts.metalness ?? 1.0,
+          vertexColors: true,
+          side: T.DoubleSide,
+          envMapIntensity: opts.env ?? 0.95,
+          sheen: opts.sheen ?? 0,
+          sheenRoughness: opts.sheenRough ?? 0.65,
+          sheenColor: new T.Color(opts.sheenColor ?? 0xffe4c4),
+          clearcoat: opts.clearcoat ?? 0,
+          clearcoatRoughness: 0.38,
+        })
+    if (opts.emissiveEmbers) {
+      // Make vivid orange-gold ember vertex colors glow softly for HDR bloom
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          #ifdef USE_COLOR
+            float ember = smoothstep(0.32, 0.72, vColor.r - vColor.b * 2.2) * smoothstep(0.08, 0.38, vColor.r - vColor.g * 0.65);
+            totalEmissiveRadiance += vColor.rgb * ember * 2.35;
+          #endif`,
+        )
+      }
+      mat.customProgramCacheKey = () => 'atlas-ember-pbr'
+    }
+    return mat
+  }
+
+  // Dedicated physically tuned materials per asset family
+  const archMat = makeAtlasPBR({ normalScale: 1.08, env: 0.88, emissiveEmbers: true }) // temple, column (glowing braziers!)
+  const woodMat = makeAtlasPBR({ normalScale: 0.96, env: 0.82 }) // pier, bohio, stall
+  const boatMat = makeAtlasPBR({ normalScale: 0.92, env: 0.95, clearcoat: 0.12 }) // damp cedar sheen on canoe/launch/caravel
+  const fireMat = makeAtlasPBR({ normalScale: 1.05, env: 0.7, emissiveEmbers: true }) // glowing hearth embers
+  const peopleMat = makeAtlasPBR({
+    normalScale: 0.62,
+    env: 0.92,
+    sheen: 0.38,
+    sheenRough: 0.62,
+    sheenColor: 0xffd7b0,
   })
+  // Subtle warm subsurface wrap-lighting on skin & woven fabric for living character look
+  if (!compact) {
+    peopleMat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        float skinMask = smoothstep(0.05, 0.22, diffuseColor.r - diffuseColor.b) * (1.0 - metalnessFactor);
+        float rimN = pow(1.0 - max(0.0, dot(normalize(normal), normalize(vViewPosition))), 2.8);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 0.62, 0.38) * skinMask * (0.14 + 0.28 * rimN);`,
+      )
+    }
+    peopleMat.customProgramCacheKey = () => 'people-sss-pbr'
+  }
+
+  // Helper to ensure triplanar-ish box UVs on un-UV'd sovereign stone pieces
+  const boxUV = (geom: T.BufferGeometry, sx = 0.36, sy = 0.33) => {
+    const pos = geom.getAttribute('position')
+    const norm = geom.getAttribute('normal')
+    if (!pos || !norm) return
+    const uvs = new Float32Array(pos.count * 2)
+    for (let i = 0; i < pos.count; i++) {
+      const side = Math.abs(norm.getX(i)) > 0.64
+      const top = Math.abs(norm.getY(i)) > 0.64
+      uvs[i * 2] = (side ? pos.getZ(i) : pos.getX(i)) * sx
+      uvs[i * 2 + 1] = (top ? pos.getZ(i) : pos.getY(i)) * sy
+    }
+    geom.setAttribute('uv', new T.BufferAttribute(uvs, 2))
+  }
+
   models.forEach((name) =>
     meshes[name].traverse((m) => {
-      if (m instanceof T.Mesh) {
-        if (name === 'sovereign') {
-          const stone = /Watch|Lintel/.test(m.name)
-          const magic = /Ray|Heron|Sunbird|Storm/.test(m.name)
+      if (!(m instanceof T.Mesh)) return
+      if (name === 'sovereign') {
+        const stone = /Watch|Lintel/.test(m.name)
+        const relief = /SunRelief/.test(m.name)
+        const cloth = /Shawl|Mantle/.test(m.name)
+        const hair = /Hairfall|Crest/.test(m.name)
+        const magic = /Ray|Heron|Sunbird|Storm/.test(m.name)
+        if (stone) {
+          boxUV(m.geometry, 0.36, 0.33)
           m.material = new T.MeshStandardMaterial({
             vertexColors: true,
             side: T.DoubleSide,
-            roughness: stone ? 0.92 : 0.65,
-            metalness: stone ? 0.04 : 0.11,
-            emissive: magic ? 0x166c6b : 0x000000,
-            emissiveIntensity: 0.64,
+            map: textures.rock,
+            normalMap: textures['rock-normal'],
+            roughnessMap: textures['rock-rough'],
+            normalScale: new T.Vector2(0.92, 0.92),
+            roughness: 0.94,
+            metalness: 0.04,
+            envMapIntensity: 0.85,
+            color: new T.Color(2.45, 2.58, 2.40),
           })
-          if (stone) {
-            const pos = m.geometry.getAttribute('position'),
-              norm = m.geometry.getAttribute('normal')
-            const uvs = []
-            for (let i = 0; i < pos.count; i++) {
-              const side = Math.abs(norm.getX(i)) > 0.64,
-                top = Math.abs(norm.getY(i)) > 0.64
-              uvs.push((side ? pos.getZ(i) : pos.getX(i)) * 0.36, (top ? pos.getZ(i) : pos.getY(i)) * 0.33)
-            }
-            m.geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
-            m.material.map = textures.rock
-            m.material.normalMap = textures['rock-normal']
-            m.material.normalScale.set(0.64, 0.64)
-            m.material.color.setRGB(2.65, 2.81, 2.63)
-          }
-        } else m.material = ['amana', 'villager', 'expedition'].includes(name) ? people : shared
-        m.castShadow = m.receiveShadow = true
+        } else if (relief) {
+          boxUV(m.geometry, 0.8, 0.8)
+          m.material = new T.MeshPhysicalMaterial({
+            vertexColors: true,
+            side: T.DoubleSide,
+            normalMap: textures['detail-normal'],
+            normalScale: new T.Vector2(0.42, 0.42),
+            roughness: 0.44,
+            metalness: 0.52,
+            envMapIntensity: 1.25,
+            clearcoat: 0.14,
+          })
+        } else if (cloth) {
+          m.material = compact
+            ? new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.82 })
+            : new T.MeshPhysicalMaterial({
+                vertexColors: true,
+                side: T.DoubleSide,
+                roughness: 0.84,
+                metalness: 0.03,
+                sheen: 0.72,
+                sheenRoughness: 0.58,
+                sheenColor: new T.Color(0xffcfa0),
+                envMapIntensity: 0.75,
+              })
+        } else if (hair) {
+          m.material = compact
+            ? new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.48 })
+            : new T.MeshPhysicalMaterial({
+                vertexColors: true,
+                side: T.DoubleSide,
+                roughness: 0.42,
+                metalness: 0.06,
+                sheen: 0.55,
+                sheenRoughness: 0.35,
+                sheenColor: new T.Color(0x8c6852),
+                envMapIntensity: 1.05,
+              })
+        } else {
+          m.material = new T.MeshStandardMaterial({
+            vertexColors: true,
+            side: T.DoubleSide,
+            roughness: magic ? 0.36 : 0.62,
+            metalness: magic ? 0.18 : 0.12,
+            emissive: magic ? 0x1e8f8b : 0x000000,
+            emissiveIntensity: magic ? 0.92 : 0,
+            envMapIntensity: 1.0,
+          })
+        }
+      } else if (['amana', 'villager', 'expedition'].includes(name)) {
+        m.material = peopleMat
+      } else if (name === 'fire') {
+        m.material = fireMat
+      } else if (name === 'temple' || name === 'column') {
+        m.material = archMat
+      } else if (name === 'canoe' || name === 'launch' || name === 'caravel' || name === 'caravel-lod') {
+        m.material = boatMat
+      } else {
+        m.material = woodMat
       }
+      m.castShadow = m.receiveShadow = true
     }),
   )
+
   reduced = compact
   const inherited = new T.MeshStandardMaterial({
     map: legacyTexture,
+    normalMap: textures['detail-normal'],
+    normalScale: new T.Vector2(0.35, 0.35),
     vertexColors: true,
-    roughness: 0.87,
+    roughness: 0.78,
+    metalness: 0.06,
     side: T.DoubleSide,
+    envMapIntensity: 0.85,
   })
   legacy.traverse((o) => {
     if (o instanceof T.Mesh) {
@@ -178,16 +339,30 @@ export async function loadAssets(
       o.castShadow = o.receiveShadow = true
     }
   })
-  if (compact) {
-    const cheaper = new Map<T.Material, T.MeshLambertMaterial>()
-    house.traverse((o) => {
-      if (!(o instanceof T.Mesh) || !(o.material instanceof T.MeshStandardMaterial)) return
-      const m = o.material
-      if (!cheaper.has(m))
-        cheaper.set(m, new T.MeshLambertMaterial({ map: m.map, color: m.color, side: m.side }))
-      o.material = cheaper.get(m)!
-    })
-  }
+  craft.traverse((o) => {
+    if (o instanceof T.Mesh) {
+      o.castShadow = o.receiveShadow = true
+      if (o.material instanceof T.MeshStandardMaterial) {
+        o.material.envMapIntensity = 1.05
+      }
+    }
+  })
+  house.traverse((o) => {
+    if (o instanceof T.Mesh) {
+      o.castShadow = o.receiveShadow = true
+      if (o.material instanceof T.MeshStandardMaterial) {
+        o.material.envMapIntensity = 0.82
+        if (compact) {
+          o.material = new T.MeshStandardMaterial({
+            map: o.material.map,
+            color: o.material.color,
+            roughness: 0.88,
+            side: o.material.side,
+          })
+        }
+      }
+    }
+  })
   return (assets = { models: meshes, textures, craft, legacy, house, compact })
 }
 
@@ -201,10 +376,27 @@ export function glowTexture(sharp = false) {
   return canvasTexture(128, (ctx, size) => {
     const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
     g.addColorStop(0, 'white')
-    g.addColorStop(0.22, sharp ? '#ffffff5a' : '#ffffffdf')
-    g.addColorStop(0.6, sharp ? '#ffffff15' : '#ffffff5f')
+    g.addColorStop(0.22, sharp ? '#ffffff68' : '#ffffffe5')
+    g.addColorStop(0.58, sharp ? '#ffffff1a' : '#ffffff55')
     g.addColorStop(1, '#ffffff00')
     ctx.fillStyle = g
     ctx.fillRect(0, 0, size, size)
+  })
+}
+export function smokeTexture() {
+  return canvasTexture(128, (ctx, size) => {
+    ctx.clearRect(0, 0, size, size)
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2
+      const r = 14 + (i % 3) * 8
+      const cx = 64 + Math.cos(a) * r * 0.65
+      const cy = 64 + Math.sin(a) * r * 0.65
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 38)
+      g.addColorStop(0, 'rgba(255,255,255,0.28)')
+      g.addColorStop(0.55, 'rgba(255,255,255,0.09)')
+      g.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, size, size)
+    }
   })
 }

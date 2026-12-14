@@ -1,4 +1,10 @@
 import * as T from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
 import { Simulation, type Overlay, type Panel } from './simulation'
 import { Input } from './input'
@@ -19,7 +25,7 @@ import type { ScenarioId } from '@/lib/trials'
 export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
-  labels: (ScreenMarker & { name: string; danger: boolean; health?: number; warning?: boolean; heavy?: boolean })[]
+  labels: (ScreenMarker & { name: string; danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean })[]
   fps: number
 }
 export type Callbacks = {
@@ -28,15 +34,183 @@ export type Callbacks = {
   frame: (frame: Frame) => void
   lost: () => void
 }
+
+// Runs before UnrealBloom: one NaN pixel would blur across the whole bloom chain and black the frame.
+// NaN is detected from its bits (fast-math-proof); finite values are clamped to a safe HDR range.
+const SanitizeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    float clean(float x) {
+      if ((floatBitsToInt(x) & 0x7fffffff) > 0x7f800000) return 0.0;
+      return clamp(x, 0.0, 1024.0);
+    }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      gl_FragColor = vec4(clean(c.r), clean(c.g), clean(c.b), clean(c.a));
+    }`,
+}
+
+// Cinematic atmospheric pass: subtle screen-space sun-shafts, underwater refraction,
+// impact chromatic aberration, warm/cool filmic split-toning, vignette & micro-grain.
+const AtmosphereShader = {
+  uniforms: {
+    tDiffuse: { value: null as T.Texture | null },
+    uSunScreen: { value: new T.Vector2(0.5, 0.7) },
+    uSunStrength: { value: 0.0 },
+    uSunColor: { value: new T.Color(0xffdfa8) },
+    uUnderwater: { value: 0.0 },
+    uImpact: { value: 0.0 },
+    uTime: { value: 0.0 },
+    uVignette: { value: 0.24 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uSunScreen;
+    uniform float uSunStrength;
+    uniform vec3 uSunColor;
+    uniform float uUnderwater;
+    uniform float uImpact;
+    uniform float uTime;
+    uniform float uVignette;
+    varying vec2 vUv;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 uv = vUv;
+      // Subtle underwater refractive shimmer
+      if (uUnderwater > 0.001) {
+        uv.x += sin(uv.y * 22.0 + uTime * 2.4) * 0.0028 * uUnderwater;
+        uv.y += cos(uv.x * 19.0 + uTime * 2.0) * 0.0022 * uUnderwater;
+      }
+
+      // Dynamic impact / parry radial chromatic aberration
+      vec2 centered = uv - 0.5;
+      float r2 = dot(centered, centered);
+      float ca = (uImpact * 0.0085 + uUnderwater * 0.0022) * (0.35 + r2 * 2.2);
+      vec3 col;
+      if (ca > 0.0001) {
+        col.r = texture2D(tDiffuse, uv + centered * ca).r;
+        col.g = texture2D(tDiffuse, uv).g;
+        col.b = texture2D(tDiffuse, uv - centered * ca).b;
+      } else {
+        col = texture2D(tDiffuse, uv).rgb;
+      }
+
+      // Subtle crepuscular sun-shafts (8-tap radial scattering toward projected sun)
+      if (uSunStrength > 0.005) {
+        vec2 delta = (uSunScreen - uv) * 0.065;
+        vec2 sUv = uv;
+        float rays = 0.0;
+        float decay = 1.0;
+        for (int i = 0; i < 8; i++) {
+          sUv += delta;
+          vec2 clamped = clamp(sUv, vec2(0.0), vec2(1.0));
+          vec3 sp = texture2D(tDiffuse, clamped).rgb;
+          float lum = max(0.0, dot(sp, vec3(0.2126, 0.7152, 0.0722)) - 0.78);
+          rays += lum * decay;
+          decay *= 0.84;
+        }
+        float sunProx = 1.0 - smoothstep(0.0, 1.15, length(uv - uSunScreen));
+        col += uSunColor * rays * uSunStrength * sunProx * 0.085;
+      }
+
+      // Underwater cyan-teal absorption & shimmering top light rays
+      if (uUnderwater > 0.001) {
+        float shaft = pow(0.5 + 0.5 * sin(uv.x * 14.0 + uTime * 0.9 + sin(uv.x * 5.0 - uTime * 0.5)), 4.0) * uv.y;
+        col = mix(col, col * vec3(0.68, 0.96, 1.06) + vec3(0.03, 0.14, 0.16) * shaft, uUnderwater * 0.55);
+      }
+
+      // Subtle warm-highlight / cool-shadow filmic split-toning & micro-contrast
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      vec3 shadowTint = vec3(0.96, 0.99, 1.05);
+      vec3 hiTint = vec3(1.04, 1.01, 0.96);
+      col *= mix(shadowTint, hiTint, smoothstep(0.08, 0.82, luma));
+      col = mix(vec3(luma), col, 1.06); // gentle natural saturation lift
+
+      // Soft optical vignette
+      float vig = 1.0 - smoothstep(0.42, 1.08, length(centered) * 1.38) * uVignette;
+      col *= vig;
+
+      // Very fine film grain to eliminate 8-bit sky banding
+      float g = (hash(uv * vec2(1920.0, 1080.0) + fract(uTime) * 137.0) - 0.5) * 0.009;
+      col += g;
+
+      gl_FragColor = vec4(max(vec3(0.0), col), 1.0);
+    }`,
+}
+
+// Build a lightweight HDR procedural sky dome for PMREMGenerator IBL reflections
+function createEnvScene() {
+  const envScene = new T.Scene()
+  const uniforms = {
+    uTop: { value: new T.Color(0x2d74c4) },
+    uHorizon: { value: new T.Color(0xdbeaf2) },
+    uGround: { value: new T.Color(0x2a6668) },
+    uSunDir: { value: new T.Vector3(0.4, 0.5, -0.7).normalize() },
+    uSunCol: { value: new T.Color(0xffe0b0) },
+    uSunPow: { value: 4.5 },
+  }
+  const dome = new T.Mesh(
+    new T.SphereGeometry(20, 24, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      uniforms,
+      vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uTop, uHorizon, uGround, uSunDir, uSunCol;
+        uniform float uSunPow;
+        varying vec3 vD;
+        void main() {
+          vec3 d = normalize(vD);
+          vec3 sky = d.y >= 0.0
+            ? mix(uHorizon, uTop, pow(d.y, 0.55))
+            : mix(uHorizon * 0.65, uGround, pow(-d.y, 0.45));
+          float s = max(0.0, dot(d, uSunDir));
+          sky += uSunCol * (pow(s, 14.0) * 0.45 + pow(s, 180.0) * uSunPow);
+          gl_FragColor = vec4(sky, 1.0);
+        }`,
+    }),
+  )
+  envScene.add(dome)
+  return { envScene, uniforms }
+}
+
 export class Engine {
   private canvas: HTMLCanvasElement
   private gl: T.WebGLRenderer
+  private composer: EffectComposer | null = null
+  private bloomPass: UnrealBloomPass | null = null
+  private fxaaPass: ShaderPass | null = null
+  private composerSamples = -1
+  private atmoPass: ShaderPass | null = null
+  private pmrem: T.PMREMGenerator
+  private envRig = createEnvScene()
+  private envRT: T.WebGLRenderTarget | null = null
+  private lastEnvKey = ''
   private scene = new T.Scene()
   private sea = new T.Scene()
-  private eye = new T.PerspectiveCamera(55, 1, 0.046, 1200)
-  private sun = new T.DirectionalLight(0xffd696, 2.67)
-  private ambient = new T.HemisphereLight(0xfff6ef, 0x6e7260, 1.48)
-  private fire = new T.PointLight(0xff6b23, 6.4, 12, 1.61)
+  private eye = new T.PerspectiveCamera(55, 1, 0.046, 1300)
+  private sun = new T.DirectionalLight(0xffd696, 2.85)
+  private rim = new T.DirectionalLight(0x8fd6ef, 0.65)
+  private ambient = new T.HemisphereLight(0xfff6ef, 0x4b7470, 1.25)
+  private fire = new T.PointLight(0xff7228, 7.2, 14, 1.55)
   private clock = { value: 0 }
   private sunDir = { value: new T.Vector4(0.42, 0.35, -0.71, 1) }
   private tint = { value: new T.Color(0xc9dccd) }
@@ -57,6 +231,9 @@ export class Engine {
   private h = 0
   private quality = ''
   private anchor = new T.Vector3()
+  private lookAhead = new T.Vector3()
+  private camRoll = 0
+  private camTrauma = 0
   private locked = false
   private ray = new T.Vector3()
   private id = 0
@@ -71,16 +248,22 @@ export class Engine {
   private lastLight = -8
   private lightOrigin = new T.Vector3()
   private idle = true
+  private underwaterBlend = 0
+  private impactBlend = 0
   readonly sim: Simulation
+
   static async make(canvas: HTMLCanvasElement, j: Journey, fn: Callbacks, signal: AbortSignal, scenario?: ScenarioId) {
     const test = document.createElement('canvas').getContext('webgl2'),
       info = test?.getExtension('WEBGL_debug_renderer_info')
     const slow =
       !!info && /swiftshader|llvmpipe|software/i.test(test!.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    // Compact = phones/tablets and weak CPUs: no composer, light models, lower pixel budget.
+    const compact = slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px), (pointer:coarse)').matches
     test?.getExtension('WEBGL_lose_context')?.loseContext()
     const gl = new T.WebGLRenderer({
       canvas,
-      antialias: !slow && j.settings.quality !== 'Performance',
+      // Desktop uses the composer (FXAA or MSAA 2x), so canvas MSAA would be wasted there.
+      antialias: compact && !slow && j.settings.quality !== 'Performance',
       powerPreference: 'high-performance',
       alpha: false,
     })
@@ -90,14 +273,14 @@ export class Engine {
         (n) => {
           if (!signal.aborted) fn.progress(0.055 + 0.68 * n)
         },
-        slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px)').matches,
+        compact,
       )
       if (signal.aborted) {
         gl.dispose()
         return
       }
       await new Promise<void>((r) => requestAnimationFrame(() => r()))
-      const engine = new Engine(gl, canvas, a, j, fn, slow, scenario)
+      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario)
       if (signal.aborted) {
         engine.dispose()
         return
@@ -109,6 +292,7 @@ export class Engine {
       throw e
     }
   }
+
   private constructor(
     gl: T.WebGLRenderer,
     canvas: HTMLCanvasElement,
@@ -126,18 +310,22 @@ export class Engine {
     if (slow) for (const tx of Object.values(a.textures)) tx.anisotropy = 1
     this.gl.outputColorSpace = T.SRGBColorSpace
     this.gl.toneMapping = T.ACESFilmicToneMapping
-    this.gl.toneMappingExposure = 1.09
+    this.gl.toneMappingExposure = 1.04
+    this.pmrem = new T.PMREMGenerator(this.gl)
+    this.pmrem.compileEquirectangularShader()
+
     this.scene.background = new T.Color(0x98c7cd)
-    this.scene.fog = new T.FogExp2(0xbdd7d6, 0.0031)
-    this.scene.add(this.ambient, this.sun, this.sun.target, this.sea, this.fire)
+    this.scene.fog = new T.FogExp2(0xbdd7d6, 0.0028)
+    this.scene.add(this.ambient, this.sun, this.sun.target, this.rim, this.sea, this.fire)
     this.sun.castShadow = true
-    this.sun.shadow.bias = -0.00019
-    this.sun.shadow.normalBias = 0.064
-    this.sun.shadow.radius = 2
-    this.sun.shadow.mapSize.setScalar(slow ? 1024 : j.settings.quality === 'Cinematic' ? 4096 : 2048)
-    Object.assign(this.sun.shadow.camera, { left: -32, right: 32, bottom: -32, top: 32, near: 1, far: 258 })
+    this.sun.shadow.bias = -0.00022
+    this.sun.shadow.normalBias = 0.052
+    this.sun.shadow.radius = 2.2
+    this.sun.shadow.mapSize.setScalar(slow || j.settings.quality !== 'Cinematic' ? 1024 : 4096)
+    Object.assign(this.sun.shadow.camera, { left: -34, right: 34, bottom: -34, top: 34, near: 1, far: 260 })
     this.sun.shadow.camera.updateProjectionMatrix()
     this.gl.shadowMap.type = T.PCFSoftShadowMap
+
     const input = new Input(
       canvas,
       () => j.settings,
@@ -160,39 +348,113 @@ export class Engine {
     this.resize()
     this.updateScene(0)
     cb.progress(0.93)
-    this.gl.render(this.scene, this.eye)
+    this.renderFrame()
     this.display()
+
     const opts = { signal: this.cancel.signal }
-    window.addEventListener(
-      'blur',
-      () => {
-        if (!this.sim.paused) this.pause('pause')
-      },
-      opts,
-    )
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        sound.focus(document.hidden)
-        if (document.hidden && !this.sim.paused) this.pause('pause')
-      },
-      opts,
-    )
+    window.addEventListener('blur', () => { if (!this.sim.paused) this.pause('pause') }, opts)
+    document.addEventListener('visibilitychange', () => {
+      sound.focus(document.hidden)
+      if (document.hidden && !this.sim.paused) this.pause('pause')
+    }, opts)
     window.addEventListener('pagehide', () => this.sim.store(), opts)
-    canvas.addEventListener(
-      'webglcontextlost',
-      (e) => {
-        e.preventDefault()
-        if (!this.destroyed) {
-          this.sim.paused = true
-          this.sim.store()
-          cb.lost()
-        }
-      },
-      opts,
-    )
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault()
+      if (!this.destroyed) {
+        this.sim.paused = true
+        this.sim.store()
+        cb.lost()
+      }
+    }, opts)
     this.id = requestAnimationFrame(this.tick)
   }
+
+  private setupComposer(w: number, h: number, pr: number, usePost: boolean) {
+    if (!usePost) {
+      this.composer?.dispose()
+      this.composer = null
+      this.bloomPass = null
+      this.atmoPass = null
+      this.fxaaPass = null
+      return
+    }
+    // Balanced: no MSAA, FXAA after tone mapping (cheaper than a 2x HalfFloat MSAA target). Cinematic keeps MSAA 2x.
+    const samples = this.quality === 'Cinematic' ? 2 : 0
+    if (this.composer && this.composerSamples !== samples) {
+      this.composer.dispose()
+      this.composer = null
+    }
+    if (!this.composer) {
+      this.composerSamples = samples
+      const rt = new T.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
+        type: T.HalfFloatType,
+        samples,
+      })
+      this.composer = new EffectComposer(this.gl, rt)
+      this.composer.addPass(new RenderPass(this.scene, this.eye))
+      this.composer.addPass(new ShaderPass(SanitizeShader))
+      this.bloomPass = new UnrealBloomPass(new T.Vector2(w, h), 0.24, 0.52, 0.96)
+      this.composer.addPass(this.bloomPass)
+      this.atmoPass = new ShaderPass(AtmosphereShader)
+      this.composer.addPass(this.atmoPass)
+      this.composer.addPass(new OutputPass())
+      this.fxaaPass = new ShaderPass(FXAAShader)
+      this.fxaaPass.enabled = samples === 0
+      this.composer.addPass(this.fxaaPass)
+    }
+    this.composer.setPixelRatio(pr)
+    this.composer.setSize(w, h)
+    this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
+    if (this.bloomPass) {
+      this.bloomPass.strength = this.quality === 'Cinematic' ? 0.28 : 0.20
+      this.bloomPass.radius = this.quality === 'Cinematic' ? 0.56 : 0.45
+      this.bloomPass.threshold = 0.95
+    }
+  }
+
+  private renderFrame() {
+    if (this.composer) this.composer.render()
+    else this.gl.render(this.scene, this.eye)
+  }
+
+  private updateIBL(light: number, early: boolean, storm: boolean, inside: boolean, water: boolean) {
+    const bucket = `${Math.round(light * 5)}_${early ? 1 : 0}_${storm ? 1 : 0}_${inside ? 1 : 0}_${water ? 1 : 0}_${Math.round(this.sunDir.value.x * 3)}`
+    if (bucket === this.lastEnvKey) return
+    this.lastEnvKey = bucket
+    const u = this.envRig.uniforms
+    if (inside) {
+      u.uTop.value.setHex(0x1f5a5c)
+      u.uHorizon.value.setHex(0x2e706e)
+      u.uGround.value.setHex(0x3a2d22)
+      u.uSunCol.value.setHex(0x7af4e4)
+      u.uSunPow.value = 1.6
+    } else if (water) {
+      u.uTop.value.setHex(0x4bc8c4)
+      u.uHorizon.value.setHex(0x186370)
+      u.uGround.value.setHex(0x0c343d)
+      u.uSunCol.value.setHex(0x98f2ff)
+      u.uSunPow.value = 2.2
+    } else if (storm) {
+      u.uTop.value.setHex(0x3a4954)
+      u.uHorizon.value.setHex(0x6e7f89)
+      u.uGround.value.setHex(0x22383c)
+      u.uSunCol.value.setHex(0xc8d8e4)
+      u.uSunPow.value = 0.9
+    } else {
+      const dim = 1 - light
+      u.uTop.value.setHex(early ? 0x3b5f9e : 0x266dc2).lerp(new T.Color(0x09162b), dim)
+      u.uHorizon.value.setHex(early ? 0xf5be88 : 0xd3eaf4).lerp(new T.Color(0x1b324a), dim)
+      u.uGround.value.setHex(early ? 0x3a5c54 : 0x2c6e6e).lerp(new T.Color(0x0c1e26), dim)
+      u.uSunCol.value.setHex(early ? 0xffb366 : 0xffe8c4).lerp(new T.Color(0x7eb6ff), dim)
+      u.uSunPow.value = mix(1.4, early ? 6.0 : 4.8, light)
+    }
+    u.uSunDir.value.set(this.sunDir.value.x, Math.max(0.15, this.sunDir.value.y), this.sunDir.value.z).normalize()
+    const next = this.pmrem.fromScene(this.envRig.envScene, 0.035)
+    this.envRT?.dispose()
+    this.envRT = next
+    this.scene.environment = next.texture
+  }
+
   pause(panel: Panel) {
     if (this.sim.paused) return
     this.sim.store()
@@ -225,40 +487,59 @@ export class Engine {
         )
       : Math.min(
           devicePixelRatio,
-          high ? 2.3 : fast ? 1 : 1.6,
-          Math.sqrt((high ? 8300000 : fast ? 940000 : 2460000) / (this.w * this.h)),
+          high ? 2.1 : fast ? 1 : 1.5,
+          Math.sqrt((high ? 7200000 : fast ? 940000 : 2460000) / (this.w * this.h)),
         )
-    this.gl.setPixelRatio(ratio * (this.low && this.idle ? 1 : this.adaptive))
+    const pr = ratio * (this.low && this.idle ? 1 : this.adaptive)
+    this.gl.setPixelRatio(pr)
     this.gl.setSize(this.w, this.h, false)
     this.gl.shadowMap.enabled = !fast
     this.gl.shadowMap.autoUpdate = !this.low
     this.gl.shadowMap.needsUpdate = true
+    this.setupComposer(this.w, this.h, pr, !this.low && !fast)
   }
+
   private buildTrialCourt(center: Point) {
-    // Interior grid follows the shared heightfield so the floor does not hover or eat feet.
-    const tile = new T.PlaneGeometry(23.5, 23.5, 24, 24).rotateX(-Math.PI / 2)
+    const tile = new T.PlaneGeometry(23.5, 23.5, 28, 28).rotateX(-Math.PI / 2)
     const pos = tile.attributes.position, uv = tile.attributes.uv
-    for (let i=0;i<pos.count;i++) {
-      const x=pos.getX(i), z=pos.getZ(i)
-      const edge=Math.max(1, Math.hypot(x,z)/11.75), px=center.x+x/edge, pz=center.z+z/edge
-      pos.setXYZ(i,px,ground({x:px,z:pz})+.087,pz)
-      uv.setXY(i,uv.getX(i)*5,uv.getY(i)*5)
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i)
+      const edge = Math.max(1, Math.hypot(x, z) / 11.75), px = center.x + x / edge, pz = center.z + z / edge
+      pos.setXYZ(i, px, ground({ x: px, z: pz }) + 0.087, pz)
+      uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5)
     }
     tile.computeVertexNormals()
-    const stone = new T.MeshStandardMaterial({ map:this.data.textures.limestone, normalMap:this.data.textures['limestone-normal'], color:0xa59973, roughness:.91, normalScale:new T.Vector2(.34,.34) })
-    const stage = new T.Mesh(tile,stone);stage.receiveShadow=true;this.sea.add(stage)
-    const stones = new T.InstancedMesh(new T.DodecahedronGeometry(1,0),stone,42), proxy=new T.Object3D()
-    for(let i=0;i<stones.count;i++) {
-      const a=i/stones.count*Math.PI*2, p=step(center,a,11.7+.16*Math.sin(i*2.2))
-      proxy.position.set(p.x, ground(p)+.23,p.z);proxy.rotation.y=a+.4;proxy.scale.set(.48+.11*Math.sin(i),.29+.05*Math.cos(i*2.9),.47);proxy.updateMatrix();stones.setMatrixAt(i,proxy.matrix)
+    const stone = new T.MeshStandardMaterial({
+      map: this.data.textures.limestone,
+      normalMap: this.data.textures['limestone-normal'],
+      roughnessMap: this.data.textures['limestone-rough'],
+      color: 0xb0a37e,
+      roughness: 0.92,
+      normalScale: new T.Vector2(0.62, 0.62),
+      envMapIntensity: 0.8,
+    })
+    const stage = new T.Mesh(tile, stone)
+    stage.receiveShadow = true
+    this.sea.add(stage)
+    const stones = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), stone, 44), proxy = new T.Object3D()
+    for (let i = 0; i < stones.count; i++) {
+      const a = (i / stones.count) * Math.PI * 2, p = step(center, a, 11.7 + 0.16 * Math.sin(i * 2.2))
+      proxy.position.set(p.x, ground(p) + 0.22, p.z)
+      proxy.rotation.set(Math.sin(i) * 0.15, a + 0.4, Math.cos(i) * 0.12)
+      proxy.scale.set(0.48 + 0.11 * Math.sin(i), 0.29 + 0.06 * Math.cos(i * 2.9), 0.47)
+      proxy.updateMatrix()
+      stones.setMatrixAt(i, proxy.matrix)
     }
-    stones.castShadow=true;stones.receiveShadow=true;this.sea.add(stones)
+    stones.castShadow = true
+    stones.receiveShadow = true
+    this.sea.add(stones)
   }
-  private illumination() {
+
+  private illumination(dt: number) {
     const s = this.sim,
       h = s.j.hour,
       inside = s.below,
-      water = !inside && s.diving && this.eye.position.y < s.surface({x:this.eye.position.x,z:this.eye.position.z}) - .051,
+      water = !inside && s.diving && this.eye.position.y < s.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051,
       light = daylight(h),
       storm = s.storm,
       dim = 1 - light,
@@ -266,83 +547,144 @@ export class Engine {
     const sunHeight = clamp(Math.sin(((h - 6.2) * Math.PI) / 13.87), 0.21, 1),
       azimuth = h > 12 ? -1 : 1
     const dir = this.sunDir.value.set(
-      azimuth * (0.102 + sunHeight * 0.157),
+      azimuth * 0.62,
       sunHeight * 0.67 + 0.008,
       -0.96,
       light,
     )
     const flicker = storm && Math.sin(s.time * 5.21 + Math.sin(s.time * 2.7)) > 0.987
     this.wind.value = s.swell
-    this.tint.value.setHex(early ? 0xfbe2c8 : 0xbed9e6)
-    if (storm) this.tint.value.setHex(0x7f919b)
+    this.tint.value.setHex(early ? 0xfbe0c0 : 0xc0dce9)
+    if (storm) this.tint.value.setHex(0x7a8d98)
     const haze = this.scene.fog as T.FogExp2
-    haze.color.copy(this.tint.value).lerp(new T.Color(0x284157), dim)
+    haze.color.copy(this.tint.value).lerp(new T.Color(0x21394e), dim)
     haze.density = inside
-      ? 0.019
+      ? 0.018
       : water
-        ? 0.061
+        ? 0.058
         : s.weather === 'Mist'
-          ? 0.0082
+          ? 0.0076
           : storm
-            ? 0.0054
+            ? 0.0052
             : s.night
-              ? 0.0045
-              : 0.00292
+              ? 0.0042
+              : 0.00265
     if (inside) haze.color.setHex(0x143136)
-    else if (water) haze.color.setHex(0x164d5b)
-    ;(this.scene.background as T.Color).setHex(water ? 0x164d5b : inside ? 0x15272a : 0x98c7cd)
+    else if (water) haze.color.setHex(0x144b5a)
+    ;(this.scene.background as T.Color).setHex(water ? 0x144b5a : inside ? 0x15272a : 0x98c7cd)
     this.terrain.sky.visible = !water && !inside
     this.sea.visible = !inside
     this.terrain.keels.forEach((b) => (b.w = 0))
+
     this.ambient.color
-      .setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : 0xddeaff)
-      .lerp(new T.Color(0x6ca4ed), dim * 0.74)
-    this.ambient.intensity = inside ? 1.08 : water ? 2.6 : 1.15 * light + 0.59
-    this.ambient.groundColor.setHex(inside ? 0x997354 : 0x788379)
+      .setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : early ? 0xffe6cc : 0xdcecff)
+      .lerp(new T.Color(0x649be6), dim * 0.76)
+    this.ambient.intensity = inside ? 1.02 : water ? 2.4 : 0.95 * light + 0.52
+    this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
+
     this.sun.color
-      .setHex(inside ? 0x94fdea : water ? 0x88e9ff : early ? 0xffce87 : 0xffebce)
-      .lerp(new T.Color(0x85bdff), dim)
-    this.sun.intensity = inside ? 1.14 : flicker ? 4.69 : storm ? 1.12 : 3.19 * light + 0.48
+      .setHex(inside ? 0x94fdea : water ? 0x88e9ff : early ? 0xffc678 : 0xffeed2)
+      .lerp(new T.Color(0x82baff), dim)
+    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : storm ? 1.08 : (early ? 3.55 : 3.25) * light + 0.45
+
+    // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
+    this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
+    this.rim.color.setHex(inside ? 0x38b6b0 : early ? 0x7ecae8 : 0x92dff5).lerp(new T.Color(0x3b6ea5), dim)
+    this.rim.intensity = inside ? 0.45 : storm ? 0.25 : 0.62 * light + 0.18
+
+    // Texel-snapped shadow frustum eliminates shimmering jagged shadow edges while walking!
     if (
       !this.low ||
       s.time - this.lastLight > 12 ||
       this.lightOrigin.distanceToSquared(this.sun.target.position) > 90 ||
       this.gl.shadowMap.needsUpdate
     ) {
-      this.sun.target.position.set(s.j.x, s.y, s.j.z)
-      this.sun.position.set(s.j.x + dir.x * 96, s.y + Math.max(0.54, dir.y) * 105, s.j.z + dir.z * 98)
+      const snap = 68 / this.sun.shadow.mapSize.x * 2
+      const tx = Math.round(s.j.x / snap) * snap
+      const tz = Math.round(s.j.z / snap) * snap
+      this.sun.target.position.set(tx, s.y, tz)
+      this.sun.position.set(tx + dir.x * 96, s.y + Math.max(0.54, dir.y) * 105, tz + dir.z * 98)
       this.lastLight = s.time
       this.gl.shadowMap.needsUpdate = true
     }
     this.lightOrigin.set(s.j.x, s.y, s.j.z)
-    this.gl.toneMappingExposure = inside ? 1.21 : 1.05 + dim * 0.2
+    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.22
     this.sun.castShadow = !inside && !water
+
+    this.updateIBL(light, early, storm, inside, water)
+
+    // Campfire flickering warm point light
     const id = s.location,
       p = id < 8 ? campfire(id) : s.j
-    this.fire.visible = !inside && id < 8 && dist(p, s.j) < 38
+    this.fire.visible = !inside && id < 8 && dist(p, s.j) < 42
     if (this.fire.visible) {
-      this.fire.position.set(p.x, ground(p) + 1.11, p.z)
-      this.fire.intensity = (5.1 + dim * 6) * (1 + 0.18 * Math.cos(s.time * 19))
+      this.fire.position.set(p.x, ground(p) + 1.08, p.z)
+      const f = 1 + 0.16 * Math.cos(s.time * 17.3) + 0.09 * Math.sin(s.time * 29.1)
+      this.fire.intensity = (6.2 + dim * 8.5) * f
+    }
+
+    // Update atmospheric post-processing uniforms
+    if (this.atmoPass) {
+      const u = this.atmoPass.uniforms
+      u.uTime.value = s.time
+      this.underwaterBlend = mix(this.underwaterBlend, water ? 1 : 0, clamp(dt * 6, 0, 1))
+      this.impactBlend = mix(this.impactBlend, clamp(s.combat.flash * 2.2 + s.combat.impact * 8.0, 0, 1), clamp(dt * 12, 0, 1))
+      u.uUnderwater.value = this.underwaterBlend
+      u.uImpact.value = s.settings.motion ? this.impactBlend : 0
+      u.uVignette.value = inside ? 0.34 : s.inBattle ? 0.28 : 0.20
+
+      // Project sun into screen space for subtle volumetric crepuscular rays
+      const sunWorld = this.ray.set(
+        this.eye.position.x + dir.x * 500,
+        this.eye.position.y + dir.y * 500,
+        this.eye.position.z + dir.z * 500,
+      ).project(this.eye)
+      const inFront = sunWorld.z < 1 && sunWorld.z > -1
+      u.uSunScreen.value.set((sunWorld.x + 1) * 0.5, (sunWorld.y + 1) * 0.5)
+      const sunVis = inFront && !inside && !water && !storm ? clamp(1 - Math.hypot(sunWorld.x, sunWorld.y) * 0.55, 0, 1) : 0
+      u.uSunStrength.value = sunVis * light * (early ? 1.15 : 0.65)
+      u.uSunColor.value.setHex(early ? 0xffc278 : 0xffe8c6)
     }
   }
+
   private camera(dt: number) {
     const s = this.sim,
       j = s.j,
       eye = this.eye,
-      rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? .28 : 0),
-      pitch = s.diving ? clamp(s.pitch, -.5, .24) : s.pitch
+      rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
+      pitch = s.diving ? clamp(s.pitch, -0.5, 0.24) : s.pitch
     const aboard = s.sailing,
       swim = s.swimming,
       big = aboard && j.aboard >= 4,
       person = s.first
-    const viewHeight = person ? 1.6 : big ? 6.8 : aboard ? 1.94 : swim ? s.diving ? .62 : 1.16 : s.crouch ? 1.04 : 1.28
-    const aim = new T.Vector3(j.x, s.y + viewHeight, j.z)
+    const viewHeight = person ? 1.6 : big ? 6.8 : aboard ? 1.94 : swim ? (s.diving ? 0.62 : 1.16) : s.crouch ? 1.02 : 1.32
+
+    // Velocity look-ahead & subtle combat target framing
+    const aheadAmt = person || aboard ? 0 : clamp(s.speed * 0.085, 0, 0.65)
+    const targetAhead = new T.Vector3(Math.sin(s.facing) * aheadAmt, 0, -Math.cos(s.facing) * aheadAmt)
+    if (s.inBattle && !aboard && !person) {
+      const foe = s.combat.nearest
+      if (foe && dist(j, foe) < 12) {
+        targetAhead.x += (foe.x - j.x) * 0.14
+        targetAhead.z += (foe.z - j.z) * 0.14
+      }
+    }
+    this.lookAhead.lerp(targetAhead, clamp(1 - Math.exp(-dt * 5.5)))
+
+    // Subtle organic breathing & stride camera micro-bob (when motion enabled)
+    const bob = s.settings.motion && !aboard && !swim && !s.glide
+      ? Math.sin(this.t * (3.2 + s.speed * 1.45)) * clamp(s.speed / 7, 0, 1) * (person ? 0.032 : 0.014)
+        + Math.sin(this.t * 1.8) * 0.006
+      : 0
+
+    const aim = new T.Vector3(j.x + this.lookAhead.x, s.y + viewHeight + bob, j.z + this.lookAhead.z)
     if (!this.locked || this.anchor.distanceTo(aim) > 7) {
       this.anchor.copy(aim)
       this.locked = true
     }
-    this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 15 : 20))))
-    let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.7 : 4.11
+    this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
+
+    let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.35 : 4.05
     if (!person) {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch)),
@@ -364,23 +706,43 @@ export class Engine {
         }
       }
     }
-    const pan = person ? 0 : big ? 2.1 : aboard ? 0 : s.inBattle && !swim ? .91 : .28
-    const shake = s.settings.motion ? s.shake * 0.109 : 0
+    const pan = person ? 0 : big ? 2.1 : aboard ? 0 : s.inBattle && !swim ? 0.78 : 0.34
+
+    // Multi-frequency trauma-based camera shake (quadratic falloff feels tactile, not buzzy)
+    this.camTrauma = Math.max(this.camTrauma * Math.exp(-dt * 7.5), s.shake)
+    const shakeAmt = s.settings.motion ? this.camTrauma * this.camTrauma * 0.48 : 0
+    const sx = (Math.sin(this.t * 67.3) + 0.5 * Math.cos(this.t * 113.7)) * shakeAmt * 0.22
+    const sy = (Math.cos(this.t * 79.1) + 0.5 * Math.sin(this.t * 131.2)) * shakeAmt * 0.22
+
     eye.position.set(
-      this.anchor.x - Math.sin(rad) * d * Math.cos(pitch) + pan * Math.cos(rad),
-      this.anchor.y + Math.sin(pitch) * d + Math.sin(this.t * 94) * shake,
+      this.anchor.x - Math.sin(rad) * d * Math.cos(pitch) + pan * Math.cos(rad) + sx,
+      this.anchor.y + Math.sin(pitch) * d + sy,
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
     )
-    if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + .24, eye.position.y)
-    eye.rotation.set(-pitch + shake * Math.sin(this.t * 24) * 0.25, -rad, s.settings.motion ? -s.glideBank *.16 : 0, 'YXZ')
+    if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+
+    const targetRoll = s.settings.motion ? -s.glideBank * 0.18 + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
+    this.camRoll = mix(this.camRoll, targetRoll, clamp(dt * 8))
+    eye.rotation.set(
+      -pitch + Math.sin(this.t * 53.0) * shakeAmt * 0.06,
+      -rad + Math.cos(this.t * 47.0) * shakeAmt * 0.05,
+      this.camRoll,
+      'YXZ',
+    )
+
+    // Dynamic FOV: sprint expansion, guard/aim zoom, parry/heavy punch
+    const punch = s.settings.motion ? clamp(s.combat.impact * 42, 0, 4.5) : 0
     const fov =
-      (person ? 69 : this.w < this.h ? 68 : 54) +
-      (s.settings.motion && !person ? clamp((s.speed - 5) * 0.83, 0, 5) : 0) -
-      (s.combat.guard ? 6 : 0)
-    eye.fov = mix(eye.fov, fov, this.lastUI < 0 ? 1 : clamp(dt * 7))
+      (person ? 69 : this.w < this.h ? 68 : 53) +
+      (s.settings.motion && !person ? clamp((s.speed - 4.5) * 1.05, 0, 7.5) : 0) -
+      (s.combat.guard ? 5.5 : 0) -
+      (s.combat.charge > 0.1 ? 3.5 * clamp(s.combat.charge * 2) : 0) -
+      punch
+    eye.fov = mix(eye.fov, fov, this.lastUI < 0 ? 1 : clamp(dt * 8.5))
     eye.updateProjectionMatrix()
     eye.updateMatrixWorld()
   }
+
   private updateScene(dt: number) {
     const s = this.sim,
       j = s.j
@@ -401,7 +763,7 @@ export class Engine {
       s.barriers = this.biomes.get(nearest.id)?.barriers ?? []
     }
     this.camera(dt)
-    this.illumination()
+    this.illumination(dt)
     if (!s.below) {
       this.terrain.update(j, s.night, this.eye)
       this.channels(s)
@@ -415,12 +777,13 @@ export class Engine {
           this.eye,
           j,
           dist(j, a) - Math.max(a.rx, a.rz),
-          this.quality === 'Cinematic' ? 1.34 : this.quality === 'Performance' ? 0.78 : 1,
+          this.quality === 'Cinematic' ? 1.38 : this.quality === 'Performance' ? 0.78 : 1,
         )
       })
     this.cast(s, dt, this.terrain.keels)
     this.effects.tick(s, dt)
   }
+
   project(p: Point, h: number): ScreenMarker {
     const q = this.ray.set(p.x, h, p.z).project(this.eye)
     return {
@@ -430,6 +793,7 @@ export class Engine {
       d: Math.round(dist(p, this.sim.j)),
     }
   }
+
   private display() {
     const s = this.sim,
       j = s.j,
@@ -445,14 +809,23 @@ export class Engine {
           : s.field?.goal?.depth && s.field.goal.depth < 0
             ? s.field.goal.depth
             : type === 'dive' && s.diving
-            ? -2.14
-            : Math.max(0.01, s.floor(t)) + (type === 'talk' ? 2.34 : type === 'collect' ? 1.51 : 2.06),
+              ? -2.14
+              : Math.max(0.01, s.floor(t)) + (type === 'talk' ? 2.34 : type === 'collect' ? 1.51 : 2.06),
       )
     }
     for (const m of c.live) {
       const q = this.project(m, Math.max(-0.14, s.floor(m)) + (m.boat ? 7 : m.boss ? 2.62 : 2.02))
       if (q.visible)
-        frame.labels.push({ ...q, name: m.name, danger: true, health: m.hp / m.max, warning: m.wind > 0, heavy: m.heavy })
+        frame.labels.push({
+          ...q,
+          name: m.name,
+          danger: true,
+          health: m.hp / m.max,
+          warning: m.wind > 0,
+          heavy: m.heavy,
+          poise: clamp(m.poise / (m.boss ? 100 : 60)),
+          stunned: m.staggered > 0,
+        })
     }
     if (c.vision > 0)
       for (const o of s.nearby) {
@@ -462,6 +835,7 @@ export class Engine {
     this.callback.frame(frame)
     this.lastUI = performance.now()
   }
+
   private tick = (at: number) => {
     if (this.destroyed) return
     this.id = requestAnimationFrame(this.tick)
@@ -472,7 +846,7 @@ export class Engine {
     ) {
       this.adaptive = 1
       this.resize()
-      if (this.sim.paused) this.gl.render(this.scene, this.eye)
+      if (this.sim.paused) this.renderFrame()
     }
     if (this.sim.paused) return
     const dt = this.previous ? clamp((at - this.previous) / 1000, 0.001, this.low ? 0.29 : 0.097) : 0.016
@@ -482,12 +856,7 @@ export class Engine {
       this.fps = Math.floor((this.ticks * 1000) / (at - this.windowAt))
       this.ticks = 0
       this.windowAt = at
-      if (
-        !this.low &&
-        this.quality !== 'Cinematic' &&
-        this.fps < 20 &&
-        this.adaptive > (this.low ? 0.716 : 0.73)
-      ) {
+      if (!this.low && this.quality !== 'Cinematic' && this.fps < 20 && this.adaptive > 0.72) {
         this.adaptive *= 0.9
         this.resize()
       }
@@ -507,9 +876,11 @@ export class Engine {
       }
     }
     this.sim.input.tick()
+    // Tactile hitstop + subtle perfect-dodge slow-motion dilation
     const stop = this.sim.settings.motion ? Math.min(dt, this.sim.combat.impact) : 0
     this.sim.combat.impact = Math.max(0, this.sim.combat.impact - dt)
-    let left = dt - 0.72 * stop
+    const timeScale = this.sim.combat.slow > 0 && this.sim.settings.motion ? 0.58 : 1.0
+    let left = (dt - 0.82 * stop) * timeScale
     while (left > 0.00001 && !this.sim.paused) {
       const sub = Math.min(0.01667, left)
       this.sim.update(sub)
@@ -531,9 +902,10 @@ export class Engine {
     )
     sound.situation(true, this.sim.inBattle)
     this.updateScene(dt)
-    this.gl.render(this.scene, this.eye)
+    this.renderFrame()
     if (at - this.lastUI > 45 || this.sim.paused) this.display()
   }
+
   dispose() {
     if (this.destroyed) return
     this.destroyed = true
@@ -542,6 +914,9 @@ export class Engine {
     this.sim.input.dispose()
     for (const biome of this.biomes.values()) biome.dispose()
     this.terrain.depth.dispose()
+    this.composer?.dispose()
+    this.envRT?.dispose()
+    this.pmrem.dispose()
     sound.situation(false)
     const baked = new Set<T.Material>()
     this.scene.traverse((o) => {

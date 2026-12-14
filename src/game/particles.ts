@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { type Pulse, type Simulation } from './simulation'
-import { clamp, rand, tau } from './world'
-import { glowTexture } from './assets'
+import { clamp, dist, ground, rand, tau } from './world'
+import { campfire } from './places'
+import { glowTexture, smokeTexture } from './assets'
 
 type Trail = {
   mesh: T.Mesh
@@ -12,9 +13,62 @@ type Trail = {
   start: T.Vector3
   style: string
   angle: number
+  tilt: number
 }
+
+// Tapered crescent weapon-slash smear ribbon for crisp AAA melee readability
+function makeSlashRibbon() {
+  const segs = 22
+  const arc = 2.65
+  const pos: number[] = []
+  const uvs: number[] = []
+  const idx: number[] = []
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs
+    const a = -arc * 0.5 + t * arc
+    const width = Math.sin(t * Math.PI) * 0.42
+    const rOut = 1.02 + Math.sin(t * Math.PI) * 0.08
+    const rIn = rOut - width
+    pos.push(Math.cos(a) * rIn, Math.sin(a) * rIn, 0)
+    pos.push(Math.cos(a) * rOut, Math.sin(a) * rOut, 0)
+    uvs.push(t, 0, t, 1)
+    if (i > 0) {
+      const b = i * 2
+      idx.push(b - 2, b - 1, b, b, b - 1, b + 1)
+    }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  g.setIndex(idx)
+  return g
+}
+
+function makeSlashMaterial(color: number) {
+  return new T.ShaderMaterial({
+    uniforms: { uColor: { value: new T.Color(color) }, uProgress: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uProgress; varying vec2 vUv;
+      void main() {
+        float head = smoothstep(uProgress - 0.55, uProgress, vUv.x) * (1.0 - smoothstep(uProgress, uProgress + 0.12, vUv.x));
+        float edge = pow(max(vUv.y, 0.0), 1.55); // interpolated uv.y can dip below 0 at ribbon edges: pow(<0) = NaN
+        float core = smoothstep(0.72, 0.98, vUv.y);
+        float fade = sin(clamp(uProgress, 0.0, 1.0) * 3.14159);
+        vec3 col = mix(uColor, vec3(1.4, 1.35, 1.25), core * 0.72);
+        float alpha = (edge * 0.85 + core * 0.55) * head * fade;
+        gl_FragColor = vec4(col * 1.45, alpha);
+      }`,
+  })
+}
+
 export function makeFX(scene: T.Scene, low: boolean) {
-  const size = low ? 700 : 2600,
+  // Layer 1: Additive HDR sparks, embers, sun-motes, fireflies, spray glints
+  const size = low ? 900 : 3400,
     pos = new Float32Array(3 * size),
     colors = new Float32Array(3 * size),
     vel = new Float32Array(3 * size),
@@ -31,30 +85,56 @@ export function makeFX(scene: T.Scene, low: boolean) {
     geo,
     new T.PointsMaterial({
       vertexColors: true,
-      size: 0.108,
+      size: 0.135,
       map,
       blending: T.AdditiveBlending,
       transparent: true,
       depthWrite: false,
+      sizeAttenuation: true,
     }),
   )
   cloud.frustumCulled = false
   scene.add(cloud)
+
+  // Layer 2: Soft alpha-blended dust puffs, footstep sand, hearth smoke, cannon smoke, sea mist
+  const sSize = low ? 220 : 720,
+    sPos = new Float32Array(3 * sSize),
+    sCol = new Float32Array(3 * sSize),
+    sVel = new Float32Array(3 * sSize),
+    sAge = new Float32Array(sSize),
+    sSpan = new Float32Array(sSize)
+  sPos.fill(-1000)
+  let sk = 0
+  const sGeo = new T.BufferGeometry(),
+    sMap = smokeTexture()
+  sGeo.setAttribute('position', new T.BufferAttribute(sPos, 3))
+  sGeo.setAttribute('color', new T.BufferAttribute(sCol, 3))
+  const puffs = new T.Points(
+    sGeo,
+    new T.PointsMaterial({
+      vertexColors: true,
+      size: 0.85,
+      map: sMap,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      sizeAttenuation: true,
+    }),
+  )
+  puffs.frustumCulled = false
+  scene.add(puffs)
+
   const trails: Trail[] = [],
-    circle = new T.TorusGeometry(1, 0.012, 6, 56),
-    slash = new T.TorusGeometry(1, 0.014, 8, 29, 2.45),
-    shot = new T.SphereGeometry(0.16, 11, 9)
+    circle = new T.TorusGeometry(1, 0.018, 8, 64),
+    slash = makeSlashRibbon(),
+    shot = new T.SphereGeometry(0.16, 12, 10)
   const random = rand(1931)
+  let slashFlip = 1
+
   const spark = (
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    duration: number,
-    col: T.Color,
-    gravity: number,
+    x: number, y: number, z: number,
+    vx: number, vy: number, vz: number,
+    duration: number, col: T.Color, gravity: number,
   ) => {
     pos.set([x, y, z], k * 3)
     vel.set([vx, vy, vz], k * 3)
@@ -63,105 +143,208 @@ export function makeFX(scene: T.Scene, low: boolean) {
     mass[k] = gravity
     k = (k + 1) % size
   }
+
+  const puff = (
+    x: number, y: number, z: number,
+    vx: number, vy: number, vz: number,
+    duration: number, col: T.Color,
+  ) => {
+    sPos.set([x, y, z], sk * 3)
+    sVel.set([vx, vy, vz], sk * 3)
+    sCol.set([col.r, col.g, col.b], sk * 3)
+    sAge[sk] = sSpan[sk] = duration
+    sk = (sk + 1) % sSize
+  }
+
+  const sandPuff = new T.Color(0xd2bfa0),
+    smokeCol = new T.Color(0x8a857e),
+    mistCol = new T.Color(0xdff4f6),
+    emberCol = new T.Color(0xff8a2b),
+    fireflyCol = new T.Color(0xd8ff6e)
+
   const pulse = (e: Pulse) => {
     const { p, y, kind, color, angle, radius } = e,
-      origin = new T.Vector3(p.x, y + 0.96, p.z),
+      origin = new T.Vector3(p.x, y + 0.98, p.z),
       ranged = kind === 'shot',
       arc = kind === 'slash',
       rain = kind === 'storm',
       tint = new T.Color(color)
+
     if (kind !== 'step' && kind !== 'spark' && kind !== 'hurt') {
-      const obj = new T.Mesh(
-        arc ? slash : ranged ? shot : circle,
-        new T.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.92,
-          blending: T.AdditiveBlending,
-          depthWrite: false,
-        }),
-      )
+      const mat = arc
+        ? makeSlashMaterial(color)
+        : new T.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.92,
+            blending: T.AdditiveBlending,
+            depthWrite: false,
+          })
+      const obj = new T.Mesh(arc ? slash : ranged ? shot : circle, mat)
       obj.position.copy(origin)
-      if (!ranged && !arc) obj.position.y = y + 0.28
+      if (!ranged && !arc) obj.position.y = y + 0.24
       const dest = e.dest ? new T.Vector3(e.dest.x, y + 0.89, e.dest.z) : undefined
       if (!ranged) obj.rotation.set(-Math.PI / 2, 0, 0)
       scene.add(obj)
+      const tilt = arc ? (slashFlip *= -1) * (0.28 + random() * 0.24) : 0
       trails.push({
         mesh: obj,
         age: 0,
-        span: ranged ? 0.25 : arc ? 0.286 : rain ? 1.8 : 0.72,
+        span: ranged ? 0.28 : arc ? 0.26 : rain ? 1.8 : 0.68,
         start: origin,
         end: dest,
-        radius,
+        radius: arc ? radius * 1.15 : radius,
         style: kind,
         angle,
+        tilt,
       })
     }
-    const n = kind === 'step' ? 6 : arc || ranged ? 23 : rain ? 420 : kind === 'burst' ? 186 : 52
+
+    // Soft smoke/dust puffs for physical grounded feel
+    if (kind === 'step') {
+      const wet = y < 0.22
+      for (let i = 0; i < 2; i++) {
+        puff(
+          p.x + (random() - 0.5) * 0.25,
+          y + 0.14,
+          p.z + (random() - 0.5) * 0.25,
+          (random() - 0.5) * 0.6,
+          0.35 + random() * 0.45,
+          (random() - 0.5) * 0.6,
+          0.55 + random() * 0.35,
+          wet ? mistCol : sandPuff,
+        )
+      }
+    } else if (kind === 'shot' || kind === 'burst') {
+      const cn = kind === 'burst' ? 10 : 5
+      for (let i = 0; i < cn; i++) {
+        const a = random() * tau
+        puff(p.x, y + 0.9, p.z, Math.cos(a) * 1.8, 0.8 + random() * 1.6, Math.sin(a) * 1.8, 1.1 + random() * 0.8, smokeCol)
+      }
+    } else if (kind === 'wave' || kind === 'spray') {
+      for (let i = 0; i < 6; i++) {
+        const a = random() * tau
+        puff(p.x + Math.cos(a) * 0.5, y + 0.35, p.z + Math.sin(a) * 0.5, Math.cos(a) * 1.6, 1.1 + random() * 1.4, Math.sin(a) * 1.6, 0.9, mistCol)
+      }
+    } else if (kind === 'spark') {
+      // Crisp parry / critical hit shockwave ring!
+      const ring = new T.Mesh(
+        circle,
+        new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }),
+      )
+      ring.position.set(p.x, y + 1.05, p.z)
+      ring.rotation.set(random() * 0.5, random() * tau, 0)
+      scene.add(ring)
+      trails.push({ mesh: ring, age: 0, span: 0.32, start: ring.position.clone(), radius: radius * 1.1, style: 'ring', angle, tilt: 0 })
+    }
+
+    const n = kind === 'step' ? 5 : arc ? 26 : ranged ? 20 : rain ? 420 : kind === 'burst' ? 190 : kind === 'spark' ? 42 : 48
     for (let i = 0; i < n; i++) {
       const a = random() * tau,
         rainY = rain ? random() * 15 : 0,
         r = rain ? radius * random() : 0.14,
-        speed = Math.min(radius, 12) * random() * 3,
+        speed = Math.min(radius, 12) * random() * (kind === 'spark' ? 4.4 : 3.0),
         splash = kind === 'wave' || kind === 'step' || kind === 'spray',
-        dy = splash ? 0.13 : 0.94
+        dy = splash ? 0.13 : 0.96
       spark(
         p.x + Math.sin(a) * r,
         y + dy + rainY,
         p.z + Math.cos(a) * r,
         Math.sin(a) * speed,
-        random() * (kind === 'step' ? 0.81 : 5.93),
+        random() * (kind === 'step' ? 0.85 : kind === 'spark' ? 4.6 : 5.8) + (kind === 'spark' ? 1.2 : 0),
         Math.cos(a) * speed,
-        0.24 + random() * (rain ? 2 : 0.66),
+        0.22 + random() * (rain ? 2 : 0.62),
         tint,
-        7,
+        kind === 'spark' ? 9.5 : 7,
       )
     }
   }
-  const dust = new T.Color(0xffdc86),
-    aqua = new T.Color(0x98efec)
+
+  const dust = new T.Color(0xffe39a),
+    aqua = new T.Color(0x9cf4f0)
+
   return {
     pulse,
     tick(s: Simulation, dt: number) {
       const j = s.j
-      for (let l = 0; l < 2; l++)
+      // Ambient drifting golden sun-motes (day) or glowing fireflies (night) or plankton (underwater)
+      const moteCount = low ? 1 : 3
+      for (let l = 0; l < moteCount; l++) {
+        const isFirefly = s.night && !s.below && !s.diving
         spark(
-          j.x + (random() - 0.5) * 21,
-          s.y + random() * 4.7,
-          j.z + (random() - 0.5) * 21,
-          0.09,
-          0.13,
-          0,
-          random() * 3 + 0.21,
-          s.below || s.diving ? aqua : dust,
+          j.x + (random() - 0.5) * 24,
+          s.y + 0.3 + random() * 5.2,
+          j.z + (random() - 0.5) * 24,
+          (random() - 0.5) * (isFirefly ? 0.6 : 0.18),
+          isFirefly ? (random() - 0.3) * 0.45 : 0.11,
+          (random() - 0.5) * (isFirefly ? 0.6 : 0.18),
+          random() * 3.2 + 0.6,
+          s.below || s.diving ? aqua : isFirefly ? fireflyCol : dust,
           0,
         )
+      }
+      // Rising diving bubbles around player when submerged
+      if (s.diving && random() < 0.55) {
+        spark(j.x + (random() - 0.5) * 0.45, s.y + 0.5, j.z + (random() - 0.5) * 0.45, (random() - 0.5) * 0.2, 1.4 + random() * 0.9, (random() - 0.5) * 0.2, 1.6, aqua, -0.5)
+      }
+      // Rising campfire embers & wispy smoke near village hearth
+      if (!s.below && s.location < 8) {
+        const fp = campfire(s.location)
+        if (dist(fp, j) < 38) {
+          const fy = ground(fp)
+          if (random() < 0.72) {
+            spark(
+              fp.x + (random() - 0.5) * 0.42,
+              fy + 0.45,
+              fp.z + (random() - 0.5) * 0.42,
+              (random() - 0.5) * 0.7 + 0.25,
+              1.6 + random() * 2.2,
+              (random() - 0.5) * 0.7,
+              1.1 + random() * 1.4,
+              emberCol,
+              -0.35,
+            )
+          }
+          if (random() < 0.28) {
+            puff(fp.x + (random() - 0.5) * 0.28, fy + 0.85, fp.z + (random() - 0.5) * 0.28, 0.25 + (random() - 0.5) * 0.3, 1.1 + random() * 0.6, (random() - 0.5) * 0.3, 2.4, smokeCol)
+          }
+        }
+      }
+      // Storm rain streaks
       if (s.storm && !s.below)
-        for (let n = 0; n < 33; n++)
+        for (let n = 0; n < (low ? 22 : 42); n++)
           spark(
-            j.x + (random() - 0.5) * 25,
+            j.x + (random() - 0.5) * 28,
             s.y + 10 + random() * 11,
-            j.z + (random() - 0.5) * 25,
-            3,
-            -29,
-            -2,
-            0.74,
+            j.z + (random() - 0.5) * 28,
+            3.4,
+            -31,
+            -2.2,
+            0.72,
             aqua,
             1,
           )
-      if (s.sailing && s.speed > 1)
-        for (let i = 0; i < 5; i++)
+      // Sailing bow-spray & misty wake
+      if (s.sailing && s.speed > 1) {
+        const spd = clamp(s.speed / 10, 0.2, 1.5)
+        for (let i = 0; i < (low ? 3 : 7); i++)
           spark(
-            j.x - Math.sin(j.yaw) * 2 + random() * 0.66,
-            0.04,
-            j.z + Math.cos(j.yaw) * 2,
-            random() * 2 - 1,
-            random() * 1.35,
-            random() * 2 - 1,
-            0.62,
+            j.x + Math.sin(j.yaw) * 2.4 + (random() - 0.5) * 1.1,
+            0.12,
+            j.z - Math.cos(j.yaw) * 2.4 + (random() - 0.5) * 1.1,
+            (random() * 2 - 1) * spd * 1.6,
+            random() * 2.1 * spd,
+            (random() * 2 - 1) * spd * 1.6,
+            0.55 + random() * 0.3,
             aqua,
-            4,
+            4.8,
           )
+        if (random() < 0.45) {
+          puff(j.x - Math.sin(j.yaw) * 3.0, 0.22, j.z + Math.cos(j.yaw) * 3.0, (random() - 0.5) * 0.8, 0.45, (random() - 0.5) * 0.8, 0.9, mistCol)
+        }
+      }
+
+      // Integrate sparks
       for (let i = 0; i < size; i++)
         if (age[i] > 0) {
           age[i] -= dt
@@ -169,32 +352,52 @@ export function makeFX(scene: T.Scene, low: boolean) {
           for (let a = 0; a < 3; a++) {
             pos[i * 3 + a] += vel[i * 3 + a] * dt
             if (age[i] <= 0) pos[i * 3 + a] = -1000
-            else if (age[i] < 0.18) colors[i * 3 + a] *= Math.max(0, 1 - dt * 13)
+            else if (age[i] < 0.20) colors[i * 3 + a] *= Math.max(0, 1 - dt * 11)
           }
         }
       geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true
+
+      // Integrate soft smoke/dust puffs
+      for (let i = 0; i < sSize; i++)
+        if (sAge[i] > 0) {
+          sAge[i] -= dt
+          for (let a = 0; a < 3; a++) {
+            sPos[i * 3 + a] += sVel[i * 3 + a] * dt
+            if (sAge[i] <= 0) sPos[i * 3 + a] = -1000
+            else if (sAge[i] < 0.35) sCol[i * 3 + a] *= Math.max(0, 1 - dt * 4.5)
+          }
+          sVel[i * 3] *= 1 - dt * 0.9
+          sVel[i * 3 + 2] *= 1 - dt * 0.9
+        }
+      sGeo.attributes.position.needsUpdate = sGeo.attributes.color.needsUpdate = true
+
+      // Animate trails & slash ribbons
       for (let i = trails.length - 1; i >= 0; i--) {
         const q = trails[i],
-          o = q.mesh,
-          mat = o.material as T.MeshBasicMaterial
+          o = q.mesh
         const f = clamp((q.age += dt) / q.span)
-        mat.opacity = Math.sin(Math.PI * f) * 0.94
-        if (q.end) {
-          o.position.lerpVectors(q.start, q.end, f)
-          o.position.y += Math.sin(Math.PI * f) * 0.72
-          o.scale.setScalar(1.4 - f * 0.5)
-          const p = o.position
-          spark(p.x, p.y, p.z, 0, 0.3, 0, 0.22, mat.color, 0)
+        if (q.style === 'slash') {
+          const sm = o.material as T.ShaderMaterial
+          sm.uniforms.uProgress.value = f
+          o.scale.setScalar(q.radius * (0.88 + 0.24 * f))
+          o.rotation.set(-Math.PI / 2 + q.tilt, -q.angle + (f - 0.5) * 0.9, q.tilt * 0.5, 'YXZ')
         } else {
-          o.scale.setScalar(q.radius * (1 - (1 - f) ** 2))
-          if (q.style === 'slash') {
-            o.rotation.set(-Math.PI / 2, -q.angle + f * 2, 0.52, 'YXZ')
-            o.position.y += dt
+          const mat = o.material as T.MeshBasicMaterial
+          mat.opacity = Math.sin(Math.PI * f) * (q.style === 'ring' ? 0.95 : 0.88)
+          if (q.end) {
+            o.position.lerpVectors(q.start, q.end, f)
+            o.position.y += Math.sin(Math.PI * f) * 0.72
+            o.scale.setScalar(1.4 - f * 0.5)
+            const p = o.position
+            spark(p.x, p.y, p.z, 0, 0.3, 0, 0.24, mat.color, 0)
+            if (random() < 0.6) puff(p.x, p.y, p.z, 0, 0.25, 0, 0.45, smokeCol)
+          } else {
+            o.scale.setScalar(q.radius * (1 - (1 - f) ** 2))
           }
         }
         if (f >= 1) {
           scene.remove(o)
-          mat.dispose()
+          ;(o.material as T.Material).dispose()
           trails.splice(i, 1)
         }
       }

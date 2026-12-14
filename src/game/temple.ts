@@ -17,15 +17,20 @@ export function buildChamber(scene: T.Scene, a: Assets, low: boolean) {
   const wall = new T.MeshStandardMaterial({
     map: tx.limestone,
     normalMap: tx['limestone-normal'],
-    normalScale: new T.Vector2(1.5, 1.5),
+    roughnessMap: tx['limestone-rough'],
+    normalScale: new T.Vector2(1.55, 1.55),
     color: 0x9aa69d,
-    roughness: 0.77,
+    roughness: 0.82,
+    envMapIntensity: 0.95,
   })
   const floor = new T.MeshStandardMaterial({
     map: tx.limestone,
     normalMap: tx['limestone-normal'],
+    roughnessMap: tx['limestone-rough'],
+    normalScale: new T.Vector2(1.0, 1.0),
     color: 0x78877c,
-    roughness: 0.54,
+    roughness: 0.48,
+    envMapIntensity: 1.15,
   })
   const raw = new T.MeshStandardMaterial({
     map: tx.rock,

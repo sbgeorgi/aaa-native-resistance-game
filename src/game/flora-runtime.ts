@@ -46,8 +46,8 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
     loaded = true
     pack(habitat).then((models) => {
       if (!alive || !models.length) return
-      const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .51, color: 0xe5efc2 })
-      const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .89, color: 0xf4e5cc, side: T.FrontSide })
+      const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .52, metalness: 0.0, envMapIntensity: 0.72, color: 0xe8f2c6 })
+      const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0.0, envMapIntensity: 0.62, color: 0xf4e5cc, side: T.FrontSide })
       const flutter = (material: T.MeshStandardMaterial, gain: number) => {
         material.onBeforeCompile = (shader) => {
           shader.uniforms.floraclock = clock; shader.uniforms.florawind = wind
@@ -60,6 +60,13 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.x+=flex*gust*(.8+florawind*.30)+.016*sin(floraclock*5.8+position.z*5.1)*smoothstep(.18,1.1,height)*${gain.toFixed(3)};
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           `)
+          if (gain > 0.18) {
+            shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+              #include <lights_fragment_end>
+              float sss = pow(1.0 - max(0.0, abs(dot(normalize(normal), normalize(vViewPosition)))), 2.1);
+              reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.30, 0.46) * (0.10 + 0.26 * sss);
+            `)
+          }
         }
         material.customProgramCacheKey = () => `flora-${gain}`
       }
