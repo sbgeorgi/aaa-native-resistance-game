@@ -6,5 +6,5 @@ export const LINEAGE = [
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
-  '0.12.0: zone strikes and guards (U J K N B, flick aim), seven named combos, takedowns, feints, whiff punish, mob guard and Master Strike.',
+  '0.12.0: zone strikes and guards (U J K N B, mouse aim), seven named combos, takedowns, feints, whiff punish, mob guard and Master Strike. Each zone has its own swing, wind-up, guard stance, slash trail and hit reaction.',
 ]

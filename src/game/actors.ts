@@ -118,6 +118,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       stun?: number
       heavy?: boolean
       zone?: Zone
+      guardZone?: Zone
+      guarding?: boolean
+      hitZone?: Zone
+      blockFx?: number
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -178,12 +182,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       rowing: Math.sin(t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
       dead: options.death,
-      brace: (options.wind || 0) > 0,
+      brace: (options.wind || 0) > 0 || !!options.guarding,
       attack: hostile,
       inBattle: hostile,
       stun: options.stun,
       heavy: options.heavy,
       zone: options.zone,
+      guardZone: options.guardZone,
+      guarding: options.guarding,
+      hitZone: options.hitZone,
+      blockFx: options.blockFx,
     })
     return act
   }
@@ -455,6 +463,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       combo: c.combo,
       zone: c.pending?.zone ?? c.strikeZone,
       guardZone: c.guardZone,
+      hitZone: c.hitZone ?? undefined,
+      blockFx: c.blockFx,
       glide: s.glide,
       inBattle: s.inBattle,
       parry: c.parryFlash,
@@ -656,6 +666,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         stun: mob.staggered,
         heavy: mob.heavy,
         zone: mob.zone,
+        // Close foes show the side they cover, so the HUD's guard arc has a body to match
+        guardZone: mob.guard ?? undefined,
+        guarding: !!mob.guard && mob.hp > 0 && mob.wind <= 0 && mob.stun <= 0 && mob.staggered <= 0 && dist(mob, s.j) < 4.5,
+        hitZone: mob.hitZone,
+        blockFx: mob.blockFx,
       })
       body.root.rotation.z = 0
       if (mob.wind > 0) {

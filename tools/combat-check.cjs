@@ -273,4 +273,21 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(c.aim, 'low', 'slow drift keeps the zone')
 }
 
-console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim.')
+// 22. Struck side for the hit and block reactions: a swing lands on the defender's mirrored side
+{
+  const d = duel()
+  d.foe.hp = d.foe.max = 1000
+  swingAt(d, 'right')
+  assert.equal(d.foe.hitZone, 'left', 'a right swing lands on the foe\'s left')
+  d.foe.guard = 'left'; d.foe.blockFx = 0; d.foe.stun = 0; d.foe.staggered = 0; d.foe.wind = 0
+  swingAt(d, 'right')
+  assert.ok(d.foe.blockFx > 0, 'a covered swing sets the foe block recoil')
+  const { c, j, foe, s } = duel()
+  Object.assign(foe, step(j, s.facing, 2.55)); foe.zone = 'left'
+  c.safe = 0; c.guard = false
+  c.damage(10, foe)
+  assert.equal(c.hitZone, 'right', 'a foe left swing lands on the hero\'s right')
+  assert.equal(c.blockFx, 0, 'an unguarded hit is no block')
+}
+
+console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side.')

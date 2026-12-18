@@ -67,6 +67,9 @@ export type Mob = Point & {
   guard: Zone | null
   // Wind-up length of the current swing, for the HUD's incoming fill
   windMax?: number
+  // Side of this mob's body the last melee hit landed on (its own frame), and a block recoil timer
+  hitZone?: Zone
+  blockFx?: number
   reactT: number
   brain: ReturnType<typeof brainOf>
   feinted: boolean
@@ -116,6 +119,9 @@ export class Combat {
   chainT = 0
   whiffUntil = 0
   blockT = 0
+  // Side of the hero's body the last melee hit landed on (own frame), and a block recoil timer
+  hitZone: Zone | null = null
+  blockFx = 0
   // Mob rolls use this so tests can stub it
   rng: () => number = Math.random
   constructor(s: Simulation) {
@@ -135,6 +141,8 @@ export class Combat {
     this.chainT = 0
     this.whiffUntil = 0
     this.blockT = 0
+    this.hitZone = null
+    this.blockFx = 0
     this.rounds = []
     this.reload = [0, 0]
     this.impact = 0
@@ -277,6 +285,9 @@ export class Combat {
       if (!j.stamina) { this.guardAt = -5; s.brief('Guard broken · recover stamina', 1.5) }
     }
     if (block && half) s.brief('Half block', 1)
+    // A swing from the attacker's left lands on the defender's right
+    if (melee) this.hitZone = MIRROR[source!.zone]
+    if (block) this.blockFx = 0.35
     if (!block) { this.pending = null; this.zoneHist = [] }
     if (s.sailing) {
       j.hull -= Math.max(1, amount * (s.input.holding('jump') ? 0.45 : 1))
@@ -460,7 +471,7 @@ export class Combat {
       this.shield = Math.max(this.shield, j.tidePath.includes(3) ? 3 : 1.25)
     } else if (d > 5) {
       s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
-    } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9)
+    } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : fz)
     sound.play(energy ? 'cast' : 'slash')
     if (heavy) s.shake = 0.12
     let index = 0
@@ -483,6 +494,8 @@ export class Combat {
         poise = named?.gb ? 40 : 16
         if (this.blockT <= 0) { s.brief('Blocked', 1); s.pulse('spark', 1.6, m, sea); this.blockT = 1.5 }
       } else if (guardCov > 0) amount *= HALF_MULT
+      if (melee) m.hitZone = MIRROR[fz]
+      if (guardCov > 0) m.blockFx = 0.35
       this.hit(
         m,
         amount,
@@ -589,6 +602,7 @@ export class Combat {
     this.bolt -= dt
     this.crewTime -= dt
     this.blockT -= dt
+    this.blockFx = Math.max(0, this.blockFx - dt)
     if (this.chainT > 0 && (this.chainT -= dt) <= 0) this.zoneHist = []
     for (const k of Object.keys(this.cool) as (keyof typeof this.cool)[])
       this.cool[k] = Math.max(0, this.cool[k] - dt)
@@ -742,6 +756,7 @@ export class Combat {
     for (const o of this.mobs) if (o.hp > 0 && !o.boat && o.wind > 0 && o.stun <= 0) winding++
     for (const m of this.mobs) {
       m.hurt = Math.max(0, m.hurt - dt)
+      if (m.blockFx) m.blockFx = Math.max(0, m.blockFx - dt)
       m.stun -= dt
       m.staggered = Math.max(0, m.staggered - dt)
       m.action = Math.max(0, m.action - dt * 2.8)
@@ -781,7 +796,7 @@ export class Combat {
             s.pulse('burst', 4.6, m, fire)
             sound.play('burst')
           } else if (ranged) s.pulse('shot', 0.55, m, fire, step(m, m.intent, d))
-          else s.pulse('slash', 1.6, m, fire, undefined, m.intent)
+          else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
           const sidestep = Math.abs(delta(m.intent, turn))
           const connects = m.heavy
             ? d < 4.6 && s.air < 0.22

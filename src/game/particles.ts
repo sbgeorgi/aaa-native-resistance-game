@@ -3,6 +3,7 @@ import { type Pulse, type Simulation } from './simulation'
 import { clamp, dist, ground, rand, tau } from './world'
 import { campfire } from './places'
 import { glowTexture, smokeTexture } from './assets'
+import type { Zone } from './zones'
 
 type Trail = {
   mesh: T.Mesh
@@ -14,6 +15,21 @@ type Trail = {
   style: string
   angle: number
   tilt: number
+  // Slash shape: across-arc scale (negative mirrors the sweep), roll and yaw sweep
+  sy?: number
+  roll?: number
+  sweep?: number
+  yaw?: number
+}
+
+// Slash ribbon per zone, read from the chase camera behind the swinger (tools/slash-shape-check.cjs projects them):
+// [tilt from flat, across-arc scale (sign flips the sweep), roll, yaw sweep, height offset, yaw from facing]
+const SLASH_SHAPE: Record<Zone, [number, number, number, number, number, number]> = {
+  top: [Math.PI / 2, -1, 0, 0, 0.18, 0.97], // tall vertical arc right of centre, falling
+  right: [-0.3, 1, 0, 0.6, 0.15, Math.PI / 2], // high right down to low left
+  left: [0.3, -1, 0, -0.6, 0.15, Math.PI / 2], // high left down to low right
+  low: [0.06, 1, 0, 0.5, -0.62, Math.PI / 2], // flat across the shins
+  thrust: [0.5, 0.3, 0, 0, 0.08, Math.PI / 2], // short spike straight ahead
 }
 
 // Tapered crescent weapon-slash smear ribbon for crisp AAA melee readability
@@ -163,7 +179,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     fireflyCol = new T.Color(0xd8ff6e)
 
   const pulse = (e: Pulse) => {
-    const { p, y, kind, color, angle, radius } = e,
+    const { p, y, kind, color, angle, radius, zone } = e,
       origin = new T.Vector3(p.x, y + 0.98, p.z),
       ranged = kind === 'shot',
       arc = kind === 'slash',
@@ -186,7 +202,10 @@ export function makeFX(scene: T.Scene, low: boolean) {
       const dest = e.dest ? new T.Vector3(e.dest.x, y + 0.89, e.dest.z) : undefined
       if (!ranged) obj.rotation.set(-Math.PI / 2, 0, 0)
       scene.add(obj)
-      const tilt = arc ? (slashFlip *= -1) * (0.28 + random() * 0.24) : 0
+      // A zoned slash draws its own arc: a vertical chop, flat cuts that sweep opposite ways, a ground-level sweep, a thrust streak
+      const shape = arc && zone ? SLASH_SHAPE[zone] : null
+      const tilt = shape ? shape[0] : arc ? (slashFlip *= -1) * (0.28 + random() * 0.24) : 0
+      if (shape) obj.position.y += shape[4]
       trails.push({
         mesh: obj,
         age: 0,
@@ -197,6 +216,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
         style: kind,
         angle,
         tilt,
+        ...(shape && { sy: shape[1], roll: shape[2], sweep: shape[3], yaw: shape[5] }),
       })
     }
 
@@ -380,7 +400,8 @@ export function makeFX(scene: T.Scene, low: boolean) {
           const sm = o.material as T.ShaderMaterial
           sm.uniforms.uProgress.value = f
           o.scale.setScalar(q.radius * (0.88 + 0.24 * f))
-          o.rotation.set(-Math.PI / 2 + q.tilt, -q.angle + (f - 0.5) * 0.9, q.tilt * 0.5, 'YXZ')
+          o.scale.y *= q.sy ?? 1
+          o.rotation.set(-Math.PI / 2 + q.tilt, -q.angle + (q.yaw ?? 0) + (f - 0.5) * (q.sweep ?? 0.9), q.roll ?? q.tilt * 0.5, 'YXZ')
         } else {
           const mat = o.material as T.MeshBasicMaterial
           mat.opacity = Math.sin(Math.PI * f) * (q.style === 'ring' ? 0.95 : 0.88)

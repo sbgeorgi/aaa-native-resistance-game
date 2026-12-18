@@ -94,6 +94,8 @@ export type Pulse = {
   dest?: Point
   color: number
   angle: number
+  // Melee zone of a slash, in the swinger's own frame; shapes the smear ribbon
+  zone?: import('./zones').Zone
 }
 export type Barrier = Point & { r: number; h: number; rock?: boolean }
 export type Prompt = { label: string; key: string; use: () => void }
@@ -253,7 +255,7 @@ export class Simulation {
   key(k: Action) {
     return keyLabel(this.settings.binds[k])
   }
-  pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing) {
+  pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing, zone?: Pulse['zone']) {
     this.emit({
       kind,
       radius,
@@ -262,6 +264,7 @@ export class Simulation {
       color,
       dest: dest && { x: dest.x, z: dest.z },
       angle,
+      zone,
     })
   }
   menu(panel: Overlay) {

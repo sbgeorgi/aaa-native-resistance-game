@@ -2,13 +2,29 @@ import * as T from 'three'
 import { clamp, mix } from './world'
 import { bindFigure } from './rig'
 import type { Zone } from './zones'
-// Additive pose offsets per zone: [chest yaw, arm x, blade roll]. Each is at most 0.12 rad
-const ZONE_POSE: Record<Zone, [number, number, number]> = {
-  top: [0, 0.1, 0],
-  left: [-0.1, 0, 0.1],
-  right: [0.1, 0, -0.1],
-  low: [0, -0.1, 0.05],
-  thrust: [0.05, 0.12, 0],
+// Each zone is its own body motion, in the swinger's own frame (left = from its own left).
+// Arc: coil pose (also the foe's readable wind-up) -> release pose, as
+// [torsoY, chestY, torsoX, swordArmX, swordArmZ, swordElbow, figY, figZ]
+type Arc = [number, number, number, number, number, number, number, number]
+const ZONE_ARC: Record<Zone, { from: Arc; to: Arc }> = {
+  // Overhead cleave: blade high behind the head, chops straight down with a forward fold
+  top: { from: [-0.08, -0.04, 0.24, 2.85, 0.12, 1.0, 0.04, 0.04], to: [0.08, 0.04, -0.44, 0.45, -0.14, 0.2, -0.1, -0.3] },
+  // Forehand: drawn back on the own right at shoulder height, cuts flat across to the left
+  right: { from: [-0.78, -0.52, -0.06, 1.6, 1.12, 0.9, -0.02, 0.02], to: [0.74, 0.55, -0.12, 1.32, -0.9, 0.15, -0.04, -0.24] },
+  // Backhand: cocked across the chest to the own left, whips out to the right
+  left: { from: [0.72, 0.5, -0.06, 1.38, -0.98, 1.35, -0.02, 0.02], to: [-0.8, -0.6, -0.12, 1.62, 1.08, 0.2, -0.04, -0.24] },
+  // Low sweep: deep crouch, blade low behind the hip, scythes along the shins
+  low: { from: [-0.52, -0.32, -0.3, 0.35, 0.95, 0.5, -0.2, 0.02], to: [0.62, 0.42, -0.4, 0.15, -0.62, 0.1, -0.22, -0.26] },
+  // Thrust: point chambered at the waist with the elbow bent, drives straight out in a long lunge
+  thrust: { from: [-0.42, -0.3, 0.06, 1.25, 0.25, 1.75, -0.04, 0.12], to: [0.12, 0.1, -0.22, 1.6, 0.02, 0.0, -0.08, -0.58] },
+}
+// Guard stance per covered zone: [torsoY, torsoX, swordArmX, swordArmZ, swordElbow, offArmX, figY]
+const ZONE_GUARD: Record<Zone, [number, number, number, number, number, number, number]> = {
+  top: [-0.12, -0.12, 2.3, -0.55, 1.2, 1.9, -0.03], // blade flat over the head, off hand braced under it
+  right: [-0.42, -0.16, 1.12, 0.58, 1.45, 0.9, -0.06], // blade upright beside the own right shoulder
+  left: [0.42, -0.16, 1.25, -0.98, 1.62, 0.8, -0.06], // blade carried across to the own left
+  low: [-0.1, -0.34, 0.55, -0.28, 0.55, 0.7, -0.15], // knees bent, point down to cover the legs
+  thrust: [-0.16, -0.1, 1.38, -0.32, 1.78, 1.0, -0.05], // blade upright on the centre line
 }
 
 // Smooth cubic ease helpers for mocap-like anticipation, snap & follow-through curves
@@ -205,6 +221,9 @@ export class Actor {
       wind?: number
       zone?: Zone
       guardZone?: Zone
+      guarding?: boolean
+      hitZone?: Zone
+      blockFx?: number
     } = {},
   ) {
     const safeDt = Math.min(0.08, Math.max(0.001, dt))
@@ -384,34 +403,46 @@ export class Actor {
     // 6. Active guard & enemy wind-up telegraph
     if (this.guardBlend > 0.01) {
       const g = this.guardBlend
-      if (options.attack) {
-        // Enemy wind-up telegraph: dramatic coiled backswing (heavy is blocked at x0.72, not unblockable)
-        const hv = options.heavy ? 1.35 : 1.0
-        torsoY = mix(torsoY, -0.68 * hv, g)
-        chestY = mix(chestY, -0.38 * hv, g)
-        torsoX = mix(torsoX, options.heavy ? 0.24 : -0.12, g)
-        this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, options.heavy ? 2.65 : 1.55, g)
-        this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, 0.92, g)
-        if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 0.95, g)
-        this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.55, g)
-        figY -= 0.08 * g
+      const R = this.sides[1], L = this.sides[0]
+      if (options.attack && !options.guarding) {
+        // Enemy wind-up telegraph: coils into the start of its zone's arc, so the side it will strike from reads on the body
+        const hv = options.heavy ? 1.3 : 1.0
+        const [tY, cY, tX, aX, aZ, el, fY, fZ] = ZONE_ARC[options.zone ?? 'top'].from
+        torsoY = mix(torsoY, tY * hv, g)
+        chestY = mix(chestY, cY * hv, g)
+        torsoX = mix(torsoX, tX + (options.heavy ? 0.12 : 0), g)
+        R.arm.rotation.x = mix(R.arm.rotation.x, Math.min(3.0, aX * (options.heavy ? 1.1 : 1)), g)
+        R.arm.rotation.z = mix(R.arm.rotation.z, aZ * hv, g)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, el, g)
+        L.arm.rotation.x = mix(L.arm.rotation.x, options.zone === 'top' ? 2.4 : 0.55, g)
+        figY += (fY - 0.06) * g
+        figZ += fZ * g
       } else {
-        // Player poised raised-blade guard
-        torsoX = mix(torsoX, -0.18, g)
-        torsoY = mix(torsoY, -0.34, g)
-        chestY = mix(chestY, -0.22, g)
-        figY -= 0.06 * g
-        this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, 1.08, g)
-        this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, -0.36, g)
-        if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 1.28, g)
-        this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.96, g)
-        this.sides[0].arm.rotation.z = mix(this.sides[0].arm.rotation.z, -0.42, g)
-        if (this.sides[0].elbow) this.sides[0].elbow.rotation.x = mix(this.sides[0].elbow.rotation.x, 1.15, g)
-        // Guard follows the aim: a small offset toward the guarded side
-        const zp = ZONE_POSE[options.guardZone ?? 'top']
-        torsoY += zp[0] * g
-        this.sides[1].arm.rotation.x += zp[1] * g
-        this.sides[1].arm.rotation.z += zp[2] * g
+        // Raised-blade guard shaped by the covered zone
+        const [tY, tX, aX, aZ, el, oX, fY] = ZONE_GUARD[options.guardZone ?? 'top']
+        torsoX = mix(torsoX, tX, g)
+        torsoY = mix(torsoY, tY, g)
+        chestY = mix(chestY, tY * 0.6, g)
+        figY += fY * g
+        R.arm.rotation.x = mix(R.arm.rotation.x, aX, g)
+        R.arm.rotation.z = mix(R.arm.rotation.z, aZ, g)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, el, g)
+        L.arm.rotation.x = mix(L.arm.rotation.x, oX, g)
+        L.arm.rotation.z = mix(L.arm.rotation.z, -0.42, g)
+        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 1.15, g)
+        if (options.guardZone === 'low')
+          for (const s of this.sides) {
+            s.leg.rotation.x += 0.32 * g
+            if (s.knee) s.knee.rotation.x -= 0.5 * g
+          }
+        // Blocked blow: the guard is knocked back and the body gives a step
+        const bf = Math.sin(clamp((options.blockFx ?? 0) / 0.35) * Math.PI)
+        if (bf > 0) {
+          torsoX += 0.22 * bf
+          figZ += 0.16 * bf
+          R.arm.rotation.x -= 0.32 * bf
+          headX -= 0.12 * bf
+        }
       }
     }
 
@@ -439,57 +470,41 @@ export class Actor {
       const combo = (options.combo ?? 0) % 4
       const R = this.sides[1], L = this.sides[0]
 
-      // Forward step-in lunge on every strike
-      figZ -= follow * (combo === 3 ? 0.42 : 0.26)
-      figY -= follow * (combo === 3 ? -0.14 : 0.06)
-
-      if (combo === 0) {
-        // Hit 1: Diagonal forehand slash (right-high to left-low)
-        torsoY += mix(-0.48, 0.68, snap) * follow
-        chestY += mix(-0.35, 0.52, snap) * follow
-        torsoX -= 0.18 * follow
-        R.arm.rotation.x = mix(R.arm.rotation.x, mix(2.05, 0.88, snap), follow)
-        R.arm.rotation.z = mix(R.arm.rotation.z, mix(0.85, -0.68, snap), follow)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, mix(0.95, 0.22, snap), follow)
-        L.arm.rotation.z -= 0.52 * follow
-        L.arm.rotation.x -= 0.35 * follow
-      } else if (combo === 1) {
-        // Hit 2: Rising backhand cross-cut (left-low to right-high)
-        torsoY += mix(0.62, -0.78, snap) * follow
-        chestY += mix(0.45, -0.58, snap) * follow
-        torsoX -= 0.14 * follow
-        R.arm.rotation.x = mix(R.arm.rotation.x, mix(0.72, 1.98, snap), follow)
-        R.arm.rotation.z = mix(R.arm.rotation.z, mix(-0.72, 1.05, snap), follow)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, mix(0.82, 0.28, snap), follow)
-        L.arm.rotation.z -= 0.46 * follow
-      } else if (combo === 2) {
-        // Hit 3: Spinning horizontal crescent sweep with low crouch
-        figRotY += (1 - clamp(strike)) * Math.PI * 2 * (options.attack ? 0 : 1)
-        figY -= 0.12 * follow
-        torsoX -= 0.24 * follow
-        chestY += 0.65 * follow
-        R.arm.rotation.x = mix(R.arm.rotation.x, 1.48, follow)
-        R.arm.rotation.z = mix(R.arm.rotation.z, 1.18, follow)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.18, follow)
-        L.arm.rotation.z -= 0.78 * follow
+      const zone = options.zone ?? 'top'
+      const { from: A, to: B } = ZONE_ARC[zone]
+      const at = (k: number) => mix(A[k], B[k], snap)
+      torsoY += at(0) * follow
+      chestY += at(1) * follow
+      torsoX += at(2) * follow
+      figY += at(6) * follow
+      figZ += at(7) * follow
+      R.arm.rotation.x = mix(R.arm.rotation.x, at(3), follow)
+      R.arm.rotation.z = mix(R.arm.rotation.z, at(4), follow)
+      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, at(5), follow)
+      // Off hand: joins the hilt on a cleave, counter-swings on flat cuts, reaches forward on a thrust
+      if (zone === 'top') {
+        L.arm.rotation.x = mix(L.arm.rotation.x, mix(2.5, 0.6, snap), follow)
+        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 0.3, follow)
+      } else if (zone === 'thrust') {
+        L.arm.rotation.x = mix(L.arm.rotation.x, 0.9, follow)
+        L.arm.rotation.z -= 0.3 * follow
       } else {
-        // Hit 4 (Finisher): Leaping two-handed overhead cleave slam
+        L.arm.rotation.z -= 0.55 * follow
+        L.arm.rotation.x -= 0.3 * follow
+      }
+      if (zone === 'low')
+        for (const s of this.sides) {
+          s.leg.rotation.x += 0.42 * follow
+          if (s.knee) s.knee.rotation.x -= 0.62 * follow
+        }
+      // Third light: a flat cut becomes the spinning crescent
+      if (combo === 2 && (zone === 'left' || zone === 'right')) figRotY += (1 - clamp(strike)) * Math.PI * 2 * (options.attack ? 0 : 1)
+      // Fourth light (finisher): the whole arc rides a leap
+      if (combo === 3) {
         const leap = Math.sin(clamp(prog / 0.62) * Math.PI)
         figY += leap * 0.36 - smooth01((prog - 0.55) / 0.45) * 0.14
-        torsoX += mix(0.28, -0.46, snap) * follow
-        chestX += mix(0.20, -0.32, snap) * follow
-        R.arm.rotation.x = mix(R.arm.rotation.x, mix(2.85, 0.52, snap), follow)
-        R.arm.rotation.z = mix(R.arm.rotation.z, -0.18, follow)
-        L.arm.rotation.x = mix(L.arm.rotation.x, mix(2.65, 0.58, snap), follow)
-        L.arm.rotation.z = mix(L.arm.rotation.z, 0.18, follow)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.24, follow)
-        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 0.28, follow)
+        figZ -= 0.16 * follow
       }
-      // Zone offsets are additive and small, so the clip timing is unchanged
-      const zp = ZONE_POSE[options.zone ?? 'top']
-      torsoY += zp[0] * follow
-      R.arm.rotation.x += zp[1] * follow
-      R.arm.rotation.z += zp[2] * follow
       headY -= torsoY * 0.45 // eyes stay locked on target during torso whip!
     }
 
@@ -543,6 +558,34 @@ export class Actor {
         s.leg.rotation.x = mix(s.leg.rotation.x, 0.48 - s.sign * cs * 0.85, cb)
         if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + s.sign * cs * 0.42, cb)
         s.foot.rotation.x = mix(s.foot.rotation.x, -0.52, cb)
+      }
+    }
+
+    // Hit reaction from the struck side: flat cuts twist and tip the body away, a cleave buckles it,
+    // a sweep takes the legs, a thrust drives it back
+    const hz = options.hitZone
+    const hr = hz ? Math.sin(clamp(hurt / 0.31) * Math.PI * 0.5) : 0
+    if (hr > 0.01) {
+      if (hz === 'left' || hz === 'right') {
+        const side = hz === 'right' ? 1 : -1
+        torsoY += 0.34 * side * hr
+        chestY += 0.22 * side * hr
+        torsoZ -= 0.2 * side * hr
+        headZ += 0.16 * side * hr
+      } else if (hz === 'top') {
+        figY -= 0.12 * hr
+        headX += 0.3 * hr
+        torsoX -= 0.18 * hr
+        for (const s of this.sides) if (s.knee) s.knee.rotation.x -= 0.4 * hr
+      } else if (hz === 'low') {
+        figY -= 0.1 * hr
+        torsoX -= 0.22 * hr
+        this.sides[0].leg.rotation.x -= 0.4 * hr
+        if (this.sides[1].knee) this.sides[1].knee.rotation.x -= 0.7 * hr
+      } else {
+        figZ += 0.22 * hr
+        chestX += 0.22 * hr
+        torsoX += 0.12 * hr
       }
     }
 
@@ -628,10 +671,10 @@ export class Actor {
     }
 
     // Emissive telegraph / hit flash / spirit shield / parry glow
-    const warn = brace && options.attack ? (options.heavy ? 0.58 : 0.30) : 0
+    const warn = brace && options.attack && !options.guarding ? (options.heavy ? 0.58 : 0.30) : 0
     this.material.emissive.setRGB(
       hurt * 0.92 + warn + parry * 0.85,
-      hurt * 0.24 + (options.heavy && brace ? 0.08 : warn * 0.68) + (options.shield ? 0.24 : 0) + parry * 0.65,
+      hurt * 0.24 + (options.heavy && brace && !options.guarding ? 0.08 : warn * 0.68) + (options.shield ? 0.24 : 0) + parry * 0.65,
       hurt * 0.06 + (options.shield ? 0.38 : 0) + parry * 0.22,
     )
     if (this.shade && !hurt) this.material.emissive.setHex(this.shade)
