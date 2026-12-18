@@ -73,6 +73,7 @@ export const bindings: Record<TrialId, { key: string; label: string; text: strin
     {key: 'WASD', label: 'Move', text: 'Control spacing to keep the opposition in front of you.'},
     {key: 'LMB', label: 'Strike', text: 'Tap for a light strike; hold then release for a committed heavy.'},
     {key: 'RMB', label: 'Guard / parry', text: 'Raise guard just before impact to parry; a long hold only blocks.'},
+    {key: 'Flick / UJKNB', label: 'Attack zone', text: 'Flick the mouse while holding LMB or RMB, or press U/J/K/N/B, to pick top, left, right, low or thrust; guard the mirrored side to block.'},
     {key: 'C', label: 'Dodge', text: 'Spend stamina to move out of dangerous arcs.'},
     {key: 'F / Q', label: 'Tide arts', text: 'Use available gifts to create space or break an opening.'},
   ],

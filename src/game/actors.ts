@@ -8,6 +8,7 @@ import { campaign } from './missions'
 
 import type { POI } from './places'
 import { rival } from './fleet'
+import type { Zone } from './zones'
 
 function gear(a: Assets, id: number) {
   const g = new T.Group(),
@@ -116,6 +117,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       rowing?: boolean
       stun?: number
       heavy?: boolean
+      zone?: Zone
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -181,6 +183,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       inBattle: hostile,
       stun: options.stun,
       heavy: options.heavy,
+      zone: options.zone,
     })
     return act
   }
@@ -450,6 +453,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       sneak: s.crouch,
       charge: c.pending ? c.pending.heavy ? .36 : .16 : c.charge,
       combo: c.combo,
+      zone: c.pending?.zone ?? c.strikeZone,
+      guardZone: c.guardZone,
       glide: s.glide,
       inBattle: s.inBattle,
       parry: c.parryFlash,
@@ -650,6 +655,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         death: mob.hp > 0 ? 0 : clamp((0.66 - mob.dead) / 0.66),
         stun: mob.staggered,
         heavy: mob.heavy,
+        zone: mob.zone,
       })
       body.root.rotation.z = 0
       if (mob.wind > 0) {

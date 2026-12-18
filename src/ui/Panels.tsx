@@ -31,6 +31,7 @@ import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
 import { sound } from '@/game/sound'
+import { VERSION } from '@/game/version'
 import type { Engine } from '@/game/engine'
 import type { Overlay, Panel } from '@/game/simulation'
 
@@ -864,7 +865,7 @@ export function Panels(props: PanelProps) {
           ) : p === 'inventory' ? (
             <span>Sunstone & guanín</span>
           ) : (
-            <span>Tideborn · Sovereign Isles</span>
+            <span>Tideborn · v{VERSION}</span>
           )}
         </footer>
       </section>

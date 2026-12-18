@@ -5,10 +5,34 @@ import { campaign } from './missions'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
+import { ZONE_CONTROL } from './input'
+import {
+  brainOf,
+  CHAIN_WINDOW,
+  coverage,
+  FEINT_STAMINA,
+  FLICK_DECAY,
+  FLICK_PX,
+  HALF_MULT,
+  HALF_STAMINA,
+  LIGHT_DMG,
+  MIRROR,
+  matchCombo,
+  pickZone,
+  TAKEDOWN_MULT,
+  TAKEDOWN_RANGE,
+  WHIFF_PUNISH,
+  WHIFF_WINDOW,
+  ZONES,
+  type Zone,
+} from './zones'
 
 const fire = 0xffac57,
   sea = 0x36fff4,
   sun = 0xffde77
+// Ranged mobs and phase-2 bosses (they swing from 12 m) keep the pre-0.12 rules: no zones, no guard
+const isRanged = (m: Mob) => m.range > 5 || (m.phase === 2 && m.boss)
+export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 export type Mob = Point & {
   index: number
   name: string
@@ -35,6 +59,15 @@ export type Mob = Point & {
   staggered: number
   // Attacks started, so every third swing of Officer/Ironclad is heavy
   swings: number
+  // Attack zone of the current swing
+  zone: Zone
+  // Your guard zone when the mob last looked (null when you were not guarding)
+  seen: Zone | null
+  // The zone this mob guards (null for boats, ranged and Cage Shade)
+  guard: Zone | null
+  reactT: number
+  brain: ReturnType<typeof brainOf>
+  feinted: boolean
 }
 export type Encounter = 'naval' | 'quest' | 'optional' | 'camp' | 'watch' | 'bounty'
 export class Combat {
@@ -58,8 +91,8 @@ export class Combat {
   slow = 0
   strike = 0
   strikeDelay = 0
-  pending: { left: number; heavy: boolean; wave: boolean } | null = null
-  buffered: { left: number; heavy: boolean; wave: boolean } | null = null
+  pending: Windup | null = null
+  buffered: Windup | null = null
   parryFlash = 0
   reload = [0, 0]
   rounds: { delay: number; target: Mob; aim: Point; damage: number }[] = []
@@ -73,6 +106,16 @@ export class Combat {
   outOfDanger = 8
   crewTime = 0
   cool = { tidecall: 0, sunburst: 0, call: 0, vision: 0, storm: 0 }
+  // Directional state: aim is the zone you will strike, guardZone the zone your guard covers
+  aim: Zone = 'top'
+  guardZone: Zone = 'top'
+  strikeZone: Zone = 'top'
+  zoneHist: Zone[] = []
+  chainT = 0
+  whiffUntil = 0
+  blockT = 0
+  // Mob rolls use this so tests can stub it
+  rng: () => number = Math.random
   constructor(s: Simulation) {
     this.sim = s
   }
@@ -86,6 +129,10 @@ export class Combat {
   reset() {
     this.mobs = []
     this.pending = null
+    this.zoneHist = []
+    this.chainT = 0
+    this.whiffUntil = 0
+    this.blockT = 0
     this.rounds = []
     this.reload = [0, 0]
     this.impact = 0
@@ -124,6 +171,7 @@ export class Combat {
             ? 290
             : 145
         : Math.round(hp * (boss ? 1 : level))
+      const brain = brainOf(id, boss, j.settings.difficulty === 'Story')
       this.mobs.push({
         ...pos,
         index: ++this.serial,
@@ -149,6 +197,12 @@ export class Combat {
         poise: 0,
         staggered: 0,
         swings: 0,
+        zone: 'top',
+        seen: null,
+        guard: null,
+        reactT: brain.react,
+        brain,
+        feinted: false,
       })
     }
     j.pin = null
@@ -189,7 +243,10 @@ export class Combat {
       j = s.j
     if (this.safe > 0 || s.paused) return
     const frontal = !source || Math.abs(delta(s.facing, angle(j, source))) < 1.44
-    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < (j.weapon === 6 ? .32 : .26)) {
+    // Foot melee from a melee mob is directional; environment, naval and ranged keep the old rules
+    const melee = !!source && !source.boat && !s.sailing && !isRanged(source)
+    const cov = melee ? coverage(source!.zone, this.guardZone) : 1
+    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < (j.weapon === 6 ? .32 : .26) && (!melee || cov === 1)) {
       if (s.field) s.field.parries++
       source.stun = 2.1
       source.staggered = 2.1
@@ -209,13 +266,16 @@ export class Combat {
       return
     }
     const modifier = s.settings.difficulty === 'Story' ? 0.5 : s.settings.difficulty === 'Hard' ? 1.5 : 1
-    const block = this.guard && frontal && !source?.boat
-    const amount = n * modifier * (this.shield > 0 ? .25 : block ? source?.heavy ? .72 : .34 : 1)
+    // Half block: a partial cover, or a mismatched guard on Story. A mismatched guard otherwise takes full damage
+    const block = this.guard && frontal && !source?.boat && (!melee || cov > 0 || s.settings.difficulty === 'Story')
+    const half = melee && cov < 1
+    const amount = n * modifier * (this.shield > 0 ? .25 : block ? half ? HALF_MULT : source?.heavy ? .72 : .34 : 1)
     if (block && !s.sailing) {
-      j.stamina = Math.max(0, j.stamina - (source?.heavy ? 25 : 13)); s.staminaTime = s.time
+      j.stamina = Math.max(0, j.stamina - (half ? HALF_STAMINA : source?.heavy ? 25 : 13)); s.staminaTime = s.time
       if (!j.stamina) { this.guardAt = -5; s.brief('Guard broken · recover stamina', 1.5) }
     }
-    if (!block) this.pending = null
+    if (block && half) s.brief('Half block', 1)
+    if (!block) { this.pending = null; this.zoneHist = [] }
     if (s.sailing) {
       j.hull -= Math.max(1, amount * (s.input.holding('jump') ? 0.45 : 1))
       if (j.hull <= 0) {
@@ -232,7 +292,7 @@ export class Combat {
     sound.play('hurt')
     if (!j.hp) s.die()
   }
-  hit(m: Mob, n: number, knock: number, dir: number, energy = false) {
+  hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0) {
     if (m.hp <= 0) return
     const s = this.sim,
       j = s.j
@@ -253,7 +313,7 @@ export class Combat {
     // Posture / poise stagger accumulation (non-boat enemies)
     if (!m.boat && m.hp > 0) {
       const cap = m.boss ? 100 : 60
-      m.poise += knock > 4 ? 26 : 11
+      m.poise += (knock > 4 ? 26 : 11) + guardPoise
       if (m.poise >= cap) {
         m.poise = 0
         m.stun = Math.max(m.stun, m.boss ? 1.55 : 2.0)
@@ -286,6 +346,7 @@ export class Combat {
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
     } else if (m.boss && m.phase === 1 && m.hp < m.max * 0.56) {
       m.phase = 2
+      m.guard = null // phase 2 attacks from 12 m, so it stops guarding
       m.interval *= 0.78
       m.power *= 1.3
       m.timer = 1.55
@@ -322,7 +383,7 @@ export class Combat {
       s.brief(`${label} broadside`, 1.1)
     } else s.brief(`${label} volley · no target in arc`, 1.5)
   }
-  action(heavy: boolean, wave = false, committed = false) {
+  action(heavy: boolean, wave = false, committed = false, zone: Zone = this.aim) {
     const s = this.sim,
       j = s.j
     if (this.strikeDelay > 0 || s.drowning) return
@@ -341,15 +402,24 @@ export class Combat {
     }
     if (energy && !naval) j.spirit -= this.chain ? 8 : 4
     if (s.field && wave && !naval) { s.field.casts++; s.field.usedGifts.add('tidecall') }
+    // Foot melee with a melee weapon is directional (bow and atlatl keep the old rules); a light strike chains zones
+    const melee = !naval && !energy && w.reach <= 5,
+      light = melee && !heavy
+    // Riposte is spent by the first hit, so latch it here
+    const master = light && this.counter > 0,
+      named = light ? matchCombo(this.zoneHist, zone) : null,
+      fz = named ? named.zone : zone
     this.combo = s.time - this.stamp < 1.32 ? (this.combo + 1) % 4 : 0
     const finisher = this.combo === 3 && !naval && !energy
     const sprintLunge = !naval && !energy && s.speed > 5.2 && this.combo === 0
     this.stamp = s.time
     this.strike = 1
+    this.strikeZone = fz
     this.strikeDelay = naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38
     const surge = heavy && energy && !naval,
-      d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0)
-    const comboMult = finisher ? 1.48 : this.combo === 2 ? 1.24 : sprintLunge ? 1.22 : 1
+      d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0) + (named?.reach ?? 0) + (melee && fz === 'thrust' ? 0.5 : 0)
+    // A named combo replaces the 0-3 counter multipliers so they never stack
+    const comboMult = named ? named.dmg / LIGHT_DMG[fz] : finisher ? 1.48 : this.combo === 2 ? 1.24 : sprintLunge ? 1.22 : 1
     const n = naval
       ? 74 + j.ship.tiers[2] * 21
       : energy && this.chain
@@ -359,6 +429,8 @@ export class Combat {
           (1 + 0.075 * (j.level - 1)) *
           comboMult *
           (idx === 4 && Math.random() < 0.34 ? 2 : 1)
+    if (master) s.brief('Master Strike', 1.2)
+    if (named) s.brief(named.name, 1.4)
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
     if (!naval && !energy && !s.swimming) {
       const cand = this.live
@@ -375,8 +447,9 @@ export class Combat {
         }
       }
     }
+    const cone = (this.lock ? 1.68 : 1.08) * (named?.arc ?? 1)
     const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .52) &&
-      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.68 : 1.08)))
+      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < cone))
       .sort((u, v) => dist(u, j) - dist(v, j))
     const focus = list[0]
     if (focus && !naval) s.facing = angle(j, focus)
@@ -395,14 +468,44 @@ export class Combat {
           s.pulse('shot', 1, list[index - 1], sea, m)
         else if (d > 5 || Math.abs(delta(s.facing, angle(j, m))) > 1.54) continue
       }
+      // Takedown: a light strike on a staggered mob in close range; ignores guard
+      const td = light && !named && m.staggered > 0 && dist(m, j) < TAKEDOWN_RANGE
+      // Mob guard: full cover takes x0.25 and adds poise; partial takes x0.6. Unblockable, Master and Takedown ignore it
+      const guardCov = melee && !td && !master && !named?.un && m.wind <= 0 && m.stun <= 0 && m.staggered <= 0 && m.guard
+        ? coverage(fz, m.guard) : 0
+      let amount = n, poise = 0
+      const knock = (j.tidePath.includes(4) ? 2 : 1) * (named ? named.knock * 1.4 : heavy ? 7 : 2) * (melee && fz === 'low' ? 1.5 : 1)
+      if (td) amount *= TAKEDOWN_MULT
+      if (guardCov === 1) {
+        amount *= 0.25
+        poise = named?.gb ? 40 : 16
+        if (this.blockT <= 0) { s.brief('Blocked', 1); s.pulse('spark', 1.6, m, sea); this.blockT = 1.5 }
+      } else if (guardCov > 0) amount *= HALF_MULT
       this.hit(
         m,
-        n,
-        (j.tidePath.includes(4) ? 2 : 1) * (heavy ? 7 : 2),
+        amount,
+        guardCov === 1 ? knock * 0.5 : knock,
         angle(j, m) + (surge && j.tidePath.includes(1) ? Math.PI : 0),
         energy,
+        poise,
       )
+      if (named) {
+        this.impact = Math.max(this.impact, 0.09)
+        if (named.kd && m.hp > 0) { m.stun = Math.max(m.stun, named.kd); m.wind = 0 }
+      }
+      if (td) {
+        this.impact = 0.09
+        s.brief('Takedown', 1.2)
+        if (!m.hp && !this.live.length) this.slow = Math.max(this.slow, 0.35)
+      }
       index++
+    }
+    // A melee swing that hits nothing opens a window for nearby mobs to punish
+    if (melee) {
+      if (!list.length) this.whiffUntil = s.time + WHIFF_WINDOW
+      if (light) this.zoneHist = !list.length || named ? [] : [...this.zoneHist, zone].slice(-3)
+      else if (heavy) this.zoneHist = []
+      if (light) this.chainT = CHAIN_WINDOW
     }
     if (energy) s.castProgress('tidecall')
   }
@@ -483,6 +586,8 @@ export class Combat {
     this.counter -= dt
     this.bolt -= dt
     this.crewTime -= dt
+    this.blockT -= dt
+    if (this.chainT > 0 && (this.chainT -= dt) <= 0) this.zoneHist = []
     for (const k of Object.keys(this.cool) as (keyof typeof this.cool)[])
       this.cool[k] = Math.max(0, this.cool[k] - dt)
     this.reload = this.reload.map((left) => Math.max(0, left - dt))
@@ -495,13 +600,34 @@ export class Combat {
       } else s.pulse('spray', 2, round.aim)
       return false
     })
+    // Aim: zone keys set it; a flick with LMB or RMB held sets it by the dominant axis
+    for (const z of ZONES) if (i.hit(ZONE_CONTROL[z])) this.aim = z
+    const f = i.flick
+    if (f) {
+      const k = Math.exp(-FLICK_DECAY * dt)
+      f.x *= k
+      f.z *= k
+      if ((i.holding('attack') || i.holding('guard')) && Math.hypot(f.x, f.z) >= FLICK_PX) {
+        this.aim = Math.abs(f.x) > Math.abs(f.z) ? (f.x < 0 ? 'left' : 'right') : f.z < 0 ? 'top' : 'low'
+        f.x = f.z = 0
+      }
+    }
+    // Feint: a guard press in the first 60% of a non-heavy windup cancels it for 5 stamina
+    const press = i.hit('guard')
+    if (press && this.pending && !this.pending.heavy && this.pending.left > this.pending.total * 0.4) {
+      this.pending = null
+      j.stamina = Math.max(0, j.stamina - FEINT_STAMINA)
+      s.staminaTime = s.time
+      s.brief('Feint', 1)
+    }
     this.guard = i.holding('guard') && j.stamina > 0 && !this.pending
-    if (i.hit('guard')) this.guardAt = s.time
+    if (press) this.guardAt = s.time
+    if (this.guard) this.guardZone = this.aim
     if (this.pending) {
       this.pending.left -= dt
       if (this.pending.left <= 0) {
-        const { heavy, wave } = this.pending; this.pending = null
-        this.action(heavy, wave, true)
+        const { heavy, wave, zone } = this.pending; this.pending = null
+        this.action(heavy, wave, true, zone)
       }
     }
     if (i.hit('lock')) {
@@ -515,8 +641,10 @@ export class Combat {
       const heavy = this.charge > .43
       if (s.sailing && (cast || !large)) this.action(heavy, cast)
       else if (large && strike) s.brief(this.sim.key('sunburst') + ' Port  /  ' + this.sim.key('call') + ' Starboard', 1.45)
-      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) this.pending = { left: heavy ? .24 : .115, heavy, wave: cast }
-      else if (this.strikeDelay < 0.22 && !this.guard) this.buffered = { left: 0.20, heavy, wave: cast }
+      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) {
+        const left = heavy ? .24 : .115
+        this.pending = { left, total: left, heavy, wave: cast, zone: this.aim }
+      } else if (this.strikeDelay < 0.22 && !this.guard) this.buffered = { left: 0.20, total: 0.20, heavy, wave: cast, zone: this.aim }
       this.charge = 0
     }
     // Drain 200ms combat input buffer as soon as recovery opens
@@ -524,7 +652,8 @@ export class Combat {
       this.buffered.left -= dt
       if (this.buffered.left <= 0) this.buffered = null
       else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .04 && !this.guard) {
-        this.pending = { left: this.buffered.heavy ? .22 : .105, heavy: this.buffered.heavy, wave: this.buffered.wave }
+        const b = this.buffered, left = b.heavy ? .22 : .105
+        this.pending = { left, total: left, heavy: b.heavy, wave: b.wave, zone: b.zone }
         this.buffered = null
       }
     }
@@ -617,6 +746,14 @@ export class Combat {
       m.dead = Math.max(0, m.dead - dt)
       m.speed = 0
       if (m.hp <= 0 || m.stun > 0) continue
+      // Reaction delay: re-sample what you guard, then guard the mirror of your aim (skill may miss)
+      m.reactT -= dt
+      if (m.reactT <= 0) {
+        m.reactT = m.brain.react
+        m.seen = this.guard ? this.guardZone : null
+        m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' ? null
+          : this.rng() < m.brain.guard ? MIRROR[this.aim] : ZONES[Math.floor(this.rng() * ZONES.length)]
+      }
       const d = dist(m, j),
         turn = angle(m, j),
         approach = m.boat && j.aboard >= 4 ? turn + (d < 34 ? 1.34 : d < 58 ? .63 : .17) : turn,
@@ -624,11 +761,20 @@ export class Combat {
       if (m.wind <= 0) m.yaw += delta(m.yaw, approach) * clamp(dt * (m.boat ? 1.12 : 7))
       m.timer -= dt * rate
       if (m.wind > 0) {
+        // Feint: once per swing, a non-heavy melee windup pulls back when you cover its zone
+        if (!m.feinted) {
+          m.feinted = true
+          if (!m.heavy && !isRanged(m) && m.seen && coverage(m.zone, m.seen) === 1 && this.rng() < m.brain.feint) {
+            m.wind = 0
+            m.timer = m.interval * 0.5
+            continue
+          }
+        }
         m.wind -= dt * rate
         if (m.wind <= 0) {
           m.action = 1
           m.timer = m.interval * (s.crouch ? 1.26 : 1)
-          const ranged = m.range > 5 || (m.phase === 2 && m.boss)
+          const ranged = isRanged(m)
           if (m.heavy) {
             s.pulse('burst', 4.6, m, fire)
             sound.play('burst')
@@ -676,6 +822,8 @@ export class Combat {
         }
         if (!m.boat || s.floor(to) < -0.13) Object.assign(m, to)
       }
+      // Whiff punish: a swing that hit nothing lets nearby mobs swing soon
+      if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
       const canSwing = m.boat || m.boss || winding < 1
       if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
@@ -683,6 +831,10 @@ export class Combat {
         m.heavy = d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad') && m.swings % 3 === 0)
         m.wind = m.heavy ? 1.05 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52
         m.intent = turn
+        m.feinted = false
+        // Heavies are always high; others reroll once away from your covered zone half the time
+        m.zone = m.heavy ? 'top' : pickZone(m.name, this.rng())
+        if (!m.heavy && this.guard && coverage(m.zone, this.guardZone) === 1 && this.rng() < 0.5) m.zone = pickZone(m.name, this.rng())
         if (!m.boat) winding++
       }
       if (m.boat && s.sailing && d < 8 && Math.abs(s.sailSpeed) > 7) {

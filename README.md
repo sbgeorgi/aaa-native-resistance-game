@@ -21,6 +21,17 @@ From this directory use `blender -b --factory-startup -t 4 --python-exit-code 1 
 
 Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf-transform/core`, `@gltf-transform/extensions`, `@gltf-transform/functions`, and `meshoptimizer` installed. Pass the absolute `public/flora` path if the tool is run outside the project. The checked-in assets have Meshopt compression; the runtime also accepts uncompressed generator output. Regenerate the campaign chart with `node tools/cartography.cjs`.
 
+## Combat controls (0.12.0)
+
+- Zones: `U` top, `J` left, `K` right, `N` low, `B` thrust. The zone you pick is the zone you strike and, while guarding, the zone you cover.
+- Mouse flick: hold LMB or RMB and drag; the dominant axis sets the aim zone. Drag no longer turns the camera while LMB or RMB is held.
+- Guard: RMB covers the aimed zone. A matching guard blocks fully (perfect within the parry window), an adjacent guard blocks at half, and a mismatched guard takes full damage (Story blocks it at half).
+- Combos: three light strikes in different zones within 1.15 s can finish a named combo (Tidecutter, Reef Hook, Ebb and Flow, Serpent, Sun Crown, Iron Break, Heron Pierce). Combos ignore the 0-3 counter multipliers.
+- Takedown: a light strike on a staggered foe within 2.6 m deals 2.2x damage.
+- Feint: a guard press during the first 60% of a non-heavy windup cancels it for 5 stamina.
+- Whiff punish: a melee swing that hits nothing lets nearby foes swing sooner.
+- Master Strike: the first strike after a perfect parry (riposte) ignores foe guards.
+
 ## Checks
 
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.

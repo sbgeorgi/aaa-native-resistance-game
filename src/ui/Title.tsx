@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { CompassRose, Key, Rule, Sun } from './Ornaments'
 import { islands } from '@/game/world'
+import { BUILD_NAME, VERSION } from '@/game/version'
 import { sound } from '@/game/sound'
 import type { Panel } from '@/game/simulation'
 
@@ -36,6 +37,9 @@ export function Emblem() {
         <span>Sovereign Isles</span>
         <Rule reverse />
       </div>
+      <small className="build">
+        {VERSION} · {BUILD_NAME}
+      </small>
     </div>
   )
 }

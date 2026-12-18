@@ -12,6 +12,8 @@ import type { FieldMetrics } from '@/game/field'
 import { maxHp, maxSpirit, maxStamina } from '@/game/journey'
 import { vessels } from '@/game/catalog'
 import { clamp, dist } from '@/game/world'
+import { ZoneStar } from '@/ui/ZoneStar'
+import { VERSION } from '@/game/version'
 
 const blank = { labels: [], fps: 0 } as Frame
 const toDegrees = (number: number) => number * 180 / Math.PI
@@ -150,6 +152,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
         <button type="button" className="lab-icon" title="Pause" aria-label="Pause game" onClick={() => player.current?.pause('pause')} disabled={!ready || !!panel}><Pause size={17} /></button>
       </div>
     </div>
+    {ready && !chart && engine?.sim.inBattle && <ZoneStar c={engine.sim.combat} />}
     {pop && <button className="lab-game-toast" onClick={() => setPop('')}>{pop} · Dismiss</button>}
     {ready && r && <>
       <aside className="lab-objective">
@@ -177,7 +180,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
           <Meter title={r.water ? 'Breath' : 'Spirit'} value={r.water ? r.breath : r.spirit} tone="blue" />
         </>}
       </aside>
-      <div className="lab-game-dock"><span>{quality} <b>·</b> {frame.fps ? `${frame.fps} FPS` : 'LIVE'}</span><div className="lab-game-keys">{bindings[trial.id].map((b) => <span key={b.key}><kbd>{b.key}</kbd>{b.label}</span>)}</div><span><kbd>Esc</kbd> Pause</span></div>
+      <div className="lab-game-dock"><span>v{VERSION} <b>·</b> {quality} <b>·</b> {frame.fps ? `${frame.fps} FPS` : 'LIVE'}</span><div className="lab-game-keys">{bindings[trial.id].map((b) => <span key={b.key}><kbd>{b.key}</kbd>{b.label}</span>)}</div><span><kbd>Esc</kbd> Pause</span></div>
       {!panel && <div className="lab-touch-controls">
         <div className="lab-touch-dir"><Action control="forward" engine={engine} label="Move forward"><ArrowUp size={17} /></Action><Action control="left" engine={engine} label="Move left"><ArrowLeft size={17} /></Action><Action control="back" engine={engine} label="Move back"><ArrowDown size={17} /></Action><Action control="right" engine={engine} label="Move right"><ArrowRight size={17} /></Action></div>
         <div className="lab-touch-actions">

@@ -25,6 +25,7 @@ import { acts, campaign } from '@/game/missions'
 import type { Control, Input } from '@/game/input'
 import { weapons } from '@/game/catalog'
 import { GoldDiamond, Key, Sun } from './Ornaments'
+import { ZoneStar } from './ZoneStar'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -205,6 +206,7 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
           <i style={{ scale: 1 + clamp(c.charge) }} />
         </div>
       )}
+      {s.inBattle && <ZoneStar c={c} />}
       <div className="vitals">
         <button
           className="hud-map"
@@ -346,6 +348,9 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
               </span>
               <span>
                 <Key>{s.key('lock')}</Key> Focus
+              </span>
+              <span>
+                <Key>U J K N B</Key> Zones
               </span>
             </>
           ) : s.sailing ? (

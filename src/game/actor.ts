@@ -1,6 +1,15 @@
 import * as T from 'three'
 import { clamp, mix } from './world'
 import { bindFigure } from './rig'
+import type { Zone } from './zones'
+// Additive pose offsets per zone: [chest yaw, arm x, blade roll]. Each is at most 0.12 rad
+const ZONE_POSE: Record<Zone, [number, number, number]> = {
+  top: [0, 0.1, 0],
+  left: [-0.1, 0, 0.1],
+  right: [0.1, 0, -0.1],
+  low: [0, -0.1, 0.05],
+  thrust: [0.05, 0.12, 0],
+}
 
 // Smooth cubic ease helpers for mocap-like anticipation, snap & follow-through curves
 const smooth01 = (x: number) => {
@@ -194,6 +203,8 @@ export class Actor {
       heavy?: boolean
       parry?: number
       wind?: number
+      zone?: Zone
+      guardZone?: Zone
     } = {},
   ) {
     const safeDt = Math.min(0.08, Math.max(0.001, dt))
@@ -374,7 +385,7 @@ export class Actor {
     if (this.guardBlend > 0.01) {
       const g = this.guardBlend
       if (options.attack) {
-        // Enemy wind-up telegraph: dramatic coiled backswing (extra high for unblockable heavy!)
+        // Enemy wind-up telegraph: dramatic coiled backswing (heavy is blocked at x0.72, not unblockable)
         const hv = options.heavy ? 1.35 : 1.0
         torsoY = mix(torsoY, -0.68 * hv, g)
         chestY = mix(chestY, -0.38 * hv, g)
@@ -396,6 +407,11 @@ export class Actor {
         this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.96, g)
         this.sides[0].arm.rotation.z = mix(this.sides[0].arm.rotation.z, -0.42, g)
         if (this.sides[0].elbow) this.sides[0].elbow.rotation.x = mix(this.sides[0].elbow.rotation.x, 1.15, g)
+        // Guard follows the aim: a small offset toward the guarded side
+        const zp = ZONE_POSE[options.guardZone ?? 'top']
+        torsoY += zp[0] * g
+        this.sides[1].arm.rotation.x += zp[1] * g
+        this.sides[1].arm.rotation.z += zp[2] * g
       }
     }
 
@@ -469,6 +485,11 @@ export class Actor {
         if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.24, follow)
         if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 0.28, follow)
       }
+      // Zone offsets are additive and small, so the clip timing is unchanged
+      const zp = ZONE_POSE[options.zone ?? 'top']
+      torsoY += zp[0] * follow
+      R.arm.rotation.x += zp[1] * follow
+      R.arm.rotation.z += zp[2] * follow
       headY -= torsoY * 0.45 // eyes stay locked on target during torso whip!
     }
 

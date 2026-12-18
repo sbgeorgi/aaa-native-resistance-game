@@ -1,11 +1,15 @@
 import { clamp, type Point } from './world'
 import { binds, type Action, type Settings } from './catalog'
-export type Control = Action | 'attack' | 'guard' | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown'
+import { ZONE_KEYS, type Zone } from './zones'
+export type Control = Action | 'attack' | 'guard' | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'zoneTop' | 'zoneLeft' | 'zoneRight' | 'zoneLow' | 'zoneThrust'
+export const ZONE_CONTROL: Record<Zone, Control> = { top: 'zoneTop', left: 'zoneLeft', right: 'zoneRight', low: 'zoneLow', thrust: 'zoneThrust' }
 export class Input {
   keys = new Set<Control>()
   press = new Set<Control>()
   release = new Set<Control>()
   axis: Point = { x: 0, z: 0 }
+  // Pointer drag since the last press, read by Combat for flick aim
+  flick: Point = { x: 0, z: 0 }
   spin = 0
   pitch = 0
   wheel = 0
@@ -21,8 +25,10 @@ export class Input {
       const key = e.key.toLowerCase(),
         settingsKeys = settings().binds
       const list = Object.keys(binds) as Action[]
+      const zone = (Object.keys(ZONE_KEYS) as Zone[]).find((z) => ZONE_KEYS[z] === key)
       return (
         list.find((v) => key === settingsKeys[v]) ??
+        (zone ? ZONE_CONTROL[zone] : undefined) ??
         (
           {
             arrowup: 'lookUp',
@@ -75,6 +81,7 @@ export class Input {
       (e) => {
         if (!this.enabled() || this.drag) return
         canvas.setPointerCapture(e.pointerId)
+        this.flick = { x: 0, z: 0 }
         this.drag = {
           id: e.pointerId,
           x: e.clientX,
@@ -97,8 +104,11 @@ export class Input {
         d.x = e.clientX
         d.y = e.clientY
         d.distance += Math.abs(dx) + Math.abs(dy)
+        this.flick.x += dx
+        this.flick.z += dy
         const speed = (0.0015 + settings().sensitivity * 0.000065) * (e.pointerType === 'touch' ? 1.36 : 1)
-        if (!this.keys.has('attack')) {
+        // LMB or RMB held: the drag aims instead of turning the camera
+        if (!this.keys.has('attack') && !this.keys.has('guard')) {
           this.spin += dx * speed
           this.pitch += dy * speed * 0.72
         }
