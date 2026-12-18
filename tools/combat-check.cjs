@@ -258,4 +258,19 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(foe.timer, foe.interval * 0.5, 'feint resets the timer')
 }
 
-console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls.')
+// 21. Mouse aim: a quick flick sets the zone with no button held (hover, as in the combat lab); slow drift does not
+{
+  const { c, i } = duel()
+  c.aim = 'top'
+  i.flick = { x: 30, z: 4 }
+  c.update(1 / 60)
+  assert.equal(c.aim, 'right', 'hover flick right aims right')
+  i.flick = { x: -2, z: 28 }
+  c.update(1 / 60)
+  assert.equal(c.aim, 'low', 'hover flick down aims low')
+  i.flick = { x: 6, z: -5 }
+  c.update(1 / 60)
+  assert.equal(c.aim, 'low', 'slow drift keeps the zone')
+}
+
+console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim.')

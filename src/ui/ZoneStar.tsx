@@ -1,36 +1,60 @@
 import type { Combat } from '@/game/combat'
-import type { Zone } from '@/game/zones'
+import { MIRROR, type Zone } from '@/game/zones'
+import { dist } from '@/game/world'
 
-// Zone star spokes as [zone, dx, dy]; thrust is the centre dot
-const zoneSpokes: [Zone, number, number][] = [
-  ['top', 0, -1],
-  ['left', -1, 0],
-  ['right', 1, 0],
-  ['low', 0, 1],
-  ['thrust', 0, 0],
-]
+// Directional fields, ported from the combat lab reticle: four swing wedges and a thrust disc
+type Swing = Exclude<Zone, 'thrust'>
+const ANG: Record<Swing, [number, number]> = { top: [-40, 40], right: [50, 130], low: [140, 220], left: [230, 310] }
+const SWINGS: Swing[] = ['top', 'right', 'low', 'left']
+const GLYPH: Record<Zone, string> = { top: '↑', left: '←', right: '→', low: '↓', thrust: '●' }
+function sector(r0: number, r1: number, a0: number, a1: number) {
+  const p = (r: number, a: number) => `${60 + r * Math.sin((a * Math.PI) / 180)},${60 - r * Math.cos((a * Math.PI) / 180)}`
+  return `M${p(r1, a0)} A${r1},${r1} 0 0 1 ${p(r1, a1)} L${p(r0, a1)} A${r0},${r0} 0 0 0 ${p(r0, a0)} Z`
+}
 
-// Shared by the campaign HUD and the playtest lab: aim (sun), incoming mob zone (sea), guarded bracket
+// Screen sides are the player's: an incoming swing shows where to guard, a foe guard shows where not to strike
 export function ZoneStar({ c }: { c: Combat }) {
+  const j = c.sim.j
+  let foe = null,
+    best = 9
+  for (const m of c.mobs) {
+    if (m.hp <= 0 || m.boat) continue
+    const d = dist(m, j) - (m.wind > 0 ? 4 : 0) // a winding foe wins the read
+    if (d < best) (best = d), (foe = m)
+  }
+  const winding = foe && foe.wind > 0 ? foe : null,
+    incoming = winding ? MIRROR[winding.zone] : null,
+    progress = winding ? Math.max(0.12, 1 - winding.wind / (winding.windMax || 0.6)) : 0,
+    hot = winding?.heavy ? 'heavy' : progress > 0.75 ? 'open' : 'red',
+    blocked = foe?.guard && foe.wind <= 0 && foe.stun <= 0 ? MIRROR[foe.guard] : null
+  const swing = (z: Swing) => {
+    const [a0, a1] = ANG[z]
+    return (
+      <g key={z}>
+        <path d={sector(20, 46, a0, a1)} className={c.aim === z ? 'mine' : 'idle'} />
+        {incoming === z && <path d={sector(20, 20 + 26 * progress, a0, a1)} className={'incoming ' + hot} />}
+        {blocked === z && <path d={sector(47, 52, a0 + 4, a1 - 4)} className="foe-guard" />}
+      </g>
+    )
+  }
   return (
-    <svg className="zone-star" viewBox="-50 -50 100 100" aria-hidden="true">
-      {zoneSpokes.map(([z, x, y]) => {
-        const incoming = c.mobs.some((m) => m.hp > 0 && m.wind > 0 && m.zone === z)
-        const guarded = c.guard && z === c.guardZone
-        const cls = `${z === c.aim ? ' aim' : ''}${incoming ? ' incoming' : ''}${guarded ? ' guarded' : ''}`
-        // The guard bracket: a cap across the spoke tip, or a ring round the thrust dot
-        return z === 'thrust' ? (
-          <g key={z}>
-            <circle className={'spoke' + cls} r={5} />
-            {guarded && <circle className="guard-cap" r={10} />}
-          </g>
-        ) : (
-          <g key={z}>
-            <line className={'spoke' + cls} x1={x * 12} y1={y * 12} x2={x * 40} y2={y * 40} />
-            {guarded && <line className="guard-cap" x1={x * 40 - y * 7} y1={y * 40 + x * 7} x2={x * 40 + y * 7} y2={y * 40 - x * 7} />}
-          </g>
-        )
-      })}
+    <svg className="zone-star" viewBox="0 0 120 120" aria-hidden="true">
+      <defs>
+        <radialGradient id="zone-gold">
+          <stop offset="0%" stopColor="#ffd98a" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#ffb347" stopOpacity="0.55" />
+        </radialGradient>
+      </defs>
+      {SWINGS.map(swing)}
+      <circle cx="60" cy="60" r="15" className={c.aim === 'thrust' ? 'mine' : 'idle'} />
+      {incoming === 'thrust' && <circle cx="60" cy="60" r={14 * progress} className={'incoming ' + hot} />}
+      {blocked === 'thrust' && <circle cx="60" cy="60" r="17.5" className="foe-guard ring" />}
+      {c.guard && <circle className="my-guard" cx="60" cy="60" r="55" />}
+      {c.counter > 0 && <circle className="riposte" cx="60" cy="60" r="57" strokeDasharray={`${(c.counter / 2.4) * 358} 400`} transform="rotate(-90 60 60)" />}
+      {c.charge > 0 && <circle className="charge" cx="60" cy="60" r="55" strokeDasharray={`${Math.min(1, c.charge / 1.25) * 346} 400`} transform="rotate(-90 60 60)" />}
+      <text x="60" y="7" textAnchor="middle">
+        {winding ? (winding.heavy ? 'HEAVY · DODGE' : 'INCOMING ' + GLYPH[incoming!]) : c.counter > 0 ? 'RIPOSTE' : ''}
+      </text>
     </svg>
   )
 }

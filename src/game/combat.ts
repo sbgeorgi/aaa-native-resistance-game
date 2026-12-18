@@ -65,6 +65,8 @@ export type Mob = Point & {
   seen: Zone | null
   // The zone this mob guards (null for boats, ranged and Cage Shade)
   guard: Zone | null
+  // Wind-up length of the current swing, for the HUD's incoming fill
+  windMax?: number
   reactT: number
   brain: ReturnType<typeof brainOf>
   feinted: boolean
@@ -600,14 +602,14 @@ export class Combat {
       } else s.pulse('spray', 2, round.aim)
       return false
     })
-    // Aim: zone keys set it; a flick with LMB or RMB held sets it by the dominant axis
+    // Aim: zone keys set it; a quick mouse flick (hover or RMB drag) sets it by the dominant axis
     for (const z of ZONES) if (i.hit(ZONE_CONTROL[z])) this.aim = z
     const f = i.flick
     if (f) {
       const k = Math.exp(-FLICK_DECAY * dt)
       f.x *= k
       f.z *= k
-      if ((i.holding('attack') || i.holding('guard')) && Math.hypot(f.x, f.z) >= FLICK_PX) {
+      if (Math.hypot(f.x, f.z) >= FLICK_PX) {
         this.aim = Math.abs(f.x) > Math.abs(f.z) ? (f.x < 0 ? 'left' : 'right') : f.z < 0 ? 'top' : 'low'
         f.x = f.z = 0
       }
@@ -829,7 +831,7 @@ export class Combat {
       if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
         m.swings++
         m.heavy = d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad') && m.swings % 3 === 0)
-        m.wind = m.heavy ? 1.05 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52
+        m.wind = m.windMax = m.heavy ? 1.05 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52
         m.intent = turn
         m.feinted = false
         // Heavies are always high; others reroll once away from your covered zone half the time

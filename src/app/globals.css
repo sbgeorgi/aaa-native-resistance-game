@@ -262,55 +262,28 @@ button:not(:disabled) { cursor: pointer; }
 @media (max-width: 620px) { .lab-flora-layout { grid-template-columns: 1fr; } .lab-flora-list { height: 146px; } .lab-spec-art { height: 180px; } .lab-dialog-body, .lab-explorer { padding-inline: 14px; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
-/* Zone star: five spokes around the crosshair; aim sun, incoming sea, guarded bracket */
+/* Directional fields round the crosshair: your zone gold, incoming red (fills with the wind-up), foe guard orange */
 .zone-star {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 96px;
-  height: 96px;
+  width: 128px;
+  height: 128px;
   transform: translate(-50%, -50%);
   pointer-events: none;
   overflow: visible;
+  filter: drop-shadow(0 0 6px #0009);
+  z-index: 3;
 }
-.zone-star .spoke {
-  stroke: #fff8d9;
-  fill: none;
-  stroke-width: 3;
-  stroke-linecap: round;
-  opacity: 0.5;
-  filter: drop-shadow(0 0 3px #292012);
-}
-.zone-star .aim {
-  stroke: #ffde77;
-  opacity: 1;
-}
-.zone-star circle.aim {
-  fill: #ffde77;
-}
-.zone-star .incoming {
-  stroke: #36fff4;
-  opacity: 1;
-}
-.zone-star circle.incoming {
-  fill: #36fff4;
-}
-/* Aim on the incoming side: gold spoke with a sea glow, so both read */
-.zone-star .aim.incoming {
-  stroke: #ffde77;
-  filter: drop-shadow(0 0 4px #36fff4);
-}
-.zone-star circle.aim.incoming {
-  fill: #ffde77;
-}
-.zone-star .guarded {
-  stroke-width: 6;
-  opacity: 1;
-}
-.zone-star .guard-cap {
-  stroke: #fff8d9;
-  stroke-width: 3;
-  stroke-linecap: round;
-  fill: none;
-  opacity: 1;
-}
+.zone-star .idle { fill: #0a0c106b; stroke: #ffffff59; stroke-width: 0.8; }
+.zone-star .mine { fill: url(#zone-gold); stroke: #ffe2a8; stroke-width: 1.6; }
+.zone-star .incoming.red { fill: #ff4632b8; }
+.zone-star .incoming.open { fill: #fff5e6f2; animation: zone-pulse 0.5s ease-in-out infinite alternate; }
+.zone-star .incoming.heavy { fill: #ff3cc8bf; }
+.zone-star .foe-guard { fill: #ff7850e6; }
+.zone-star .foe-guard.ring { fill: none; stroke: #ff7850e6; stroke-width: 2.2; }
+.zone-star .my-guard { fill: none; stroke: #78beffbf; stroke-width: 2; stroke-dasharray: 6 4; }
+.zone-star .riposte { fill: none; stroke: #ffd27a; stroke-width: 3; }
+.zone-star .charge { fill: none; stroke: #ff9a3c; stroke-width: 3; }
+.zone-star text { font: 600 7px ui-monospace, monospace; fill: #ffffffb3; letter-spacing: 0.06em; }
+@keyframes zone-pulse { to { opacity: 0.55; } }

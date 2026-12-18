@@ -24,7 +24,7 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 ## Combat controls (0.12.0)
 
 - Zones: `U` top, `J` left, `K` right, `N` low, `B` thrust. The zone you pick is the zone you strike and, while guarding, the zone you cover.
-- Mouse flick: hold LMB or RMB and drag; the dominant axis sets the aim zone. Drag no longer turns the camera while LMB or RMB is held.
+- Mouse aim: move the mouse toward a side (a quick flick, no button needed); the dominant axis sets the aim zone. RMB drag also aims while guarding. LMB drag still turns the camera.
 - Guard: RMB covers the aimed zone. A matching guard blocks fully (perfect within the parry window), an adjacent guard blocks at half, and a mismatched guard takes full damage (Story blocks it at half).
 - Combos: three light strikes in different zones within 1.15 s can finish a named combo (Tidecutter, Reef Hook, Ebb and Flow, Serpent, Sun Crown, Iron Break, Heron Pierce). Combos ignore the 0-3 counter multipliers.
 - Takedown: a light strike on a staggered foe within 2.6 m deals 2.2x damage.

@@ -81,7 +81,6 @@ export class Input {
       (e) => {
         if (!this.enabled() || this.drag) return
         canvas.setPointerCapture(e.pointerId)
-        this.flick = { x: 0, z: 0 }
         this.drag = {
           id: e.pointerId,
           x: e.clientX,
@@ -98,17 +97,27 @@ export class Input {
       'pointermove',
       (e) => {
         const d = this.drag
-        if (!this.enabled() || !d || e.pointerId !== d.id) return
+        if (!this.enabled()) return
+        // Mouse hover (no button) picks the attack zone, as in the combat lab; drags keep turning the camera
+        if (!d) {
+          if (e.pointerType === 'mouse') {
+            this.flick.x += e.movementX
+            this.flick.z += e.movementY
+          }
+          return
+        }
+        if (e.pointerId !== d.id) return
         const dx = e.clientX - d.x,
           dy = e.clientY - d.y
         d.x = e.clientX
         d.y = e.clientY
         d.distance += Math.abs(dx) + Math.abs(dy)
-        this.flick.x += dx
-        this.flick.z += dy
         const speed = (0.0015 + settings().sensitivity * 0.000065) * (e.pointerType === 'touch' ? 1.36 : 1)
-        // LMB or RMB held: the drag aims instead of turning the camera
-        if (!this.keys.has('attack') && !this.keys.has('guard')) {
+        // RMB held: the drag aims the guard instead of turning the camera
+        if (this.keys.has('guard')) {
+          this.flick.x += dx
+          this.flick.z += dy
+        } else if (!this.keys.has('attack')) {
           this.spin += dx * speed
           this.pitch += dy * speed * 0.72
         }
