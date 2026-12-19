@@ -45,6 +45,10 @@ const surfaces = [
   'limestone-rough',
   'canopy',
   'dawn',
+  'court-albedo',
+  'court-normal',
+  'court-rough',
+  'court-ao',
 ] as const
 type ModelName = (typeof models)[number]
 type ImageName = (typeof cutouts)[number] | (typeof surfaces)[number]
@@ -52,6 +56,7 @@ export type Textures = Record<ImageName, T.Texture>
 export type Assets = {
   models: Record<ModelName, T.Group>
   textures: Textures
+  court: { brazier: T.Group; stele: T.Group }
   craft: T.Group
   legacy: T.Group
   house: T.Group
@@ -68,6 +73,7 @@ const isDataMap = (name: string) =>
   name === 'cloud-noise' ||
   name.includes('-normal') ||
   name.includes('-rough') ||
+  name.includes('-ao') ||
   name.includes('-metal')
 
 const isAtlasMap = (name: string) => name.startsWith('woven')
@@ -82,9 +88,10 @@ export async function loadAssets(
   const meshes = {} as Assets['models'],
     textures = {} as Textures
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 4
+  const total = models.length + surfaces.length + cutouts.length + 6
   const done = () => progress(++count / total)
   let craft!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
+  let courtBrazier!: T.Group, courtStele!: T.Group
   await Promise.all([
     gltf.loadAsync(`/models/palm-house${compact ? '-lod' : ''}.glb`).then((f) => {
       house = f.scene
@@ -103,6 +110,14 @@ export async function loadAssets(
       t.flipY = false
       t.colorSpace = T.SRGBColorSpace
       t.anisotropy = compact ? 2 : 8
+      done()
+    }),
+    gltf.loadAsync('/models/court-brazier.glb').then((f) => {
+      courtBrazier = f.scene
+      done()
+    }),
+    gltf.loadAsync('/models/court-stele.glb').then((f) => {
+      courtStele = f.scene
       done()
     }),
     ...models.map(async (name) => {
@@ -363,7 +378,7 @@ export async function loadAssets(
       }
     }
   })
-  return (assets = { models: meshes, textures, craft, legacy, house, compact })
+  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

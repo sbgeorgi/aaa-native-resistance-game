@@ -19,6 +19,7 @@ import { canopy, grove, palmGeometry, sprays, type Scatter } from './foliage'
 import { nativeGrove } from './flora-runtime'
 import { campfire, market } from './places'
 import type { Barrier } from './simulation'
+import { weatheredStone } from './materials'
 
 export function install(
   parent: T.Object3D,
@@ -392,13 +393,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     color: 0xe6d6ba,
     vertexColors: true,
   })
-  const rock = new T.MeshStandardMaterial({
-    map: tx.rock,
-    normalMap: tx['rock-normal'],
-    normalScale: new T.Vector2(0.74, 0.74),
-    roughness: 0.95,
-    color: volcano ? 0x676465 : 0xc3b79d,
-  })
+  const rock = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], volcano ? 0x676465 : 0xc3b79d, 0.37, fast)
   const plates = [tx.tree, tx.banana, tx.fern, tx.grassTuft]
   const draw = [
     grove(woods, palmGeometry(false), bark, palms, true),

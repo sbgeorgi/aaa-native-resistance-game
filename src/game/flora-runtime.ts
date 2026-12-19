@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { grove, type Scatter } from './foliage'
 import { rand, smooth, type Site } from './world'
+import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
@@ -61,7 +62,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           `)
           if (gain > 0.18) {
-            shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+            shader.fragmentShader = clearLens(shader.fragmentShader, 1.62).replace('#include <lights_fragment_end>', `
               #include <lights_fragment_end>
               float sss = pow(1.0 - max(0.0, abs(dot(normalize(normal), normalize(vViewPosition)))), 2.1);
               reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.30, 0.46) * (0.10 + 0.26 * sss);

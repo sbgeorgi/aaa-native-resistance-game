@@ -36,6 +36,8 @@ function court(site: number) {
   return result
 }
 
+const GOLDEN_HOUR = 17.66
+
 export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   const site = sites[mode], j = expedition({ ...defaults, quality, binds: { ...defaults.binds } }, site, false)
   let p: Point = place(site, 12, 69), yaw = 0
@@ -48,7 +50,9 @@ export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   if (mode === 'wilds') { p = place(2, 34, 75); yaw = 2.18 }
   if (mode === 'falls') { p = step(step(islands[1], .28, 91), 1.78, 18); yaw = -1.25 }
   if (mode === 'volcano') { p = step(islands[6], 3.02, 99); yaw = angle(p, islands[6]) }
-  Object.assign(j, p, { yaw, hour: mode === 'volcano' ? 17.3 : mode === 'broadside' ? 16.8 : mode === 'sail' ? 15.26 : 10.5 })
+  // Sanctum Gold (0.13): the duelling courts are lit at golden hour instead of flat noon
+  const golden = mode === 'duel' || mode === 'gauntlet' || mode === 'magic'
+  Object.assign(j, p, { yaw, hour: golden ? GOLDEN_HOUR : mode === 'volcano' ? 17.3 : mode === 'broadside' ? 16.8 : mode === 'sail' ? 15.26 : 10.5 })
   if (isBoat(mode)) { j.aboard = 4; j.hull = vessels[4].hull + 100 }
   return j
 }
@@ -109,6 +113,8 @@ export class FieldTrial {
   pin(s: Simulation) { const gate = this.goal; s.j.pin = gate ? { x: gate.x, z: gate.z, label: gate.label } : null }
   update(s: Simulation, dt: number) {
     const j = s.j
+    // The sim clock runs an hour a minute: hold the sparring courts at golden hour (and never into Cage Shade's night rule)
+    if (this.clearing) j.hour = GOLDEN_HOUR
     if (this.done) return
     this.elapsed += dt
     const moved = dist(j, this.last)

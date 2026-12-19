@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { noise, rand, tau } from './world'
+import { clearLens } from './materials'
 
 export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number }
 
@@ -263,14 +264,8 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number)
       transformed.z += cos(sway * 0.92) * w * 0.42;
     `,
       )
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <normal_fragment_begin>',
-        `
-      #include <normal_fragment_begin>
-      if (!gl_FrontFacing) normal = -normal;
-    `,
-      )
+    // DoubleSide already flips back-face normals in three's normal_fragment_begin; a second flip lit leaf undersides backwards
+    shader.fragmentShader = clearLens(shader.fragmentShader, 1.58)
       .replace(
         '#include <lights_fragment_end>',
         `

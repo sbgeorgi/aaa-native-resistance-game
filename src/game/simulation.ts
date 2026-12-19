@@ -1122,7 +1122,8 @@ export class Simulation {
     if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt)
     if (this.speed > 0.8 && this.air < 0.08 && t - this.stepTime > (water ? 0.62 : 1.56 / this.speed)) {
       this.stepTime = t
-      sound.play(water ? 'water' : 'step')
+      if (water) sound.play('water')
+      else sound.footfall(under < 0.19 && !this.below ? 'surf' : this.below || Math.abs(slope) > 0.35 ? 'stone' : under < 2.8 ? 'sand' : 'earth', clamp(this.speed / 6.4, 0.28, 1))
       if (!this.diving) this.pulse(water ? 'wave' : 'step', water ? 1.9 : 0.38, j, water ? blue : 0xffdeb4)
     }
   }

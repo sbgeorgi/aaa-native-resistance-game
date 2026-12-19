@@ -13,6 +13,7 @@ import { createCast } from './actors'
 import { makeFX } from './particles'
 import { landscape } from './village'
 import { buildChamber } from './temple'
+import { buildCourt } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
@@ -221,6 +222,7 @@ export class Engine {
   private terrain: ReturnType<typeof createTerrain>
   private cast: ReturnType<typeof createCast>
   private cave: ReturnType<typeof buildChamber> | null = null
+  private courtFx: { update(t: number): void } | null = null
   private effects: ReturnType<typeof makeFX>
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
@@ -500,39 +502,9 @@ export class Engine {
   }
 
   private buildTrialCourt(center: Point) {
-    const tile = new T.PlaneGeometry(23.5, 23.5, 28, 28).rotateX(-Math.PI / 2)
-    const pos = tile.attributes.position, uv = tile.attributes.uv
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i)
-      const edge = Math.max(1, Math.hypot(x, z) / 11.75), px = center.x + x / edge, pz = center.z + z / edge
-      pos.setXYZ(i, px, ground({ x: px, z: pz }) + 0.087, pz)
-      uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5)
-    }
-    tile.computeVertexNormals()
-    const stone = new T.MeshStandardMaterial({
-      map: this.data.textures.limestone,
-      normalMap: this.data.textures['limestone-normal'],
-      roughnessMap: this.data.textures['limestone-rough'],
-      color: 0xb0a37e,
-      roughness: 0.92,
-      normalScale: new T.Vector2(0.62, 0.62),
-      envMapIntensity: 0.8,
-    })
-    const stage = new T.Mesh(tile, stone)
-    stage.receiveShadow = true
-    this.sea.add(stage)
-    const stones = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), stone, 44), proxy = new T.Object3D()
-    for (let i = 0; i < stones.count; i++) {
-      const a = (i / stones.count) * Math.PI * 2, p = step(center, a, 11.7 + 0.16 * Math.sin(i * 2.2))
-      proxy.position.set(p.x, ground(p) + 0.22, p.z)
-      proxy.rotation.set(Math.sin(i) * 0.15, a + 0.4, Math.cos(i) * 0.12)
-      proxy.scale.set(0.48 + 0.11 * Math.sin(i), 0.29 + 0.06 * Math.cos(i * 2.9), 0.47)
-      proxy.updateMatrix()
-      stones.setMatrixAt(i, proxy.matrix)
-    }
-    stones.castShadow = true
-    stones.receiveShadow = true
-    this.sea.add(stones)
+    // Sanctum Gold (0.13): Blender-forged braziers and steles on a paved flagstone court with a bronze sun-wheel inlay
+    const fast = this.low || this.sim.settings.quality === 'Performance'
+    this.courtFx = buildCourt(this.sea, center, this.data.textures as unknown as Record<string, T.Texture>, this.data.court, fast)
   }
 
   private illumination(dt: number) {
@@ -781,6 +753,7 @@ export class Engine {
         )
       })
     this.cast(s, dt, this.terrain.keels)
+    this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
   }
 

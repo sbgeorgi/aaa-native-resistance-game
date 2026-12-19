@@ -116,6 +116,9 @@ export function bindFigure(source: T.Group) {
   }
   const bound = rigs.get(source)!,
     state = bound.material.clone()
+  // Material.clone() drops shader hooks; without these the people material's skin wrap-light never reaches rigged figures
+  state.onBeforeCompile = bound.material.onBeforeCompile
+  state.customProgramCacheKey = bound.material.customProgramCacheKey
   const mesh = new T.SkinnedMesh(bound.geometry, state)
   mesh.name = 'GuardianSurface'
   mesh.frustumCulled = true

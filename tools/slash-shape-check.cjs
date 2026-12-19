@@ -2,7 +2,7 @@
 // The camera always sits behind the hero, so every zone must read as a distinct, visible smear from there.
 const T = require('three')
 // The table lives in particles.ts; read it from there so this check follows the source
-const src = require('fs').readFileSync(require('path').join(__dirname, '../src/game/particles.ts'), 'utf8')
+const src = require('fs').readFileSync(require('path').join(__dirname, '../src/game/particles.ts'), 'utf8').replace(/\r\n/g, '\n') // CRLF checkouts (Windows autocrlf) must parse too
 const table = src.slice(src.indexOf('{', src.indexOf('const SLASH_SHAPE')), src.indexOf('\n}\n', src.indexOf('const SLASH_SHAPE')) + 2)
 const shapes = Function(`return ${table.replace(/\/\/.*$/gm, '')}`)()
 const args = process.argv.slice(2)

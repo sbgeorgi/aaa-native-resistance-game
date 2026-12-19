@@ -184,6 +184,22 @@ class Soundscape {
     src.start(now, Math.random())
     src.stop(now + length)
   }
+  // Surface-aware footstep (0.13 Living World): surf splash, stone tap, loose sand hiss or packed earth thud
+  footfall(surface: 'earth' | 'sand' | 'stone' | 'surf', pressure: number) {
+    if (!this.ctx || !this.enabled) return
+    const pitch = 0.92 + Math.random() * 0.18
+    if (surface === 'surf') {
+      this.gust(1600 * pitch, 430, 0.22, 0.14 * pressure)
+      this.tone(92 * pitch, 49, 0.14, 0.047 * pressure)
+    } else if (surface === 'stone') {
+      this.gust(1020 * pitch, 245, 0.11, 0.11 * pressure)
+      this.tone(240 * pitch, 109, 0.11, 0.065 * pressure)
+    } else {
+      const loose = surface === 'sand'
+      this.gust((loose ? 930 : 490) * pitch, loose ? 280 : 113, loose ? 0.19 : 0.15, pressure * 0.16)
+      this.tone((loose ? 132 : 103) * pitch, 59, 0.14, pressure * 0.043)
+    }
+  }
   play(effect: Effect) {
     if (!this.ctx || !this.enabled) return
     switch (effect) {

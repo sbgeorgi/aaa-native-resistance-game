@@ -286,7 +286,7 @@ export class Combat {
     }
     if (block && half) s.brief('Half block', 1)
     // A swing from the attacker's left lands on the defender's right
-    if (melee) this.hitZone = MIRROR[source!.zone]
+    this.hitZone = melee ? MIRROR[source!.zone] : null // a ranged or world hit must not replay the last blade's side
     if (block) this.blockFx = 0.35
     if (!block) { this.pending = null; this.zoneHist = [] }
     if (s.sailing) {
@@ -347,7 +347,7 @@ export class Combat {
     sound.play('hit')
     this.stormGain(2)
     if (knock > 0) {
-      this.impact = knock > 4 ? 0.092 : 0.044
+      this.impact = Math.max(this.impact, knock > 4 ? 0.092 : 0.044) // never cut a running heavy hitstop short
       s.shake = Math.max(s.shake, knock > 4 ? 0.192 : 0.084)
     }
     if (!m.hp) {
@@ -494,7 +494,7 @@ export class Combat {
         poise = named?.gb ? 40 : 16
         if (this.blockT <= 0) { s.brief('Blocked', 1); s.pulse('spark', 1.6, m, sea); this.blockT = 1.5 }
       } else if (guardCov > 0) amount *= HALF_MULT
-      if (melee) m.hitZone = MIRROR[fz]
+      m.hitZone = melee ? MIRROR[fz] : undefined
       if (guardCov > 0) m.blockFx = 0.35
       this.hit(
         m,

@@ -282,12 +282,22 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   d.foe.guard = 'left'; d.foe.blockFx = 0; d.foe.stun = 0; d.foe.staggered = 0; d.foe.wind = 0
   swingAt(d, 'right')
   assert.ok(d.foe.blockFx > 0, 'a covered swing sets the foe block recoil')
+  d.foe.guard = null; d.foe.stun = 0; d.foe.staggered = 0; d.foe.wind = 0
+  Object.assign(d.foe, step(d.j, d.s.facing, 2.0))
+  d.j.flags.push('p_drowned'); d.j.spirit = 100; d.c.strikeDelay = 0; d.c.safe = 0
+  const hp = d.foe.hp
+  d.c.action(false, true)
+  assert.ok(d.foe.hp < hp, 'the spirit cast lands')
+  assert.equal(d.foe.hitZone, undefined, 'a spirit cast clears the foe\'s last blade side')
   const { c, j, foe, s } = duel()
   Object.assign(foe, step(j, s.facing, 2.55)); foe.zone = 'left'
   c.safe = 0; c.guard = false
   c.damage(10, foe)
   assert.equal(c.hitZone, 'right', 'a foe left swing lands on the hero\'s right')
   assert.equal(c.blockFx, 0, 'an unguarded hit is no block')
+  c.safe = 0
+  c.damage(5)
+  assert.equal(c.hitZone, null, 'a ranged or world hit clears the last blade side')
 }
 
 console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side.')

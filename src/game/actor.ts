@@ -100,6 +100,8 @@ export class Actor {
   private combatBlend = 0
   private sneakBlend = 0
   private guardBlend = 0
+  private lookYaw = 0
+  private lookPitch = 0
   private swimBlend = 0
   private diveBlend = 0
   private glideBlend = 0
@@ -219,6 +221,8 @@ export class Actor {
       heavy?: boolean
       parry?: number
       wind?: number
+      lookYaw?: number
+      lookPitch?: number
       zone?: Zone
       guardZone?: Zone
       guarding?: boolean
@@ -297,7 +301,11 @@ export class Actor {
     const runBob = Math.max(0, Math.sin(p * 2 - 0.4)) * 0.095 - 0.024
     const comBob = mix(walkBob, runBob, spr) * loc
     // Subtle lateral pelvis sway over the stance foot
-    const hipSway = strideCos * mix(0.032, 0.018, spr) * loc + weightShift * 0.028
+    // Live footwork in the fighting stance (0.13 Sanctum): a slow weight shuttle and an occasional ball-of-foot tap
+    const planted = !boat && !swim && air < 0.08 ? this.combatBlend * idle : 0
+    const shuttle = Math.sin(t * 1.42 + this.idleSeed) * planted
+    const toeTap = Math.pow(Math.max(0, Math.sin(t * 5.7 + this.idleSeed * 2.3)), 10) * planted
+    const hipSway = strideCos * mix(0.032, 0.018, spr) * loc + weightShift * 0.028 + shuttle * 0.045
     // Pelvic drop (Trendelenburg) & axial yaw opposing the ribcage
     const pelvisDrop = strideCos * mix(0.055, 0.085, spr) * loc + weightShift * 0.042
     const pelvisYaw = strideCos * mix(0.11, 0.19, spr) * loc
@@ -311,7 +319,7 @@ export class Actor {
     const slopeDrop = (Math.abs(this.slopePitch) + Math.abs(this.slopeRoll)) * 0.14 * slopeAmt
 
     // Base root/figure placement
-    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - (boat ? 0.34 : 0)
+    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - toeTap * 0.012 - (boat ? 0.34 : 0)
     let figZ = 0
     let figRotX = -this.accelLean * (1 - aquatic) - this.slopePitch * 0.22 * slopeAmt
     let figRotY = pelvisYaw
@@ -354,6 +362,11 @@ export class Actor {
         leg.rotation.x = mix(leg.rotation.x, s === 1 ? 0.52 : 1.08, aAmt)
         if (knee) knee.rotation.x = mix(knee.rotation.x, s === 1 ? -0.65 : -1.22, aAmt)
         foot.rotation.x = mix(foot.rotation.x, -0.58, aAmt)
+      }
+      if (planted > 0.01 && s < 0) {
+        leg.rotation.x += 0.05 * shuttle + 0.035 * toeTap
+        if (knee) knee.rotation.x -= 0.06 * toeTap
+        foot.rotation.x += 0.1 * toeTap
       }
 
       // Arms: natural counter-swing with bent elbows (tighter high-drive pump in sprint!)
@@ -646,6 +659,13 @@ export class Actor {
         if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.45, df)
       }
     }
+
+    // Gaze lead (0.13 Sanctum): the head finds the threat before the torso finishes turning
+    this.lookYaw = damp(this.lookYaw, clamp(options.lookYaw ?? 0, -1.15, 1.15), 8.0, safeDt)
+    this.lookPitch = damp(this.lookPitch, clamp(options.lookPitch ?? 0, -0.5, 0.45), 8.0, safeDt)
+    const gazeLive = (1 - dead) * (1 - this.stunBlend * 0.75) * (1 - airborne) * (1 - clamp(aquatic)) * (1 - clamp((options.roll ?? 0) * 2))
+    headY += this.lookYaw * gazeLive
+    headX += this.lookPitch * gazeLive
 
     // Commit transforms
     this.figure.position.set(hipSway * (1 - aquatic), figY, figZ)

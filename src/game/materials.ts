@@ -1,0 +1,62 @@
+import * as T from 'three'
+
+// Dither away only the leaf pixels that sit right against the camera lens (from the 0.13 Living World pass).
+// Nothing is removed from the world; the camera simply stops filling the screen with one blurred frond.
+export function clearLens(fragment: string, range: number) {
+  return fragment.replace('#include <alphatest_fragment>', `
+    #include <alphatest_fragment>
+    float coverage = smoothstep(.28, ${range.toFixed(2)}, gl_FragCoord.w > 0.0 ? 1.0 / gl_FragCoord.w : 32.0);
+    float lensPixel = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+    if (coverage < lensPixel) discard;
+  `)
+}
+
+// Triplanar world-space stone (0.13 Living World): no UV stretch on scaled boulders, damp moss in the low seams.
+export function weatheredStone(albedo: T.Texture, normal: T.Texture, roughness: T.Texture, mottling: T.Texture,
+  tone: number, density: number, compact: boolean) {
+  const stone = new T.MeshStandardMaterial({ color: tone, roughness: .94, metalness: 0, envMapIntensity: .61 })
+  stone.onBeforeCompile = (shader) => {
+    shader.uniforms.stoneMap = { value: albedo }
+    shader.uniforms.stoneNormal = { value: normal }
+    shader.uniforms.stoneRough = { value: roughness }
+    shader.uniforms.stoneCloud = { value: mottling }
+    const vary = 'varying vec3 stonePoint; varying vec3 stoneAxis;\n'
+    shader.vertexShader = vary + shader.vertexShader.replace('#include <project_vertex>', `
+      vec4 wp = vec4(transformed, 1.0);
+      vec3 wn = objectNormal;
+      #ifdef USE_INSTANCING
+        wp = instanceMatrix * wp;
+        wn = mat3(instanceMatrix) * wn;
+      #endif
+      stonePoint = (modelMatrix * wp).xyz;
+      stoneAxis = normalize(mat3(modelMatrix) * wn);
+      #include <project_vertex>
+    `)
+    shader.fragmentShader = vary + `uniform sampler2D stoneMap, stoneNormal, stoneRough, stoneCloud;\n` + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 pStone = stonePoint * ${density.toFixed(3)};
+      vec3 sw = pow(abs(normalize(stoneAxis)), vec3(5.0));
+      sw /= max(.0001, dot(sw, vec3(1.0)));
+      vec3 weather = texture2D(stoneMap, pStone.zy).rgb * sw.x + texture2D(stoneMap, pStone.xz).rgb * sw.y + texture2D(stoneMap, pStone.xy).rgb * sw.z;
+      float darkSeams = texture2D(stoneCloud, stonePoint.xz * .063 + stonePoint.y * .061).r;
+      float growth = smoothstep(.43,.74,darkSeams) * (.26 + .74 * clamp(stoneAxis.y,0.,1.));
+      diffuseColor.rgb *= mix(weather, weather * vec3(.63,.79,.58), growth * .62);
+    `)
+    if (!compact) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        float cracks = texture2D(stoneRough, pStone.zy).r * sw.x + texture2D(stoneRough, pStone.xz).r * sw.y + texture2D(stoneRough, pStone.xy).r * sw.z;
+        roughnessFactor = clamp(.21+.72*cracks + .09*growth, .4, .98);
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        vec2 nsX = texture2D(stoneNormal, pStone.zy).rg*2.0-1.0;
+        vec2 nsY = texture2D(stoneNormal, pStone.xz).rg*2.0-1.0;
+        vec2 nsZ = texture2D(stoneNormal, pStone.xy).rg*2.0-1.0;
+        vec3 grain = vec3(0., nsX.y, nsX.x)*sw.x + vec3(nsY.x,0.,nsY.y)*sw.y + vec3(nsZ.x,nsZ.y,0.)*sw.z;
+        grain -= stoneAxis * dot(grain, stoneAxis);
+        normal = normalize(normal + mat3(viewMatrix) * grain * .68);
+      `)
+  }
+  stone.customProgramCacheKey = () => `tideborn-stone-${albedo.uuid}-${density}-${compact}`
+  return stone
+}
