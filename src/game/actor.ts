@@ -102,6 +102,8 @@ export class Actor {
   private guardBlend = 0
   private lookYaw = 0
   private lookPitch = 0
+  private fatigueBlend = 0
+  private pant = 0
   private swimBlend = 0
   private diveBlend = 0
   private glideBlend = 0
@@ -223,6 +225,7 @@ export class Actor {
       wind?: number
       lookYaw?: number
       lookPitch?: number
+      fatigue?: number
       zone?: Zone
       guardZone?: Zone
       guarding?: boolean
@@ -274,6 +277,9 @@ export class Actor {
     // Cadence scales naturally from leisurely walk -> brisk jog -> explosive sprint
     const cadence = mix(2.8 + speed * 1.48, 3.6 + speed * 1.72, this.sprintBlend)
     this.phase += safeDt * Math.min(16.2, cadence) * (0.15 + 0.85 * this.stride)
+    this.fatigueBlend = damp(this.fatigueBlend, clamp(options.fatigue ?? 0), 2.2, safeDt)
+    const tired = this.fatigueBlend
+    this.pant = (this.pant + safeDt * 1.9 * tired) % (Math.PI * 2) // accumulated, so the breath quickens without a phase jump
     this.stroke = (this.stroke + safeDt * (0.54 + Math.min(5, speed) * 0.115)) % 1
 
     const loc = this.stride
@@ -288,7 +294,7 @@ export class Actor {
 
     // 3. Living idle: diaphragmatic breathing, contrapposto hip shift & periodic glances
     const breathRate = mix(2.1, 3.8, this.combatBlend * 0.6 + spr * 0.4)
-    const breathe = Math.sin(t * breathRate + this.idleSeed)
+    const breathe = Math.sin(t * breathRate + this.idleSeed + this.pant) * (1 + tired * 1.6)
     const weightShift = Math.sin(t * 0.52 + this.idleSeed) * idle * (1 - this.combatBlend * 0.6)
     const glance = Math.sin(t * 0.78 + this.idleSeed * 2.1) * Math.max(0, Math.sin(t * 0.29 + this.idleSeed)) * idle * (1 - this.combatBlend)
 
@@ -657,6 +663,19 @@ export class Actor {
       for (const s of this.sides) {
         s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15, df)
         if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.45, df)
+      }
+    }
+
+    // Fatigue (0.14): spine rounds, head hangs, a raised guard sags and the shoulders heave with each laboured breath
+    if (tired > 0.01) {
+      torsoX -= 0.13 * tired
+      chestX -= 0.06 * tired + Math.max(0, breathe) * 0.03 * tired
+      headX -= 0.08 * tired
+      figY -= 0.025 * tired
+      for (const side of this.sides) {
+        side.arm.rotation.x -= 0.22 * tired * this.guardBlend
+        side.arm.rotation.z += side.sign * Math.max(0, breathe) * 0.035 * tired
+        if (side.elbow) side.elbow.rotation.x -= 0.18 * tired * this.guardBlend
       }
     }
 

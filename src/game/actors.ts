@@ -3,7 +3,7 @@ import { Actor } from './actor'
 import { type Assets, glowTexture } from './assets'
 import type { Simulation } from './simulation'
 import { angle, clamp, delta, dist, ground, nearSite, place, rand, step, type Point } from './world'
-import { has, target } from './journey'
+import { has, maxStamina, target } from './journey'
 import { campaign } from './missions'
 
 import type { POI } from './places'
@@ -472,6 +472,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         // fade out past ~100 degrees so a foe crossing behind never snaps the head from one shoulder to the other
         return { lookYaw: -clamp(off, -0.95, 0.95) * clamp((2.6 - Math.abs(off)) / 0.9), lookPitch: near && dist(j, near) < 8 ? 0.05 : 0 }
       })(),
+      // below 40% stamina the body shows it (breath, posture, guard); not on Story, not in the water or on deck
+      fatigue: j.settings.difficulty === 'Story' || s.swimming || s.sailing ? 0 : clamp((0.4 - j.stamina / maxStamina(j)) / 0.4),
       blockFx: c.blockFx,
       glide: s.glide,
       inBattle: s.inBattle,
