@@ -128,3 +128,57 @@ console.log('Ships stay where you leave them, wrecks lie, the pier is solid, fig
 }
 console.log('A defeat counts at once, the hero falls for 0.9 s, ignores blows, then the card and warp come as before; hull loss is untouched.')
 function step0(j, d) { return { x: j.x, z: j.z - d } }
+// R6: a rest moves the clock on; a scripted burn writes hut scars that survive a reload; a boulder stops a hull
+{
+  const { states } = require('../src/game/scars.ts'), { step } = require('../src/game/world.ts')
+  const j = fieldJourney('duel', 'Balanced'), s = mk(j)
+  j.hour = 20; const t0 = s.time, p0 = j.playtimeMs
+  s.rest(6)
+  assert(j.hour === 6 && s.time - t0 === 600 && j.playtimeMs - p0 === 600000, 'rest(6) from 20:00 advances time and playtime by 10 game hours')
+  const b = fieldJourney('duel', 'Balanced'), bs = mk(b)
+  bs.islandId = 5
+  const huts = [0, 1, 2, 3, 4, 5].map((n) => ({ x: n * 9, z: 0, r: 3, h: 99, k: 'hut', id: 8000 + n * 8 + 3, b: true }))
+  const house = { x: 90, z: 0, r: 3, h: 99, k: 'hut', id: 9003 }
+  bs.barriers = [...huts, house]
+  bs.world.burn(4)
+  assert(huts.every((w) => !w.s), 'burn() only touches the island the hero is on')
+  bs.world.burn(5)
+  assert(huts.every((w) => w.s === 1 || w.s === 2) && house.s == null, 'every village bohio scorches or falls in; a house is not a bohio')
+  const back = JSON.parse(JSON.stringify(b)), kept = states(back.scars[5])
+  assert(huts.every((w) => kept.get(w.id) === w.s), 'the hut scars survive a save and reload')
+  const n = b.scars[5].length; bs.world.burn(5)
+  assert.equal(b.scars[5].length, n, 'a second burn adds nothing')
+  const r = fieldJourney('duel', 'Balanced'), rs = mk(r)
+  rs.combat.mobs.length = 0; rs.board(4, place(0, 0, -60), 0)
+  const ahead = step(r, rs.boatYaw, 9)
+  assert(rs.hullClear(ahead) && !rs.onRock, 'open water ahead is clear')
+  rs.barriers = [{ ...step(r, rs.boatYaw, 22), r: 3, h: 1, k: 'boulder', id: 11 }]
+  assert(!rs.hullClear(ahead) && rs.onRock, 'a boulder stops the hull')
+  // a hit at speed scrapes 14% of the hull at most, scaled by speed, and the boat bounces back
+  const full = r.hull, hit = 15
+  rs.barriers = [{ ...step(r, rs.boatYaw, 22), r: 3, h: 1, k: 'boulder', id: 11 }]
+  Object.assign(r, step(r, rs.boatYaw, 6.95)) // the bow is 0.05 m from the rock
+  rs.sailSpeed = hit
+  rs.move(0.016)
+  const lost = full - r.hull
+  assert(lost > full * 0.08 && lost < full * 0.14 && rs.sailSpeed < 0, 'a boulder at 15 kn costs 8-14% of the hull and bounces the bow back: ' + lost + ' of ' + full)
+  // fishing: a landed fish and a cut line each leave a visible drop that runs out; one fish is taken from the school per catch
+  const { Marine, DROP_TIME } = require('../src/game/marine.ts')
+  const m = new Marine(), at = { x: 0, z: 0 }
+  m.hook = { phase: 'hooked', float: { x: 3, z: 4 }, age: 1, tension: .3, progress: .996 }
+  assert.equal(m.fish(at, 0, 0.016, { cast: false, reel: true, speed: 0 }), 'landed')
+  assert(m.hook === null && m.drop?.kind === 'landed' && m.drop.float.x === 3 && m.catchCount === 1, 'a landed fish leaves a landed drop')
+  m.tick(DROP_TIME.landed + .01); assert.equal(m.drop, null, 'the landed drop runs out')
+  m.hook = { phase: 'waiting', float: { x: 3, z: 4 }, age: 0, tension: .2, progress: 0 }
+  assert.equal(m.fish(at, 0, 0.016, { cast: false, reel: false, speed: 6 }), 'lost')
+  assert(m.drop?.kind === 'lost' && m.catchCount === 1, 'a line cut by speed goes slack, no catch')
+  m.tick(DROP_TIME.lost + .01); assert.equal(m.drop, null, 'the slack line runs out')
+  // a crouched Tidecall asks the engine to douse; a melee swing asks it to cut grass
+  const dz = fieldJourney('duel', 'Balanced'), ds = mk(dz), seen = []
+  ds.douse = (p, rr) => seen.push(['douse', rr]); ds.cut = () => seen.push(['cut'])
+  ds.crouch = true; ds.combat.action(true, true)
+  assert(seen.some((e) => e[0] === 'douse'), 'crouched Tidecall douses')
+  const ws = mk(fieldJourney('duel', 'Balanced')); ws.cut = () => seen.push(['cut']); ws.douse = () => seen.push(['bad'])
+  ws.combat.action(false); assert(seen.some((e) => e[0] === 'cut') && !seen.some((e) => e[0] === 'bad'), 'a melee swing cuts grass and never douses')
+}
+console.log('R6: a rest moves time and playtime on; burnt huts persist through a reload; a boulder stops a hull.')

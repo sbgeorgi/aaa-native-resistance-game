@@ -26,6 +26,9 @@ export function buoyancy(p: Point, yaw: number, length: number, beam: number, su
 export const sideOf = (from: Point, heading: number, target: Point) => delta(heading, angle(from, target))
 
 export type Hook = { phase: 'waiting' | 'hooked'; float: Point; age: number; tension: number; progress: number }
+// What the line just did, for the deck to draw: a fish arcing aboard, or a cut line going slack (age counts up to DROP_TIME)
+export type Drop = { kind: 'landed' | 'lost'; age: number; float: Point; progress: number }
+export const DROP_TIME = { landed: 1.2, lost: .4 }
 export class Marine {
   trim = .46
   canvas = .48
@@ -35,10 +38,11 @@ export class Marine {
   recoil = 0
   wind = windAt({ x: 0, z: 0 }, 0, false, 2, 0)
   hook: Hook | null = null
+  drop: Drop | null = null
   catchCount = 0
 
   reset() {
-    this.hook = null; this.trim = .46; this.canvas = .48; this.manual = false; this.recoil = 0; this.leeway = 0; this.rudder = 0
+    this.hook = this.drop = null; this.trim = .46; this.canvas = .48; this.manual = false; this.recoil = 0; this.leeway = 0; this.rudder = 0
   }
   update(p: Point, dt: number, time: number, storm: boolean, heading: number, speed: number, large: boolean, fwd: number, rudder: number, sheet: number, full: boolean, assisted: boolean, cap: number) {
     this.wind = windAt(p, time, storm, heading, Math.max(0, speed))
@@ -53,15 +57,18 @@ export class Marine {
     this.leeway = large ? -Math.sin(this.wind.relative) * Math.max(0, speed) * (.035 + .13 * (1 - drive)) : 0
     return cap * (fwd < 0 ? -.25 : fwd > 0 ? (.13 + drive) * this.canvas : 0)
   }
+  tick(dt: number) {
+    if (this.drop && (this.drop.age += dt) >= DROP_TIME[this.drop.kind]) this.drop = null
+  }
   fish(p: Point, yaw: number, dt: number, input: { cast: boolean; reel: boolean; speed: number }): 'cast' | 'bite' | 'lost' | 'landed' | undefined {
     if (!this.hook) {
       if (!input.cast || Math.abs(input.speed) > 1.75) return
       this.hook = { phase: 'waiting', float: step(p, yaw + .57, 12), age: 0, tension: .24, progress: 0 }
       return 'cast'
     }
-    const line = this.hook
+    const line = this.hook, end = (kind: Drop['kind']) => { this.drop = { kind, age: 0, float: line.float, progress: line.progress }; this.hook = null }
     line.age += dt
-    if (Math.abs(input.speed) > 4.2) { this.hook = null; return 'lost' }
+    if (Math.abs(input.speed) > 4.2) { end('lost'); return 'lost' }
     if (line.phase === 'waiting') {
       if (line.age < 2.7) return
       line.age = 0; line.phase = 'hooked'; return 'bite'
@@ -69,7 +76,7 @@ export class Marine {
     const pull = .36 + .52 * Math.pow(.5 + .5 * Math.sin(line.age * 2.7 + Math.sin(line.age * .78)), 2)
     line.tension = clamp(line.tension + dt * (input.reel ? pull * .48 + .05 : -.25 + pull * .075))
     line.progress = clamp(line.progress + dt * (input.reel && line.tension < .93 ? .26 - pull * .073 : -.033))
-    if (line.tension >= .985 || line.age > 37) { this.hook = null; return 'lost' }
-    if (line.progress >= .995) { this.catchCount++; this.hook = null; return 'landed' }
+    if (line.tension >= .985 || line.age > 37) { end('lost'); return 'lost' }
+    if (line.progress >= .995) { this.catchCount++; end('landed'); return 'landed' }
   }
 }

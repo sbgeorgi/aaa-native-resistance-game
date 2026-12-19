@@ -105,7 +105,7 @@ export type Pulse = {
 // A pickup that is playing its 0.35 s vanish (actors.ts draws it; pruned after 0.5 s)
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
 // k, id and s (0 intact, 1 hit, 2 broken) name scenery a swing can mark; plain circles carry none
-export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number }
+export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean }
 // hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
 export type Prompt = { label: string; key: string; use: () => void; hold?: boolean }
 export const blue = 0x56f4f3,
@@ -120,6 +120,8 @@ export class Simulation {
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
+  cut: (p: Point) => void = () => {} // the engine cuts grass where a melee sweep passes
+  douse: (p: Point, r: number) => void = () => {} // the engine puts out court braziers (a crouched Tidecall)
   notice = { title: '', time: 0, id: 0, priority: false }
   private queue: { title: string; n: number }[] = []
   savedAt = 0
@@ -184,6 +186,8 @@ export class Simulation {
   lastSave = 0
   hazardTime = 0
   shake = 0
+  scrapeT = -9
+  onRock = false // the last hullClear() was stopped by a boulder
   recentMove = 0
   deferSave = 0
   constructor(j: Journey, input: Input, open: (panel: Overlay) => void, scenario?: ScenarioId) {
@@ -272,12 +276,13 @@ export class Simulation {
       (this.field?.mode === 'fishing' || this.marine.hook !== null || (depth < -1.5 && depth > -14.5))
   }
   fish(dt: number) {
+    this.marine.tick(dt)
     if (!this.fishingMode) { this.marine.hook = null; return }
     const cast = this.input.hit('tidecall')
     if (cast && !this.marine.hook && Math.abs(this.sailSpeed) > 1.75) this.brief('Ease off the sails before casting', 1.6)
     const result = this.marine.fish(this.j, this.boatYaw, dt, { cast, reel: this.input.holding('tidecall'), speed: this.sailSpeed })
     if (!result) return
-    const point = this.marine.hook?.float ?? this.j
+    const point = this.marine.hook?.float ?? this.marine.drop?.float ?? this.j
     this.pulse(result === 'landed' ? 'spark' : 'spray', 1.2, point, 0xb7eedd)
     if (result === 'landed') {
       add(this.j.inventory, 'reef_fish'); this.brief('Reef fish landed · added to your pack'); sound.play('clear')
@@ -367,6 +372,10 @@ export class Simulation {
     sound.play('water')
   }
   rest(hour: number) {
+    // a night's rest moves the sea, traffic and weather on: one game hour is a minute of play time
+    const slept = (hour - this.j.hour + 24) % 24
+    this.time += slept * 60
+    this.j.playtimeMs += slept * 60000
     this.j.hour = hour
     restore(this.j)
     this.j.hull = vessels[this.j.ship.type].hull
@@ -433,7 +442,7 @@ export class Simulation {
     const deckY = this.y
     const from = { x: j.x, z: j.z }
     j.aboard = -1
-    this.marine.hook = null
+    this.marine.hook = this.marine.drop = null
     this.sailSpeed = 0
     this.dockTimer = 0.4
     // Off the pier the ship stays where you left it (saved), riding the swell until you board it again
@@ -495,6 +504,7 @@ export class Simulation {
       before = this.task
     if (!before || !prev) return
     const message = advance(j, choice)
+    if (prev.id === '3-4' && before.kind === 'talk' && before.label.startsWith('Meet')) this.world.burn(5) // Ibarra: "The village is to burn tonight"
     if (message) {
       this.brief(message, 4, true)
       sound.play('clear')
@@ -1060,14 +1070,20 @@ export class Simulation {
   }
   // The sea under the hull: bow, stern and beam of a launch or caravel, not just its centre, and the pier deck is solid
   hullClear(p: Point) {
+    // the caravel's waterline runs 12 m ahead and 10.1 m astern of its keel point (the bowsprit reaches 5.8 m more)
     const j = this.j,
-      [bow, stern, beam] = j.aboard >= 4 ? [12, 8, 5] : j.aboard === 3 ? [4, 3, 1.3] : [0, 0, 0],
+      [bow, stern, beam] = j.aboard >= 4 ? [12, 10, 5] : j.aboard === 3 ? [4, 3, 1.3] : [0, 0, 0],
       yaw = this.boatYaw,
       points = (c: Point) => (beam ? [c, step(c, yaw, bow), step(c, yaw, -stern), step(c, yaw + Math.PI / 2, beam), step(c, yaw - Math.PI / 2, beam)] : [c])
+    this.onRock = points(p).some((q) => this.rock(q))
     if (bare(p) >= -0.12) return false
     // a hull already touching shore or deck (boarded beside it) may still move out; it may not move further in
-    const bad = (c: Point) => points(c).filter((q) => bare(q) >= -0.12 || onPier(q)).length
+    const bad = (c: Point) => points(c).filter((q) => bare(q) >= -0.12 || onPier(q) || this.rock(q)).length
     return bad(p) <= bad(j)
+  }
+  // A boulder that stands out of the water stops a hull as the shoreline does (the barrier list is the nearest island's)
+  rock(q: Point) {
+    return this.barriers.some((w) => w.k === 'boulder' && w.h > 0 && dist(q, w) < w.r)
   }
   castProgress(a: Action) {
     const t = this.task
@@ -1121,6 +1137,15 @@ export class Simulation {
         j.x = clamp(p.x, -LIMIT, LIMIT)
         j.z = clamp(p.z, -LIMIT, LIMIT)
       } else {
+        // a boulder costs hull by speed, never the whole boat; a beached bow does not (that is how you land); not in a race or while fishing
+        const hit = Math.abs(this.sailSpeed)
+        if (this.onRock && hit > 3 && t - this.scrapeT > 0.8 && this.task?.kind !== 'race' && this.field?.mode !== 'fishing') {
+          this.scrapeT = t
+          j.hull = Math.max(1, j.hull - (vessels[j.aboard].hull + 100 * j.ship.tiers[0]) * 0.14 * clamp((hit - 2.5) / 15)) // 14% of the hull at 17.5 kn, the same share for a canoe and a galleon
+          this.pulse('spray', 1.6, step(j, this.boatYaw, 8), 0xcbebec)
+          sound.play('water')
+          this.shake = Math.max(this.shake, 0.18)
+        }
         this.sailSpeed *= -0.3
         this.brief(this.key('interact') + '  ·  Disembark', 1.2)
       }

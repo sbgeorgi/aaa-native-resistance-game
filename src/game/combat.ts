@@ -102,6 +102,7 @@ export class Combat {
   serial = 0
   mode: Encounter = 'quest'
   reward = ''
+  at: Point = { x: 0, z: 0 } // where the encounter was started
   stepId = ''
   savedForce = 0
   combo = 0
@@ -186,6 +187,7 @@ export class Combat {
       j = s.j
     this.mode = mode
     this.reward = reward
+    this.at = { x: p.x, z: p.z }
     this.mobs = []
     this.stepId = `${j.mission}:${j.beat}`
     const naval = mode === 'naval' || mode === 'bounty',
@@ -565,6 +567,8 @@ export class Combat {
     } else if (d > 5) {
       s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
     } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : fz)
+    if (melee) { s.cut(step(j, s.facing, 1.5)); s.cut(step(j, s.facing, 2.7)) }
+    if (energy && !naval && s.crouch) s.douse(j, 5) // a crouched Tidecall puts a near court brazier out
     sound.play(energy ? 'cast' : 'slash')
     if (heavy) s.shake = 0.12
     let index = 0
@@ -831,6 +835,7 @@ export class Combat {
         }
         if (mode === 'watch' || mode === 'bounty') {
           flag(j, this.reward)
+          if (mode === 'watch') s.world.fall(s.islandId, this.at)
           xp(j, 100)
           s.brief(mode === 'watch' ? 'Watch liberated · +1 unity' : 'Fleet bounty · +1 sunstone')
           if (mode === 'bounty') j.stones++

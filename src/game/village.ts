@@ -169,6 +169,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     barriers.push(b)
     return b
   }
+  // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
+  type Hut = { obj: T.Object3D; p: Point; y: number; rot: number; size: number; par: T.Group; bar?: Barrier }
+  const huts = new Map<number, Hut>(), hillWatch = new Set<T.Object3D>()
   const palmOf = new Map<number, Scatter>(), targets = new Map<number, T.Object3D>(), watch = new Set<T.Object3D>(),
     props: { obj: T.Object3D; k: Kind; r: number; h: number }[] = []
   const prop = (obj: T.Object3D, k: Kind, r: number, h: number) => (props.push({ obj, k, r, h }), obj)
@@ -196,14 +199,20 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const home = (u: number, v: number, rot: number, s = 1, small = false) => {
     const p = place(i, u, v)
     if (bare(p, a) < 0.58 || busy(p, s * 3.34) || dist(p, digSite(i)) < 6) return false
-    mark(p, s * 3.04, 5.35 * s, 'hut', true)
+    const hb = mark(p, s * 3.04, 5.35 * s, 'hut', true)
     if (fort) {
       const h = range(5.3, 9.5),
         y = bare(p, a)
       texturedBlock(village, stone, p.x, y + h * 0.5 - 1.4, p.z, s * 6, h, s * 6)
       texturedBlock(village, stone, p.x, y + h - 1.45, p.z, s * 6.71, 0.58, s * 6.71)
     } else {
-      put(small ? m.bohio : assets.house, u, v, rot, s, small ? -0.18 : -0.03)
+      const hut = put(small ? m.bohio : assets.house, u, v, rot, s, small ? -0.18 : -0.03)
+      if (small) {
+        hb.b = true
+        unique(hb, huts)
+        huts.set(hb.id!, { obj: hut, p, y: bare(p, a) - 0.18, rot, size: s, par: village, bar: hb })
+        watch.add(hut)
+      }
       if (!small) {
         prop(put(old('pots'), u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8)
         if (rng() < 0.48) prop(put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2)), 'prop', 0.4, 0.9)
@@ -322,7 +331,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         install(hill, m.stall, p, bare(p, a), 0.56, 1.4)
         install(hill, old('pennant'), p, bare(p, a), 0, 2.16)
         const q = { x: p.x + 4, z: p.z - 2 }
-        install(hill, m.bohio, q, bare(q, a) - 0.5, 0.35, 0.86)
+        const hut = install(hill, m.bohio, q, bare(q, a) - 0.5, 0.35, 0.86)
+        huts.set(barrierId(i, q.x, q.z, 'hut'), { obj: hut, p: q, y: bare(q, a) - 0.5, rot: 0.35, size: 0.86, par: hill })
+        hillWatch.add(hut)
       }
     }
   }
@@ -430,6 +441,26 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     else continue
     built.push(ev)
   }
+  // A burnt hut: the intact one goes (an instance edit once drawn), a charred copy or the ruin takes its place
+  const soot = new Map<T.Material, T.Material>(), sooty = (mat: T.Material) => {
+    let c = soot.get(mat)
+    if (!c) { c = mat.clone(); (c as T.MeshStandardMaterial).color.multiplyScalar(0.3); soot.set(mat, c) } // one charred copy per source material
+    return c
+  }
+  const burnt = (id: number, h: Hut, state: number, live: boolean) => {
+    if (live) (h.par === hill ? cullHill : cullTown).edit(h.obj, (m) => m.scale(none))
+    h.obj.removeFromParent()
+    const ruin = state >= 2
+    h.obj = install(h.par, ruin ? m['bohio-ruin'] : m.bohio, h.p, h.y, ruin ? h.rot + ((id * 0.618) % 1) * tau : h.rot, h.size)
+    if (!ruin) h.obj.traverse((o) => { if (o instanceof T.Mesh) o.material = sooty(o.material) })
+    if (h.bar) { h.bar.s = state; if (ruin) { h.bar.r *= 0.75; h.bar.h = ground(h.bar, a) + 2.4 } }
+  }
+  for (const [id, h] of huts) {
+    const s = Math.min(saved.get(id) ?? 0, 2)
+    if (!s) continue
+    built.push({ island: i, id, k: 'hut', state: s, x: h.p.x, z: h.p.z, y: ground(h.p, a), size: h.bar?.r ?? 3 })
+    burnt(id, h, s, false)
+  }
   if (felled.size) { let n = 0; for (const p of palms) if (!felled.has(p)) palms[n++] = p; palms.length = n }
   if (cuts.size) for (let k = 1; k < 4; k++) { let n = 0; for (const p of leaves[k]) if (!cuts.has(subKey(i, p.x, p.z))) leaves[k][n++] = p; leaves[k].length = n }
   // which understory plant sits in which 1 m sub-cell (a swing finds them here)
@@ -454,7 +485,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       grove(
         woods,
         sprays([1.21, 1.23, 1.47, 1.12][n]),
-        canopy(plates[n], clock, [0.074, 0.068, 0.05, 0.074][n]),
+        canopy(plates[n], clock, [0.074, 0.068, 0.05, 0.074][n], n === 3 ? 2 : fast ? 0 : 1), // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
         all,
         n <= 1,
       ),
@@ -499,7 +530,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   if (lopped.length) regionalPlants.hideWhere((t) => t.crown && lopped.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
   if (cuts.size) regionalPlants.hideWhere((t) => cuts.has(subKey(i, t.x, t.z)))
   const cullTown = batch(village, watch),
-    cullHill = batch(hill)
+    cullHill = batch(hill, hillWatch)
   parent.updateMatrixWorld(true)
   const f = new T.Frustum(),
     m4 = new T.Matrix4()
@@ -533,6 +564,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
           felled.add(p)
           fell(p)
         }
+      } else if (ev.k === 'hut') {
+        const h = huts.get(ev.id)
+        if (h) burnt(ev.id, h, ev.state, true)
       } else if (ev.k === 'prop' || ev.k === 'stall') {
         const o = targets.get(ev.id)
         if (o) cullTown.edit(o, ev.k === 'prop' ? (m) => m.scale(none) : (m) => m.premultiply(tilt(o)))

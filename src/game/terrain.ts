@@ -13,7 +13,7 @@ import {
   type Point,
   type Site,
 } from './world'
-import { makeOcean, seabirds } from './sea'
+import { makeOcean, makeWake, seabirds } from './sea'
 import type { Textures } from './assets'
 
 // Coast data shared with shaders. Rasterize only the bounding rectangles of the islands.
@@ -314,8 +314,9 @@ export function createTerrain(
   fast: boolean,
 ) {
   const keels = Array.from({ length: 4 }, () => new T.Vector4(3600, 3600, 0, 0))
+  const wake = makeWake(fast)
   const depth = oceanDepth(),
-    [surf, sky] = makeOcean(textures, depth, clock, keels, sun, tint, wind, fast)
+    [surf, sky] = makeOcean(textures, depth, clock, keels, sun, tint, wind, wake, fast)
   scene.add(surf, sky)
   const flock = seabirds(scene)
   const mat = landMaterial(textures, fast, clock)
@@ -379,6 +380,7 @@ export function createTerrain(
   })
   return {
     keels,
+    wake,
     depth,
     sky,
     update(p: Point, night: boolean, cam: T.PerspectiveCamera) {

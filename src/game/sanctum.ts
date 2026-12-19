@@ -212,7 +212,7 @@ function alignToGround(object: T.Object3D, p: Point, yaw: number, lift = 0.05) {
   object.rotateY(yaw)
 }
 
-export type Court = { root: T.Group; update(t: number): void }
+export type Court = { root: T.Group; update(t: number): void; barriers: { x: number; z: number; r: number; h: number }[]; douse(p: { x: number; z: number }, r: number, t: number): number }
 
 export function buildCourt(
   parent: T.Object3D,
@@ -305,9 +305,10 @@ export function buildCourt(
   const brazier = dressCourtProp(props.brazier, textures)
   const stele = dressCourtProp(props.stele, textures)
   const braziers = low ? 4 : 8
-  const flames: { mesh: T.Mesh; phase: number; base: T.Vector3 }[] = []
-  const firePoints: { x: number; y: number; z: number; scale: number }[] = []
-  const lights: T.PointLight[] = []
+  const flames: { mesh: T.Mesh; phase: number; base: T.Vector3; fire: number }[] = []
+  const firePoints: { x: number; y: number; z: number; scale: number; out: number }[] = [] // out: the time a doused fire relights
+  const lights: T.PointLight[] = [], lightFire: number[] = []
+  const barriers: { x: number; z: number; r: number; h: number }[] = [] // the bowls are solid
   for (let i = 0; i < braziers; i++) {
     const a = (i / braziers) * Math.PI * 2 + 0.62
     const p = step(center, a, RADIUS - 0.95)
@@ -317,14 +318,16 @@ export function buildCourt(
     alignToGround(copy, p, -a + Math.PI + 0.12 * Math.sin(i * 3.7), 0.03)
     root.add(copy)
     const flame = copy.getObjectByName('CourtFlame') as T.Mesh | undefined
-    if (flame) flames.push({ mesh: flame, phase: i * 1.37, base: flame.position.clone() })
-    firePoints.push({ x: p.x, y: ground(p) + 2.05 * scale, z: p.z, scale })
+    if (flame) flames.push({ mesh: flame, phase: i * 1.37, base: flame.position.clone(), fire: i })
+    firePoints.push({ x: p.x, y: ground(p) + 2.05 * scale, z: p.z, scale, out: 0 })
+    barriers.push({ x: p.x, z: p.z, r: 0.5 * scale, h: 99 })
     // Point lights add a cost to every lit shader in the scene: two fires carry the glow (one on low)
     if (i % (braziers / (low ? 1 : 2)) === 0 && lights.length < (low ? 1 : 2)) {
       const light = new T.PointLight(0xff7a35, 16, 16, 2)
       light.position.set(p.x, ground(p) + 2.32 * scale, p.z)
       root.add(light)
       lights.push(light)
+      lightFire.push(i)
     }
   }
 
@@ -370,9 +373,17 @@ export function buildCourt(
 
   return {
     root,
+    barriers,
+    // A Tidecall that lands within r of a bowl puts its fire out for 30 s; the court is never left dark for good
+    douse(p: { x: number; z: number }, r: number, t: number) {
+      let n = 0
+      for (const f of firePoints) if (f.out <= t && Math.hypot(f.x - p.x, f.z - p.z) < r) { f.out = t + 30; n++ }
+      return n
+    },
     update(t: number) {
       // Flame sway + a shared emissive pulse (one material drives every brazier's fire)
       for (const f of flames) {
+        f.mesh.visible = firePoints[f.fire].out <= t
         f.mesh.rotation.y = 0.16 * Math.sin(t * 0.9 + f.phase) + 0.05 * Math.sin(t * 2.7 + f.phase * 2)
         f.mesh.scale.set(1 + 0.035 * Math.sin(t * 5.1 + f.phase), 1 + 0.06 * Math.sin(t * 3.3 + f.phase * 1.7), 1 + 0.035 * Math.cos(t * 4.4 + f.phase))
       }
@@ -380,7 +391,7 @@ export function buildCourt(
       if (flameMat) flameMat.emissiveIntensity = flameBase * breath
       if (emberMat) emberMat.emissiveIntensity = emberBase * (1 + 0.09 * Math.sin(t * 3.7 + 0.6))
       lights.forEach((l, i) => {
-        l.intensity = 16 * (0.86 + 0.12 * Math.sin(t * 7.1 + i * 2.2) + 0.06 * Math.sin(t * 13.3 + i))
+        l.intensity = firePoints[lightFire[i]].out > t ? 0 : 16 * (0.86 + 0.12 * Math.sin(t * 7.1 + i * 2.2) + 0.06 * Math.sin(t * 13.3 + i))
       })
       if (emberCount) {
         for (let i = 0; i < emberCount; i++) {
@@ -393,7 +404,7 @@ export function buildCourt(
           emberPos[k + 1] = f.y + age * s.rise * f.scale
           emberPos[k + 2] = f.z + Math.sin(a) * r - 0.1 * age * age
           // fade in over the first 8% of life, fade out over the last 55% (additive -> dark = transparent)
-          const fade = Math.min(1, age / 0.08) * (1 - Math.max(0, (age - 0.45) / 0.55)) ** 1.6
+          const fade = f.out > t ? 0 : Math.min(1, age / 0.08) * (1 - Math.max(0, (age - 0.45) / 0.55)) ** 1.6
           emberCol[k] = fade * 1.0
           emberCol[k + 1] = fade * (0.42 + 0.34 * (1 - age))
           emberCol[k + 2] = fade * 0.14

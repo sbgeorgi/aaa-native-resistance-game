@@ -96,7 +96,7 @@ export type Shard = { dx: number; dy: number; dz: number; sx: number; sy: number
 // The loose pieces a scar leaves, from its id alone so a reload draws the same heap
 export function rubble(e: Pick<ScarEvent, 'id' | 'k' | 'state' | 'size'>) {
   const rng = rand(e.id * 4 + e.state + 7), out: Shard[] = [], r = Math.max(0.2, e.size)
-  const spread = e.k === 'palm' ? 1.4 : e.k === 'stall' ? 1.3 : 0.8
+  const spread = e.k === 'palm' ? 1.4 : e.k === 'stall' ? 1.3 : e.k === 'hut' ? r : 0.8
   const add = (n: number, sx: number, sy: number, sz: number, colors: number[]) => {
     for (let i = 0; i < n; i++) {
       const a = rng() * Math.PI * 2, d = 0.15 + rng() * spread
@@ -106,7 +106,8 @@ export function rubble(e: Pick<ScarEvent, 'id' | 'k' | 'state' | 'size'>) {
   if (e.k === 'palm') e.state === 1 ? add(7, 0.5, 0.03, 0.14, [0x5f8c3a, 0x7aa24a]) : add(5, 0.34, 0.07, 0.08, [0x8a6a42, 0xb99565])
   else if (e.k === 'prop') add(8, 0.22 * r + 0.1, 0.05, 0.16 * r + 0.08, [0xc2663a, 0xd98a5a, 0xa3522f, 0xe3c9a0])
   else if (e.k === 'stall') add(6, 0.42, 0.05, 0.07, [0x8a6a42, 0xb99565])
-  return { shards: out, soot: e.k === 'prop' || (e.k === 'palm' && e.state === 2) ? 0.5 + r * 0.3 : 0 }
+  else if (e.k === 'hut') add(e.state >= 2 ? 9 : 4, 0.55, 0.06, 0.1, [0x231e1a, 0x34291f, 0x4a3b2a]) // charred beams and thatch ends
+  return { shards: out, soot: e.k === 'hut' ? r * (e.state >= 2 ? 1.2 : 0.85) : e.k === 'prop' || (e.k === 'palm' && e.state === 2) ? 0.5 + r * 0.3 : 0 }
 }
 
 // First solid circle crossing the segment a-b that stands above the strike height (an end inside a circle is not cover)
@@ -127,6 +128,24 @@ export class World {
   plants = new Set<number>() // understory sub-cells that still hold a plant (the landscape fills it)
   private hits = new Map<number, number>()
   constructor(private s: Simulation) {}
+  // Scripted fire, never a swing: a hut scorches (1) or falls in (2). Same save path as any scar, so a reload shows it.
+  private hut(island: number, id: number, at: Point, state: number, w?: Barrier) {
+    const s = this.s, size = w?.r ?? 3
+    if (w) w.s = state
+    scarId(s.j, island, id, state, this.keep)
+    this.events.push({ island, id, k: 'hut', state, x: at.x, z: at.z, y: s.floor(at), size })
+    s.persist()
+  }
+  // The village is to burn (mission 3-4): every bohio on the island scorches and about a third fall in, by id so a replay burns the same ones
+  burn(island: number) {
+    if (this.s.islandId !== island) return
+    for (const w of this.s.barriers) if (w.k === 'hut' && w.b && !w.s) this.hut(island, w.id!, w, rand(w.id! + 3)() < 0.34 ? 2 : 1, w)
+  }
+  // An enemy-held watch that falls to a challenge: its hut is in ruins (the hut stands 4 m east, 2 m north of the watch)
+  fall(island: number, watch: Point) {
+    const at = { x: watch.x + 4, z: watch.z - 2 }
+    this.hut(island, barrierId(island, at.x, at.z, 'hut'), at, 2)
+  }
   private keep = (p: Point) => !!this.s.goal && dist(this.s.goal, p) < 40
   // One swing or shot. Never touches stamina, zone history, the whiff window, xp or poise.
   hitTest(origin: Point, facing: number, reach: number, zone: Zone, _power: number, tool: number) {

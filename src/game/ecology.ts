@@ -1,6 +1,6 @@
 import * as T from 'three'
 import type { Simulation } from './simulation'
-import { angle, bare, dist, ground, islands, nearSite, place, rand, step, tau, type Point } from './world'
+import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, type Point } from './world'
 
 // Small-scale ambient fauna use the same terrain surface as Amana. Animation runs only nearby.
 export function createEcology(scene: T.Scene, compact: boolean) {
@@ -51,7 +51,7 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     return {obj,legs,head:undefined,tail:undefined}
   }
   const critters = [...Array.from({length:compact?3:5},(_,i)=>({ ...mammal(i%3===0), type:'forest' as const })), ...Array.from({length:compact?4:9},()=>({ ...crab(),type:'shore' as const }))]
-    .map((c,i)=>({ ...c, anchor:{x:0,z:0}, p:{x:0,z:0}, seed:i*2.399, lastYaw:0, live:false }))
+    .map((c,i)=>({ ...c, anchor:{x:0,z:0}, p:{x:0,z:0}, seed:i*2.399, lastYaw:0, live:false, scare:0, base:c.obj.scale.x }))
   for (const c of critters) { scene.add(c.obj); c.obj.visible=false }
   const fishGeo=new T.SphereGeometry(1,compact?8:12,7), fishMat=new T.MeshStandardMaterial({color:0x96c9c6,roughness:.32,metalness:.18}), finGeo=new T.ConeGeometry(.07,.19,4).rotateX(-Math.PI/2)
   const count = compact ? 18 : 48
@@ -60,8 +60,11 @@ export function createEcology(scene: T.Scene, compact: boolean) {
   const o = new T.Object3D(), tint = new T.Color(), rng=rand(7243)
   const offsets=Array.from({length:count},(_,n)=>({u:rng()*14-7,v:rng()*5.5-2.75,h:rng()*2.2,phase:rng()*tau, scale:.57+rng()*1.2,color:[0xd8b963,0x83d8da,0xe89b67,0xa7cbb8][n%4]}))
   offsets.forEach((p,i)=>{tint.setHex(p.color);school.setColorAt(i,tint);fins.setColorAt(i,tint)})
-  let island=-1,last=0, fishAnchor:Point|null=null
+  let island=-1,last=0, fishAnchor:Point|null=null, seen=0, taken=0
+  // Where each island's animals were when you left it, so they are there when you return (the anchors are deterministic, so a saved spot stays valid)
+  const wandered=new Map<number,Point[]>()
   function reset(site: number) {
+    if(island>=0)wandered.set(island,critters.map(c=>({...c.p})))
     island=site; const random=rand(site*9227+127), a=islands[site]
     for(const c of critters) {
       c.live=false
@@ -73,6 +76,8 @@ export function createEcology(scene: T.Scene, compact: boolean) {
         if(coast?h > -.1 && h < 3.1:h>5&&h<85) { c.anchor=c.p=p;c.live=true; break }
       }
     }
+    const back=wandered.get(site)
+    if(back)critters.forEach((c,i)=>{ if(c.live&&dist(back[i],c.anchor)<20)c.p=back[i] })
   }
   return (s:Simulation)=>{
     const j=s.j,t=s.time,dt=Math.min(.05,Math.max(0,t-last));last=t
@@ -80,10 +85,16 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     if(now!==island)reset(now)
     for(const c of critters) {
       const proximity=dist(c.p,j), coast=c.type==='shore'
-      c.obj.visible=!s.below&&c.live&&proximity<(coast?43:106)&&!s.diving
+      // smoothstep over the last 12 m of range: they grow in and out of view instead of popping
+      const reach=coast?43:106, fade=1-smooth(reach-12,reach,proximity)
+      c.obj.visible=!s.below&&c.live&&fade>0&&!s.diving
       if (!c.obj.visible) continue
+      c.obj.scale.setScalar(c.base*fade)
+      // a swing or a tidecall within 4 m sends them off for 1.6 s (they stay unkillable: the fauna list is a collection quest)
+      if (s.combat.strike>.8&&proximity<4) c.scare=1.6
+      c.scare=Math.max(0,c.scare-dt)
       const circle=step(c.anchor,t*(coast?.36:.16)+c.seed,coast?1.55:4.7)
-      const flee=proximity < (coast?2.3:9) && !s.sailing
+      const flee=(proximity < (coast?2.3:9) || c.scare>0) && !s.sailing
       const yaw=flee ? angle(j,c.p) : angle(c.p,circle)
       const gait=flee ? coast?1.58:4.2 : (.64+.29*Math.sin(c.seed+t*.4)) * (coast?.65:1.48)
       const next=step(c.p,yaw,gait*dt)
@@ -96,17 +107,19 @@ export function createEcology(scene: T.Scene, compact: boolean) {
       if(c.head)c.head.rotation.x=.13*Math.sin(t*1.3+c.seed)
       if(c.tail)c.tail.rotation.y=Math.sin(beat*.44)*.23
     }
+    // one fish leaves the school per catch, until the school is gone from view and re-forms
+    taken+=Math.max(0,s.marine.catchCount-seen); seen=s.marine.catchCount
     school.visible=fins.visible=s.diving || s.field?.mode==='fishing'&&s.sailing
-    if (!school.visible) { fishAnchor=null;return }
+    if (!school.visible) { fishAnchor=null;taken=0;return }
     if(!fishAnchor||dist(fishAnchor,j)>38)fishAnchor=step(j,s.facing,9)
     const anchor=fishAnchor, f=t*.33
     for(let i=0;i<count;i++) {
-      const p=offsets[i],a=f+p.phase*.17, fx=anchor.x+Math.cos(a)*8+p.u,fz=anchor.z+Math.sin(a)*6+p.v
+      const p=offsets[i],k=i<taken?0:1,a=f+p.phase*.17, fx=anchor.x+Math.cos(a)*8+p.u,fz=anchor.z+Math.sin(a)*6+p.v
       const y=Math.max(ground({x:fx,z:fz})+.32,-1.35-p.h*1.64+Math.sin(t*.92+p.phase)*.28)
       o.position.set(fx,Math.min(-.34,y),fz);const yaw=Math.atan2(-Math.sin(a)*8,-Math.cos(a)*6);o.rotation.set(0,-yaw,0)
-      o.scale.set(.08*p.scale,.11*p.scale,.26*p.scale);o.updateMatrix();school.setMatrixAt(i,o.matrix)
+      o.scale.set(.08*p.scale*k,.11*p.scale*k,.26*p.scale*k);o.updateMatrix();school.setMatrixAt(i,o.matrix)
       o.position.x-=Math.sin(yaw)*.22*p.scale;o.position.z+=Math.cos(yaw)*.22*p.scale
-      o.rotation.y += Math.sin(t*8+p.phase)*.31;o.scale.setScalar(.9*p.scale);o.updateMatrix();fins.setMatrixAt(i,o.matrix)
+      o.rotation.y += Math.sin(t*8+p.phase)*.31;o.scale.setScalar(.9*p.scale*k);o.updateMatrix();fins.setMatrixAt(i,o.matrix)
     }
     school.instanceMatrix.needsUpdate=fins.instanceMatrix.needsUpdate=true
   }

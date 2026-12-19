@@ -110,6 +110,66 @@ const skyFragment = `
   }
 `
 
+// Persistent foam and impact rings (0.16 R6). Fixed-size uniform arrays: a slot is (x, z, birth time, strength), strength 0 = empty.
+// The shader loop cost is the slot count and does not grow with what happens on the water.
+export const RIPPLES = 8
+export function makeWake(compact: boolean) {
+  const n = compact ? 8 : 24, every = compact ? 0.5 : 0.25
+  const trail = Array.from({ length: n }, () => new T.Vector4(0, 0, -99, 0)), ripples = Array.from({ length: RIPPLES }, () => new T.Vector4(0, 0, -99, 0))
+  let head = 0, ring = 0, last = -9
+  const last3 = new Map<object, { x: number; z: number }>()
+  return {
+    trail, ripples, n,
+    // One ring slot per keel every `every` s (foes every other tick and never on phones), written oldest first
+    // foes is a callback so the per-frame call allocates nothing between samples
+    sample(t: number, x: number, z: number, speed: number, foes: () => { x: number; z: number }[]) {
+      if (t >= last && t - last < every) return
+      const tick = Math.round(t / every)
+      if (t < last) trail.forEach((v) => v.set(0, 0, -99, 0)) // time went back: a restart, not a trail
+      last = t
+      const put = (px: number, pz: number, w: number) => trail[head++ % n].set(px, pz, t, w)
+      if (speed > 0.8) put(x, z, Math.min(1.2, speed * 0.12 + 0.2))
+      if (compact || tick % 2) return
+      const list = foes()
+      if (!list.length) last3.clear() // no fight on: forget old hulls
+      for (const f of list.slice(0, 2)) {
+        const was = last3.get(f), moved = was ? Math.hypot(f.x - was.x, f.z - was.z) / (every * 2) : 0
+        last3.set(f, { x: f.x, z: f.z })
+        if (moved > 0.8) put(f.x, f.z, Math.min(0.9, moved * 0.1 + 0.2))
+      }
+    },
+    // A ring on the surface: cannon splash, tidecall surge, a hull going down, a swimmer's stroke
+    ripple(x: number, z: number, t: number, amp: number) {
+      ripples[ring++ % RIPPLES].set(x, z, t, Math.min(1.5, amp))
+    },
+  }
+}
+export type Wake = ReturnType<typeof makeWake>
+const wakeGlsl = (n: number, life: number) => `
+    // Foam left behind by hulls: each slot is a blob that spreads and fades with its own age
+    for (int i = 0; i < ${n}; i++) {
+      vec4 s = uTrail[i];
+      float age = (t - s.z) / ${life.toFixed(1)};
+      if (s.w <= 0.0 || age < 0.0 || age >= 1.0) continue;
+      vec2 rel = uv - s.xy;
+      float r = s.w * (2.0 + 3.2 * age);
+      if (dot(rel, rel) > r * r) continue;
+      float n = texture2D(uFoam, rel * 0.16 + s.xy * 0.07 + vec2(0.0, t * 0.05)).r;
+      float body = 1.0 - smoothstep(0.15, 1.0, length(rel) / r);
+      color = mix(color, foamCol, clamp(body * (1.0 - age) * (1.0 - age) * (n * 1.6 + 0.2) * 0.9, 0.0, 0.85));
+    }
+    // Impact rings: a bright front that travels out and thins
+    for (int i = 0; i < ${RIPPLES}; i++) {
+      vec4 s = uRipple[i];
+      float age = t - s.z;
+      if (s.w <= 0.0 || age < 0.0 || age > 3.2) continue;
+      float d = length(uv - s.xy), front = age * 5.5;
+      if (abs(d - front) > 3.0) continue;
+      float ring = exp(-pow((d - front) / (0.55 + age * 0.35), 2.0)) + 0.55 * exp(-pow((d - front * 0.62) / (0.5 + age * 0.3), 2.0));
+      color = mix(color, foamCol, clamp(ring * s.w * (1.0 - age / 3.2) * 0.55, 0.0, 0.7));
+    }
+`
+
 const oceanFragment = `
   uniform sampler2D uSky;
   uniform sampler2D morning;
@@ -119,6 +179,8 @@ const oceanFragment = `
   uniform sampler2D uCloud;
   uniform sampler2D uDepth;
   uniform vec4 uKeels[4];
+  uniform vec4 uTrail[TRAIL];
+  uniform vec4 uRipple[${RIPPLES}];
   uniform float clock;
   uniform vec4 skyLight;
   uniform vec3 tint;
@@ -283,10 +345,11 @@ const oceanFragment = `
       float vArm = 1.0 - smoothstep(0.04, 1.55 + max(0.0, along.y) * 0.055, abs(spread + (wakeNoise - 0.5) * 2.2));
       float sternWash = (1.0 - smoothstep(0.0, 2.2, abs(along.x))) * smoothstep(-4.0, 2.0, along.y) * (1.0 - smoothstep(2.0, 22.0, along.y));
       float froth = smoothstep(-9.0, 2.0, along.y) * (1.0 - smoothstep(8.0, 42.0, along.y));
-      float bubbles = churn * (0.30 + 0.72 * sail) + (vArm * 0.85 + sternWash * 0.65) * sail * froth;
+      float bubbles = churn * (0.10 + 0.90 * sail) + (vArm * 0.85 + sternWash * 0.65) * sail * froth;
       color = mix(color, foamCol, clamp(bubbles * (wakeNoise * 1.85 + 0.15), 0.0, 0.92));
     }
 
+    WAKE_SLOT
     // Distance atmospheric haze & night grading
     float haze = 1.0 - exp(-distEye * distEye * 0.0000046);
     vec3 hazeCol = mix(tint, tint * vec3(1.10, 0.92, 0.76), sunset * 0.55);
@@ -309,6 +372,7 @@ export function makeOcean(
   skyLight: T.IUniform<T.Vector4>,
   tint: T.IUniform<T.Color>,
   wind: T.IUniform<number>,
+  wake: Wake,
   compact = false,
 ) {
   const sky = new T.Mesh(
@@ -354,6 +418,8 @@ export function makeOcean(
         tint,
         wind,
         uKeels: { value: keels },
+        uTrail: { value: wake.trail },
+        uRipple: { value: wake.ripples },
         clock,
       },
       vertexShader: `
@@ -396,7 +462,7 @@ export function makeOcean(
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }`,
       side: T.DoubleSide,
-      fragmentShader: oceanFragment,
+      fragmentShader: oceanFragment.replaceAll('TRAIL', String(wake.n)).replace('WAKE_SLOT', wakeGlsl(wake.n, compact ? 4 : 5)),
     }),
   )
   surface.frustumCulled = false

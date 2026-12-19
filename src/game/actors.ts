@@ -9,6 +9,7 @@ import { campaign } from './missions'
 
 import { berth, type POI } from './places'
 import { rival } from './fleet'
+import { DROP_TIME } from './marine'
 import { bodyHold, bodySink, fallOf, type Body } from './combat'
 import type { Zone } from './zones'
 
@@ -305,7 +306,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   rope.visible = false; rope.frustumCulled = false
   const bobber = new T.Mesh(new T.SphereGeometry(.17, 12, 8), new T.MeshStandardMaterial({ color: 0xf57b3c, roughness: .5 }))
   bobber.visible = false
-  scene.add(rope, bobber)
+  // the catch: the school's fish shape (ecology.ts) at 1.5x, arcing from the water to the deck
+  const catchFish = new T.Group(), fishSkin = new T.MeshStandardMaterial({ color: 0xd8b963, roughness: .32, metalness: .18 })
+  const catchBody = new T.Mesh(new T.SphereGeometry(1, 12, 7), fishSkin); catchBody.scale.set(.12, .165, .39); catchFish.add(catchBody)
+  const catchTail = new T.Mesh(new T.ConeGeometry(.1, .28, 4).rotateX(-Math.PI / 2), fishSkin); catchTail.position.z = .33; catchFish.add(catchTail)
+  catchFish.visible = false
+  scene.add(rope, bobber, catchFish)
   // Your own hull as a fraction of its full strength (the saved j.hull), for the torn sail and the list
   const hullOf = (s: Simulation, type: number) => clamp(s.j.hull / (vessels[type].hull + 100 * s.j.ship.tiers[0]))
   const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false, strength = 1, furled = false) => {
@@ -741,14 +747,32 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (moored && !aboard && !s.below && dist(j, moored) < 400) sail(s, moored, moored.yaw, moored.type, false, hullOf(s, moored.type), true)
     if (s.drowning) hero.root.rotation.x = -.46
     else hero.root.rotation.x = aboard ? -s.hull(j, s.boatYaw, j.aboard >= 4).pitch : 0
-    rope.visible = bobber.visible = !!hook && aboard
-    if (hook && aboard) {
-      const tip = step(j, s.boatYaw + Math.PI*.5, j.aboard >= 4 ? 3.65 : .7), f = hook.progress * .79
-      const end = { x: T.MathUtils.lerp(hook.float.x, tip.x, f), z: T.MathUtils.lerp(hook.float.z, tip.z, f) }
-      const endY = s.surface(end) + .105 + (hook.phase === 'hooked' ? .12 * Math.sin(t * 7) : 0)
+    // A finished line stays on screen for a moment: a landed fish arcs to the rod tip, a lost line goes slack and fades
+    const line = hook ?? s.marine.drop, done = !hook && s.marine.drop, landed = done && done.kind === 'landed'
+    rope.visible = !!line && aboard
+    bobber.visible = rope.visible && !landed
+    catchFish.visible = rope.visible && !!landed
+    if (line && aboard) {
+      const tip = step(j, s.boatYaw + Math.PI*.5, j.aboard >= 4 ? 3.65 : .7), f = line.progress * .79
+      const end = { x: T.MathUtils.lerp(line.float.x, tip.x, f), z: T.MathUtils.lerp(line.float.z, tip.z, f) }
+      const hooked = hook?.phase === 'hooked'
+      let endY = s.surface(end) + .105 + (hooked ? .12 * Math.sin(t * 7) : 0), tension = hook ? hook.tension : 0, fade = 1
+      if (done) {
+        const u = clamp(done.age / DROP_TIME[done.kind])
+        if (landed) {
+          // water -> deck in a throw: eased path, a hump of 1.5 m, the fish nose-first and flipping
+          const a = u * u * (3 - 2 * u), y0 = endY, y1 = s.y + .62
+          end.x = T.MathUtils.lerp(end.x, tip.x, a); end.z = T.MathUtils.lerp(end.z, tip.z, a)
+          endY = T.MathUtils.lerp(y0, y1, a) + Math.sin(Math.PI * u) * 1.5
+          catchFish.position.set(end.x, endY, end.z)
+          catchFish.rotation.set(Math.sin(u * 17) * .5 * (1 - u), Math.atan2(tip.x - line.float.x, tip.z - line.float.z) + Math.PI, Math.cos(u * 14) * .7 * (1 - u), 'YXZ')
+          tension = .9 // the rope comes in taut with the fish
+        } else { endY -= .08 * u; fade = 1 - u } // the float sinks a little as the line lets go
+      }
+      ;(rope.material as T.LineBasicMaterial).opacity = .72 * fade
       bobber.position.set(end.x, endY, end.z)
       for (let n = 0; n < ropePositions.count; n++) {
-        const u = n / (ropePositions.count - 1), sag = Math.sin(Math.PI*u) * (.8 - .7*hook.tension)
+        const u = n / (ropePositions.count - 1), sag = Math.sin(Math.PI*u) * (.8 - .7*tension)
         ropePositions.setXYZ(n, T.MathUtils.lerp(tip.x,end.x,u), T.MathUtils.lerp(s.y+.41,endY,u)-sag, T.MathUtils.lerp(tip.z,end.z,u))
       }
       ropePositions.needsUpdate = true

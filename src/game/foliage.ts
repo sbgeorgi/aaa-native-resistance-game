@@ -241,8 +241,41 @@ export function grove(
   return Object.assign(cull, { hide })
 }
 
+// What the hero does to the plants (0.16): hero = where they stand (xyz, push radius w; w 0 = off), cuts = the last melee sweeps (x, z, clock time, on).
+// Every foliage shader reads these two arrays by reference, so the per-frame cost is one Vector4 set.
+export const CUTS = 12, CUT_LIFE = 40
+export const touch = { hero: new T.Vector4(0, -999, 0, 0), cuts: Array.from({ length: CUTS }, () => new T.Vector4(0, 0, -99, 0)) }
+let cutAt = 0
+// Grass tufts whose root is within 1 m of the point vanish, then regrow over the last 10 s of CUT_LIFE
+export const cutGrass = (x: number, z: number, time: number) => { touch.cuts[cutAt++ % CUTS].set(x, z, time, 1) }
+export const touchUniforms = { uHero: { value: touch.hero }, uCuts: { value: touch.cuts } }
+export const touchDecl = `uniform vec4 uHero; uniform vec4 uCuts[${CUTS}];\n`
+// weight: a GLSL float expression, 0 at the root to 1 at the tip. Place after the wind so the push acts on the swayed vertex.
+export const touchGlsl = (weight: string, clock: string, cut: boolean) => `
+      if (uHero.w > 0.0) {
+        vec3 wp = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        vec2 rel = wp.xz - uHero.xz;
+        float dd = length(rel) + 0.001;
+        float k = (1.0 - smoothstep(0.3, uHero.w, dd)) * (1.0 - smoothstep(1.2, 2.6, abs(wp.y - uHero.y - 0.6))) * (${weight});
+        mat3 im = mat3(instanceMatrix);
+        // world push (x, down, z) into the instance's own space: the instance is a yaw and a uniform scale
+        transformed += transpose(im) * vec3(rel / dd * k * 0.62, -k * 0.28).xzy / max(dot(im[0], im[0]), 0.0001);
+      }
+      ${cut ? `{
+        vec2 root = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xz;
+        float keep = 1.0;
+        for (int c = 0; c < ${CUTS}; c++) {
+          vec4 u = uCuts[c];
+          float age = ${clock} - u.z;
+          if (u.w > 0.0 && age >= 0.0 && age < ${CUT_LIFE}.0 && distance(root, u.xy) < 1.0) keep = min(keep, max(1.0 - smoothstep(0.0, 0.12, age), smoothstep(${CUT_LIFE - 10}.0, ${CUT_LIFE}.0, age)));
+        }
+        transformed *= keep;
+      }` : ''}
+`
+
 // PBR foliage shader with hierarchical wind gusts & warm backlit subsurface leaf translucency
-export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number) {
+// bend: 0 none, 1 the hero pushes it aside, 2 also cut by melee (grass)
+export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number, bend = 0) {
   const material = new T.MeshStandardMaterial({
     map,
     side: T.DoubleSide,
@@ -255,8 +288,9 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number)
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clock = clock
     shader.uniforms.strength = { value: speed }
+    if (bend) Object.assign(shader.uniforms, touchUniforms)
     shader.vertexShader =
-      'uniform float clock; uniform float strength;\n' +
+      'uniform float clock; uniform float strength;\n' + (bend ? touchDecl : '') +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
@@ -269,7 +303,7 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number)
       transformed.x += (sin(sway) * (0.7 + 0.6 * gust) + flutter) * w;
       transformed.y += sin(sway * 1.42) * w * 0.58;
       transformed.z += cos(sway * 0.92) * w * 0.42;
-    `,
+    ` + (bend ? touchGlsl('uv.y * uv.y', 'clock', bend > 1) : ''),
       )
     // DoubleSide already flips back-face normals in three's normal_fragment_begin; a second flip lit leaf undersides backwards
     shader.fragmentShader = clearLens(shader.fragmentShader, 1.58)
@@ -284,6 +318,6 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number)
     `,
       )
   }
-  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}`
+  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}-${bend}`
   return material
 }

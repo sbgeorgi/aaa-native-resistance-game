@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { grove, type Scatter } from './foliage'
+import { grove, touchDecl, touchGlsl, touchUniforms, type Scatter } from './foliage'
 import { rand, smooth, type Site } from './world'
 import { clearLens } from './materials'
 
@@ -55,10 +55,11 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
       if (!alive || !models.length) return
       const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .52, metalness: 0.0, envMapIntensity: 0.72, color: 0xe8f2c6 })
       const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0.0, envMapIntensity: 0.62, color: 0xf4e5cc, side: T.FrontSide })
-      const flutter = (material: T.MeshStandardMaterial, gain: number) => {
+      const flutter = (material: T.MeshStandardMaterial, gain: number, bend = false) => {
         material.onBeforeCompile = (shader) => {
           shader.uniforms.floraclock = clock; shader.uniforms.florawind = wind
-          shader.vertexShader = `uniform float floraclock; uniform float florawind;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+          if (bend) Object.assign(shader.uniforms, touchUniforms)
+          shader.vertexShader = `uniform float floraclock; uniform float florawind;\n${bend ? touchDecl : ''}${shader.vertexShader}`.replace('#include <begin_vertex>', `
             #include <begin_vertex>
             float height=max(0.,position.y);
             vec3 offset=instanceMatrix[3].xyz;
@@ -66,7 +67,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             float flex=height*(.21+.31*tanh(height*.32))*${gain.toFixed(3)};
             transformed.x+=flex*gust*(.8+florawind*.30)+.016*sin(floraclock*5.8+position.z*5.1)*smoothstep(.18,1.1,height)*${gain.toFixed(3)};
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
-          `)
+          ${bend ? touchGlsl('smoothstep(.1,1.2,height)', 'floraclock', false) : ''}`)
           if (gain > 0.18) {
             shader.fragmentShader = clearLens(shader.fragmentShader, 1.62).replace('#include <lights_fragment_end>', `
               #include <lights_fragment_end>
@@ -75,9 +76,9 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             `)
           }
         }
-        material.customProgramCacheKey = () => `flora-${gain}`
+        material.customProgramCacheKey = () => `flora-${gain}-${bend}`
       }
-      flutter(leaf, .195); flutter(bark, .16)
+      flutter(leaf, .195, !compact); flutter(bark, .16) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
       const offset = Math.floor(rng() * models.length)
       const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))

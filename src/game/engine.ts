@@ -6,7 +6,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
-import { Simulation, type Overlay, type Panel } from './simulation'
+import { Simulation, type Barrier, type Overlay, type Panel } from './simulation'
 import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
@@ -14,10 +14,11 @@ import { makeFX } from './particles'
 import { maskKey } from './scars'
 import { landscape } from './village'
 import { buildChamber } from './temple'
-import { buildCourt } from './sanctum'
+import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
+import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
 import { clamp, daylight, dist, ground, islands, mix, nearSite, step, type Point } from './world'
@@ -224,7 +225,7 @@ export class Engine {
   private terrain: ReturnType<typeof createTerrain>
   private cast: ReturnType<typeof createCast>
   private cave: ReturnType<typeof buildChamber> | null = null
-  private courtFx: { update(t: number): void } | null = null
+  private courtFx: Court | null = null
   private effects: ReturnType<typeof makeFX>
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
@@ -342,7 +343,17 @@ export class Engine {
     cb.progress(0.81)
     this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow)
     this.effects = makeFX(this.scene, slow)
-    this.sim.emit = this.effects.pulse
+    // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
+    this.sim.emit = (e) => {
+      this.effects.pulse(e)
+      // a swimmer's stroke is a 'wave' pulse too: it rings the water even where the floor is shallow
+      if ((e.kind === 'wave' || e.kind === 'spray') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || this.sim.swimming)) this.terrain.wake.ripple(e.p.x, e.p.z, this.sim.time, 0.35 + e.radius * 0.04)
+    }
+    this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim.time)
+    this.sim.douse = (p, r) => {
+      if (!this.courtFx?.douse(p, r, this.t)) return
+      sound.play('water'); this.sim.brief('The bowl hisses out · it relights in a while', 1.8)
+    }
     this.channels = watercourses(this.sea, a, this.clock, this.low)
     this.ecology = createEcology(this.sea, this.low)
     this.reef = createReef(this.sea, this.low)
@@ -734,6 +745,7 @@ export class Engine {
         if (!this.biomes.has(island.id) && d < (island.id < 8 ? 76 : 38)) {
           const land = landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing, { list: j.scars?.[island.id] ?? [], mask: j.scars?.[maskKey(island.id)] ?? [] })
           this.biomes.set(island.id, land)
+          if (this.courtFx && this.sim.field?.clearing && dist(island, this.sim.field.clearing) < Math.max(island.rx, island.rz)) land.barriers.push(...this.courtFx.barriers) // the bowls are solid
           for (const scar of land.built) this.effects.debris(scar) // saved damage leaves the same rubble it did
         }
       }
@@ -753,6 +765,7 @@ export class Engine {
       this.channels(s)
       this.ecology(s)
       this.reef(s)
+      touch.hero.set(j.x, s.y, j.z, s.sailing || s.swimming ? 0 : 1.2) // plants part around a walker
     }
     if (!s.below)
       this.biomes.forEach((land, id) => {
@@ -765,6 +778,7 @@ export class Engine {
         )
       })
     this.cast(s, dt, this.terrain.keels)
+    this.terrain.wake.sample(s.time, j.x, j.z, s.sailing ? s.speed : 0, () => s.combat.live.filter((m) => m.boat))
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
   }
