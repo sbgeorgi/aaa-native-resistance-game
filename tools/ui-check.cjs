@@ -53,6 +53,7 @@ global.localStorage.setItem = ok
 s = mk()
 s.combat.lastHitBy = 'Raider'
 s.die()
+for (let k = 0; k < 10 && s.dying > 0; k++) s.update(0.1) // 0.16 R5: the hero falls for 0.9 s before the card
 assert.equal(s.defeat.source, 'Raider')
 assert(s.defeat.place.length > 0, 'the card names where you woke')
 assert(s.defeat.progress === '' || /^0\/\d+$/.test(s.defeat.progress))
