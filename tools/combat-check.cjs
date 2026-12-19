@@ -3,7 +3,8 @@ const fs = require('node:fs'), ts = require('typescript'), assert = require('nod
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
-const { step } = require('../src/game/world.ts')
+const { angle, step } = require('../src/game/world.ts')
+const { REAR_MULT } = require('../src/game/combat.ts')
 const { coverage, matchCombo, COMBOS, pickZone, brainOf } = require('../src/game/zones.ts')
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
@@ -30,8 +31,10 @@ function duel(difficulty) {
   return { s, i, c, j: s.j, foe }
 }
 // Damage done by one committed Macana strike at a foe 2 m ahead
-function strike({ guardZ = null, hist = [], counter = 0, staggered = 0, zone = 'top' } = {}) {
+function strike({ guardZ = null, hist = [], counter = 0, staggered = 0, zone = 'top', back = false, ranged = false } = {}) {
   const { c, j, foe } = duel()
+  foe.yaw = angle(foe, j) + (back ? Math.PI : 0) // facing the hero, or turned away
+  if (ranged) foe.range = 20
   j.stamina = 100
   foe.hp = foe.max = 1000 // a kill would cap the damage read
   foe.guard = guardZ; foe.staggered = staggered
@@ -300,4 +303,10 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(c.hitZone, null, 'a ranged or world hit clears the last blade side')
 }
 
-console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side.')
+// Rear strike: a cut into a turned back lands x1.3; guards, ranged foes and fronts are unchanged
+{
+  const front = strike(), back = strike({ back: true })
+  assert.ok(front > 0 && Math.abs(back - front * REAR_MULT) < 1e-6, `rear x${REAR_MULT}: front ${front}, back ${back}`)
+  assert.ok(Math.abs(strike({ back: true, ranged: true }) - strike({ ranged: true })) < 1e-6, 'ranged foes get no rear bonus')
+}
+console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side, rear strike.')

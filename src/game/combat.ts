@@ -32,6 +32,7 @@ const fire = 0xffac57,
   sun = 0xffde77
 // Ranged mobs and phase-2 bosses (they swing from 12 m) keep the pre-0.12 rules: no zones, no guard
 const isRanged = (m: Mob) => m.range > 5 || (m.phase === 2 && m.boss)
+export const REAR_ARC = 2.25, REAR_MULT = 1.3
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 export type Mob = Point & {
   index: number
@@ -488,6 +489,11 @@ export class Combat {
         ? coverage(fz, m.guard) : 0
       let amount = n, poise = 0
       const knock = (j.tidePath.includes(4) ? 2 : 1) * (named ? named.knock * 1.4 : heavy ? 7 : 2) * (melee && fz === 'low' ? 1.5 : 1)
+      // A cut into a foe's back lands harder; reachable in practice only while it is winding up, stunned or staggered (a free foe turns to face you)
+      if (melee && !m.boat && !isRanged(m) && Math.abs(delta(m.yaw, angle(m, j))) > REAR_ARC) {
+        amount *= REAR_MULT
+        if (!named && !master && !td) s.brief('Rear strike', 0.9)
+      }
       if (td) amount *= TAKEDOWN_MULT
       if (guardCov === 1) {
         amount *= 0.25
