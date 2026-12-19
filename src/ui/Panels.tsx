@@ -32,6 +32,7 @@ import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
 import { COMBOS, ZONES, ZONE_KEYS, type Zone } from '@/game/zones'
+import { NAMED_ISLES, bindProblem, hullLabel, isAdvance, travelReason, vesselLock, zoomHint } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
 import { VERSION } from '@/game/version'
 import type { Engine } from '@/game/engine'
@@ -179,7 +180,7 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
               type: 'confirm',
               title: 'Reset settings?',
               lines: ['Quality, difficulty, sound and display return to their defaults. Your key bindings are kept.'],
-              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached }),
+              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached, tips: o.tips }),
             })
           }
         >
@@ -215,8 +216,9 @@ const labels: Record<Action, string> = {
   pause: 'Pause',
 }
 const ZONE_NAMES: Record<Zone, string> = { top: 'Overhead', left: 'Left', right: 'Right', low: 'Low', thrust: 'Thrust' }
-function Controls({ options: o, configure, note }: PanelProps) {
+function Controls({ options: o, configure }: PanelProps) {
   const [held, setHeld] = useState<Action | null>(null)
+  const [refused, setRefused] = useState('') // shown on the armed row, not as a toast across the screen
   useEffect(() => {
     if (!held) return
     const bind = (e: KeyboardEvent) => {
@@ -227,12 +229,9 @@ function Controls({ options: o, configure, note }: PanelProps) {
         setHeld(null)
         return
       }
-      if (e.ctrlKey || e.altKey || e.metaKey || !/^[a-z ]$|^shift$|^tab$/.test(key)) {
-        note('Choose a letter, Tab, Space, or Shift.')
-        return
-      }
-      if (Object.entries(o.binds).some(([id, n]) => n === key && id !== held)) {
-        note('This key is already assigned.')
+      const problem = e.ctrlKey || e.altKey || e.metaKey ? 'Choose a key without Ctrl, Alt, or Cmd.' : bindProblem(o.binds, held, key)
+      if (problem) {
+        setRefused(problem)
         return
       }
       configure({ ...o, binds: { ...o.binds, [held]: key } })
@@ -240,7 +239,7 @@ function Controls({ options: o, configure, note }: PanelProps) {
     }
     window.addEventListener('keydown', bind, true)
     return () => window.removeEventListener('keydown', bind, true)
-  }, [held, configure, o, note])
+  }, [held, configure, o])
   return (
     <div className="scroll-body">
       <div className="stat-info">
@@ -249,7 +248,7 @@ function Controls({ options: o, configure, note }: PanelProps) {
       </div>
       <section className="combat-guide" aria-label="Combat">
         <h3>Combat</h3>
-        <div className="zone-keys">
+        <div className="zone-keys" aria-label="Zone keys, fixed">
           {ZONES.map((z) => (
             <span key={z}>
               <b aria-hidden>{GLYPH[z]}</b> {ZONE_NAMES[z]} <Key>{ZONE_KEYS[z].toUpperCase()}</Key>
@@ -277,8 +276,9 @@ function Controls({ options: o, configure, note }: PanelProps) {
       </section>
       <div className="bindings">
         {(Object.keys(labels) as Action[]).map((n) => (
-          <button key={n} onClick={() => setHeld(n)}>
+          <button key={n} onClick={() => { setRefused(''); setHeld(n) }}>
             {labels[n]}
+            {n === held && refused && <small className="bind-problem" role="alert">{refused}</small>}
             <Key>{n === held ? 'Press a key' : keyLabel(o.binds[n])}</Key>
           </button>
         ))}
@@ -484,7 +484,7 @@ function Credits() {
   )
 }
 
-function Dialogue({ panel, finish }: PanelProps) {
+function Dialogue({ panel, finish, options: settings }: PanelProps) {
   const lines = panel.lines || [],
     [idx, setIdx] = useState(0),
     [answer, setAnswer] = useState(0),
@@ -523,7 +523,7 @@ function Dialogue({ panel, finish }: PanelProps) {
       if (e.repeat) return
       if (opts.length && (e.key === 'ArrowRight' || e.key === 'ArrowLeft'))
         setAnswer((n) => (n + (e.key === 'ArrowRight' ? 1 : opts.length - 1)) % opts.length)
-      if (![' ', 'Enter', 'e'].includes(e.key)) return
+      if (!isAdvance(settings.binds, e.key)) return
       e.preventDefault()
       skipped.current = false
       clearTimeout(hold.current)
@@ -538,7 +538,7 @@ function Dialogue({ panel, finish }: PanelProps) {
       }, 900)
     }
     const up = (e: KeyboardEvent) => {
-      if (![' ', 'Enter', 'e'].includes(e.key)) return
+      if (!isAdvance(settings.binds, e.key)) return
       e.preventDefault()
       ring.current?.classList.remove('on')
       if (!hold.current) return
@@ -831,7 +831,7 @@ function PromptPanel(props: PanelProps) {
                     <small>
                       {available
                         ? `${v.speed + ship.tiers[1]} m/s  ·  ${v.hull + 100 * ship.tiers[0]} hull`
-                        : [null, 'Cayama', 'Arani’s story', 'Board at sea', 'Guaní'][i]}
+                        : vesselLock[i]}
                     </small>
                     <ChevronRight />
                   </button>
@@ -840,7 +840,7 @@ function PromptPanel(props: PanelProps) {
             </div>
             {has(j, 'cayama_free') && (
               <>
-                <p>Shipwright · 2 hardwood + 1 cotton cord per tier</p>
+                <p>Shipwright · 2 hardwood + 1 cotton cord per tier. Each upgrade also applies to every vessel.</p>
                 <div className="stack-actions">
                   {['Hull', 'Sails', 'Surge'].map((l, i) => (
                     <button
@@ -855,7 +855,11 @@ function PromptPanel(props: PanelProps) {
                         note(l + ' upgraded.')
                       }}
                     >
-                      {l} +{ship.tiers[i]}
+                      <span className="btn-two">
+                        {hullLabel(l, ship.tiers[i], j.inventory.wood || 0, j.inventory.cord || 0).map((t, n) =>
+                          n ? <small key={n}>{t}</small> : t,
+                        )}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -904,7 +908,7 @@ export function Panels(props: PanelProps) {
           <div className="head-actions">
             {p === 'atlas' && (
               <span>
-                <Compass /> {j ? j.discovered.length + ' / 26 discovered' : '26 islands · 4 seas'}
+                <Compass /> {j ? j.discovered.length + ` / ${NAMED_ISLES} discovered` : `${NAMED_ISLES} islands · 4 seas`}
               </span>
             )}
             <Close onClick={close} />
@@ -932,7 +936,7 @@ export function Panels(props: PanelProps) {
             <Key>Esc</Key>Back
           </button>
           {p === 'atlas' ? (
-            <span>Drag to pan · Scroll to zoom</span>
+            <span>{zoomHint(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)}</span>
           ) : p === 'inventory' ? (
             <span>Sunstone & guanín</span>
           ) : (

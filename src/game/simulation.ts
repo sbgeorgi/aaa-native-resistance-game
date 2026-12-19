@@ -39,7 +39,7 @@ import {
   xp,
   type Journey,
 } from './journey'
-import { elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
+import { FOODS, elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
 import {
   cavePoints,
   echoes,
@@ -124,6 +124,7 @@ export class Simulation {
   douse: (p: Point, r: number) => void = () => {} // the engine puts out court braziers (a crouched Tidecall)
   notice = { title: '', time: 0, id: 0, priority: false }
   private queue: { title: string; n: number }[] = []
+  recent: string[] = [] // the last toasts that mattered (3 s or longer, or a quest line), for the Journal
   savedAt = 0
   private saveWarned = { done: false }
   defeat: { source: string; progress: string; place: string } | null = null
@@ -293,6 +294,7 @@ export class Simulation {
   }
   // priority: a quest or reward line. Chatter of 1.5 s or less never overwrites one, and a second priority line waits its turn (3 deep)
   brief(title: string, n = 3, priority = false) {
+    if ((priority || n >= 2) && this.recent.at(-1) !== title) this.recent = [...this.recent.slice(-5), title]
     const busy = this.notice.time > 0 && this.notice.priority
     if (busy && priority) {
       if (this.queue.length < 3) this.queue.push({ title, n })
@@ -311,6 +313,12 @@ export class Simulation {
   }
   key(k: Action) {
     return keyLabel(this.settings.binds[k])
+  }
+  // Standing on dry land with deep water within a few strides ahead (the one-shot dive tip)
+  get shoreAhead() {
+    if (this.swimming || this.sailing || this.below || this.floor(this.j) < -0.3) return false
+    const { x, z, yaw } = this.j
+    return [2.5, 4].some((d) => this.floor({ x: x + Math.sin(yaw) * d, z: z - Math.cos(yaw) * d }) < -0.9)
   }
   pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing, zone?: Pulse['zone'], span?: number) {
     this.emit({
@@ -1360,9 +1368,9 @@ export class Simulation {
       this.setWeapon(n)
     }
     if (i.hit('eat')) {
-      const id = ['guava', 'reef_fish', 'bread', 'salve', 'leaf'].find((k) => j.inventory[k])
+      const id = FOODS.find((k) => j.inventory[k])
       if (id && consume(j, id)) {
-        this.brief(items[id].name)
+        this.brief('Ate · ' + items[id].name)
         this.pulse('spark', 1.5)
       } else this.brief(j.hp >= maxHp(j) ? 'Full vitality' : 'No food in pack')
     }

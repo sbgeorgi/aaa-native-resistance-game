@@ -19,6 +19,7 @@ import { courtFlags, freeFlags, has, routeTo, target } from '@/game/journey'
 
 import { wildCache, header } from '@/game/places'
 import { CompassRose, GoldDiamond } from './Ornaments'
+import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
 
 const chart = (p: Point) => ({ left: `${50 + p.x / 27}%`, top: `${50 + p.z / 27}%` })
@@ -30,6 +31,8 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     [pan, setPan] = useState({ x: 0, y: 0 }),
     [custom, setCustom] = useState<Point | null>(null)
   const ref = useRef<HTMLDivElement>(null),
+    pointers = useRef(new Map<number, Point>()),
+    pinch = useRef<{ d: number; zoom: number } | null>(null),
     drag = useRef<{ x: number; y: number; dx: number; dy: number; moved: boolean }>({
       x: 0,
       y: 0,
@@ -44,6 +47,9 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     seen = j?.discovered.includes(site),
     busy = game?.sim.inBattle || game?.sim.below
   const canPin = !!game && !busy
+  const travel = j
+    ? travelReason(j.roam, !!freed, (site === 0 && has(j, 'court_aroa')) || has(j, courtFlags[site] ?? 'never'))
+    : ''
   const chosen = (p: Point, label: string) => {
     if (j && canPin) {
       routeTo(j, p, label)
@@ -69,10 +75,21 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
   const start = (e: PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, y: e.clientY, dx: pan.x, dy: pan.y, moved: false }
+    pointers.current.set(e.pointerId, { x: e.clientX, z: e.clientY })
+    drag.current = { x: e.clientX, y: e.clientY, dx: pan.x, dy: pan.y, moved: pointers.current.size > 1 }
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      pinch.current = { d: Math.hypot(a.x - b.x, a.z - b.z) || 1, zoom }
+    }
   }
   const move = (e: PointerEvent<HTMLDivElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, z: e.clientY })
+    if (pinch.current && pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()]
+      magnify((pinch.current.zoom * Math.hypot(a.x - b.x, a.z - b.z)) / pinch.current.d)
+      return
+    }
     const r = drag.current,
       dx = e.clientX - r.x,
       dy = e.clientY - r.y
@@ -81,6 +98,8 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     if (r.moved) setPan({ x: clamp(dx + r.dx, -limit, limit), y: clamp(dy + r.dy, -limit, limit) })
   }
   const end = (e: PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size < 2) pinch.current = null
     if (!e.currentTarget.hasPointerCapture(e.pointerId) || drag.current.moved || !ref.current) return
     const rect = ref.current.getBoundingClientRect(),
       p = {
@@ -107,6 +126,12 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}
+        onPointerCancel={(e) => {
+          // a cancelled touch must not stay counted, or the next one-finger drag would pinch
+          pointers.current.delete(e.pointerId)
+          pinch.current = null
+          drag.current.moved = true
+        }}
         onWheel={(e) => magnify(zoom - Math.sign(e.deltaY) * 0.25)}
       >
         <div
@@ -190,7 +215,8 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
           </button>
         </div>
         <div className="chart-scale">
-          250 m<i />
+          {scaleLabel(zoom)}
+          <i />
         </div>
       </div>
       <aside className="chart-side">
@@ -276,15 +302,18 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                         <button
                           className="secondary"
                           onClick={toggleTravel}
-                          disabled={
-                            !j.roam &&
-                            !freed &&
-                            !(site === 0 && has(j, 'court_aroa')) &&
-                            !has(j, courtFlags[site] ?? 'never')
-                          }
+                          disabled={!!travel}
+                          title={travel || undefined}
                         >
                           <Waves />
-                          Fast travel
+                          {travel ? (
+                            <span className="btn-two">
+                              Fast travel
+                              <small>{travel}</small>
+                            </span>
+                          ) : (
+                            'Fast travel'
+                          )}
                         </button>
                       )}
                       {!custom && site < 8 && (

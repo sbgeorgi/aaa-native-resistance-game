@@ -4,6 +4,7 @@ import { Front, type MenuCommand } from '@/ui/Title'
 import { Sun } from '@/ui/Ornaments'
 import { readSlot, save, fresh, expedition, validSettings, settingsKey, type Journey } from '@/game/journey'
 import { defaults, type Settings } from '@/game/catalog'
+import { firstRunMotion, loadStage } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
 import type { Engine, Frame } from '@/game/engine'
 import type { Overlay } from '@/game/simulation'
@@ -27,7 +28,8 @@ function Campaign() {
   const [modal, setModal] = useState<Overlay[]>([]),
     [progress, setProgress] = useState(0),
     [error, setError] = useState(''),
-    [slotError, setSlotError] = useState('')
+    [slotError, setSlotError] = useState(''),
+    [tries, setTries] = useState(0) // a retry gets a fresh canvas: a lost WebGL context stays lost on the old one
   const [frame, setFrame] = useState<Frame>({ labels: [], fps: 0 }),
     [notice, setNotice] = useState(''),
     [fs, setFs] = useState(false)
@@ -63,7 +65,11 @@ function Campaign() {
   useEffect(() => {
     let config = defaults
     try {
-      const o = JSON.parse(localStorage.getItem(settingsKey) || 'null')
+      const raw = localStorage.getItem(settingsKey)
+      // First run only: follow the OS reduced-motion preference for the camera
+      if (raw === null && typeof matchMedia === 'function')
+        config = { ...defaults, motion: firstRunMotion(matchMedia('(prefers-reduced-motion: reduce)').matches) }
+      const o = JSON.parse(raw || 'null')
       if (validSettings(o)) config = o
     } catch {}
     sound.configure(config)
@@ -169,14 +175,16 @@ function Campaign() {
     sound.situation(false)
     setFrame({ labels: [], fps: 0 })
   }
-  function start(j: Journey) {
+  function start(j: Journey, settings = options) {
     sound.unlock()
     sound.play('select')
     setSlotError('')
     setModal([])
     setProgress(0.012)
     setError('')
-    setPlaying({ ...structuredClone(j), settings: options })
+    setTries((n) => n + 1)
+    setGame(null) // a retry after a lost context must not show the disposed engine's HUD instead of the loading screen
+    setPlaying({ ...structuredClone(j), settings })
   }
   function recover(j: Journey) {
     title(false)
@@ -254,8 +262,13 @@ function Campaign() {
         </div>
       ) : (
         <>
-          <canvas className="world" ref={canvas} aria-label="Sovereign Isles · 3D world" />
-          {game && !current && !error && <Hud engine={game} frame={frame} coached={() => configure({ ...options, coached: true })} />}
+          <canvas key={tries} className="world" ref={canvas} aria-label="Sovereign Isles · 3D world" />
+          {game && !current && !error && <Hud
+              engine={game}
+              frame={frame}
+              coached={() => configure({ ...options, coached: true })}
+              seen={(id) => configure({ ...options, tips: [...(options.tips ?? []), id] })}
+            />}
           {(!game || error) && (
             <div
               className="loading"
@@ -276,15 +289,32 @@ function Campaign() {
                         : 'The tide remembers what people forget.')}
                 </p>
                 {error ? (
-                  <button className="primary" onClick={() => title(false)}>
-                    Return to title
-                  </button>
+                  <div className="load-actions">
+                    <button className="primary" onClick={() => start(playing)}>
+                      Try again
+                    </button>
+                    {options.quality !== 'Performance' && (
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          const o = { ...options, quality: 'Performance' }
+                          configure(o)
+                          start(playing, o)
+                        }}
+                      >
+                        Lower visual quality and retry
+                      </button>
+                    )}
+                    <button className="subtle-link" onClick={() => title(false)}>
+                      Return to title
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <div className="load-track">
                       <i style={{ width: `${progress * 100}%` }} />
                     </div>
-                    <small>Charting the isles · {Math.round(100 * progress)}%</small>
+                    <small>{loadStage(progress)} · {Math.round(100 * progress)}%</small>
                   </>
                 )}
               </div>

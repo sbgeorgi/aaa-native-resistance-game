@@ -18,6 +18,7 @@ import {
 import { CompassRose, Key, Rule, Sun } from './Ornaments'
 import { islands } from '@/game/world'
 import { BUILD_NAME, VERSION } from '@/game/version'
+import { devChrome } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
 import type { Panel } from '@/game/simulation'
 
@@ -38,7 +39,8 @@ export function Emblem() {
         <Rule reverse />
       </div>
       <small className="build">
-        {VERSION} · {BUILD_NAME}
+        {VERSION}
+        {devChrome(process.env.NODE_ENV) && ` · ${BUILD_NAME}`}
       </small>
     </div>
   )
@@ -100,7 +102,7 @@ export function Front({
   const entries: { command: MenuCommand; label: string; icon: typeof ShipWheel | typeof CompassRose }[] = [
     ...(hasJourney ? [{ command: 'continue' as const, label: 'Continue', icon: ShipWheel }] : []),
     { command: 'new', label: 'New Journey', icon: CompassRose },
-    { command: 'atlas', label: 'World Atlas', icon: MapIcon },
+    { command: 'atlas', label: 'World Atlas · Free roam', icon: MapIcon },
     { command: 'codex', label: 'Codex', icon: BookOpen },
     { command: 'settings', label: 'Settings', icon: Cog },
   ]
@@ -145,7 +147,9 @@ export function Front({
         }
       }}
     >
-      <Link href="/" className="campaign-hub-link"><ChevronLeft size={14} /> Playtest Lab</Link>
+      {devChrome(process.env.NODE_ENV) && (
+        <Link href="/" className="campaign-hub-link"><ChevronLeft size={14} /> Playtest Lab</Link>
+      )}
       <div className="panorama" style={{ transform: `translate3d(${mx}px,${my}px,0)` }}>
         {vistas.map((id, k) => (
           <div
@@ -216,6 +220,8 @@ export function Front({
           <Key>
             <ArrowDown />
           </Key>
+          <Key>W</Key>
+          <Key>S</Key>
           Navigate
         </span>
         <span>

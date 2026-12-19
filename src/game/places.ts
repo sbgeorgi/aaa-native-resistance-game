@@ -87,6 +87,7 @@ export function addPOI(p: Point, site: number, kind: PoiType, name: string, n = 
     flag,
   })
 }
+export const ECHOES = 12, SONGS = 10 // how many echoes and fisher songs the map holds
 let ready = false
 export function populateMap() {
   if (ready) return
@@ -123,8 +124,8 @@ export function populateMap() {
         n,
         `zemi_returned_${n}`,
       )
-      if (n < 12) addPOI(place(i, b ? -55 : 18, b ? 57 : 97), i, 'echo', 'Listen to the echo', n, `echo_${n}`)
-      if (n < 10)
+      if (n < ECHOES) addPOI(place(i, b ? -55 : 18, b ? 57 : 97), i, 'echo', 'Listen to the echo', n, `echo_${n}`)
+      if (n < SONGS)
         addPOI(place(i, b ? -11 : 47, b ? 16 : 39), i, 'song', 'Recover a fisher song', n, `song_${n}`)
     }
     if (i < 6) addPOI(place(i, a.rx * 0.6, -104), i, 'bounty', foesOfTheFleet[i], i, `bounty_${i}`)

@@ -3,6 +3,14 @@ import { binds, type Action, type Settings } from './catalog'
 import { ZONE_KEYS, type Zone } from './zones'
 export type Control = Action | 'attack' | 'guard' | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'zoneTop' | 'zoneLeft' | 'zoneRight' | 'zoneLow' | 'zoneThrust'
 export const ZONE_CONTROL: Record<Zone, Control> = { top: 'zoneTop', left: 'zoneLeft', right: 'zoneRight', low: 'zoneLow', thrust: 'zoneThrust' }
+const ARROWS: Record<string, Control> = { arrowup: 'lookUp', arrowdown: 'lookDown', arrowleft: 'lookLeft', arrowright: 'lookRight' }
+// The bound control for a key press. A non-Latin layout (e.key is not a-z/0-9) falls back to the physical key for movement.
+export function controlFor(key: string, code: string, b: Settings['binds']): Control | undefined {
+  const zone = (Object.keys(ZONE_KEYS) as Zone[]).find((z) => ZONE_KEYS[z] === key)
+  const hit = (Object.keys(binds) as Action[]).find((v) => key === b[v]) ?? (zone ? ZONE_CONTROL[zone] : undefined) ?? ARROWS[key]
+  if (hit || /^[a-z0-9]$/.test(key) || !/^Key[A-Z]$/.test(code)) return hit
+  return (['forward', 'back', 'left', 'right'] as Action[]).find((v) => b[v] === code.slice(3).toLowerCase())
+}
 export class Input {
   keys = new Set<Control>()
   press = new Set<Control>()
@@ -21,24 +29,7 @@ export class Input {
   enabled = () => false
   constructor(canvas: HTMLCanvasElement, settings: () => Settings, menu: (action: Action) => void) {
     const opt = { signal: this.abort.signal }
-    const action = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase(),
-        settingsKeys = settings().binds
-      const list = Object.keys(binds) as Action[]
-      const zone = (Object.keys(ZONE_KEYS) as Zone[]).find((z) => ZONE_KEYS[z] === key)
-      return (
-        list.find((v) => key === settingsKeys[v]) ??
-        (zone ? ZONE_CONTROL[zone] : undefined) ??
-        (
-          {
-            arrowup: 'lookUp',
-            arrowdown: 'lookDown',
-            arrowleft: 'lookLeft',
-            arrowright: 'lookRight',
-          } as Record<string, Control>
-        )[key]
-      )
-    }
+    const action = (e: KeyboardEvent) => controlFor(e.key.toLowerCase(), e.code, settings().binds)
     window.addEventListener(
       'keydown',
       (e) => {

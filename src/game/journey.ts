@@ -422,6 +422,7 @@ export function validSettings(t: unknown): t is Settings {
     ['motion', 'sound', 'labels', 'largeText', 'toggle'].every(
       (k) => typeof s[k as keyof Settings] === 'boolean',
     ) &&
+    (s.tips === undefined || (Array.isArray(s.tips) && s.tips.length < 20 && s.tips.every((t) => typeof t === 'string' && t.length < 20))) &&
     [s.volume, s.sensitivity].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) &&
     !!s.binds &&
     Object.keys(binds).every(

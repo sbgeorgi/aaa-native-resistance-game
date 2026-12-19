@@ -543,6 +543,19 @@
 .hints svg {
   width: 15px;
 }
+.hints.tip {
+  bottom: 10.4%;
+  padding: 7px 16px;
+  border: 1px solid var(--gold);
+  border-radius: 20px;
+  background: #092123e0;
+  color: var(--gold);
+  animation: show 0.34s;
+}
+.powers .quick-food.low {
+  border-color: var(--gold);
+  color: var(--gold);
+}
 .hints kbd {
   font-size: 11px;
   height: 21px;
@@ -895,4 +908,22 @@
   }
 }
 
+}
+.load-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.load-actions .primary,
+.load-actions .secondary {
+  width: min(100%, 300px);
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .powers .quick-food em {
+    display: block;
+  }
+  .quick-food .key-hint {
+    display: none;
+  }
 }

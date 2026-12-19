@@ -612,6 +612,32 @@
   height: 17px;
   margin-left: 1em;
 }
+.wallet > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.wallet progress {
+  width: 64px;
+  height: 6px;
+  margin-left: 8px;
+  accent-color: var(--gold);
+}
+.journal-note,
+.recent-notes {
+  font: 500 0.85em var(--ui);
+  color: var(--pale);
+}
+.recent-notes h3 {
+  font-size: 0.8em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.recent-notes ul {
+  margin: 4px 0 0;
+  padding-left: 1.1em;
+}
 .journal-layout,
 .equipment-layout,
 .items-layout {
@@ -2036,4 +2062,29 @@
   to {
     stroke-dashoffset: 0;
   }
+}
+/* two-line button: action, then the cost or the reason it is unavailable (visible on touch and keyboard, no tooltip) */
+.btn-two {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+}
+.btn-two small {
+  font: 500 11px/1.35 var(--ui);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  opacity: 0.9;
+}
+.bind-problem {
+  color: var(--gold);
+  font: 500 0.82em var(--ui);
+}
+.recent-notes {
+  padding-bottom: 1em;
+}
+.recent-notes h3 {
+  margin: 1.5em 0 0;
+}
+.bindings button:has(.bind-problem) {
+  flex-wrap: wrap;
 }

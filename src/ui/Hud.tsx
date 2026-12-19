@@ -1,6 +1,7 @@
-import { useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
 import {
   Anchor,
+  Apple,
   BookOpen,
   ChevronDown,
   Crosshair,
@@ -28,7 +29,8 @@ import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from 
 import { angle, clamp, delta, dist } from '@/game/world'
 import { acts, campaign } from '@/game/missions'
 import type { Control, Input } from '@/game/input'
-import { weapons } from '@/game/catalog'
+import { FOODS, items, weapons } from '@/game/catalog'
+import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
 
@@ -126,7 +128,7 @@ function Hold({
     </button>
   )
 }
-export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; coached: () => void }) {
+export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: Frame; coached: () => void; seen: (tip: string) => void }) {
   const s = engine.sim,
     j = s.j,
     c = s.combat,
@@ -141,6 +143,35 @@ export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; 
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
+  const food = FOODS.find((k) => j.inventory[k])
+  const picked = pickTip(
+    {
+      hp: j.hp,
+      maxHp: maxHp(j),
+      food: !!food,
+      shore: s.shoreAhead && !s.prompt, // a use prompt (board, talk) already owns the lower centre
+      falling: !s.swimming && !s.glide && s.vy < -1.5 && s.y - s.floor(j) > 2.2,
+      glideKnown: has(j, 'echoes_heard'),
+      busy: s.inBattle || s.paused || s.dying > 0,
+    },
+    j.settings.tips ?? [],
+    (a) => s.key(a),
+  )
+  // A tip stays up for 6 s once shown (a fall or a shoreline lasts less), then the settings remember it so it never returns
+  const [tip, setTip] = useState(picked)
+  if (picked && !tip) setTip(picked)
+  const mark = useRef(seen)
+  useEffect(() => {
+    mark.current = seen
+  })
+  useEffect(() => {
+    if (!tip) return
+    const h = window.setTimeout(() => {
+      mark.current(tip.id)
+      setTip(null)
+    }, 6000)
+    return () => clearTimeout(h)
+  }, [tip])
   const hints = s.time - s.recentMove > 5 || j.playtimeMs < 75000 || s.sailing || s.swimming
   const mapStyle = {
     backgroundImage: 'url(/art/chart.webp)',
@@ -302,6 +333,19 @@ export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; 
       </div>
       <div className="gear-hud">
         <div className="powers">
+          {food && (
+            <Hold
+              input={input}
+              action="eat"
+              label={'Eat · ' + items[food].name}
+              className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
+            >
+              <Apple />
+              <em>
+                <span className="key-hint">{s.key('eat')} · </span>×{j.inventory[food]}
+              </em>
+            </Hold>
+          )}
           <button
             className="equipped"
             title="Change equipment"
@@ -391,6 +435,7 @@ export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; 
           {s.notice.title}
         </div>
       )}
+      {tip && <div className="hints tip" role="status">{tip.text}</div>}
       {hints && (
         <div className="hints">
           {s.inBattle ? (
@@ -408,7 +453,7 @@ export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; 
                 <Key>{s.key('lock')}</Key> Focus
               </span>
               <span>
-                <Key>U J K N B</Key> Zones
+                <Key>{zoneHint()}</Key> Zones
               </span>
             </>
           ) : s.sailing ? (
@@ -432,7 +477,7 @@ export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; 
           ) : (
             <>
               <span>
-                <Key>W A S D</Key> Move
+                <Key>{moveHint(j.settings.binds)}</Key> Move
               </span>
               <span>
                 <Mouse /> Drag to look

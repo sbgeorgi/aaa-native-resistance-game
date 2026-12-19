@@ -331,6 +331,7 @@ export const binds = {
   inventory: 'i',
   pause: 'p',
 }
+export const FOODS = ['guava', 'reef_fish', 'bread', 'salve', 'leaf'] // the Eat key takes the first one in the pack
 export type Action = keyof typeof binds
 export const keyLabel = (key: string) =>
   key === ' ' ? 'Space' : key.length > 1 ? key.slice(0, 1).toUpperCase() + key.slice(1) : key.toUpperCase()
@@ -345,6 +346,7 @@ export const defaults = {
   largeText: false,
   toggle: false,
   coached: false, // the one-time touch coach-mark has been dismissed
+  tips: [] as string[], // contextual one-shot tips already shown (src/game/ui-rules.ts)
   binds: { ...binds },
 }
 export type Settings = typeof defaults

@@ -188,10 +188,14 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
           </button>
         ))}
         <div className="wallet">
-          <Gem />
-          {j.stones}
-          <CircleDollarSign />
-          {j.gold}
+          <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
+            <Gem />
+            {j.stones}
+          </span>
+          <span title="Guanín" aria-label={`${j.gold} guanín`}>
+            <CircleDollarSign />
+            {j.gold}
+          </span>
         </div>
       </div>
       <div className="pack-scroll">
@@ -337,7 +341,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
                   <button key={n} className={id === n ? 'item selected' : 'item'} onClick={() => setItem(n)}>
                     <div className="item-icon">{itemIcon(n)}</div>
                     {items[n].name}
-                    <em>{tab === 'Buy' ? `${items[n].buy} G` : `× ${view[n] || 0}`}</em>
+                    <em>{tab === 'Buy' ? `${items[n].buy} guanín` : `× ${view[n] || 0}`}</em>
                   </button>
                 ))}
               </div>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BookOpen, Check, Circle, Compass, MapPin } from 'lucide-react'
 import { acts, campaign, chapters } from '@/game/missions'
 import { charts, count, current, duration, has, routeTo, unity } from '@/game/journey'
+import { UNITY_GOAL, totals, unityLabel } from '@/game/ui-rules'
 import { islands } from '@/game/world'
 import { elders, items, wildlife } from '@/game/catalog'
 import { chiefPoints, header, inscriptions } from '@/game/places'
@@ -51,8 +52,9 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
             {n}
           </button>
         ))}
-        <span className="wallet">
-          <Sun /> {stars} unity
+        <span className="wallet" title={`Unity toward ${UNITY_GOAL}`}>
+          <Sun /> {unityLabel(stars)} unity
+          <progress max={UNITY_GOAL} value={Math.floor(stars)} aria-label="Unity" />
         </span>
       </div>
       {tab === 'Journey' ? (
@@ -96,6 +98,9 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
                   </div>
                 ))}
               </div>
+              {(j.missionTimes[m.id]?.deaths ?? 0) > 0 && (
+                <p className="journal-note">Falls in this chapter · {j.missionTimes[m.id].deaths}</p>
+              )}
               {on ? (
                 <button
                   className="secondary"
@@ -113,6 +118,16 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
                   Completed ·{' '}
                   {duration((j.missionTimes[m.id]?.finishedAt || 0) - (j.missionTimes[m.id]?.startedAt || 0))}
                 </p>
+              )}
+              {on && game.sim.recent.length > 0 && (
+                <div className="recent-notes">
+                  <h3>Recent</h3>
+                  <ul>
+                    {[...game.sim.recent].reverse().map((t, n) => (
+                      <li key={n}>{t.replace(/^\+1\s+/, 'Found ')}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </section>
           ) : (
@@ -191,16 +206,16 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
       ) : (
         <div className="story-grid">
           {[
-            ['Islands', j.discovered.length, 26],
-            ['Wildlife', j.fauna.length, 7],
-            ['Sun courts', count(j, 'court_'), 7],
-            ['Watches', count(j, 'outpost_'), 12],
-            ['Lost cargo', count(j, 'cargo_'), 18],
-            ['Echoes', count(j, 'echo_'), 12],
-            ['Songs', count(j, 'song_'), 10],
-            ['Fleet bounties', count(j, 'bounty_'), 6],
-            ['Chambers', count(j, 'ruin_'), 8],
-            ['Sacred returns', count(j, 'zemi_returned_'), 16],
+            ['Islands', j.discovered.length, totals.islands],
+            ['Wildlife', j.fauna.length, totals.wildlife],
+            ['Sun courts', count(j, 'court_'), totals.courts],
+            ['Watches', count(j, 'outpost_'), totals.watches],
+            ['Lost cargo', count(j, 'cargo_'), totals.cargo],
+            ['Echoes', count(j, 'echo_'), totals.echoes],
+            ['Songs', count(j, 'song_'), totals.songs],
+            ['Fleet bounties', count(j, 'bounty_'), totals.bounties],
+            ['Chambers', count(j, 'ruin_'), totals.chambers],
+            ['Sacred returns', count(j, 'zemi_returned_'), totals.zemi],
           ].map(([name, n, t]) => (
             <section key={name}>
               <h3>{name}</h3>
@@ -210,7 +225,7 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               <progress max={t} value={n} />
             </section>
           ))}
-          <p>Reunite six shores and help their communities. At 70 unity, the islands will sing as one.</p>
+          <p>Reunite six shores and help their communities. At {UNITY_GOAL} unity, the islands will sing as one.</p>
         </div>
       )}
     </>
