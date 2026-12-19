@@ -54,7 +54,7 @@ import { campaign, gate, type Beat, type Choice } from './missions'
 import type { Input } from './input'
 import { sound } from './sound'
 import { Combat } from './combat'
-import { Traffic, festivalResult } from './fleet'
+import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
 import type { ScenarioId } from '@/lib/trials'
@@ -97,6 +97,8 @@ export type Pulse = {
   // Melee zone of a slash, in the swinger's own frame; shapes the smear ribbon
   zone?: import('./zones').Zone
 }
+// A pickup that is playing its 0.35 s vanish (actors.ts draws it; pruned after 0.5 s)
+export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
 export type Barrier = Point & { r: number; h: number; rock?: boolean }
 export type Prompt = { label: string; key: string; use: () => void }
 export const blue = 0x56f4f3,
@@ -143,6 +145,7 @@ export class Simulation {
   prompt: Prompt | null = null
   focus?: POI
   points: POI[] = []
+  collected: Collected[] = []
   caveSites: POI[] = []
   nearby: POI[] = []
   room = -1
@@ -161,6 +164,9 @@ export class Simulation {
     this.time = j.playtimeMs / 1000
     this.raceTime = j.checkpoint || this.time
     populateMap()
+    // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
+    const ids = new Set(markers.map((o) => o.id))
+    j.spent = j.spent.filter((id) => ids.has(id))
     this.combat = new Combat(this)
     this.position()
     if (scenario) this.field = new FieldTrial(scenario, this)
@@ -312,7 +318,6 @@ export class Simulation {
   rest(hour: number) {
     this.j.hour = hour
     restore(this.j)
-    this.j.spent = []
     this.j.hull = vessels[this.j.ship.type].hull
     this.brief('Rested until ' + String(hour).padStart(2, '0') + ':00')
     this.persist()
@@ -328,6 +333,18 @@ export class Simulation {
     const p = markers.find((o) => o.site === n && o.kind === 'door')!
     this.warp({ x: p.x, z: p.z - 2.2 }, 0)
     sound.play('water')
+  }
+  // A claimed vessel stays claimed: the crew joins once, and a lesser hull never replaces the ship you own
+  claimShip(ship: Sail) {
+    const j = this.j,
+      tag = `claimed_${ship.index}`
+    if (has(j, tag)) return
+    flag(j, tag)
+    this.traffic.chartered.add(ship.index)
+    this.board(ship.type, ship, ship.yaw)
+    if (vessels[ship.type].hull > vessels[j.ship.type].hull) j.ship.type = ship.type
+    j.ship.crew = Math.min(30, j.ship.crew + (ship.type === 0 ? 1 : 4))
+    this.brief('Crew joined · ' + vessels[ship.type].name)
   }
   board(type: number, p: Point, yaw = 0) {
     const j = this.j
@@ -455,7 +472,12 @@ export class Simulation {
     } else this.progress()
   }
   increment(t: Beat) {
-    const j = this.j
+    const j = this.j,
+      p = t.points[j.done]
+    if (p) {
+      this.collected.push({ o: { ...p, y: ground(p), kind: 'task' }, t0: this.time })
+      this.pulse('spark', 1.4, p, gold)
+    }
     j.done++
     this.pulse('wave', 3, j, gold)
     sound.play('bell')
@@ -722,6 +744,7 @@ export class Simulation {
     }
     sound.play('bell')
     this.pulse('spark', 2, o, gold)
+    if (['loot', 'flotilla', 'relic', 'song', 'echo'].includes(o.kind)) this.collected.push({ o, t0: this.time })
     xp(j, o.kind === 'loot' ? 4 : 25)
   }
   refresh() {
@@ -869,13 +892,7 @@ export class Simulation {
       t?.kind !== 'race' &&
       t?.kind !== 'dive'
     ) {
-      const claim = () => {
-        this.traffic.chartered.add(ship.index)
-        this.board(ship.type, ship, ship.yaw)
-        j.ship.type = ship.type
-        j.ship.crew = Math.min(30, j.ship.crew + (ship.type === 0 ? 1 : 4))
-        this.brief('Crew joined · ' + vessels[ship.type].name)
-      }
+      const claim = () => this.claimShip(ship)
       if (ship.friendly || ship.type < 3) {
         offer('Board ' + vessels[ship.type].name, claim)
         return
@@ -1165,6 +1182,7 @@ export class Simulation {
     const j = this.j,
       i = this.input
     this.time += dt
+    if (this.collected.length) this.collected = this.collected.filter((e) => this.time - e.t0 < 0.5)
     j.playtimeMs += dt * 1000
     j.hour = (j.hour + dt / 60) % 24
     this.trigger -= dt

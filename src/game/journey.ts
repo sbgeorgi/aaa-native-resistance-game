@@ -496,7 +496,7 @@ export function validJourney(value: unknown): value is Journey {
       (f) =>
         typeof f !== 'string' ||
         (!legalFlags.has(f) &&
-          !/^(outpost|quest|echo|song|bounty|ruin|cache|talk|zemi_returned|cargo|found|inscription|legend|race)_\d+(_(done|free|begun|lifted))?$/.test(
+          !/^(outpost|quest|echo|song|bounty|ruin|cache|talk|zemi_returned|cargo|found|inscription|legend|race|claimed)_\d+(_(done|free|begun|lifted))?$/.test(
             f,
           )),
     )

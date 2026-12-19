@@ -32,6 +32,12 @@ const smooth01 = (x: number) => {
   const t = clamp(x)
   return t * t * (3 - 2 * t)
 }
+// Pelvis height standing and lying (model units), and scratch values for the fall
+const HIP = 0.943,
+  REST = 0.17,
+  FALL = new T.Quaternion(),
+  AXIS = new T.Vector3(),
+  PIVOT = new T.Vector3()
 const easeOutCubic = (x: number) => 1 - Math.pow(1 - clamp(x), 3)
 const easeInOutQuint = (x: number) => {
   const t = clamp(x)
@@ -209,6 +215,8 @@ export class Actor {
       boat?: boolean
       rowing?: number
       dead?: number
+      // Fall direction in the figure's frame: 0 onto the back, PI/2 toward its right, PI onto the face
+      fall?: number
       brace?: boolean
       shield?: boolean
       attack?: boolean
@@ -653,16 +661,16 @@ export class Actor {
       headY += aquatic * (1 - deep) * propulsion * Math.pow(Math.max(0, Math.cos(swimCycle)), 4) * 0.72
     }
 
-    // 15. Dramatic defeat collapse (knees buckle, falls backward/sideways instead of shrinking)
+    // 15. Defeat: the knees buckle, then the body topples about the pelvis away from the blow and comes to rest on the ground
+    const buckle = smooth01(dead / 0.45),
+      topple = Math.pow(clamp((dead - 0.3) / 0.7), 2)
     if (dead > 0.001) {
       const df = easeOutCubic(dead)
-      figY -= df * 0.62
-      figRotX = mix(figRotX, 1.32, df)
-      figRotZ = mix(figRotZ, 0.38, df)
-      torsoX = mix(torsoX, 0.28, df)
+      torsoX = mix(torsoX, 0.28 * (1 - topple), df)
       for (const s of this.sides) {
-        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15, df)
-        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.45, df)
+        // the arm on the side it falls toward folds in so it does not end under the body
+        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15 * (1 - 0.85 * topple * Math.max(0, s.sign * Math.sin(options.fall ?? 0))), df)
+        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + 0.6 * topple, buckle)
       }
     }
 
@@ -687,9 +695,19 @@ export class Actor {
     headX += this.lookPitch * gazeLive
 
     // Commit transforms
+    const size = this.height * this.stature
     this.figure.position.set(hipSway * (1 - aquatic), figY, figZ)
     this.figure.rotation.set(figRotX, figRotY, figRotZ)
-    this.figure.scale.setScalar(this.height * this.stature * (1 - dead * 0.22))
+    if (dead > 0.001) {
+      // Rotate about a horizontal axis perpendicular to the fall, then re-seat the pelvis so the torso ends on the terrain, not under it
+      const fx = Math.sin(options.fall ?? 0),
+        fz = Math.cos(options.fall ?? 0),
+        settle = Math.sin(clamp((dead - 0.82) / 0.18) * Math.PI) * 0.03
+      this.figure.quaternion.premultiply(FALL.setFromAxisAngle(AXIS.set(fz, 0, -fx), topple * Math.PI * 0.5))
+      const pelvis = mix(mix(HIP, HIP * 0.66, buckle), REST + 0.2 * Math.abs(fx), topple) + settle
+      this.figure.position.set(fx * 0.3 * topple * size, pelvis * size, fz * 0.3 * topple * size).sub(PIVOT.set(0, HIP * size, 0).applyQuaternion(this.figure.quaternion))
+    }
+    this.figure.scale.setScalar(size)
     this.torso.rotation.set(torsoX, torsoY, torsoZ)
     this.chest.rotation.set(chestX, chestY, chestZ)
     this.head.rotation.set(headX, headY, headZ)
@@ -718,5 +736,6 @@ export class Actor {
     )
     if (this.shade && !hurt) this.material.emissive.setHex(this.shade)
     this.shadow.visible = !boat && !swim && air < 0.32 && (options.toSea ?? 1) > 0
+    ;(this.shadow.material as T.MeshBasicMaterial).opacity = 0.56 * (1 - 0.8 * topple)
   }
 }

@@ -1,13 +1,14 @@
 import * as T from 'three'
 import { Actor } from './actor'
 import { type Assets, glowTexture } from './assets'
-import type { Simulation } from './simulation'
+import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, nearSite, place, rand, step, type Point } from './world'
 import { has, maxStamina, target } from './journey'
 import { campaign } from './missions'
 
 import type { POI } from './places'
 import { rival } from './fleet'
+import { bodyHold, bodySink, fallOf } from './combat'
 import type { Zone } from './zones'
 
 function gear(a: Assets, id: number) {
@@ -112,6 +113,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hurt?: number
       wind?: number
       death?: number
+      fall?: number
       shade?: boolean
       small?: boolean
       rowing?: boolean
@@ -182,6 +184,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       rowing: Math.sin(t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
       dead: options.death,
+      fall: options.fall,
       brace: (options.wind || 0) > 0 || !!options.guarding,
       attack: hostile,
       inBattle: hostile,
@@ -419,6 +422,70 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         break
     }
   }
+  // A picked-up item shrinks and lifts for 0.35 s instead of vanishing between frames
+  const pop = (e: Collected, t: number) => {
+    const k = clamp((t - e.t0) / 0.35),
+      o = e.o,
+      h = (o.y ?? ground(o)) + 0.4 * k,
+      sc = 1 - k * k
+    if (k >= 1) return
+    if (o.kind === 'task') {
+      reuse('basket', () => kit('Vessel'), o, h, 0, 0.69 * sc)
+      for (let n = 0; n < 7; n++)
+        reuse('fruit', () => trail.clone(), step(o, n * 1.31, 0.135 * (1 - k)), h + 0.593 + k * 0.5, n, 0.88 * sc)
+    } else if (o.kind === 'loot') {
+      if (['guava', 'leaf', 'yuca'].includes(o.name ?? '')) reuse('flowers', () => kit('Flowers'), o, h, -o.z, 0.81 * sc)
+      else reuse('vase', () => kit('Vessel'), o, h, -o.z, 0.54 * sc)
+    } else if (o.kind === 'flotilla') reuse('cache', () => shortcut('CampCache'), o, h, 0.64, 1 * sc)
+    else reuse('glyph', () => kit('SunRelief'), o, h + 1, t * 0.46, 0.38 * sc)
+  }
+  // Defeated foes stay on the ground, boats go down and stay as wrecks (session only; Combat owns the list and the timers)
+  const lie = (s: Simulation, c: Simulation['combat'], dt: number, t: number) => {
+    for (const b of c.bodies) {
+      const age = t - b.t0,
+        out = clamp((age - bodyHold(b)) / bodySink(b))
+      if (b.boat) {
+        const ship = sail(s, b, b.yaw, b.max > 235 ? 5 : 3),
+          go = clamp(age / 4),
+          k = go * go * (3 - 2 * go),
+          // a launch rolls and settles about half under (low freeboard, hull still readable); only the caravel dips deeper before it lies on its side
+          big = b.max > 235,
+          drop = -(big ? 1.2 : 0.95) * k - (big ? 1.8 : 0.3) * Math.sin(Math.PI * go) - 4 * out
+        ship.position.y += drop
+        ship.rotation.z += 1.1 * clamp(age / 2.2)
+        ship.rotation.x += 0.16 * k
+        if (age < 4 && Math.floor(age / 0.6) !== b.spray) {
+          b.spray = Math.floor(age / 0.6)
+          s.pulse('spray', 3.2, step(b, b.yaw + b.spray * 2.1, 2.4), 0xdff6ff)
+        }
+        const spread = 1 - Math.exp(-age / 3)
+        for (let n = 0; n < 8; n++) {
+          const left = clamp((20 - age) / 2)
+          if (left <= 0) break
+          const a = n * 2.4 + b.index,
+            r = 2 + spread * (3 + (n % 4) * 1.4),
+            plank = reuse('plank', () => new T.Mesh(new T.BoxGeometry(0.95, 0.07, 0.2), new T.MeshStandardMaterial({ color: 0x6d4a2c, roughness: 0.9 })), step(b, a, r), s.surface(step(b, a, r)) + 0.02 * Math.sin(t * 1.7 + n), a * 1.7, left)
+          plank.rotation.z = 0.12 * Math.sin(t * 1.3 + n)
+        }
+        continue
+      }
+      // Rest on the highest ground under the body so the torso lies on the terrain, not in it
+      const fall = fallOf(b),
+        wx = Math.sin(fall) * Math.cos(-b.yaw) + Math.cos(fall) * Math.sin(-b.yaw),
+        wz = -Math.sin(fall) * Math.sin(-b.yaw) + Math.cos(fall) * Math.cos(-b.yaw),
+        mid = s.floor(b),
+        top = Math.max(mid, s.floor({ x: b.x + wx * 0.9, z: b.z + wz * 0.9 }), s.floor({ x: b.x - wx * 0.9, z: b.z - wz * 0.9 })),
+        h = Math.max((mid + top) / 2, -0.72)
+      npc(b, h - 0.8 * out, b.yaw, 0, 0, true, b.index, dt, t, {
+        boss: b.boss,
+        shade: b.name === 'Cage Shade',
+        death: clamp(age / 0.66),
+        fall,
+        hurt: Math.max(0, 0.26 - age),
+        hitZone: b.hitZone,
+      })
+    }
+  }
   const rng = rand(492)
   const residents = Array.from({ length: 34 }, (_, k) => ({
     offset: 11 * rng(),
@@ -591,6 +658,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
     }
     for (const o of s.points) loose(o, s, dist(o, j), dt)
+    for (const e of s.collected) pop(e, t)
     if (task && goal && s.questPresent && dist(j, goal) < (task.kind === 'race' ? 109 : 73)) {
       const y = s.drowning ? -3.66 : task.kind === 'dive' ? -2.8 : Math.max(-0.11, s.floor(goal)),
         toward = angle(goal, j)
@@ -660,10 +728,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (task.kind === 'board') sail(s, goal, 0.81, 4)
     }
     for (const mob of c.mobs) {
-      if (!mob.hp && mob.dead <= 0) continue
+      if (!mob.hp) continue // a kill moves to c.bodies, which draws it from the same frame
       if (mob.boat) {
-        const ship = sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
-        ship.rotation.z += mob.dead > 0 ? 1 - mob.dead : 0
+        sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
         continue
       }
       const h = Math.max(s.floor(mob), -0.72)
@@ -672,7 +739,6 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         hurt: mob.hurt,
         wind: mob.wind,
         shade: mob.name === 'Cage Shade',
-        death: mob.hp > 0 ? 0 : clamp((0.66 - mob.dead) / 0.66),
         stun: mob.staggered,
         heavy: mob.heavy,
         zone: mob.zone,
@@ -707,6 +773,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         danger.rotation.x = -Math.PI / 2
       }
     }
+    c.bodyCap = fast ? 4 : 8
+    lie(s, c, dt, t)
     if (c.shield > 0) {
       light(j, s.y + 1.2, 4, 0xffb537, 0.27)
     }

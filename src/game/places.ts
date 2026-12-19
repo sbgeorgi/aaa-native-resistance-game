@@ -72,9 +72,11 @@ export const header = (id: number) =>
   ][id]
 export const catches = ['guava', 'leaf', 'cord', 'wood', 'yuca', 'shell', 'jade', 'conch', 'pearl']
 export function addPOI(p: Point, site: number, kind: PoiType, name: string, n = 0, flag = '') {
+  let id = `${kind}_${site}_${Math.round(p.x)}_${Math.round(p.z)}` // coordinates, so adding a POI never shifts saved ids
+  while (markers.some((o) => o.id === id)) id += 'b' // two pickups on one rounded spot
   markers.push({
     ...p,
-    id: `${kind}_${site}_${markers.length}`,
+    id,
     site,
     kind,
     name,

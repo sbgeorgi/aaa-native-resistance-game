@@ -46,6 +46,8 @@ export class Traffic {
   chartered = new Set<number>()
   private time = -1
   private island = -1
+  // Claimed or defeated ships stay gone across reloads (the flags are saved); `chartered` covers the current session
+  private gone = (j: Journey, index: number) => this.chartered.has(index) || has(j, `claimed_${index}`) || has(j, `bounty_${index + 20}`)
   update(j: Journey, site: number, t: number) {
     if (this.island === site && this.time === t) return
     this.island = site
@@ -67,7 +69,7 @@ export class Traffic {
     )
     for (let n = 0; n < 3; n++) {
       const index = 10 * site + n
-      if (this.chartered.has(index)) continue
+      if (this.gone(j, index)) continue
       const u = [20, -32, 77][n] + Math.sin(t * 0.033 + n) * 8,
         z = [-49, -92, -113][n] + Math.cos(t * 0.04 + n) * 6
       const p = place(site, u, z),
@@ -84,7 +86,7 @@ export class Traffic {
     for (let n = 0; n < 4; n++) {
       const phase = n * 7.08 + t * 0.112,
         index = 10 * site + 3 + n
-      if (this.chartered.has(index)) continue
+      if (this.gone(j, index)) continue
       const p = place(site, Math.sin(phase) * 64, -31 - 8 * n - Math.sin(n + t * 0.072) * 13)
       if (ground(p) > -0.3 || dist(j, p) > 115) continue
       this.vessels.push({

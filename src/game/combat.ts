@@ -1,6 +1,6 @@
 import { angle, clamp, delta, dist, step, type Point } from './world'
 import { add, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } from './journey'
-import { bosses, enemies, type Action, weapons } from './catalog'
+import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
@@ -74,11 +74,28 @@ export type Mob = Point & {
   reactT: number
   brain: ReturnType<typeof brainOf>
   feinted: boolean
+  // A grapple takes the hull whole, so no wreck or corpse is left behind
+  claimed?: boolean
 }
+// A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number }
+export const bodyHold = (b: Body) => (b.boat ? 60 : 25)
+// Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
+// a flat cut twists it to that side, a sweep takes the legs so it lands on its back, a thrust throws it back along the blow
+export function fallOf(b: Body) {
+  const rel = delta(b.yaw, b.knockDir),
+    side = b.hitZone === 'right' ? 1 : b.hitZone === 'left' ? -1 : 0
+  if (b.hitZone === 'top') return Math.PI
+  if (b.hitZone === 'low') return 0
+  return Math.atan2(side * 0.8 + Math.sin(rel) * (side ? 0.4 : 1), -Math.cos(rel) * (side ? 0.4 : 1))
+}
+export const bodySink = (b: Body) => (b.boat ? 3 : 2)
 export type Encounter = 'naval' | 'quest' | 'optional' | 'camp' | 'watch' | 'bounty'
 export class Combat {
   sim: Simulation
   mobs: Mob[] = []
+  bodies: Body[] = []
+  bodyCap = 8
   serial = 0
   mode: Encounter = 'quest'
   reward = ''
@@ -137,6 +154,7 @@ export class Combat {
   }
   reset() {
     this.mobs = []
+    this.bodies = []
     this.pending = null
     this.zoneHist = []
     this.chainT = 0
@@ -238,7 +256,8 @@ export class Combat {
       m = this.nearest
     if (!m) return
     const type = has(j, 'ship_caravel') ? 4 : 3
-    j.ship.type = type
+    if (vessels[type].hull > vessels[j.ship.type].hull) j.ship.type = type
+    m.claimed = true
     s.board(type, m, m.yaw)
     if (j.tidePath.includes(16)) j.hp = maxHp(j)
     this.hit(m, m.max, 0, 0, true)
@@ -306,6 +325,30 @@ export class Combat {
     sound.play('hurt')
     if (!j.hp) s.die()
   }
+  // Leave the killing blow's body on the ground; the oldest held one sinks out when the cap is reached
+  bury(m: Mob, knockDir: number) {
+    const t = this.sim.time,
+      held = this.bodies.filter((b) => t - b.t0 < bodyHold(b))
+    if (held.length >= this.bodyCap) this.sinkOut(held[0])
+    // Bodies lie about 1.8 m long: a new one is shoved clear of a lying neighbour so two never overlap
+    let x = m.x,
+      z = m.z
+    if (!m.boat)
+      for (const o of held) {
+        const dx = x - o.x,
+          dz = z - o.z,
+          d = Math.hypot(dx, dz)
+        if (!o.boat && d < 1.5) {
+          const a = d > 0.01 ? Math.atan2(dz, dx) : m.index
+          x = o.x + Math.cos(a) * 1.5
+          z = o.z + Math.sin(a) * 1.5
+        }
+      }
+    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t })
+  }
+  sinkOut(b: Body) {
+    b.t0 = Math.min(b.t0, this.sim.time - bodyHold(b))
+  }
   hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0) {
     if (m.hp <= 0) return
     const s = this.sim,
@@ -357,6 +400,7 @@ export class Combat {
       j.gold += m.boss ? 24 : 5
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')
       m.dead = 0.66
+      if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
     } else if (m.boss && m.phase === 1 && m.hp < m.max * 0.56) {
       m.phase = 2
@@ -595,6 +639,10 @@ export class Combat {
     const s = this.sim,
       j = s.j,
       i = s.input
+    if (this.bodies.length) {
+      this.bodies = this.bodies.filter((b) => s.time - b.t0 < bodyHold(b) + bodySink(b))
+      for (const b of this.bodies) if (dist(b, j) > (b.boat ? 150 : 90)) this.sinkOut(b)
+    }
     this.flash = Math.max(0, this.flash - dt)
     this.dodge = Math.max(0, this.dodge - dt)
     this.safe -= dt
@@ -738,6 +786,7 @@ export class Combat {
     if (dist(nearest, j) > (nearest.boat ? 150 : 83)) {
       this.mobs = []
       this.lock = false
+      for (const b of this.bodies) this.sinkOut(b)
       s.brief('You left the encounter')
       return
     }
