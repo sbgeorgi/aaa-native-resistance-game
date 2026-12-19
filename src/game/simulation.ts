@@ -55,6 +55,7 @@ import {
 import { campaign, gate, type Beat, type Choice } from './missions'
 import type { Input } from './input'
 import { sound } from './sound'
+import { World, blocker, type Kind } from './scars'
 import { Combat, type Body } from './combat'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
@@ -103,7 +104,8 @@ export type Pulse = {
 }
 // A pickup that is playing its 0.35 s vanish (actors.ts draws it; pruned after 0.5 s)
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
-export type Barrier = Point & { r: number; h: number; rock?: boolean }
+// k, id and s (0 intact, 1 hit, 2 broken) name scenery a swing can mark; plain circles carry none
+export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number }
 // hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
 export type Prompt = { label: string; key: string; use: () => void; hold?: boolean }
 export const blue = 0x56f4f3,
@@ -125,6 +127,8 @@ export class Simulation {
   defeat: { source: string; progress: string; place: string } | null = null
   paused = true
   barriers: Barrier[] = []
+  islandId = 0
+  readonly world = new World(this)
   location = 0
   landName = 'Aroa'
   weather = 'Golden'
@@ -1230,6 +1234,20 @@ export class Simulation {
     if (!this.below && there < -0.85) return null
     if (there - here > 1.18 * dist(this.j, next)) return null
     return next
+  }
+  // Cover: a solid circle above the strike height between a and b, or (melee) a step of 1.6 m or more between their floors
+  blocked(a: Point, b: Point, melee: boolean) {
+    if (this.below) return false
+    const base = a === this.j ? this.y : this.floor(a)
+    return (melee && Math.abs(this.floor(a) - this.floor(b)) >= 1.6) || !!blocker(this.barriers, a, b, base + 0.9)
+  }
+  // A foe's step (chase or knockback) stops at barriers and at the shoreline; never deeper than where it stands
+  shove(m: Point, to: Point) {
+    if (!this.below) {
+      for (const w of this.barriers) if (Math.abs(w.x - to.x) < w.r + 0.46 && Math.abs(w.z - to.z) < w.r + 0.46) this.resolve(to, w)
+      if (this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
+    }
+    return true
   }
   resolve(p: Point, w: Barrier) {
     const d = dist(p, w),

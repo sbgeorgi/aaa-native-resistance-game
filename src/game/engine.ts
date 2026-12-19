@@ -11,6 +11,7 @@ import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
 import { makeFX } from './particles'
+import { maskKey } from './scars'
 import { landscape } from './village'
 import { buildChamber } from './temple'
 import { buildCourt } from './sanctum'
@@ -193,6 +194,7 @@ function createEnvScene() {
   return { envScene, uniforms }
 }
 
+const noPlants = new Set<number>()
 export class Engine {
   private canvas: HTMLCanvasElement
   private gl: T.WebGLRenderer
@@ -729,10 +731,20 @@ export class Engine {
       const nearest = nearSite(j)
       for (const island of islands) {
         const d = dist(island, j) - Math.max(island.rx, island.rz)
-        if (!this.biomes.has(island.id) && d < (island.id < 8 ? 76 : 38))
-          this.biomes.set(island.id, landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing))
+        if (!this.biomes.has(island.id) && d < (island.id < 8 ? 76 : 38)) {
+          const land = landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing, { list: j.scars?.[island.id] ?? [], mask: j.scars?.[maskKey(island.id)] ?? [] })
+          this.biomes.set(island.id, land)
+          for (const scar of land.built) this.effects.debris(scar) // saved damage leaves the same rubble it did
+        }
       }
-      s.barriers = this.biomes.get(nearest.id)?.barriers ?? []
+      const land = this.biomes.get(nearest.id)
+      s.barriers = land?.barriers ?? []
+      s.islandId = nearest.id
+      s.world.plants = land?.plants ?? noPlants
+      if (s.world.events.length) for (const ev of s.world.events.splice(0)) {
+        this.biomes.get(ev.island)?.apply(ev)
+        if (ev.k !== 'cut') this.effects.debris(ev)
+      }
     }
     this.camera(dt)
     this.illumination(dt)

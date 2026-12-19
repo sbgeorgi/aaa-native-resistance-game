@@ -17,6 +17,7 @@ import {
 } from './world'
 import { canopy, grove, palmGeometry, sprays, type Scatter } from './foliage'
 import { nativeGrove } from './flora-runtime'
+import { barrierId, cutKeys, states, subKey, type Kind, type ScarEvent } from './scars'
 import { campfire, market } from './places'
 import type { Barrier } from './simulation'
 import { weatheredStone } from './materials'
@@ -76,7 +77,7 @@ export function cliffShape(low = false) {
   return shape
 }
 // Batch duplicate glTF primitives by shared geometry. Matrices keep their authored local pivots.
-export function batch(group: T.Group) {
+export function batch(group: T.Group, watch: Set<T.Object3D> = new Set()) {
   const cullers: ((camera: T.Camera, frustum: T.Frustum, reduced: boolean) => void)[] = []
   const bins = new Map<T.BufferGeometry, { origin: T.Mesh; all: T.Mesh[] }>()
   group.updateMatrixWorld(true)
@@ -87,6 +88,8 @@ export function batch(group: T.Group) {
     bins.set(o.geometry, a)
   })
   const inverse = group.matrixWorld.clone().invert()
+  // Instances that belong to a watched object (a pot, a stall), so it can be hidden or tilted later
+  const owned = new Map<T.Object3D, ((edit: (m: T.Matrix4) => void) => void)[]>()
   for (const [g, { origin, all }] of bins) {
     if (all.length < 2) continue
     const mesh = new T.InstancedMesh(g, origin.material, all.length)
@@ -94,6 +97,12 @@ export function batch(group: T.Group) {
     mesh.receiveShadow = true
     all.forEach((o, k) => {
       mesh.setMatrixAt(k, new T.Matrix4().multiplyMatrices(inverse, o.matrixWorld))
+      for (let r: T.Object3D | null = o; r; r = r.parent)
+        if (watch.has(r)) {
+          const list = owned.get(r) ?? []
+          owned.set(r, list)
+          list.push((edit) => { const m = new T.Matrix4().fromArray(transforms, k * 16); edit(m); m.toArray(transforms, k * 16) })
+        }
       o.removeFromParent()
     })
     group.add(mesh)
@@ -119,9 +128,11 @@ export function batch(group: T.Group) {
       mesh.instanceMatrix.needsUpdate = true
     })
   }
-  return (cam: T.Camera, frustum: T.Frustum, low: boolean) => cullers.forEach((f) => f(cam, frustum, low))
+  const cull = (cam: T.Camera, frustum: T.Frustum, low: boolean) => cullers.forEach((f) => f(cam, frustum, low))
+  const edit = (o: T.Object3D, change: (m: T.Matrix4) => void) => owned.get(o)?.forEach((f) => f(change))
+  return Object.assign(cull, { edit })
 }
-export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point) {
+export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point, scars?: { list: number[]; mask: number[] }) {
   const { textures: tx, models: m, legacy } = assets,
     i = a.id,
     main = i < 8,
@@ -152,7 +163,16 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     roughness: 0.96,
     envMapIntensity: 0.85,
   })
-  const mark = (p: Point, r: number, h: number) => barriers.push({ ...p, r, h: h + ground(p, a) })
+  // k and id say what a swing hit; solid props (house, stall, fire) are too tall for any jump to clear
+  const mark = (p: Point, r: number, h: number, k?: Kind, solid = false) => {
+    const b: Barrier = { ...p, r, h: solid ? 99 : h + ground(p, a), ...(k && { k, id: barrierId(i, p.x, p.z, k) }) }
+    barriers.push(b)
+    return b
+  }
+  const palmOf = new Map<number, Scatter>(), targets = new Map<number, T.Object3D>(), watch = new Set<T.Object3D>(),
+    props: { obj: T.Object3D; k: Kind; r: number; h: number }[] = []
+  const prop = (obj: T.Object3D, k: Kind, r: number, h: number) => (props.push({ obj, k, r, h }), obj)
+  const unique = (b: Barrier, taken: Map<number, unknown>) => { while (taken.has(b.id!)) b.id! += 8 }
   const busy = (p: Point, r: number) =>
     barriers.some(
       (o) => Math.abs(p.x - o.x) < o.r + r && Math.abs(p.z - o.z) < o.r + r && dist(p, o) < o.r + r,
@@ -165,15 +185,18 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const p = place(i, u, v)
     const y = bare(p, a)
     if (y < 0.18) return
-    palms.push({ ...p, y, scale: size, yaw, light: range(0.79, 1.27) })
-    mark(p, 0.19 * size, 6.4 * size)
+    const tree: Scatter = { ...p, y, scale: size, yaw, light: range(0.79, 1.27) }
+    palms.push(tree)
+    tree.bar = mark(p, 0.19 * size, 6.4 * size, 'palm')
+    unique(tree.bar as Barrier, palmOf)
+    palmOf.set((tree.bar as Barrier).id!, tree)
   }
   const addPlant = (k: number, p: Point, y: number, scale: number) =>
     leaves[k].push({ ...p, y, yaw: rng() * tau, scale, light: range(0.74, 1.22) })
   const home = (u: number, v: number, rot: number, s = 1, small = false) => {
     const p = place(i, u, v)
     if (bare(p, a) < 0.58 || busy(p, s * 3.34) || dist(p, digSite(i)) < 6) return false
-    mark(p, s * 3.04, 5.35 * s)
+    mark(p, s * 3.04, 5.35 * s, 'hut', true)
     if (fort) {
       const h = range(5.3, 9.5),
         y = bare(p, a)
@@ -182,8 +205,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     } else {
       put(small ? m.bohio : assets.house, u, v, rot, s, small ? -0.18 : -0.03)
       if (!small) {
-        put(old('pots'), u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83)
-        if (rng() < 0.48) put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2))
+        prop(put(old('pots'), u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8)
+        if (rng() < 0.48) prop(put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2)), 'prop', 0.4, 0.9)
       }
       if (Math.abs(u) > 28) put(m.column, u, v + 1, 0, 0.56, -2.3)
     }
@@ -193,9 +216,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const t = temple(i),
       h = bare(t, a)
     install(hill, m.temple, t, h, Math.PI, 1)
-    mark(t, 1.22, 6)
+    mark(t, 1.22, 6, 'column')
     for (const dx of [-1, 1])
-      for (const dz of [-1, 1]) mark({ x: t.x + 2.82 * dx, z: t.z + 2.8 * dz }, 0.56, 6)
+      for (const dz of [-1, 1]) mark({ x: t.x + 2.82 * dx, z: t.z + 2.8 * dz }, 0.56, 6, 'column')
     const door = digSite(i)
     const dh = bare(door, a)
     install(hill, kit('Lintel'), door, dh - 0.22, Math.PI, 0.91)
@@ -203,26 +226,28 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     glyph.position.z -= 0.91
     for (const s of [-1, 1]) {
       const p = { x: door.x + 2.32 * s, z: door.z }
-      mark(p, 0.76, 6)
+      mark(p, 0.76, 6, 'column')
       for (const v of [-3, -9]) {
         const q = { x: door.x + s * 3.83, z: door.z + v }
         install(hill, kit('WatchStone'), q, bare(q, a) - 0.28, Math.PI, 0.81)
-        mark(q, 0.53, 3.5)
+        mark(q, 0.53, 3.5, 'column')
       }
     }
     for (let k = 0; k < 9; k++) {
       const x = t.x + 10.6 * Math.cos((k / 8) * Math.PI),
         z = t.z + 10.6 * Math.sin((k / 8) * Math.PI)
       install(hill, m.column, { x, z }, h - 0.17, (-k / 8) * Math.PI, 0.95)
-      mark({ x, z }, 0.59, 4)
+      mark({ x, z }, 0.59, 4, 'column')
     }
     install(village, m.pier, place(i, 0, 2.44), 0, Math.PI / 2, 1)
     const f = campfire(i)
     install(village, m.fire, f, bare(f, a), 0, 1)
-    mark(f, 0.55, 1.04)
+    mark(f, 0.55, 1.04, 'column', true) // the stone ring
     const shop = market(i)
-    install(village, m.stall, shop, bare(shop, a), -0.48)
-    mark(shop, 1.11, 2.1)
+    const shopObj = install(village, m.stall, shop, bare(shop, a), -0.48)
+    const shopBar = mark(shop, 1.11, 2.1, 'stall', true)
+    targets.set(shopBar.id!, shopObj)
+    watch.add(shopObj)
     if (!volcano) {
       const arr = [
         [-9.75, 36.5, 1.56, 1.08],
@@ -245,9 +270,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         if (home(u, v, s * (Math.PI / 2 + range(-0.33, 0.38)), range(0.79, 1.15), true)) remaining--
       }
       put(old('weaver'), -9, 24, 1.67, 1.06)
-      put(old('pots'), -5.43, 28, 0.41)
-      put(m.stall, -17, 24, 0.33, 1.1)
-      put(kit('Vessel'), 6.33, 23.51, -0.41, 0.72)
+      prop(put(old('pots'), -5.43, 28, 0.41), 'prop', 0.5, 0.8)
+      prop(put(m.stall, -17, 24, 0.33, 1.1), 'stall', 1.1, 2.1)
+      prop(put(kit('Vessel'), 6.33, 23.51, -0.41, 0.72), 'prop', 0.4, 0.9)
       for (const [u, v, scale, rot] of [
         [-4.73, 38, 1.43, 2.66],
         [5.56, 35.8, 1.12, -2.93],
@@ -270,7 +295,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         put(kit('Banner'), u, v, Math.sign(u) * 0.7, 1.34)
       for (let s = -1; s <= 1; s += 2) {
         put(m.canoe, s * 12, -3, 0.61 * s, 1, -bare(place(i, s * 12, -3), a))
-        put(m.stall, s * 31, 24, 0.6 * s, 1.1)
+        prop(put(m.stall, s * 31, 24, 0.6 * s, 1.1), 'stall', 1.1, 2.1)
       }
     }
     if (fort) {
@@ -279,7 +304,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
           const p = place(i, k * (10 + 10 * n), 58),
             h = bare(p, a)
           texturedBlock(town, stone, p.x, h + 2, p.z, 9.88, 10, 4.2)
-          mark(p, 4, 7)
+          mark(p, 4, 7, 'hut')
         }
         for (const u of [9, 36, 71]) {
           const p = place(i, k * u, 58),
@@ -376,13 +401,41 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     if (road(a, x, z) < 2.1 || (main && v < 64 && Math.abs(x) < 28)) size *= 0.086
     if (size > 0.31 && busy(p, 0.43)) continue
     boulders.push({ ...p, y: h - size * 0.28, yaw: tau * rng(), scale: size, light: range(0.72, 1.11) })
-    if (size > 2.2) mark(p, size * 0.69, size * 0.43)
+    if (size > 2.2) mark(p, size * 0.69, size * 0.43, 'boulder')
+  }
+  for (const { obj, k, r, h } of props) {
+    const b = mark({ x: obj.position.x, z: obj.position.z }, r, h, k, k === 'stall')
+    unique(b, targets)
+    targets.set(b.id!, obj)
+    watch.add(obj)
   }
   if (clearing) {
     const keep = (points: Scatter[]) => { let n = 0; for (const point of points) if (dist(point, clearing) > 21) points[n++] = point; points.length = n }
     keep(palms); keep(boulders); leaves.forEach(keep)
     for (let k=barriers.length-1;k>=0;k--) if (dist(barriers[k], clearing) < 19) barriers.splice(k,1)
   }
+  // Saved damage is applied before the groves exist. The native trees keep the full lists, so their picks do not move.
+  const allTrees = palms.slice(), allUnder = leaves.flat(), built: ScarEvent[] = []
+  const saved = states(scars?.list), cuts = cutKeys(scars?.mask), felled = new Set<Scatter>(), lopped: Scatter[] = []
+  for (let n = barriers.length - 1; n >= 0; n--) {
+    const b = barriers[n], s = b.id == null ? 0 : saved.get(b.id) ?? 0
+    if (!s) continue
+    const ev: ScarEvent = { island: i, id: b.id!, k: b.k!, state: Math.min(s, 2), x: b.x, z: b.z, y: ground(b, a), size: b.r }
+    const obj = targets.get(b.id!)
+    if (b.k === 'palm' && palmOf.has(b.id!)) {
+      b.s = ev.state
+      if (s >= 2) { felled.add(palmOf.get(b.id!)!); b.r = 0.25; b.h = ground(b, a) + 0.6 } else lopped.push(palmOf.get(b.id!)!)
+    } else if (b.k === 'prop' && s >= 2 && obj) { obj.removeFromParent(); watch.delete(obj); barriers.splice(n, 1) }
+    else if (b.k === 'stall' && obj) { b.s = ev.state = 1; obj.rotation.x += 0.07 }
+    else continue
+    built.push(ev)
+  }
+  if (felled.size) { let n = 0; for (const p of palms) if (!felled.has(p)) palms[n++] = p; palms.length = n }
+  if (cuts.size) for (let k = 1; k < 4; k++) { let n = 0; for (const p of leaves[k]) if (!cuts.has(subKey(i, p.x, p.z))) leaves[k][n++] = p; leaves[k].length = n }
+  // which understory plant sits in which 1 m sub-cell (a swing finds them here)
+  const cells = new Map<number, [number, number][]>() // [grove, instance index]: a cut is O(1), no indexOf over 11k plants
+  for (let k = 1; k < 4; k++) leaves[k].forEach((p, n) => { const key = subKey(i, p.x, p.z), at = cells.get(key); if (at) at.push([k, n]); else cells.set(key, [[k, n]]) })
+  const plants = new Set(cells.keys())
   const bark = new T.MeshStandardMaterial({
     map: tx.bark,
     normalMap: tx.barkNormal,
@@ -395,11 +448,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   })
   const rock = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], volcano ? 0x676465 : 0xc3b79d, 0.37, fast)
   const plates = [tx.tree, tx.banana, tx.fern, tx.grassTuft]
-  const draw = [
-    grove(woods, palmGeometry(false), bark, palms, true),
-    grove(woods, palmGeometry(true), canopy(tx.frond, clock, 0.19), palms, true),
-    grove(woods, cliffShape(fast), rock, boulders, !fast),
-    ...leaves.map((all, n) =>
+  const trunks = grove(woods, palmGeometry(false), bark, palms, true),
+    crowns = grove(woods, palmGeometry(true), canopy(tx.frond, clock, 0.19), palms, true),
+    leafGroves = leaves.map((all, n) =>
       grove(
         woods,
         sprays([1.21, 1.23, 1.47, 1.12][n]),
@@ -407,23 +458,86 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         all,
         n <= 1,
       ),
-    ),
-  ]
+    )
+  const draw = [trunks, crowns, grove(woods, cliffShape(fast), rock, boulders, !fast), ...leafGroves]
+  for (const p of lopped) crowns.hide(palms.indexOf(p)) // fronds down, trunk stands
+  // Stumps and felled logs: one small mesh per island, 256 (64 on phones), oldest replaced first
+  const cap = fast ? 64 : 256, timber = new T.Object3D()
+  const barkSide = new T.MeshStandardMaterial({ map: tx.bark, color: 0xc9b08a, roughness: 0.95 }),
+    cutTop = new T.MeshStandardMaterial({ color: 0xd9b887, roughness: 0.9 })
+  const wood = new T.InstancedMesh(new T.CylinderGeometry(0.85, 1, 1, 10), [barkSide, cutTop, barkSide], cap)
+  wood.count = 0
+  wood.castShadow = wood.receiveShadow = !fast
+  wood.frustumCulled = false
+  woods.add(wood)
+  let cuttings = 0
+  const lay = (x: number, y: number, z: number, r: number, len: number, yaw: number, lying: boolean) => {
+    timber.position.set(x, y, z)
+    timber.rotation.set(0, yaw, lying ? Math.PI / 2 : 0, 'YXZ')
+    timber.scale.set(r, len, r)
+    timber.updateMatrix()
+    wood.setMatrixAt(cuttings++ % cap, timber.matrix)
+    wood.count = Math.min(cap, cuttings)
+    wood.instanceMatrix.needsUpdate = true
+  }
+  const fell = (p: Scatter) => {
+    const r = 0.2 * p.scale, len = 3.1 * p.scale, d = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) }
+    lay(p.x, p.y + 0.27, p.z, r, 0.55, 0, false)
+    const mid = { x: p.x + d.x * (1.2 + len / 2), z: p.z + d.z * (1.2 + len / 2) }
+    lay(mid.x, bare(mid, a) + r * 0.8, mid.z, r * 0.85, len, Math.atan2(d.x, d.z), true)
+  }
+  felled.forEach(fell)
   if (main)
     for (let k = 0; k < (fast ? 16 : 49); k++) {
       const u = (rng() < 0.5 ? -1 : 1) * range(3.2, 16),
         v = range(8, 57)
       if (road(a, u, v - a.rz) > 1.94) put(kit('Flowers'), u, v, tau * rng(), range(0.65, 1.49))
     }
-  const regionalPlants = nativeGrove(woods, a, palms, [...leaves[0], ...leaves[1], ...leaves[2], ...leaves[3]], clock, wind, fast)
-  const cullTown = batch(village),
+  const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast)
+  const fallen = [...felled]
+  if (fallen.length) regionalPlants.hideWhere((t) => fallen.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
+  if (lopped.length) regionalPlants.hideWhere((t) => t.crown && lopped.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
+  if (cuts.size) regionalPlants.hideWhere((t) => cuts.has(subKey(i, t.x, t.z)))
+  const cullTown = batch(village, watch),
     cullHill = batch(hill)
   parent.updateMatrixWorld(true)
   const f = new T.Frustum(),
     m4 = new T.Matrix4()
   let last = -3
+  const tilt = (o: T.Object3D) => {
+    const at = new T.Matrix4().makeTranslation(o.position.x, o.position.y, o.position.z)
+    return at.multiply(new T.Matrix4().makeRotationX(0.12)).multiply(new T.Matrix4().makeTranslation(-o.position.x, -o.position.y, -o.position.z))
+  }
+  const none = new T.Vector3(0, 0, 0)
   return {
     barriers,
+    built, // saved scars drawn at build: the engine scatters their rubble
+    plants, // understory sub-cells still holding a plant
+    // A hit made this session: the same edit a reload would have made at build
+    apply(ev: ScarEvent) {
+      if (ev.k === 'cut') {
+        const keys = new Set(ev.cut)
+        for (const key of keys) {
+          for (const [k, n] of cells.get(key) ?? []) leafGroves[k].hide(n)
+          cells.delete(key)
+        }
+        regionalPlants.hideWhere((t) => keys.has(subKey(i, t.x, t.z)))
+      } else if (ev.k === 'palm') {
+        const p = palmOf.get(ev.id)
+        if (!p) return
+        crowns.hide(palms.indexOf(p))
+        regionalPlants.hideWhere((t) => t.crown && Math.hypot(t.x - p.x, t.z - p.z) < 0.4)
+        if (ev.state >= 2) {
+          trunks.hide(palms.indexOf(p))
+          regionalPlants.hideWhere((t) => Math.hypot(t.x - p.x, t.z - p.z) < 0.4)
+          felled.add(p)
+          fell(p)
+        }
+      } else if (ev.k === 'prop' || ev.k === 'stall') {
+        const o = targets.get(ev.id)
+        if (o) cullTown.edit(o, ev.k === 'prop' ? (m) => m.scale(none) : (m) => m.premultiply(tilt(o)))
+      }
+    },
     parent,
     dispose: regionalPlants.dispose,
     update(cam: T.PerspectiveCamera, p: Point, d: number, quality: number) {

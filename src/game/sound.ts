@@ -1,6 +1,6 @@
 type Settings = { volume: number; sound: boolean }
 
-type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step' | 'slash' | 'parry'
+type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step' | 'slash' | 'parry' | 'chop' | 'clink' | 'crash'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
 class Soundscape {
@@ -236,6 +236,20 @@ class Soundscape {
         this.tone(520 * j, 180, 0.09, 0.09)
         break
       }
+      case 'chop': // wood taking a blow
+        this.gust(640, 150, 0.16, 0.3)
+        this.tone(196 * (0.9 + Math.random() * 0.2), 88, 0.16, 0.2)
+        break
+      case 'clink': // stone ringing back
+        this.tone(1180 * (0.92 + Math.random() * 0.16), 960, 0.26, 0.1, 0.003)
+        this.tone(2310, 2100, 0.14, 0.05, 0.003)
+        this.gust(3400, 1200, 0.06, 0.12)
+        break
+      case 'crash': // a pot breaking
+        this.gust(3100, 420, 0.3, 0.42)
+        this.tone(430, 150, 0.12, 0.14)
+        this.tone(1560, 700, 0.1, 0.06, 0.003, 0.03)
+        break
       case 'hurt':
         this.gust(855, 69, 0.75, 0.54)
         this.tone(86, 30, 0.72, 0.38)

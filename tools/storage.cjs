@@ -43,6 +43,10 @@ for (const invalid of [
   { inventory: { untrusted: 999 } },
   { moored: { x: 0, z: 0, yaw: 0, type: 9 } },
   { fights: { camp: [2] } },
+  { scars: [] },
+  { scars: { 0: ['x'] } },
+  { scars: { 0: [1.5] } },
+  { scars: { 0: new Array(601).fill(1) } },
 ])
   assert(!validJourney({ ...j, ...invalid }))
 // 0.16 adds optional moored/fights: a save written before them still loads
@@ -50,9 +54,11 @@ for (const invalid of [
   const raw = JSON.parse(store.get(key)), body = raw.journey ?? raw
   delete body.moored
   delete body.fights
+  delete body.scars // 0.16 R4: a save from before world damage has none and plays with none
+  delete body.scarGrid
   store.set(key, JSON.stringify(raw))
   const back = readSlot(defaults).journey
-  assert(back && validJourney(back) && back.moored === undefined)
+  assert(back && validJourney(back) && back.moored === undefined && back.scars === undefined)
 }
 store.set(key, 'broken json')
 const warning = readSlot(defaults)

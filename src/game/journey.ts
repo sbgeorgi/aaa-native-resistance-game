@@ -116,6 +116,9 @@ export function fresh(settings: Settings = defaults) {
     // Your ship left at sea, and the hp fraction of each foe in a fight you walked away from (0 = dead), keyed by encounter
     moored: null as (Point & { yaw: number; type: number }) | null,
     fights: {} as Record<string, number[]>,
+    // Scenery you broke, per island: packed ints (scars.ts). A save without it has no damage; scarGrid names the 2 m grid they are keyed on
+    scars: {} as Record<string, number[]>,
+    scarGrid: 1,
   }
 }
 export type Journey = ReturnType<typeof fresh>
@@ -545,6 +548,17 @@ export function validJourney(value: unknown): value is Journey {
     if (typeof f !== 'object' || Array.isArray(f) || Object.keys(f).length > 200) return false
     if (Object.entries(f).some(([k, v]) => k.length > 60 || !Array.isArray(v) || v.length > 8 || v.some((n) => !Number.isFinite(n) || n < 0 || n > 1))) return false
   }
+  const sc = j.scars as unknown
+  if (sc != null) {
+    if (typeof sc !== 'object' || Array.isArray(sc)) return false
+    let n = 0
+    for (const [k, v] of Object.entries(sc)) {
+      if (!/^\d{1,2}m?$/.test(k) || !Array.isArray(v) || v.length > 600 || v.some((x) => !Number.isInteger(x) || x < 0 || x > 2 ** 40)) return false
+      n += v.length
+    }
+    if (n > 3000) return false
+  }
+  if (j.scarGrid != null && !integer(j.scarGrid, 99)) return false
   if (
     !Number.isFinite(j.checkpoint) ||
     j.checkpoint < 0 ||

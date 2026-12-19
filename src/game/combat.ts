@@ -427,7 +427,7 @@ export class Combat {
     if (riposte && knock > 0) s.pulse('spark', 1.85, m, sun)
     if (!m.boat) {
       const to = step(m, dir, Math.min(knock * 0.12, 2.2))
-      if (!s.below || (Math.abs(to.x) < 6 && to.z < 4 && to.z > -53)) Object.assign(m, to)
+      if ((!s.below || (Math.abs(to.x) < 6 && to.z < 4 && to.z > -53)) && s.shove(m, to)) Object.assign(m, to)
     }
     s.pulse('spark', 1.4, m, energy ? sea : fire)
     sound.play('hit')
@@ -539,7 +539,7 @@ export class Combat {
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
     if (!naval && !energy && !s.swimming) {
       const cand = this.live
-        .filter((m) => !m.boat && dist(m, j) < d + 1.45 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1))
+        .filter((m) => !m.boat && dist(m, j) < d + 1.45 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1) && !s.blocked(j, m, true))
         .sort((u, v) => dist(u, j) - dist(v, j))[0]
       if (cand) {
         const toAng = angle(j, cand)
@@ -554,7 +554,8 @@ export class Combat {
     }
     const cone = (this.lock ? 1.68 : 1.08) * (named?.arc ?? 1)
     const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .52) &&
-      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < cone))
+      (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < cone) &&
+      (naval || m.boat || !s.blocked(j, m, melee)))
       .sort((u, v) => dist(u, j) - dist(v, j))
     const focus = list[0]
     if (focus && !naval) s.facing = angle(j, focus)
@@ -612,6 +613,8 @@ export class Combat {
       }
       index++
     }
+    // The world answers a swing that found no foe: visual state only, nothing here feeds the combat numbers
+    if (!naval && !energy && !list.length) s.world.hitTest(j, s.facing, d, fz, n, idx)
     // A melee swing that hits nothing opens a window for nearby mobs to punish
     if (melee) {
       if (!list.length) this.whiffUntil = s.time + WHIFF_WINDOW
@@ -907,10 +910,10 @@ export class Combat {
           } else if (ranged) s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
           else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
           const sidestep = Math.abs(delta(m.intent, turn))
-          const connects = m.heavy
+          const connects = (m.boat || !s.blocked(m, j, !ranged)) && (m.heavy
             ? d < 4.6 && s.air < 0.22
             : d < (ranged ? Math.max(12, m.range) + 1 : m.range + 0.45) &&
-              sidestep < (ranged ? Math.max(0.108, 2.4 / Math.max(1, d)) : 1.51)
+              sidestep < (ranged ? Math.max(0.108, 2.4 / Math.max(1, d)) : 1.51))
           if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, power: m.power, from: m })
           else if (connects && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
           else if (this.dodge > 0.01) this.slip()
@@ -934,12 +937,7 @@ export class Combat {
               to.z += (to.z - a.z) * (1.07 - sep) * 0.5
             }
           }
-        if (!m.boat && !s.below) {
-          for (const wall of s.barriers)
-            if (Math.abs(wall.x - to.x) < wall.r + 0.46 && Math.abs(wall.z - to.z) < wall.r + 0.46)
-              s.resolve(to, wall)
-        }
-        if (!m.boat || s.floor(to) < -0.13) Object.assign(m, to)
+        if (m.boat ? s.floor(to) < -0.13 : s.shove(m, to)) Object.assign(m, to)
       }
       // Whiff punish: a swing that hit nothing lets nearby mobs swing soon
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH

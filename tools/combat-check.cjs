@@ -310,3 +310,51 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.ok(Math.abs(strike({ back: true, ranged: true }) - strike({ ranged: true })) < 1e-6, 'ranged foes get no rear bonus')
 }
 console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side, rear strike.')
+
+// World hits and cover (0.16): scenery never feeds the combat numbers, and solid things stop a blow
+{
+  const { barrierId } = require('../src/game/scars.ts')
+  const wall = (s, k, at, extra) => { const p = step(s.j, s.facing, at); const b = { ...p, r: 0.5, h: 99, k, id: barrierId(2, p.x, p.z, k), ...extra }; s.barriers.push(b); return b }
+  const far = (s) => { for (const m of s.combat.mobs) Object.assign(m, { x: 900, z: 900 }) }
+  const read = (s) => JSON.stringify([s.j.stamina, s.combat.whiffUntil, s.combat.zoneHist, s.combat.chainT, s.combat.combo, s.j.xp, s.combat.slow])
+  const whiff = (withPalm) => {
+    const { s } = create('duel'), c = s.combat, j = s.j; s.islandId = 2; far(s)
+    if (withPalm) wall(s, 'palm', 1.5)
+    c.strikeDelay = 0; c.safe = 0; j.stamina = 100
+    c.action(false, false, true, 'top')
+    return { s, read: read(s) }
+  }
+  const air = whiff(false), tree = whiff(true)
+  assert.equal(tree.read, air.read, 'a swing at a palm leaves stamina, whiffUntil and zoneHist exactly as an open-air whiff')
+  assert.equal(tree.s.barriers[0].s, 1, 'and the palm was marked')
+  assert.ok(tree.s.combat.whiffUntil > tree.s.time, 'a scenery-only swing still opens the whiff window')
+  // a foe behind a tall boulder is not in the strike list; behind a low one it is
+  const behind = (h) => {
+    const { s, c, j, foe } = duel()
+    s.islandId = 2
+    foe.hp = foe.max = 1000
+    Object.assign(foe, step(j, s.facing, 2.3))
+    const b = wall(s, 'boulder', 1.2, { r: 0.6 }); b.h = h === 'tall' ? s.floor(b) + 2.5 : s.floor(b) + 0.3
+    c.strikeDelay = 0; c.safe = 0; j.stamina = 100
+    c.action(false, false, true, 'top')
+    return foe.hp
+  }
+  assert.equal(behind('tall'), 1000, 'a foe behind a tall boulder is not struck')
+  assert.ok(behind('low') < 1000, 'a low boulder is no cover')
+  // cover and height for foes' blows, shove stops at barriers and the shoreline
+  const { s } = create('duel'), j = s.j, foe = { x: 0, z: 0 }
+  Object.assign(foe, step(j, s.facing, 3))
+  assert.ok(!s.blocked(foe, j, true), 'open ground is open')
+  const b = wall(s, 'hut', 1.5, { r: 0.8 })
+  assert.ok(s.blocked(foe, j, true) && s.blocked(j, foe, false), 'a hut is cover from both sides')
+  s.barriers.splice(0)
+  const floor = s.floor; s.floor = (p) => (Math.hypot(p.x - j.x, p.z - j.z) > 2 ? 3 : 0)
+  assert.ok(s.blocked(foe, j, true) && !s.blocked(foe, j, false), 'a step of 1.6 m or more stops a melee blow, not a shot')
+  s.floor = (p) => (Math.hypot(p.x - j.x, p.z - j.z) > 2 ? -2 : 0)
+  assert.ok(!s.shove(j, foe) && s.shove(foe, j), 'a foe is stopped at the shoreline but may walk out of it')
+  s.floor = floor
+  const edge = wall(s, 'palm', 5), to = { x: edge.x + 0.1, z: edge.z }
+  s.shove(foe, to)
+  assert.ok(Math.hypot(to.x - edge.x, to.z - edge.z) >= edge.r + 0.31 - 1e-9, 'knockback is pushed out of a trunk')
+}
+console.log('World hit checks passed: a swing at scenery leaves the combat numbers as a whiff, tall cover stops a blow, a low rock does not, floor steps, shoreline and trunk stops.')

@@ -7,7 +7,8 @@ import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
-type Plant = { meshes: Primitive[]; height: number }
+type Plant = { meshes: Primitive[]; height: number; trunk: number }
+type Twin = { x: number; z: number; crown: boolean; hide: () => void }
 const packs = new Map<Habit, Promise<Plant[]>>()
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 function asFloat(attr: T.BufferAttribute | T.InterleavedBufferAttribute) {
@@ -19,7 +20,7 @@ function pack(habitat: Habit) {
   if (!packs.has(habitat)) packs.set(habitat, loader.loadAsync(`/flora/pack-${habitat}.glb`).then(({ scene }) => {
     scene.updateMatrixWorld(true)
     return scene.children.map((node) => {
-      let height = 0
+      let height = 0, trunk = 0
       const meshes: Primitive[] = []
       node.traverse((m) => {
         if (!(m instanceof T.Mesh)) return
@@ -29,9 +30,12 @@ function pack(habitat: Habit) {
         geometry.applyMatrix4(m.matrixWorld)
         geometry.computeBoundingBox(); geometry.computeBoundingSphere()
         height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
-        meshes.push({ geometry, bark: !Array.isArray(m.material) && m.material.name.includes('Bark') })
+        const bark = !Array.isArray(m.material) && m.material.name.includes('Bark')
+        // the trunk's footprint (bark within a metre of the ground), so the collision circle can match the model
+        if (bark) for (let v = 0, p = geometry.attributes.position; v < p.count; v++) if (p.getY(v) < 1) trunk = Math.max(trunk, Math.hypot(p.getX(v), p.getZ(v)))
+        meshes.push({ geometry, bark })
       })
-      return { meshes, height }
+      return { meshes, height, trunk: Math.min(1.6, trunk * 0.8) }
     }).filter((p) => p.meshes.length)
   }).catch((error) => { packs.delete(habitat); throw error }))
   return packs.get(habitat)!
@@ -39,6 +43,8 @@ function pack(habitat: Habit) {
 export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean) {
   let alive = true, loaded = false
   const root = new T.Group(), draw: { far: number; show: ReturnType<typeof grove> }[] = []
+  // Every drawn instance with its position, so a felled or cut original can take its twin with it (also before the pack has loaded)
+  const twins: Twin[] = [], gone: ((t: Twin) => boolean)[] = []
   parent.add(root)
   const index = island.id
   const habitat: Habit = index === 6 || index === 3 || index === 7 ? 'dry' : index === 5 || (index > 7 && island.peak > 100) ? 'cloud' : index === 2 || index === 1 || (index > 7 && island.peak >= 68) ? 'rainforest' : 'coast'
@@ -85,12 +91,18 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           if (height < coastalRoot || (habitat === 'dry' && height > 73)) continue
           const entry = choices[Math.floor(rng() * choices.length)]
           const age = .57 + rng() * .58
-          entry.points.push({ x: p.x + (rng() - .5) * 1.1, z: p.z + (rng() - .5) * 1.1, y: p.y - .055, yaw: p.yaw + rng() * 4, scale: age * (wantTree ? .82 : .96), light: .79 + rng() * .27 + smooth(0, 90, height) * .1 })
+          // a tree stands on its collision circle (the rng draws stay, so the picks after it do not move)
+          const jx = (rng() - .5) * 1.1, jz = (rng() - .5) * 1.1, scale = age * (wantTree ? .82 : .96)
+          entry.points.push({ x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 })
+          if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
         }
       }
       for (const { model, points } of list) if (points.length) for (const part of model.meshes) {
-        draw.push({ show: grove(root, part.geometry, part.bark ? bark : leaf, points, !compact && model.height > 3.3), far: model.height > 3 ? (compact ? 98 : 155) : (compact ? 45 : 72) })
+        const show = grove(root, part.geometry, part.bark ? bark : leaf, points, !compact && model.height > 3.3)
+        draw.push({ show, far: model.height > 3 ? (compact ? 98 : 155) : (compact ? 45 : 72) })
+        points.forEach((pt, i) => twins.push({ x: pt.x, z: pt.z, crown: !part.bark && model.height > 2.82, hide: () => show.hide(i) }))
       }
+      for (const t of twins) if (gone.some((f) => f(t))) t.hide()
       if (!draw.length) { leaf.dispose(); bark.dispose() }
       root.updateMatrixWorld(true)
     }).catch(() => { /* Keep the original grove available on interrupted/failed loads. */ })
@@ -99,6 +111,10 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
     update(frustum: T.Frustum, eye: T.Camera, quality: number) {
       if (!loaded) start()
       for (const batch of draw) batch.show(frustum, eye, batch.far * quality)
+    },
+    hideWhere(match: (t: Twin) => boolean) {
+      gone.push(match)
+      for (const t of twins) if (match(t)) t.hide()
     },
     dispose() { alive = false },
   }

@@ -4,6 +4,7 @@ import { clamp, dist, ground, rand, tau } from './world'
 import { campfire } from './places'
 import { glowTexture, smokeTexture } from './assets'
 import type { Zone } from './zones'
+import { rubble, type ScarEvent } from './scars'
 
 type Trail = {
   mesh: T.Mesh
@@ -248,6 +249,40 @@ export function makeFX(scene: T.Scene, low: boolean) {
   const unit = new T.Vector3(1, 1, 1)
   let footLeft = false
 
+  // Rubble that stays: sherds, splinters and fronds (256, 64 on phones, oldest replaced) and dark ground stains (desktop only)
+  const SHARDS = low ? 64 : 256, SOOT = low ? 0 : 64
+  const shardMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.MeshStandardMaterial({ roughness: 0.85, flatShading: true }), SHARDS),
+    sootMesh = SOOT ? new T.InstancedMesh(new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x1c1712, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SOOT) : null
+  shardMesh.count = 0
+  shardMesh.frustumCulled = false
+  scene.add(shardMesh)
+  if (sootMesh) { sootMesh.count = 0; sootMesh.frustumCulled = false; scene.add(sootMesh) }
+  let shardAt = 0, sootAt = 0
+  const debris = (ev: ScarEvent) => {
+    const { shards, soot } = rubble(ev), o = new T.Object3D(), tint = new T.Color()
+    for (const s of shards) {
+      const x = ev.x + s.dx, z = ev.z + s.dz, i = shardAt++ % SHARDS
+      o.position.set(x, ground({ x, z }) + s.sy * 0.5, z)
+      o.rotation.set(0, s.yaw, 0)
+      o.scale.set(s.sx, s.sy, s.sz)
+      o.updateMatrix()
+      shardMesh.setMatrixAt(i, o.matrix)
+      shardMesh.setColorAt(i, tint.set(s.color))
+    }
+    shardMesh.count = Math.min(SHARDS, shardAt)
+    shardMesh.instanceMatrix.needsUpdate = true
+    if (shardMesh.instanceColor) shardMesh.instanceColor.needsUpdate = true
+    if (soot && sootMesh) {
+      o.position.set(ev.x, ev.y + 0.05, ev.z)
+      o.rotation.set(0, ev.id, 0)
+      o.scale.set(soot, 1, soot)
+      o.updateMatrix()
+      sootMesh.setMatrixAt(sootAt++ % SOOT, o.matrix)
+      sootMesh.count = Math.min(SOOT, sootAt)
+      sootMesh.instanceMatrix.needsUpdate = true
+    }
+  }
+
   const pulse = (e: Pulse) => {
     const { p, y, kind, color, angle, radius, zone } = e,
       origin = new T.Vector3(p.x, y + 0.98, p.z),
@@ -330,7 +365,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
         const a = random() * tau
         puff(p.x + Math.cos(a) * 0.5, y + 0.35, p.z + Math.sin(a) * 0.5, Math.cos(a) * 1.6, 1.1 + random() * 1.4, Math.sin(a) * 1.6, 0.9, mistCol)
       }
-    } else if (kind === 'spark') {
+    } else if (kind === 'spark' && e.span !== 0) { // span 0: specks only (a struck rock, no hoop in the air)
       // Crisp parry / critical hit shockwave ring!
       const ring = new T.Mesh(
         circle,
@@ -370,8 +405,9 @@ export function makeFX(scene: T.Scene, low: boolean) {
 
   return {
     pulse,
+    debris,
     // What stays in the world (for the checks)
-    marks: () => ({ decals: Array.from(dLife).filter((life, i) => i < decals.count && clock - dBorn[i] < life).length, arrows: stuck.length }),
+    marks: () => ({ decals: Array.from(dLife).filter((life, i) => i < decals.count && clock - dBorn[i] < life).length, arrows: stuck.length, shards: shardMesh.count }),
     tick(s: Simulation, dt: number) {
       const j = s.j
       clock += dt

@@ -2,7 +2,8 @@ import * as T from 'three'
 import { noise, rand, tau } from './world'
 import { clearLens } from './materials'
 
-export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number }
+// bar: the collision circle of this tree, so a model with a thick trunk can widen it
+export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number; bar?: { r: number; s?: number } }
 
 // Sculpted ringed palm trunks with flared root buttress & 24 layered V-folded arched fronds.
 export function palmGeometry(leaves: boolean) {
@@ -188,7 +189,7 @@ export function grove(
   points: Scatter[],
   shadows: boolean,
 ) {
-  if (!points.length) return (_frustum: T.Frustum, _camera: T.Camera, _range: number) => {}
+  if (!points.length) return Object.assign((_frustum: T.Frustum, _camera: T.Camera, _range: number) => {}, { hide: (_i: number) => {} })
   const obj = new T.InstancedMesh(geometry, material, points.length)
   const transform = new T.Object3D(),
     color = new T.Color()
@@ -211,7 +212,7 @@ export function grove(
   const sphere = new T.Sphere()
   const bounds = geometry.boundingSphere ?? (geometry.computeBoundingSphere(), geometry.boundingSphere!)
   obj.frustumCulled = false
-  return (frustum: T.Frustum, camera: T.Camera, range: number) => {
+  const cull = (frustum: T.Frustum, camera: T.Camera, range: number) => {
     if (!parent.visible) return
     let write = 0
     for (let j = 0; j < points.length; j++) {
@@ -232,6 +233,12 @@ export function grove(
     obj.visible = !!write
     obj.instanceMatrix.needsUpdate = obj.instanceColor!.needsUpdate = true
   }
+  // Cut or felled: scale 0 in the snapshot the cull copies from (O(1), picked up by the next pass, nothing per frame)
+  // i < 0 is a point dropped by a clearing and must not wrap to the last tree
+  const hide = (i: number) => {
+    if (i >= 0) transforms.fill(0, i * 16, i * 16 + 3).fill(0, i * 16 + 4, i * 16 + 7).fill(0, i * 16 + 8, i * 16 + 11)
+  }
+  return Object.assign(cull, { hide })
 }
 
 // PBR foliage shader with hierarchical wind gusts & warm backlit subsurface leaf translucency
