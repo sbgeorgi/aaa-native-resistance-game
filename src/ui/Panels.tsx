@@ -24,12 +24,14 @@ import {
 } from 'lucide-react'
 import { Atlas } from './Atlas'
 import { Pack } from './Pack'
+import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { add, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
 import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
+import { COMBOS, ZONES, ZONE_KEYS, type Zone } from '@/game/zones'
 import { sound } from '@/game/sound'
 import { VERSION } from '@/game/version'
 import type { Engine } from '@/game/engine'
@@ -170,7 +172,17 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
           <ScrollText />
           Credits
         </button>
-        <button className="muted" onClick={() => configure(defaults)}>
+        <button
+          className="muted"
+          onClick={() =>
+            open({
+              type: 'confirm',
+              title: 'Reset settings?',
+              lines: ['Quality, difficulty, sound and display return to their defaults. Your key bindings are kept.'],
+              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached }),
+            })
+          }
+        >
           <RotateCcw />
           Reset settings
         </button>
@@ -202,6 +214,7 @@ const labels: Record<Action, string> = {
   inventory: 'Inventory',
   pause: 'Pause',
 }
+const ZONE_NAMES: Record<Zone, string> = { top: 'Overhead', left: 'Left', right: 'Right', low: 'Low', thrust: 'Thrust' }
 function Controls({ options: o, configure, note }: PanelProps) {
   const [held, setHeld] = useState<Action | null>(null)
   useEffect(() => {
@@ -234,6 +247,34 @@ function Controls({ options: o, configure, note }: PanelProps) {
         Drag to look or use the arrow keys. Click to strike, hold to charge, and right-click to guard. Use the
         wheel or 1–7 to change equipment. Select a control to rebind it. Esc cancels.
       </div>
+      <section className="combat-guide" aria-label="Combat">
+        <h3>Combat</h3>
+        <div className="zone-keys">
+          {ZONES.map((z) => (
+            <span key={z}>
+              <b aria-hidden>{GLYPH[z]}</b> {ZONE_NAMES[z]} <Key>{ZONE_KEYS[z].toUpperCase()}</Key>
+            </span>
+          ))}
+        </div>
+        <ul>
+          <li>
+            Aim a zone with its key, a mouse flick toward it, or a thumb drag from Strike. The star shows your zone in
+            gold, an incoming swing in red, and a foe guard in orange.
+          </li>
+          <li>Guard with right-click. Match the side of the incoming swing; a guard raised just before the hit parries.</li>
+          <li>Hold Strike to charge a heavy swing, then release. A heavy windup shows HEAVY · DODGE: dodge it.</li>
+          <li>Riposte: after a parry, your next strike lands double.</li>
+          <li>Takedown: a light strike on a staggered foe up close ignores their guard.</li>
+        </ul>
+        <h4>Finishers</h4>
+        <ul className="combos">
+          {COMBOS.map((c) => (
+            <li key={c.id}>
+              <b>{c.name}</b> {c.seq.map((z) => GLYPH[z]).join(' ')}
+            </li>
+          ))}
+        </ul>
+      </section>
       <div className="bindings">
         {(Object.keys(labels) as Action[]).map((n) => (
           <button key={n} onClick={() => setHeld(n)}>
@@ -451,6 +492,7 @@ function Dialogue({ panel, finish }: PanelProps) {
     opts = choice ? options(choice) : []
   const last = idx === lines.length - 1,
     hold = useRef(0),
+    ring = useRef<SVGSVGElement>(null),
     skipped = useRef(false)
   const [speaker, text] = (lines[idx] || '').split('|'),
     portrait = dialogueNames[speaker]
@@ -485,16 +527,20 @@ function Dialogue({ panel, finish }: PanelProps) {
       e.preventDefault()
       skipped.current = false
       clearTimeout(hold.current)
+      // classList, not state: a re-render would run the effect cleanup and cancel this timer
+      if (!last) ring.current?.classList.add('on')
       hold.current = window.setTimeout(() => {
+        ring.current?.classList.remove('on')
         if (!last) {
           setIdx(lines.length - 1)
           skipped.current = true
         }
-      }, 600)
+      }, 900)
     }
     const up = (e: KeyboardEvent) => {
       if (![' ', 'Enter', 'e'].includes(e.key)) return
       e.preventDefault()
+      ring.current?.classList.remove('on')
       if (!hold.current) return
       clearTimeout(hold.current)
       hold.current = 0
@@ -550,9 +596,11 @@ function Dialogue({ panel, finish }: PanelProps) {
         <div className="dialogue-actions">
           {last && choice ? (
             <>
+              <small className="choose-hint">← → choose · Enter confirm</small>
               {opts.map((opt, k) => (
                 <button
                   key={k}
+                  aria-pressed={answer === k}
                   className={answer === k ? 'primary' : 'secondary'}
                   onMouseEnter={() => setAnswer(k)}
                   onClick={() => finish(opt.flag)}
@@ -571,6 +619,9 @@ function Dialogue({ panel, finish }: PanelProps) {
               <button className="advance-line" onClick={next} aria-label={last ? 'Finish' : 'Continue'}>
                 <Key>Enter</Key>
                 {last ? 'Finish' : 'Continue'}
+                <svg ref={ring} className="hold-ring" viewBox="0 0 36 36" aria-hidden>
+                  <circle cx="18" cy="18" r="15" pathLength="100" />
+                </svg>
                 <ChevronRight />
               </button>
             </>
@@ -580,7 +631,8 @@ function Dialogue({ panel, finish }: PanelProps) {
     </div>
   )
 }
-function Pause({ j, close, open, home }: PanelProps) {
+function Pause({ j, game, close, open, home }: PanelProps) {
+  const saved = game?.sim.savedAt
   return (
     <div className="pause-layer" role="dialog" aria-label="Game paused">
       <nav>
@@ -589,6 +641,7 @@ function Pause({ j, close, open, home }: PanelProps) {
         <h1>Paused</h1>
         <div className="pause-location">
           {j ? getTitle(j) : ''} · {j ? duration(j.playtimeMs) : ''}
+          {saved ? ' · Saved ' + new Date(saved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
         </div>
         <button className="resume" onClick={close}>
           <Play />
@@ -610,7 +663,18 @@ function Pause({ j, close, open, home }: PanelProps) {
             {name}
           </button>
         ))}
-        <button onClick={() => home()}>
+        <button
+          onClick={() =>
+            j?.roam
+              ? open({
+                  type: 'confirm',
+                  title: 'End this expedition?',
+                  lines: ['Expeditions are not saved. Your main journey is not affected.'],
+                  finish: () => home(),
+                })
+              : home()
+          }
+        >
           <LogOut />
           {j?.roam ? 'End expedition' : 'Save & return to title'}
         </button>
@@ -803,6 +867,13 @@ function PromptPanel(props: PanelProps) {
             <Sun />
             <h2>The resistance endures</h2>
             <p>You wake beside a familiar fire. Your story and belongings are safe.</p>
+            {game?.sim.defeat && (
+              <ul className="defeat-notes">
+                {game.sim.defeat.source && <li>Struck down by {game.sim.defeat.source}</li>}
+                {game.sim.defeat.progress && <li>Fight progress reset ({game.sim.defeat.progress})</li>}
+                <li>Returned to {game.sim.defeat.place}</li>
+              </ul>
+            )}
             <button className="primary" onClick={() => finish()}>
               Stand again
             </button>

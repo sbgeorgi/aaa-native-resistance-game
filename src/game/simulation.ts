@@ -30,7 +30,8 @@ import {
   maxStamina,
   restore,
   returnPoint,
-  save,
+  saveOrWarn,
+  siteName,
   unity,
   claimCharts,
   waypoint,
@@ -100,7 +101,8 @@ export type Pulse = {
 // A pickup that is playing its 0.35 s vanish (actors.ts draws it; pruned after 0.5 s)
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
 export type Barrier = Point & { r: number; h: number; rock?: boolean }
-export type Prompt = { label: string; key: string; use: () => void }
+// hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
+export type Prompt = { label: string; key: string; use: () => void; hold?: boolean }
 export const blue = 0x56f4f3,
   gold = 0xffcf62
 export class Simulation {
@@ -113,7 +115,11 @@ export class Simulation {
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
-  notice = { title: '', time: 0 }
+  notice = { title: '', time: 0, id: 0, priority: false }
+  private queue: { title: string; n: number }[] = []
+  savedAt = 0
+  private saveWarned = { done: false }
+  defeat: { source: string; progress: string; place: string } | null = null
   paused = true
   barriers: Barrier[] = []
   location = 0
@@ -255,8 +261,23 @@ export class Simulation {
       this.brief(result === 'cast' ? 'Line cast · wait for a bite' : result === 'bite' ? 'Fish on! Hold ' + this.key('tidecall') + ' to reel · release for slack' : 'The fish broke free · cast again', 2.2)
     }
   }
-  brief(title: string, n = 3) {
-    this.notice = { title, time: n }
+  // priority: a quest or reward line. Chatter of 1.5 s or less never overwrites one, and a second priority line waits its turn (3 deep)
+  brief(title: string, n = 3, priority = false) {
+    const busy = this.notice.time > 0 && this.notice.priority
+    if (busy && priority) {
+      if (this.queue.length < 3) this.queue.push({ title, n })
+      return
+    }
+    if (busy && n <= 1.5) return
+    this.notice = { title, time: n, id: this.notice.id + 1, priority }
+  }
+  // Counts the toast down; when it ends the next queued priority line takes its place
+  tickNotice(dt: number) {
+    this.notice.time -= dt
+    if (this.notice.time <= 0 && this.queue.length) {
+      const q = this.queue.shift()!
+      this.notice = { title: q.title, time: q.n, id: this.notice.id + 1, priority: true }
+    }
   }
   key(k: Action) {
     return keyLabel(this.settings.binds[k])
@@ -288,7 +309,9 @@ export class Simulation {
   store() {
     this.lastSave = this.time
     this.deferSave = 0
-    return save(this.j)
+    const ok = saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
+    if (ok) this.savedAt = Date.now()
+    return ok
   }
   position() {
     const j = this.j
@@ -393,13 +416,16 @@ export class Simulation {
   }
   die() {
     const j = this.j,
-      m = campaign[j.mission]
+      m = campaign[j.mission],
+      source = this.combat.lastHitBy,
+      reset = this.task?.kind === 'fight' || this.task?.kind === 'fleet' ? this.task.count : 0
     if (m && j.missionTimes[m.id]) j.missionTimes[m.id].deaths++
     restore(j)
     const room = this.below,
       point = room ? { x: 0, z: 3 } : returnPoint(j)
     this.warp(point, 0, room ? j.cave : -1)
-    if (this.task?.kind === 'fight' || this.task?.kind === 'fleet') j.done = 0
+    if (reset) j.done = 0
+    this.defeat = { source, progress: reset ? `0/${reset}` : '', place: room ? header(j.cave) : siteName(j) }
     this.menu({ type: 'defeat' })
     this.store()
   }
@@ -410,7 +436,7 @@ export class Simulation {
     if (!before || !prev) return
     const message = advance(j, choice)
     if (message) {
-      this.brief(message, 4)
+      this.brief(message, 4, true)
       sound.play('clear')
     } else sound.play('bell')
     const t = this.task
@@ -623,7 +649,7 @@ export class Simulation {
         if (n === 2) add(j.inventory, 'salve', 2)
         if (n === 4) j.ship.tiers[1] = Math.max(2, j.ship.tiers[1])
         if (n === 6) j.stones++
-        this.brief(`${title} · +3 unity`, 5)
+        this.brief(`${title} · +3 unity`, 5, true)
         this.talk([k.replies[pick]])
         this.persist()
         sound.play('clear')
@@ -805,8 +831,8 @@ export class Simulation {
       t = this.task,
       goal = this.goal,
       d = goal ? dist(j, goal) : Infinity
-    const offer = (label: string, action: () => void, key: Action = 'interact') => {
-      this.prompt = { label, key: this.key(key), use: action }
+    const offer = (label: string, action: () => void, key: Action = 'interact', hold = false) => {
+      this.prompt = { label, key: this.key(key), use: action, hold }
       if (key === 'interact' && this.input.hit(key)) action()
     }
     this.prompt = null
@@ -852,7 +878,7 @@ export class Simulation {
         if (t.kind === 'race' || t.kind === 'reach' || t.kind === 'trail' || t.kind === 'dive') {
           if (t.kind === 'dive' && this.y > -1.5) {
             if (this.sailing) offer('Disembark to dive', () => this.leave())
-            else offer('Hold to dive', () => {}, 'dive')
+            else offer('Hold to dive', () => {}, 'dive', true)
             return
           }
           this.increment(t)
@@ -907,7 +933,7 @@ export class Simulation {
     }
     if (this.sailing) {
       if (this.fishingMode && !this.marine.hook && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
-        offer('Cast fishing line', () => {}, 'tidecall')
+        offer('Cast fishing line', () => {}, 'tidecall', true)
         return
       }
       if (this.dockTimer <= 0 && t?.kind !== 'race')
@@ -1188,7 +1214,7 @@ export class Simulation {
     this.trigger -= dt
     this.dockTimer -= dt
     this.shake = Math.max(0, this.shake - dt)
-    this.notice.time -= dt
+    this.tickNotice(dt)
     if (i.spin || i.pitch || i.holding('lookLeft') || i.holding('lookRight')) this.lastLook = this.time
     j.yaw += i.spin + dt * 2.14 * (+i.holding('lookRight') - +i.holding('lookLeft'))
     this.pitch = clamp(

@@ -1,10 +1,12 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
 import {
   Anchor,
   BookOpen,
   ChevronDown,
+  Crosshair,
   Eye,
-  Gem,
+  Feather,
+  Hammer,
   Heart,
   Map as MapIcon,
   Menu,
@@ -13,7 +15,10 @@ import {
   PackageOpen,
   Shell,
   Shield,
+  Slash,
   Sun as SunIcon,
+  Sword,
+  WandSparkles,
   Waves,
   Wind,
   Zap,
@@ -61,19 +66,33 @@ function Pad({ input }: { input: Input }) {
     </div>
   )
 }
+// One icon per weapon school (catalog order)
+const schoolIcon: Record<string, ComponentType> = {
+  Spirit: WandSparkles,
+  Melee: Hammer,
+  Reach: Slash,
+  Ranged: Crosshair,
+  Stealth: Feather,
+  Sun: SunIcon,
+  Guard: Sword,
+}
+const DODGE_COST = 18 // simulation.ts refuses a dodge below this (Story mode dodges free)
 function Hold({
   input,
   action,
   children,
   label,
   className = '',
+  aim = false,
 }: {
   input: Input
   action: Control
   children: ReactNode
   label: string
   className?: string
+  aim?: boolean // dragging from the button aims the attack zone (touch Strike)
 }) {
+  const origin = useRef<{ x: number; y: number } | null>(null)
   return (
     <button
       type="button"
@@ -82,18 +101,32 @@ function Hold({
       className={className}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
+        if (aim) origin.current = { x: e.clientX, y: e.clientY }
         input.down(action)
       }}
-      onPointerUp={() => input.up(action)}
-      onPointerCancel={() => input.up(action)}
-      onLostPointerCapture={() => input.up(action)}
+      onPointerMove={(e) => {
+        if (origin.current && e.currentTarget.hasPointerCapture(e.pointerId))
+          input.thumb(e.clientX - origin.current.x, e.clientY - origin.current.y)
+      }}
+      onPointerUp={() => {
+        origin.current = null
+        input.up(action)
+      }}
+      onPointerCancel={() => {
+        origin.current = null
+        input.up(action)
+      }}
+      onLostPointerCapture={() => {
+        origin.current = null
+        input.up(action)
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {children}
     </button>
   )
 }
-export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
+export function Hud({ engine, frame, coached }: { engine: Engine; frame: Frame; coached: () => void }) {
   const s = engine.sim,
     j = s.j,
     c = s.combat,
@@ -103,7 +136,8 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
     objectiveText = objective(j),
     m = campaign[j.mission],
     compass = Math.round((j.yaw * 180) / Math.PI),
-    heading = Math.round(compass / 15) * 15
+    heading = Math.round(compass / 15) * 15,
+    WeaponIcon = schoolIcon[weapons[j.weapon].school]
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
@@ -239,14 +273,28 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
             {timeStamp(j)} <b>·</b> {s.weather}
           </div>
           {[
-            [<Heart key="hp" />, j.hp / maxHp(j)],
-            [<Waves key="mp" />, j.spirit / maxSpirit(j)],
-            [<Wind key="stamina" />, j.stamina / maxStamina(j)],
-          ].map(([icon, n], idx) => (
-            <div key={idx} className={'gauge gauge-' + idx}>
+            [<Heart key="hp" />, j.hp, maxHp(j), 'Vitality'],
+            [<Waves key="mp" />, j.spirit, maxSpirit(j), 'Spirit'],
+            [<Wind key="stamina" />, j.stamina, maxStamina(j), 'Stamina'],
+          ].map(([icon, now, max, name], idx) => (
+            <div
+              key={idx}
+              className={
+                'gauge gauge-' +
+                idx +
+                (idx === 0 && Number(now) < Number(max) * 0.25 ? ' low' : '') +
+                (idx === 2 && Number(now) < DODGE_COST && j.settings.difficulty !== 'Story' ? ' short' : '')
+              }
+              role="meter"
+              aria-label={String(name)}
+              aria-valuemin={0}
+              aria-valuemax={Math.round(Number(max))}
+              aria-valuenow={Math.round(Number(now))}
+              title={`${name} ${Math.round(Number(now))} / ${Math.round(Number(max))}`}
+            >
               {icon}
               <span>
-                <i style={{ width: 100 * clamp(Number(n)) + '%' }} />
+                <i style={{ width: 100 * clamp(Number(now) / Number(max)) + '%' }} />
               </span>
             </div>
           ))}
@@ -262,7 +310,7 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
             }}
           >
             <span>
-              <Gem />
+              <WeaponIcon />
             </span>
             <em>{s.sailing ? <Anchor size={18} /> : String(j.weapon + 1)}</em>
           </button>
@@ -320,10 +368,17 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
         </div>
       </div>
       {s.prompt && !s.paused && (
-        <button className="use-prompt" onClick={s.prompt.use}>
-          <Key>{s.prompt.key}</Key>
-          {s.prompt.label}
-        </button>
+        s.prompt.hold ? (
+          <div className="use-prompt">
+            <Key>{s.prompt.key}</Key>
+            {s.prompt.label}
+          </div>
+        ) : (
+          <button className="use-prompt" onClick={s.prompt.use}>
+            <Key>{s.prompt.key}</Key>
+            {s.prompt.label}
+          </button>
+        )
       )}
       {t?.kind === 'race' && (
         <div className="race-timer">
@@ -332,7 +387,7 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
         </div>
       )}
       {s.notice.time > 0 && s.notice.title && (
-        <div className="game-toast" key={s.notice.title}>
+        <div className="game-toast" key={s.notice.id} role="status" aria-live="polite">
           {s.notice.title}
         </div>
       )}
@@ -341,7 +396,10 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
           {s.inBattle ? (
             <>
               <span>
-                <Mouse /> Strike
+                <Mouse /> Strike · hold to charge
+              </span>
+              <span>
+                <Key>Right-click</Key> Guard
               </span>
               <span>
                 <Key>{s.key('dodge')}</Key> Dodge
@@ -398,10 +456,21 @@ export function Hud({ engine, frame }: { engine: Engine; frame: Frame }) {
           <Hold input={input} action="guard" label="Guard">
             <Shield />
           </Hold>
-          <Hold input={input} action="attack" label="Strike">
+          <Hold input={input} action="attack" label="Strike · drag to aim" aim>
             <Zap />
           </Hold>
         </div>
+        {s.inBattle && (
+          <Hold input={input} action="lock" label="Focus" className="touch-focus">
+            <Crosshair />
+          </Hold>
+        )}
+        {!j.settings.coached && j.playtimeMs < 60000 && (
+          <button className="coach" onClick={coached}>
+            Stick to move · drag Strike to aim · tap a prompt to interact
+            <b>Got it</b>
+          </button>
+        )}
         <button className="touch-journal" aria-label="Journal" onClick={() => engine.pause('journal')}>
           <BookOpen />
         </button>

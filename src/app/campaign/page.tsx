@@ -236,6 +236,7 @@ function Campaign() {
             active={!current}
             saveError={slotError}
             hasJourney={!!slot}
+            savedAt={slot?.savedAt}
             action={action}
             volume={options.volume}
             soundOn={options.sound}
@@ -254,7 +255,7 @@ function Campaign() {
       ) : (
         <>
           <canvas className="world" ref={canvas} aria-label="Sovereign Isles · 3D world" />
-          {game && !current && !error && <Hud engine={game} frame={frame} />}
+          {game && !current && !error && <Hud engine={game} frame={frame} coached={() => configure({ ...options, coached: true })} />}
           {(!game || error) && (
             <div
               className="loading"

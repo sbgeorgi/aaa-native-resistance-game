@@ -106,7 +106,7 @@
   text-shadow: inherit;
 }
 .hud .quest,
-.hud button.use-prompt {
+.hud .use-prompt {
   text-align: left;
   position: absolute;
 }
@@ -492,7 +492,7 @@
   width: 13px;
   height: 13px;
 }
-.hud button.use-prompt,
+.hud .use-prompt,
 .game-toast {
   left: 50%;
   bottom: 16%;
@@ -551,8 +551,64 @@
 .touch-controls {
   display: none;
 }
+/* low vitality and short stamina read at a glance; reduced motion already stops the pulse */
+.hud.fighting .quest,
+.hud.fighting .compass-bar {
+  opacity: 0.35;
+  transition: opacity 0.3s;
+}
+.gauge.low {
+  animation: low-vitality 1.3s ease-in-out infinite;
+}
+.gauge.low > span {
+  box-shadow: 0 0 0 1px #ff5a4a;
+}
+.gauge.short {
+  --color: #c9795f;
+}
+.gauge.short > span {
+  box-shadow: 0 0 0 1px #c9795f;
+}
+@keyframes low-vitality {
+  50% {
+    filter: drop-shadow(0 0 5px #ff3b2a);
+  }
+}
+.coach {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(4.2% + 124px);
+  translate: -50% 0;
+  max-width: 86vw;
+  gap: 4px;
+  text-align: center;
+  font: 600 13px var(--ui);
+  color: #fff1d3;
+  padding: 10px 18px;
+  border: 1px solid var(--gold);
+  background: #071e20e6;
+  pointer-events: all;
+}
+.coach b {
+  color: var(--gold);
+  font-size: 12px;
+}
 .large-text .hud .quest p {
   font-size: 17px;
+}
+.large-text .hud .game-toast,
+.large-text .hud .use-prompt {
+  font-size: 20px;
+}
+.large-text .hud .hints {
+  font-size: 15px;
+}
+.large-text .hud .actor-label {
+  font-size: 14px;
+}
+.large-text .hud .coach {
+  font-size: 16px;
 }
 @media (max-width: 950px) {
   .hints {
@@ -580,6 +636,9 @@
 @media (pointer: coarse), (max-width: 680px) {
   .touch-controls {
     display: contents;
+  }
+  .coach {
+    display: grid;
   }
   .hints {
     display: none;
@@ -610,7 +669,7 @@
   }
   .gear-hud .powers {
     flex-wrap: wrap;
-    max-width: 148px;
+    max-width: 164px;
     gap: 9px;
   }
   .powers em {
@@ -642,6 +701,33 @@
   .touch-journal {
     display: none;
   }
+  .touch-focus {
+    position: absolute;
+    bottom: 4.2%;
+    right: calc(5% + 122px);
+    width: 46px;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid #ff9d78;
+    color: #ffb396;
+    background: #2a1613c4;
+    touch-action: none;
+  }
+  .touch-focus svg {
+    width: 20px;
+  }
+  /* 44 px minimum for every touch target */
+  .gear-hud .powers button,
+  .quick-nav button,
+  .touch-journal {
+    width: 44px;
+    min-height: 44px;
+  }
+  .hud .use-prompt {
+    min-height: 44px;
+  }
   .stick {
     width: 110px;
     aspect-ratio: 1;
@@ -664,7 +750,7 @@
     border-radius: 50%;
     background: #f7ead08c;
   }
-  .hud button.use-prompt,
+  .hud .use-prompt,
   .game-toast {
     font-size: 14px;
     bottom: 9%;
@@ -712,8 +798,8 @@
     width: 33vw;
     transform: none;
   }
-  .hud button.use-prompt {
-    bottom: calc(5% + 190px);
+  .hud .use-prompt {
+    bottom: calc(5% + 220px); /* clears the coach mark and the power buttons */
     max-width: 94%;
     width: max-content;
   }

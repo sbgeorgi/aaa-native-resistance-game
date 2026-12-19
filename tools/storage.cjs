@@ -12,10 +12,18 @@ require.extensions['.ts'] = (module, path) =>
     }).outputText,
     path,
   )
-const { fresh, readSlot, validJourney, save, has, expedition, key } = require('../src/game/journey.ts')
+const { fresh, readSlot, validJourney, save, saveOrWarn, SAVE_WARNING, maxHp, has, expedition, key } = require('../src/game/journey.ts')
 const { defaults } = require('../src/game/catalog.ts')
 const store = new Map()
-global.localStorage = { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v) }
+global.localStorage = {
+  getItem: (k) => store.get(k) || null,
+  setItem: (k, v) => store.set(k, v),
+  removeItem: (k) => store.delete(k),
+  key: (i) => Array.from(store.keys())[i] ?? null,
+  get length() {
+    return store.size
+  },
+}
 assert.equal(readSlot(defaults).journey, null)
 const j = fresh()
 assert(save(j))
@@ -57,4 +65,39 @@ for (const old of ['araya.v1', 'tideborn:journey:1', 'tideborn:united:journey:2'
   assert(has(data, 'aroa_free'))
   assert(store.has(old))
 }
+// Three failed loads in a row keep only the two newest unreadable copies
+store.clear()
+let clock = 1000
+const realNow = Date.now
+Date.now = () => ++clock
+for (let n = 0; n < 3; n++) {
+  store.set(key, 'broken ' + n)
+  readSlot(defaults)
+}
+Date.now = realNow
+const kept = Array.from(store.keys()).filter((k) => k.includes(':corrupt:'))
+assert.equal(kept.length, 2)
+assert.deepEqual(kept.map((k) => store.get(k)).sort(), ['broken 1', 'broken 2'])
+// A vital above the current maximum is clamped on load instead of locking the player out
+store.clear()
+store.set(key, JSON.stringify({ ...j, hp: maxHp(j) + 40, spirit: 9999, stamina: 9999 }))
+const clamped = readSlot(defaults)
+assert(clamped.journey && clamped.error === '')
+assert.equal(clamped.journey.hp, maxHp(j))
+assert(validJourney(clamped.journey))
+// A throwing setItem makes the save fail and the warning fires once; a roam journey stays silent
+const realSet = global.localStorage.setItem
+global.localStorage.setItem = () => {
+  throw new Error('QuotaExceededError')
+}
+const warned = { done: false },
+  said = []
+assert.equal(saveOrWarn(j, warned, (m) => said.push(m)), false)
+assert.equal(saveOrWarn(j, warned, (m) => said.push(m)), false)
+assert.deepEqual(said, [SAVE_WARNING])
+const quiet = []
+assert.equal(saveOrWarn(roam, { done: false }, (m) => quiet.push(m)), false)
+assert.equal(quiet.length, 0)
+global.localStorage.setItem = realSet
+assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when saving works')), true)
 console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed.')

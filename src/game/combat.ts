@@ -110,6 +110,7 @@ export class Combat {
   guarded = 0
   flash = 0
   safe = 1
+  lastHitBy = '' // name of the foe behind the latest hit, '' for the world; read by the defeat card
   dodge = 0
   slow = 0
   strike = 0
@@ -272,6 +273,7 @@ export class Combat {
     const s = this.sim,
       j = s.j
     if (this.safe > 0 || s.paused) return
+    this.lastHitBy = source?.name ?? ''
     const frontal = !source || Math.abs(delta(s.facing, angle(j, source))) < 1.44
     // Foot melee from a melee mob is directional; environment, naval and ranged keep the old rules
     const melee = !!source && !source.boat && !s.sailing && !isRanged(source)

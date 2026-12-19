@@ -344,6 +344,7 @@ export const defaults = {
   labels: true,
   largeText: false,
   toggle: false,
+  coached: false, // the one-time touch coach-mark has been dismissed
   binds: { ...binds },
 }
 export type Settings = typeof defaults

@@ -569,6 +569,40 @@ export function save(j: Journey) {
     return false
   }
 }
+export const SAVE_WARNING = 'Progress is not being saved. Export your journey'
+// Autosave with a once-per-session warning when storage refuses the write (roam journeys never save, so they stay silent)
+export function saveOrWarn(j: Journey, warned: { done: boolean }, say: (message: string) => void) {
+  const ok = save(j)
+  if (!ok && !j.roam && !warned.done) {
+    warned.done = true
+    say(SAVE_WARNING)
+  }
+  return ok
+}
+// A balance patch must not lock a player out: vitals above the new maximum are clamped before validation
+function clampVitals(slot: unknown) {
+  if (!slot || typeof slot !== 'object') return
+  const v = slot as Record<string, unknown>
+  try {
+    for (const [k, max] of [['hp', maxHp], ['spirit', maxSpirit], ['stamina', maxStamina]] as const) {
+      const m = max(v as unknown as Journey)
+      if (typeof v[k] === 'number' && Number.isFinite(v[k]) && v[k] > m) v[k] = m
+    }
+  } catch {}
+}
+// Keep only the two newest unreadable copies so repeated failed loads cannot fill the storage quota
+function pruneCorrupt() {
+  try {
+    const prefix = key + ':corrupt:',
+      old: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(prefix)) old.push(k)
+    }
+    old.sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
+    for (const k of old.slice(2)) localStorage.removeItem(k)
+  } catch {}
+}
 export function legacy(settings: Settings) {
   const j = fresh(settings)
   for (const oldKey of ['tideborn:united:journey:2', 'tideborn:journey:1', 'araya.v1']) {
@@ -608,9 +642,11 @@ export function readSlot(settings: Settings) {
     if (!raw) return { journey: legacy(settings), error: '' }
     try {
       const slot: unknown = JSON.parse(raw)
+      clampVitals(slot)
       if (validJourney(slot)) return { journey: slot, error: '' }
     } catch {}
     localStorage.setItem(key + ':corrupt:' + Date.now(), raw)
+    pruneCorrupt()
     return {
       journey: null,
       error: 'The previous save failed its integrity check. A copy was preserved on this device.',

@@ -153,6 +153,11 @@ export class Input {
       { ...opt, passive: false },
     )
   }
+  // Touch Strike button: the thumb's offset from where it landed aims the zone. Opt-in, so desktop flick is unchanged
+  thumb(dx: number, dz: number) {
+    this.flick.x = dx
+    this.flick.z = dz
+  }
   steer(x: number, z: number) {
     this.axis = { x, z }
   }

@@ -6,7 +6,7 @@ import { dist } from '@/game/world'
 type Swing = Exclude<Zone, 'thrust'>
 const ANG: Record<Swing, [number, number]> = { top: [-40, 40], right: [50, 130], low: [140, 220], left: [230, 310] }
 const SWINGS: Swing[] = ['top', 'right', 'low', 'left']
-const GLYPH: Record<Zone, string> = { top: '↑', left: '←', right: '→', low: '↓', thrust: '●' }
+export const GLYPH: Record<Zone, string> = { top: '↑', left: '←', right: '→', low: '↓', thrust: '●' }
 function sector(r0: number, r1: number, a0: number, a1: number) {
   const p = (r: number, a: number) => `${60 + r * Math.sin((a * Math.PI) / 180)},${60 - r * Math.cos((a * Math.PI) / 180)}`
   return `M${p(r1, a0)} A${r1},${r1} 0 0 1 ${p(r1, a1)} L${p(r0, a1)} A${r0},${r0} 0 0 0 ${p(r0, a0)} Z`

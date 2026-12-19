@@ -62,8 +62,16 @@ export function Fireflies() {
     </div>
   )
 }
+// Time only for today's save, date and time for an older one
+const stamp = (ms: number) =>
+  new Date(ms).toLocaleString([], {
+    ...(new Date(ms).toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }),
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 export function Front({
   hasJourney,
+  savedAt = 0,
   soundOn,
   volume,
   action,
@@ -74,6 +82,7 @@ export function Front({
   saveError,
 }: {
   hasJourney: boolean
+  savedAt?: number // ms timestamp of the last autosave, shown under Continue
   soundOn: boolean
   volume: number
   action: (command: MenuCommand) => void
@@ -165,7 +174,14 @@ export function Front({
               <span className="choice-icon">
                 <Icon />
               </span>
-              <span className="choice-label">{label}</span>
+              <span className="choice-label">
+                {label}
+                {command === 'continue' && savedAt > 0 && (
+                  <small className="last-saved">
+                    Last saved {stamp(savedAt)}
+                  </small>
+                )}
+              </span>
               <span className="choice-arrow">
                 <i />
               </span>

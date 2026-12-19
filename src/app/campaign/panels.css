@@ -1960,3 +1960,80 @@
 }
 
 }
+
+/* R2: combat guide, defeat notes, dialogue hints */
+.combat-guide {
+  margin: 0 0 1.4em;
+}
+.combat-guide h4 {
+  font: 700 0.8em var(--ui);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin: 1em 0 0.4em;
+}
+.combat-guide ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #cdd3c8;
+  line-height: 1.7;
+}
+.zone-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0.5em 0 0.8em;
+}
+.zone-keys b {
+  color: var(--gold);
+  font-size: 1.15em;
+}
+.combat-guide .combos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  list-style: none;
+  padding: 0;
+}
+.combos b {
+  color: var(--sand);
+  margin-right: 0.5em;
+}
+.defeat-notes {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1em;
+  color: #cdd3c8;
+  line-height: 1.7;
+}
+.choose-hint {
+  margin-right: auto;
+  color: #d3d3bd;
+  font-size: 0.85em;
+}
+.last-saved {
+  display: block;
+  font: 500 0.6em var(--ui);
+  letter-spacing: 0.06em;
+  opacity: 0.75;
+}
+.hold-ring {
+  width: 22px;
+  height: 22px;
+  rotate: -90deg;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+}
+.hold-ring.on {
+  opacity: 1;
+  animation: hold-fill 0.9s linear forwards;
+}
+@keyframes hold-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}

@@ -78,7 +78,7 @@
 @media (pointer: coarse), (max-width: 660px) {
   .lab-game-top { padding: 10px; }
   .lab-game-back { padding: 7px; }
-  .lab-game-actions .lab-icon { width: 30px; height: 30px; }
+  .lab-game-actions .lab-icon { width: 44px; height: 44px; }
   .lab-objective { top: 58px; left: 8px; width: min(175px, 45vw); padding: 7px; }
   .lab-objective strong { font-size: 12px; }
   .lab-objective p { font-size: 9px; }
@@ -89,7 +89,7 @@
   .lab-touch-actions { grid-template-columns: repeat(2, auto); }
   .lab-touch-dir button:first-child { grid-column: 2; }
   .lab-touch-dir button:nth-child(2) { grid-column: 1; }
-  .lab-touch-key { min-width: 41px; min-height: 40px; display: grid; place-items: center; border: 1px solid #97b8ad83; border-radius: 5px; color: #f2e9d7; background: #132226d9; padding: 3px 5px; font-size: 10px; font-weight: 700; touch-action: none; }
+  .lab-touch-key { min-width: 44px; min-height: 44px; display: grid; place-items: center; border: 1px solid #97b8ad83; border-radius: 5px; color: #f2e9d7; background: #132226d9; padding: 3px 5px; font-size: 10px; font-weight: 700; touch-action: none; }
   .lab-touch-key:active { background: #41605c; }
   .lab-game-notice { bottom: 139px; min-width: 160px; }
 }
