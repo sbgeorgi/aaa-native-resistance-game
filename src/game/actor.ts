@@ -122,6 +122,21 @@ export class Actor {
   private turnBank = 0
   private prevAir = 0
   private landSquash = 0
+  private lastVy: number | undefined
+  private slashBlend = 0
+  private hardLand = 0
+  private downBlend = 0
+  private climbPhase = 0
+  private mantle = 0
+  private prevClimb = false
+  private turnPhase = 0
+  private turnBlend = 0
+  private plunge = 0
+  private prevSwim = false
+  private helmBlend = 0
+  private talkBlend = 0
+  // Ground rise under the left and right foot in metres (set by slope() before pose())
+  private legLift: [number, number] = [0, 0]
   private slopePitch = 0
   private slopeRoll = 0
   // Secondary spring-damper physics for braid/hair inertia
@@ -190,7 +205,18 @@ export class Actor {
     scene.add(this.root)
   }
 
-  slope(dx: number, dz: number) {
+  // 0..1 how far into a wind-up or swing it is (a foe's blade then lines up with the slash ribbon)
+  get slash() {
+    return this.slashBlend
+  }
+  // 0..1 how far into the fighting stance it is (foe weapons blend their carry with it)
+  get fight() {
+    return this.combatBlend
+  }
+
+  slope(dx: number, dz: number, left = 0, right = 0) {
+    this.legLift[0] = left
+    this.legLift[1] = right
     const a = this.root.rotation.y,
       u = dx * Math.cos(a) - dz * Math.sin(a),
       v = dx * Math.sin(a) + dz * Math.cos(a)
@@ -239,6 +265,24 @@ export class Actor {
       guarding?: boolean
       hitZone?: Zone
       blockFx?: number
+      // Vertical speed (m/s): tuck when rising, reach when falling, landing squash by impact
+      vy?: number
+      // Seconds of knockdown left (lies, then pushes up over the last 0.4 s); `fall` gives the direction
+      down?: number
+      // Gather progress 0..1 and the bearing of the object in the figure's frame
+      reach?: number
+      reachYaw?: number
+      // Real vertical speed on a wall (m/s) and a hang at zero stamina
+      climbRate?: number
+      hang?: boolean
+      // Standing at the tiller, and the rudder (-1..1)
+      helm?: boolean
+      steer?: number
+      // Fishing from the boat: cast progress 0..1, a bite jerk, line tension while reeling
+      cast?: number
+      bite?: boolean
+      reel?: number
+      talking?: boolean
     } = {},
   ) {
     const safeDt = Math.min(0.08, Math.max(0.001, dt))
@@ -261,12 +305,26 @@ export class Actor {
     const yawRate = clamp(dYaw / safeDt, -6, 6)
     this.turnBank = damp(this.turnBank, yawRate * clamp(speed / 5.5) * 0.045, 7.5, safeDt)
 
-    // Landing compression spring (knees bend & absorb impact when touching down)
+    // Landing compression spring: scaled by impact speed (-vy/17) when the caller reports it; past the damage threshold a 0.5 s crouch
+    const vy = options.vy
+    if (air > 0.05 && vy !== undefined) this.lastVy = vy
     if (this.prevAir > 0.18 && air < 0.05) {
-      this.landSquash = Math.min(1, this.prevAir * 0.95)
+      this.landSquash = this.lastVy === undefined ? Math.min(1, this.prevAir * 0.95) : clamp(-this.lastVy / 17)
+      if ((this.lastVy ?? 0) < -17) this.hardLand = 0.5
     }
     this.prevAir = air
     this.landSquash = damp(this.landSquash, 0, 10.5, safeDt)
+    this.hardLand = Math.max(0, this.hardLand - safeDt)
+    const hl = smooth01(this.hardLand / 0.5)
+    // Knockdown: topples fast, lies for the stun, rises linearly over its last 0.4 s
+    const downNow = options.down ?? 0
+    this.downBlend = downNow > 0 ? Math.min(damp(this.downBlend, 1, 10, safeDt), clamp(downNow / 0.4)) : damp(this.downBlend, 0, 10, safeDt)
+    const lying = Math.max(dead, this.downBlend)
+    const rise = downNow > 0 && downNow < 0.4 ? Math.sin((1 - downNow / 0.4) * Math.PI) : 0
+    if (swim && !this.prevSwim) this.plunge = 0.4
+    this.prevSwim = !!swim
+    this.plunge = Math.max(0, this.plunge - safeDt)
+    const rc = options.reach ? Math.sin(clamp(options.reach) * Math.PI) : 0
 
     // 2. Smooth state blend weights
     const moveTarget = clamp(speed / 3.1)
@@ -274,6 +332,7 @@ export class Actor {
     this.stride = damp(this.stride, moveTarget, 11.5, safeDt)
     this.sprintBlend = damp(this.sprintBlend, sprintTarget, 8.0, safeDt)
     this.combatBlend = damp(this.combatBlend, options.inBattle || options.attack ? 1 : 0, 6.5, safeDt)
+    this.slashBlend = damp(this.slashBlend, options.attack || strike > 0.005 ? 1 : 0, 12, safeDt)
     this.sneakBlend = damp(this.sneakBlend, options.sneak ? 1 : 0, 9.0, safeDt)
     this.guardBlend = damp(this.guardBlend, brace ? 1 : 0, 14.0, safeDt)
     this.swimBlend = damp(this.swimBlend, swim ? 1 : 0, 6.6, safeDt)
@@ -281,6 +340,12 @@ export class Actor {
     this.glideBlend = damp(this.glideBlend, options.glide ? 1 : 0, 4.5, safeDt)
     this.climbBlend = damp(this.climbBlend, options.climb ? 1 : 0, 8.0, safeDt)
     this.stunBlend = damp(this.stunBlend, (options.stun ?? 0) > 0.02 ? 1 : 0, 11.0, safeDt)
+    // Top-out mantle after a climb ends
+    if (this.prevClimb && !options.climb && this.climbBlend > 0.4) this.mantle = 0.55
+    this.prevClimb = !!options.climb
+    this.mantle = Math.max(0, this.mantle - safeDt)
+    this.helmBlend = damp(this.helmBlend, options.helm ? 1 : 0, 6, safeDt)
+    this.talkBlend = damp(this.talkBlend, options.talking ? 1 : 0, 5, safeDt)
 
     // Cadence scales naturally from leisurely walk -> brisk jog -> explosive sprint
     const cadence = mix(2.8 + speed * 1.48, 3.6 + speed * 1.72, this.sprintBlend)
@@ -294,11 +359,14 @@ export class Actor {
     const spr = this.sprintBlend
     const idle = 1 - loc
     const aquatic = this.swimBlend
-    const deep = this.diveBlend
+    const deep = Math.max(this.diveBlend, smooth01(this.plunge / 0.4) * 0.9)
     const airborne = this.glideBlend
     const propulsion = clamp(speed / 1.8)
     const swimCycle = this.stroke * Math.PI * 2
     const bodyRoll = Math.cos(swimCycle) * 0.28 * propulsion * (1 - 0.55 * deep)
+    // Turn-in-place: alternating small steps when it pivots while standing (never in the 0.13 stance)
+    this.turnBlend = damp(this.turnBlend, !boat && !swim && air < 0.08 && lying < 0.01 ? clamp(Math.abs(yawRate) / 2.4) * idle * (1 - clamp(this.combatBlend / 0.3)) : 0, 9, safeDt)
+    this.turnPhase += safeDt * 6.5 * this.turnBlend
 
     // 3. Living idle: diaphragmatic breathing, contrapposto hip shift & periodic glances
     const breathRate = mix(2.1, 3.8, this.combatBlend * 0.6 + spr * 0.4)
@@ -333,15 +401,15 @@ export class Actor {
     const slopeDrop = (Math.abs(this.slopePitch) + Math.abs(this.slopeRoll)) * 0.14 * slopeAmt
 
     // Base root/figure placement
-    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - toeTap * 0.012 - (boat ? 0.34 : 0)
+    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - hl * 0.28 - rc * 0.2 - toeTap * 0.012 - (boat ? 0.34 : 0)
     let figZ = 0
     let figRotX = -this.accelLean * (1 - aquatic) - this.slopePitch * 0.22 * slopeAmt
     let figRotY = pelvisYaw
     let figRotZ = this.turnBank * (1 - aquatic) + pelvisDrop * 0.55
 
     // Torso (lower spine/waist) & Chest (upper ribcage) counter-rotation
-    let torsoX = -0.04 - mix(0.11, 0.28, spr) * loc - this.accelLean * 0.8 + breathe * 0.014 + hurt * 0.26 - this.landSquash * 0.22 - this.slopePitch * 0.35 * slopeAmt
-    let torsoY = -pelvisYaw * 0.55 + this.combatBlend * idle * -0.22
+    let torsoX = -0.04 - mix(0.11, 0.28, spr) * loc - this.accelLean * 0.8 + breathe * 0.014 + hurt * 0.26 - this.landSquash * 0.22 - hl * 0.38 - rc * 0.4 - this.slopePitch * 0.35 * slopeAmt
+    let torsoY = -pelvisYaw * 0.55 + this.combatBlend * idle * -0.22 - Math.sign(yawRate) * 0.1 * this.turnBlend + (options.reachYaw ?? 0) * 0.5 * rc
     let torsoZ = -pelvisDrop * 0.75 + this.turnBank * 0.45
 
     let chestX = -0.02 - mix(0.05, 0.12, spr) * loc + breathe * 0.022 - this.combatBlend * 0.08 + hurt * 0.16
@@ -376,6 +444,29 @@ export class Actor {
         leg.rotation.x = mix(leg.rotation.x, s === 1 ? 0.52 : 1.08, aAmt)
         if (knee) knee.rotation.x = mix(knee.rotation.x, s === 1 ? -0.65 : -1.22, aAmt)
         foot.rotation.x = mix(foot.rotation.x, -0.58, aAmt)
+        if (vy !== undefined) {
+          const up = clamp(vy / 6) * aAmt, dn = clamp(-vy / 9) * aAmt
+          leg.rotation.x = mix(mix(leg.rotation.x, 1.2, up), 0.3 + (s > 0 ? 0.1 : 0), dn)
+          if (knee) knee.rotation.x = mix(mix(knee.rotation.x, -1.5, up), -0.2, dn)
+          foot.rotation.x = mix(mix(foot.rotation.x, -0.3, up), 0.3, dn)
+        }
+      }
+      const lift = clamp(this.legLift[s > 0 ? 1 : 0] * slopeAmt, -0.3, 0.45) // the ground rises under this foot: lift the knee, or reach down
+      if (lift) {
+        leg.rotation.x += lift > 0 ? lift * 1.1 : lift * 0.4
+        if (knee) knee.rotation.x -= Math.max(0, lift) * 1.9
+        foot.rotation.x -= lift * 0.3
+      }
+      if (this.turnBlend > 0.01) {
+        const sw = Math.max(0, Math.sin(this.turnPhase + (s > 0 ? 0 : Math.PI))) * this.turnBlend
+        leg.rotation.x += 0.34 * sw
+        if (knee) knee.rotation.x -= 0.5 * sw
+        foot.rotation.x += 0.12 * sw
+      }
+      if (hl > 0.01 || rc > 0.01) {
+        leg.rotation.x += 0.7 * hl + 0.45 * rc
+        if (knee) knee.rotation.x -= 1.1 * hl + 0.75 * rc
+        foot.rotation.x -= 0.25 * hl
       }
       if (planted > 0.01 && s < 0) {
         leg.rotation.x += 0.05 * shuttle + 0.035 * toeTap
@@ -397,6 +488,17 @@ export class Actor {
       }
       hand.rotation.x = 0.14 + loc * 0.18 + breathe * 0.03 + this.combatBlend * 0.22
       hand.rotation.z = s * -0.05
+      if (vy !== undefined && air > 0.01) {
+        const aA = clamp(air * 1.4), up = clamp(vy / 6) * aA, dn = clamp(-vy / 9) * aA
+        arm.rotation.x = mix(mix(arm.rotation.x, 1.0, up), 1.9, dn)
+        arm.rotation.z += s * 0.35 * dn
+        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.3, dn)
+      }
+      if (hl > 0.01) {
+        arm.rotation.x = mix(arm.rotation.x, 0.55, hl)
+        arm.rotation.z = mix(arm.rotation.z, s * 0.5, hl)
+        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.3, hl)
+      }
 
       // Aquatic freestyle / dive / treading water
       if (aquatic > 0.01) {
@@ -424,6 +526,15 @@ export class Actor {
         arm.rotation.z = -0.34 * s
         hand.rotation.x = 0.78
         if (elbow) elbow.rotation.x = 0.54 + Math.max(0, -row) * 0.42
+      }
+      // Fishing (seated in the boat or standing on the caravel deck): a sweeping cast, a jerk on the bite, hand-over-hand reeling by line tension
+      const cast = options.cast ?? 0, reel = options.reel ?? 0
+      if (!swim && (cast > 0 || options.bite || reel > 0)) {
+        const sweep = cast > 0 && cast < 1 ? mix(2.3, 0.45, easeOutCubic(cast)) : 0.55
+        const cycle = Math.sin(t * 7 + (s > 0 ? 0 : Math.PI)) * 0.4 * reel
+        arm.rotation.x = s > 0 ? sweep + cycle + (options.bite ? Math.max(0, Math.sin(t * 18)) * 0.4 : 0) : 0.85 - cycle
+        arm.rotation.z = -0.25 * s
+        if (elbow) elbow.rotation.x = 0.9 + (s > 0 ? 0 : 0.2) + reel * 0.3
       }
     }
 
@@ -574,10 +685,17 @@ export class Actor {
 
     // 11. Climb (alternating 3-point reach & pull, head angled up)
     if (this.climbBlend > 0.01) {
-      const cb = this.climbBlend
-      const cs = strideSin * loc
+      const cb = this.climbBlend,
+        rate = options.climbRate
+      // Real vertical rate drives the reach cycle (stops at zero); a hang at zero stamina dangles and sways
+      if (rate !== undefined) this.climbPhase += safeDt * Math.min(3.5, Math.abs(rate)) * 2.4
+      const hang = options.hang ? 1 : 0,
+        cs = rate === undefined ? strideSin * loc : Math.sin(this.climbPhase) * clamp(Math.abs(rate) / 1.2)
       headX = mix(headX, 0.42, cb)
       torsoX = mix(torsoX, -0.18, cb)
+      figRotX -= this.slopePitch * 0.45 * cb
+      figRotZ += hang * Math.sin(t * 2.1) * 0.05 * cb
+      figY -= hang * 0.05 * (0.5 + 0.5 * Math.sin(t * 3.4)) * cb
       for (const s of this.sides) {
         s.arm.rotation.x = mix(s.arm.rotation.x, 2.52 + s.sign * cs * 0.72, cb)
         if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.65 - s.sign * cs * 0.45, cb)
@@ -585,7 +703,25 @@ export class Actor {
         s.leg.rotation.x = mix(s.leg.rotation.x, 0.48 - s.sign * cs * 0.85, cb)
         if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + s.sign * cs * 0.42, cb)
         s.foot.rotation.x = mix(s.foot.rotation.x, -0.52, cb)
+        if (hang) {
+          s.arm.rotation.x = mix(s.arm.rotation.x, 2.9, cb * hang)
+          if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.1, cb * hang)
+          s.leg.rotation.x = mix(s.leg.rotation.x, 0.12 + s.sign * Math.sin(t * 1.7) * 0.1, cb * hang)
+          if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.2, cb * hang)
+        }
       }
+    }
+    // Mantle at the top: hands press down on the ledge while one knee comes up and the body folds over it
+    if (this.mantle > 0) {
+      const mp = Math.sin((1 - this.mantle / 0.55) * Math.PI)
+      torsoX -= 0.45 * mp
+      figY += 0.06 * mp
+      for (const s of this.sides) {
+        s.arm.rotation.x = mix(s.arm.rotation.x, 0.5, mp)
+        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.9, mp)
+      }
+      this.sides[1].leg.rotation.x += 0.9 * mp
+      if (this.sides[1].knee) this.sides[1].knee.rotation.x -= 1.1 * mp
     }
 
     // Hit reaction from the struck side: flat cuts twist and tip the body away, a cleave buckles it,
@@ -637,7 +773,7 @@ export class Actor {
       const bend = Math.sin(Math.PI * roll)
       figRotX = roll * Math.PI * 2
       figRotZ += 0.24 * bend // slight diagonal shoulder-roll realism
-      figY += 0.84 * (1 - Math.cos(roll * Math.PI * 2)) - 0.26 * bend
+      figY += 0.075 * (1 - Math.cos(roll * Math.PI * 2)) - 0.4 * bend // a 0.15 m hop; the roll turns about the pelvis (see the commit)
       torsoX -= 0.56 * bend
       chestX -= 0.32 * bend
       headX -= 0.42 * bend
@@ -653,7 +789,7 @@ export class Actor {
     // 14. Aquatic body pitch & roll blend
     if (aquatic > 0.005) {
       figY = mix(figY, (0.30 + Math.sin(swimCycle * 2) * 0.036 * propulsion) * (1 - deep * 0.28), aquatic)
-      figRotX = mix(figRotX, mix(-0.36, -1.26, propulsion) + (options.diveVelocity ?? 0) * 0.08, aquatic)
+      figRotX = mix(figRotX, mix(-0.36, -1.26, propulsion) + clamp((options.diveVelocity ?? 0) * 0.25, -0.7, 0.7) - smooth01(this.plunge / 0.4) * 0.5, aquatic)
       figRotY = mix(figRotY, bodyRoll * 0.27, aquatic)
       figRotZ = mix(figRotZ, bodyRoll, aquatic)
       torsoZ = mix(torsoZ, bodyRoll * 0.8, aquatic)
@@ -662,15 +798,92 @@ export class Actor {
     }
 
     // 15. Defeat: the knees buckle, then the body topples about the pelvis away from the blow and comes to rest on the ground
-    const buckle = smooth01(dead / 0.45),
-      topple = Math.pow(clamp((dead - 0.3) / 0.7), 2)
-    if (dead > 0.001) {
-      const df = easeOutCubic(dead)
+    const buckle = smooth01(lying / 0.45),
+      topple = Math.pow(clamp((lying - 0.3) / 0.7), 2)
+    if (lying > 0.001) {
+      const df = easeOutCubic(lying)
       torsoX = mix(torsoX, 0.28 * (1 - topple), df)
       for (const s of this.sides) {
-        // the arm on the side it falls toward folds in so it does not end under the body
-        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15 * (1 - 0.85 * topple * Math.max(0, s.sign * Math.sin(options.fall ?? 0))), df)
+        // the arm on the side it lies on folds in so it does not end under the body; the upper one rests along the flank, not raised
+        const fs = s.sign * Math.sin(options.fall ?? 0)
+        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15 * (1 - 0.85 * topple * Math.max(0, fs) - 1.0 * topple * Math.max(0, -fs)), df)
+        // the stance arm (raised blade) goes slack on the ground
+        s.arm.rotation.x = mix(s.arm.rotation.x, 0.12, topple)
+        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.35, topple)
         if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + 0.6 * topple, buckle)
+        // pushing up: the hands plant on the ground
+        if (rise > 0) {
+          s.arm.rotation.x = mix(s.arm.rotation.x, 1.15, rise)
+          if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.3, rise)
+        }
+      }
+    }
+
+    // Reach: the near arm goes out toward what it gathers
+    if (rc > 0.01) {
+      const R = this.sides[1]
+      R.arm.rotation.x = mix(R.arm.rotation.x, 1.25, rc)
+      R.arm.rotation.z = mix(R.arm.rotation.z, 0.25, rc)
+      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.35, rc)
+      headX -= 0.2 * rc
+    }
+    // Helm: stands planted with the right hand on the tiller and the body leaning with the rudder
+    if (this.helmBlend > 0.01) {
+      const hb = this.helmBlend, R = this.sides[1], L = this.sides[0]
+      torsoY += (options.steer ?? 0) * 0.28 * hb
+      R.arm.rotation.x = mix(R.arm.rotation.x, 0.95, hb)
+      R.arm.rotation.z = mix(R.arm.rotation.z, 0.12, hb)
+      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.75, hb)
+      L.arm.rotation.x = mix(L.arm.rotation.x, 0.15, hb)
+      L.arm.rotation.z = mix(L.arm.rotation.z, -0.42, hb)
+      if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 1.2, hb)
+      for (const side of this.sides) {
+        side.leg.rotation.x = mix(side.leg.rotation.x, 0.08 * side.sign, hb)
+        side.leg.rotation.z = mix(side.leg.rotation.z, side.sign * 0.14, hb)
+        if (side.knee) side.knee.rotation.x = mix(side.knee.rotation.x, -0.12, hb)
+      }
+    }
+    // Idle layers (a hand on the hip, folded arms, rubbing the neck, a look at the horizon, a shifted foot), one at a time on slow timers, and speaking gestures
+    const calm = idle * (1 - clamp(this.combatBlend / 0.2)) * (boat || swim || air > 0.05 || lying > 0.01 ? 0 : 1) * (1 - this.climbBlend) * (1 - this.helmBlend)
+    if (calm > 0.01) {
+      const cyc = t * 0.09 + this.idleSeed * 0.37,
+        kind = Math.floor(cyc) % 5,
+        fr = cyc - Math.floor(cyc),
+        w = (fr < 0.4 ? smooth01(Math.sin((Math.PI * fr) / 0.4)) : 0) * calm * (1 - this.talkBlend),
+        R = this.sides[1],
+        L = this.sides[0]
+      if (w > 0.005) {
+        if (kind === 0) {
+          R.arm.rotation.z = mix(R.arm.rotation.z, 0.62, w)
+          R.arm.rotation.x = mix(R.arm.rotation.x, -0.12, w)
+          if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 1.7, w)
+        } else if (kind === 1) {
+          for (const side of this.sides) {
+            side.arm.rotation.x = mix(side.arm.rotation.x, 0.95, w)
+            side.arm.rotation.z = mix(side.arm.rotation.z, -side.sign * 0.2, w)
+            if (side.elbow) side.elbow.rotation.x = mix(side.elbow.rotation.x, 2.1, w)
+          }
+        } else if (kind === 2) {
+          R.arm.rotation.x = mix(R.arm.rotation.x, 2.35, w)
+          R.arm.rotation.z = mix(R.arm.rotation.z, 0.1, w)
+          if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 2.0, w)
+          headZ += 0.1 * w
+        } else if (kind === 3) {
+          headX -= 0.12 * w
+          headY += Math.sin(t * 0.7 + this.idleSeed) * 0.4 * w
+        } else {
+          R.leg.rotation.x += 0.12 * w
+          if (R.knee) R.knee.rotation.x -= 0.14 * w
+          figY -= 0.012 * w
+        }
+      }
+      const tk = this.talkBlend * calm
+      if (tk > 0.01) {
+        headX += Math.sin(t * 3.3 + this.idleSeed) * 0.05 * tk
+        headY += Math.sin(t * 1.3 + this.idleSeed) * 0.1 * tk
+        R.arm.rotation.x = mix(R.arm.rotation.x, 1.0 + Math.sin(t * 2.6 + this.idleSeed) * 0.4, tk * 0.8)
+        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 1.1 + Math.sin(t * 2.6 + 1) * 0.35, tk * 0.8)
+        L.arm.rotation.x = mix(L.arm.rotation.x, 0.5 + Math.sin(t * 2.1 + 2) * 0.25, tk * 0.5)
       }
     }
 
@@ -690,7 +903,7 @@ export class Actor {
     // Gaze lead (0.13 Sanctum): the head finds the threat before the torso finishes turning
     this.lookYaw = damp(this.lookYaw, clamp(options.lookYaw ?? 0, -1.15, 1.15), 8.0, safeDt)
     this.lookPitch = damp(this.lookPitch, clamp(options.lookPitch ?? 0, -0.5, 0.45), 8.0, safeDt)
-    const gazeLive = (1 - dead) * (1 - this.stunBlend * 0.75) * (1 - airborne) * (1 - clamp(aquatic)) * (1 - clamp((options.roll ?? 0) * 2))
+    const gazeLive = (1 - lying) * (1 - this.stunBlend * 0.75) * (1 - airborne) * (1 - clamp(aquatic)) * (1 - clamp((options.roll ?? 0) * 2))
     headY += this.lookYaw * gazeLive
     headX += this.lookPitch * gazeLive
 
@@ -698,7 +911,7 @@ export class Actor {
     const size = this.height * this.stature
     this.figure.position.set(hipSway * (1 - aquatic), figY, figZ)
     this.figure.rotation.set(figRotX, figRotY, figRotZ)
-    if (dead > 0.001) {
+    if (lying > 0.001) {
       // Rotate about a horizontal axis perpendicular to the fall, then re-seat the pelvis so the torso ends on the terrain, not under it
       const fx = Math.sin(options.fall ?? 0),
         fz = Math.cos(options.fall ?? 0),
@@ -706,6 +919,13 @@ export class Actor {
       this.figure.quaternion.premultiply(FALL.setFromAxisAngle(AXIS.set(fz, 0, -fx), topple * Math.PI * 0.5))
       const pelvis = mix(mix(HIP, HIP * 0.66, buckle), REST + 0.2 * Math.abs(fx), topple) + settle
       this.figure.position.set(fx * 0.3 * topple * size, pelvis * size, fz * 0.3 * topple * size).sub(PIVOT.set(0, HIP * size, 0).applyQuaternion(this.figure.quaternion))
+    }
+    // Swim and roll turn about the pelvis, not the feet: the swimmer stays under the root, the roller stays low
+    if (aquatic > 0.005 && lying < 0.001) this.figure.position.z -= aquatic * PIVOT.set(0, HIP * size, 0).applyEuler(this.figure.rotation).z
+    if (roll > 0.005 && lying < 0.001) {
+      PIVOT.set(0, HIP * size, 0)
+      this.figure.position.y += HIP * size
+      this.figure.position.sub(PIVOT.applyEuler(this.figure.rotation))
     }
     this.figure.scale.setScalar(size)
     this.torso.rotation.set(torsoX, torsoY, torsoZ)

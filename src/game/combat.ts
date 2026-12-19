@@ -307,7 +307,7 @@ export class Combat {
   damage(n: number, source?: Mob) {
     const s = this.sim,
       j = s.j
-    if (this.safe > 0 || s.paused) return
+    if (this.safe > 0 || s.paused || s.dying > 0) return
     this.lastHitBy = source?.name ?? ''
     const frontal = !source || Math.abs(delta(s.facing, angle(j, source))) < 1.44
     // Foot melee from a melee mob is directional; environment, naval and ranged keep the old rules
@@ -548,7 +548,7 @@ export class Combat {
         if (gap > 1.35) {
           const lunge = Math.min(gap - 1.2, finisher || sprintLunge ? 1.15 : heavy ? 0.85 : 0.52)
           const spot = s.lungeSpot(step(j, toAng, lunge))
-          if (spot) { j.x = spot.x; j.z = spot.z }
+          if (spot) { s.slideTo(j, 0.08); j.x = spot.x; j.z = spot.z } // the body glides there for 80 ms; the logic lands at once
         }
       }
     }

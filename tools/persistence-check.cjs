@@ -94,4 +94,37 @@ const { place, bare, angle } = require('../src/game/world.ts')
   assert.equal(c.live.length, n, 'another foe group in the same beat does not inherit that record')
 }
 console.log('Ships stay where you leave them, wrecks lie, the pier is solid, fights remember their foes, ranged shots arrive late.')
+// R5: a defeat is seen. deaths++ is immediate, the hero falls for 0.9 s (input locked, damage ignored), then restore, warp and the card follow as before
+{
+  const { campaign } = require('../src/game/missions.ts')
+  const { maxHp, maxStamina, returnPoint } = require('../src/game/journey.ts')
+  const mkDeath = (diff) => {
+    const s = mk(fresh()), seen = []
+    s.j.settings.difficulty = diff; s.combat.mobs.length = 0; s.open = (p) => seen.push(p.type)
+    return { s, seen, j: s.j, id: campaign[s.j.mission].id }
+  }
+  for (const diff of ['Balanced', 'Story']) {
+    const { s, seen, j, id } = mkDeath(diff), before = { x: j.x, z: j.z }, n0 = j.missionTimes[id].deaths, back = returnPoint(j)
+    j.hp = 3; s.combat.safe = 0; s.combat.damage(1e6)
+    assert.equal(j.missionTimes[id].deaths, n0 + 1, diff + ': deaths++ is immediate')
+    assert(s.dying > 0 && seen.length === 0 && j.hp === 0 && j.x === before.x && j.z === before.z, diff + ': the hero is still where it fell, no card yet')
+    j.hp = 50; s.combat.safe = 0; s.combat.damage(30)
+    assert.equal(j.hp, 50, diff + ': damage during the fall is ignored'); j.hp = 0
+    for (let k = 0; k < 8; k++) s.update(0.1)
+    assert(s.dying > 0 && seen.length === 0, diff + ': 0.8 s in, still falling')
+    assert(s.combat.flash === 0, diff + ': the hit flash fades during the fall')
+    s.combat.damage(1e6); assert.equal(j.missionTimes[id].deaths, n0 + 1, diff + ': a second blow is not a second death')
+    for (let k = 0; k < 3; k++) s.update(0.1)
+    assert.deepEqual(seen, ['defeat'], diff + ': the defeat card opens once, after 0.9 s')
+    assert(s.dying === 0 && j.hp === maxHp(j) && j.stamina === maxStamina(j) && j.aboard === -1 && j.missionTimes[id].deaths === n0 + 1, diff + ': restore and deaths as before')
+    assert(Math.hypot(j.x - back.x, j.z - back.z) < 1e-9 && s.defeat, diff + ': warped to the return point with the defeat record')
+  }
+  const { s, seen, j } = mkDeath('Balanced')
+  j.hp = 1; s.combat.safe = 0; s.combat.damage(9); s.store()
+  assert(s.dying === 0 && seen[0] === 'defeat' && j.hp > 1, 'a save or close during the fall settles the defeat first')
+  const h = fieldJourney('duel', 'Balanced'), hs = mk(h)
+  hs.combat.mobs.length = 0; hs.board(4, place(0, 0, -60), 0); hs.combat.safe = 0; hs.combat.damage(1e6)
+  assert(hs.dying === 0 && h.aboard === -1, 'hull loss keeps its own flow: no fall')
+}
+console.log('A defeat counts at once, the hero falls for 0.9 s, ignores blows, then the card and warp come as before; hull loss is untouched.')
 function step0(j, d) { return { x: j.x, z: j.z - d } }

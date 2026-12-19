@@ -2,14 +2,14 @@ import * as T from 'three'
 import { Actor } from './actor'
 import { type Assets, glowTexture } from './assets'
 import type { Simulation, Collected } from './simulation'
-import { angle, clamp, delta, dist, ground, nearSite, place, rand, step, type Point } from './world'
+import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, type Point } from './world'
 import { has, maxStamina, target } from './journey'
 import { vessels } from './catalog'
 import { campaign } from './missions'
 
 import { berth, type POI } from './places'
 import { rival } from './fleet'
-import { bodyHold, bodySink, fallOf } from './combat'
+import { bodyHold, bodySink, fallOf, type Body } from './combat'
 import type { Zone } from './zones'
 
 function gear(a: Assets, id: number) {
@@ -47,6 +47,25 @@ function gear(a: Assets, id: number) {
   }
   return g
 }
+// Foe weapons (foe-arms.glb: FoeBlade, FoeSpear, FoeAxe, origin at the grip, -Z to the tip) sit on HandR. In the fighting stance they hang
+// at one grip for all three; relaxed, each has its own carry (blended by the actor's fight blend)
+const FOE_ARMS = ['FoeBlade', 'FoeSpear', 'FoeAxe'] as const
+const GRIP = new T.Vector3(0.01, -0.36, -0.07)
+// In a wind-up or swing the blade continues the raised forearm, so its tip rides the slash ribbon of every zone (tools/pose-check.cjs measures it)
+const FIGHT = new T.Quaternion().setFromEuler(new T.Euler(-2.03, 0.675, -3.2))
+const CARRY = [
+  { p: new T.Vector3(0.01, -0.36, -0.07), q: new T.Quaternion().setFromEuler(new T.Euler(-0.557, -0.051, 0.397)) },
+  { p: new T.Vector3(-0.019, -0.548, -0.008), q: new T.Quaternion().setFromEuler(new T.Euler(1.255, -0.146, 0.02)) },
+  { p: new T.Vector3(0.028, -0.336, -0.066), q: new T.Quaternion().setFromEuler(new T.Euler(-1.413, 0.625, 2.378)) },
+]
+// -1 carries nothing (the Cage Shade)
+export const armOf = (name: string, index: number, boss: boolean, shade: boolean) =>
+  shade ? -1 : name === 'Ironclad' ? 2 : name === 'Marksman' ? 1 : boss || name === 'Officer' ? 0 : index % 2
+const BACK = new T.Matrix4(),
+  SLOT = new T.Vector3(),
+  SLOTQ = new T.Quaternion(),
+  SLOTS = new T.Vector3()
+
 export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const kit = (key: string) => a.models.sovereign.getObjectByName(key)!.clone(),
     shortcut = (s: string) => a.craft.getObjectByName(s)!.clone(),
@@ -89,6 +108,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     hero.figure.getObjectByName(i === 3 ? 'HandL' : 'HandR')!.add(o)
     return o
   })
+  // The sheath: the weapon rides diagonally across the back (a new child of the torso; the hand grips stay as they are)
+  const back = new T.Object3D()
+  back.name = 'Back'
+  back.position.set(0.02, 0.12, 0.29)
+  back.rotation.set(-1.25, 0.35, 0)
+  hero.figure.getObjectByName('Torso')!.add(back)
+  let draw = 1 // 1 in the hand, 0 on the back; moves over 0.25 s
+  let capeK = 1 // the cape scales out over 0.2 s in water
+  let clock = 0 // runs while the sim is paused, for a speaker's gestures
+  let me: Point = { x: 0, z: 0 }
   const allies: Actor[] = [],
     opponents: Actor[] = [],
     // One pool per hull design (the player's caravel and the far, simpler caravels apart), so a slot never changes design
@@ -96,7 +125,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     shipUse = new Map<string, number>(),
     models = new Map<string, T.Object3D[]>(),
     used = new Map<string, number>(),
-    attachments = new WeakMap<Actor, { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D }>()
+    attachments = new WeakMap<Actor, { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[] }>(),
+    feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
+    drawAt: Point = { x: 0, z: 0 }
   let citizens = 0,
     foes = 0,
     boats = 0
@@ -120,6 +151,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       shade?: boolean
       small?: boolean
       rowing?: boolean
+      rowPhase?: number
       stun?: number
       heavy?: boolean
       zone?: Zone
@@ -127,6 +159,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       guarding?: boolean
       hitZone?: Zone
       blockFx?: number
+      weapon?: number
+      // Seconds of knockdown left, and the resident's fade (0..1)
+      down?: number
+      fade?: number
+      talking?: boolean
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -158,7 +195,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         guard.rotation.set(-0.66, 0.55, 0.26)
         act.figure.getObjectByName('HandL')?.add(guard)
       }
-      attachments.set(act, { crest: cap, cape, guard })
+      const arms = hostile ? FOE_ARMS.map((n) => a.arms.getObjectByName(n)!.clone()) : []
+      for (const w of arms) act.figure.getObjectByName('HandR')?.add(w)
+      attachments.set(act, { crest: cap, cape, guard, arms })
     }
     const act = pool[idx],
       extra = attachments.get(act)!
@@ -166,8 +205,22 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     act.root.position.set(p.x, y, p.z)
     act.root.rotation.y = -yaw
     act.root.scale.setScalar(
-      options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index)),
+      (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1),
     )
+    // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
+    const pick = options.weapon ?? (hostile ? 0 : -1)
+    extra.arms.forEach((w, i) => {
+      w.visible = i === pick
+      if (i !== pick) return
+      w.position.lerpVectors(CARRY[i].p, GRIP, act.fight)
+      w.quaternion.slerpQuaternions(CARRY[i].q, SLOTQ.identity(), act.fight).slerp(FIGHT, act.slash)
+    })
+    // The ground under it: two samples (and its own height) tilt a body standing on a slope; near ones only
+    if (!options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) {
+      const hc = ground(p)
+      if (Math.abs(hc - y) < 0.25) act.slope((ground({ x: p.x + 0.18, z: p.z }) - hc) / 0.18, (ground({ x: p.x, z: p.z + 0.18 }) - hc) / 0.18)
+      else act.slope(0, 0)
+    } else act.slope(0, 0)
     extra.crest.visible = !!options.boss || (!!options.elite && index % 3 === 0)
     extra.cape.visible = !!options.elite || !!options.boss
     extra.guard.visible = !!hostile && !options.shade && (!!options.boss || index % 2 === 0)
@@ -184,7 +237,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     act.tint(color, options.shade ? 0x4c0d74 : 0)
     act.pose(dt, t, move, strike, {
       boat: options.rowing,
-      rowing: Math.sin(t * 3.2 + 0.4) * clamp(move / 4),
+      rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
       dead: options.death,
       fall: options.fall,
@@ -198,7 +251,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       guarding: options.guarding,
       hitZone: options.hitZone,
       blockFx: options.blockFx,
+      down: options.down,
+      talking: options.talking,
     })
+    // Capes and crests swing with the body's inertia, as the hero's shawl does
+    extra.cape.rotation.set(act.inertiaPitch * 0.62, act.inertiaRoll * 0.18, act.inertiaRoll * 0.48)
+    extra.crest.rotation.set(act.inertiaPitch * 0.3, 0, act.inertiaRoll * 0.3)
     return act
   }
   const reuse = (tag: string, make: () => T.Object3D, pos: Point, y: number = 0, yaw = 0, scale = 1) => {
@@ -329,7 +387,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     obj.rotation.set(-wave.pitch, -yaw, wave.roll + heel, 'YXZ')
     return obj
   }
-  const animal = (key: string, p: Point, y: number, t: number, _d: number, spirit = false) => {
+  // Paddle (canoe), OarL/OarR (launch) and Tiller (caravel) are named nodes with their pivots at the rowlock or post: stroke and steer are driven here
+  const gearOf = new WeakMap<T.Object3D, Record<string, T.Object3D | undefined>>()
+  const drive = (obj: T.Object3D, ph: number, amount: number, steer = 0) => {
+    let r = gearOf.get(obj)
+    if (!r) gearOf.set(obj, (r = { paddle: obj.getObjectByName('Paddle'), oarL: obj.getObjectByName('OarL'), oarR: obj.getObjectByName('OarR'), tiller: obj.getObjectByName('Tiller') }))
+    const a = Math.sin(ph) * clamp(amount),
+      lift = 1 - 0.7 * Math.max(0, Math.cos(ph)) * clamp(amount) // blades lift on the recovery
+    if (r.paddle) r.paddle.rotation.set(a * 0.55, 0, -0.31 * lift)
+    if (r.oarR) r.oarR.rotation.set(0, a * 0.45, -0.37 * lift)
+    if (r.oarL) r.oarL.rotation.set(0, -a * 0.45, 0.37 * lift)
+    if (r.tiller) r.tiller.rotation.y = clamp(steer * 0.3, -0.3, 0.3)
+  }
+  const animal = (key: string, p: Point, y: number, t: number, d: number, spirit = false, from?: Point) => {
     if (key === 'ReefGuardian') key = 'ReefTurtle'
     const flying = key === 'Macaw' || key === 'Sunbird' || key === 'MistHeron'
     const ocean = key === 'LaughingRay' || key === 'Dreamray' || key === 'ReefTurtle'
@@ -383,6 +453,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         )
       obj.rotation.y += Math.PI
     }
+    // A catalogued animal on the ground notices you: turns within 10 m, leans away and hops under 4 m (render only, it never moves)
+    if (from && !flying && !ocean && !herald && !spirit && d < 10) {
+      const to = angle(p, from),
+        look = clamp((10 - d) / 3),
+        shy = clamp((4 - d) / 2)
+      obj.rotation.y = -(Math.sin(t * 0.17 + p.z) * 0.71 + delta(Math.sin(t * 0.17 + p.z) * 0.71, to) * look)
+      obj.rotation.x = -0.14 * shy
+      obj.position.y += 0.1 * shy * Math.abs(Math.sin(t * 9))
+    }
     if (spirit) light(p, obj.position.y + 1.05, 5.9 + Math.sin(t), 0x4dfde8, 0.6)
     return obj
   }
@@ -421,7 +500,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         break
       case 'animal':
-        if (s.task?.statue !== o.name && d < (fast ? 29 : 74)) animal(o.name, o, Math.max(-0.22, h), t, d)
+        if (s.task?.statue !== o.name && d < (fast ? 29 : 74)) animal(o.name, o, Math.max(-0.22, h), t, d, false, me)
         break
       case 'song':
       case 'relic':
@@ -455,6 +534,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       else reuse('vase', () => kit('Vessel'), o, h, -o.z, 0.54 * sc)
     } else if (o.kind === 'flotilla') reuse('cache', () => shortcut('CampCache'), o, h, 0.64, 1 * sc)
     else reuse('glyph', () => kit('SunRelief'), o, h + 1, t * 0.46, 0.38 * sc)
+  }
+  // Rest on the highest ground under a lying body so the torso lies on the terrain, not in it
+  const lieHeight = (s: Simulation, b: Point & { yaw: number }, fall: number) => {
+    const wx = Math.sin(fall) * Math.cos(-b.yaw) + Math.cos(fall) * Math.sin(-b.yaw),
+      wz = -Math.sin(fall) * Math.sin(-b.yaw) + Math.cos(fall) * Math.cos(-b.yaw),
+      mid = s.floor(b),
+      top = Math.max(mid, s.floor({ x: b.x + wx * 0.9, z: b.z + wz * 0.9 }), s.floor({ x: b.x - wx * 0.9, z: b.z - wz * 0.9 }))
+    return Math.max((mid + top) / 2, -0.72)
   }
   // Defeated foes stay on the ground, boats go down and stay as wrecks (session only; Combat owns the list and the timers)
   const lie = (s: Simulation, c: Simulation['combat'], dt: number, t: number) => {
@@ -490,16 +577,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         continue
       }
-      // Rest on the highest ground under the body so the torso lies on the terrain, not in it
       const fall = fallOf(b),
-        wx = Math.sin(fall) * Math.cos(-b.yaw) + Math.cos(fall) * Math.sin(-b.yaw),
-        wz = -Math.sin(fall) * Math.sin(-b.yaw) + Math.cos(fall) * Math.cos(-b.yaw),
-        mid = s.floor(b),
-        top = Math.max(mid, s.floor({ x: b.x + wx * 0.9, z: b.z + wz * 0.9 }), s.floor({ x: b.x - wx * 0.9, z: b.z - wz * 0.9 })),
-        h = Math.max((mid + top) / 2, -0.72)
+        h = lieHeight(s, b, fall)
       npc(b, h - 0.8 * out, b.yaw, 0, 0, true, b.index, dt, t, {
         boss: b.boss,
         shade: b.name === 'Cage Shade',
+        weapon: armOf(b.name, b.index, b.boss, b.name === 'Cage Shade'),
         death: clamp(age / 0.66),
         fall,
         hurt: Math.max(0, 0.26 - age),
@@ -514,6 +597,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     u: 3.2 + rng() * 28,
     v: 10 + rng() * 45,
     pace: rng() * 0.5 + 0.09,
+    // render state: eased step-aside, fade, and the last drawn position for a real speed and heading
+    ax: 0,
+    az: 0,
+    fade: 0,
+    x: 0,
+    z: 0,
+    seen: false,
+    yaw: 0,
+    speed: 0,
   }))
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
   let heroYaw = 0
@@ -524,17 +616,49 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       water = s.swimming,
       aboard = s.sailing
     citizens = foes = boats = 0
+    me = j
+    if (s.paused) clock += dt // only while paused, so t + clock never jumps
     shipUse.clear()
     used.clear()
     matron.root.visible = false
     const goal = s.goal,
       task = s.task
     hero.root.visible = !s.first
-    hero.root.position.set(j.x, s.y, j.z)
+    // The body glides to the logic position (a lunge, boarding); the logic and the camera are already there
+    const gk = clamp((t - s.slideT0) / s.slideDur),
+      gl = s.slideFrom && gk < 1 ? 1 - (1 - gk) * (1 - gk) : 1
+    hero.root.position.set(s.slideFrom ? mix(s.slideFrom.x, j.x, gl) : j.x, s.y + (gl < 1 ? s.slideArc * Math.sin(gk * Math.PI) + s.slideDrop * (1 - gk * gk) : 0), s.slideFrom ? mix(s.slideFrom.z, j.z, gl) : j.z)
     // Eased toward the sim facing, which snaps on lunges and strikes
     heroYaw = s.first ? -s.facing : heroYaw + delta(heroYaw, -s.facing) * clamp(dt * 18)
     hero.root.rotation.y = heroYaw
-    hero.pose(dt, t, s.speed, c.strike, {
+    // Each foot samples its own ground (before the pose, so it is applied the same frame)
+    if (!water && !s.below && !aboard && !s.glide) {
+      const h = ground(j),
+        fx = Math.cos(heroYaw) * 0.11,
+        fz = -Math.sin(heroYaw) * 0.11
+      hero.slope(
+        (ground({ x: j.x + 0.18, z: j.z }) - h) / 0.18,
+        (ground({ x: j.x, z: j.z + 0.18 }) - h) / 0.18,
+        ground({ x: j.x - fx, z: j.z - fz }) - h,
+        ground({ x: j.x + fx, z: j.z + fz }) - h,
+      )
+    }
+    // The hero stands amidships, about 10 m from the caravel Tiller (sterncastle): no steering pose, just a planted deck stance
+    const deck = aboard && j.aboard >= 4,
+      hook = s.marine.hook,
+      gather = clamp((t - s.reachT0) / 0.45)
+    hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
+      vy: s.vy,
+      dead: s.dying > 0 ? clamp((0.9 - s.dying) / 0.66) : 0,
+      fall: s.dyingFall,
+      climbRate: s.climb && j.stamina > 0.16 ? 3.8 : 0,
+      hang: s.climb && j.stamina <= 0.16,
+      reach: gather < 1 && !aboard ? gather : 0,
+      reachYaw: s.reachAt ? -clamp(delta(s.facing, angle(j, s.reachAt)), -1, 1) : 0,
+      steer: s.marine.rudder,
+      cast: hook && aboard ? (hook.phase === 'waiting' ? clamp(hook.age / 0.6) : 1) : 0,
+      bite: !!hook && hook.phase === 'hooked' && hook.age < 0.5,
+      reel: hook && hook.phase === 'hooked' ? hook.tension : 0,
       swim: water,
       submerged: s.diving,
       diveVelocity: s.vy,
@@ -569,14 +693,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       parry: c.parryFlash,
       wind: s.swell,
     })
-    if (!water && !s.below && !aboard && !s.glide) {
-      const h = ground(j)
-      hero.slope(
-        (ground({ x: j.x + 0.18, z: j.z }) - h) / 0.18,
-        (ground({ x: j.x, z: j.z + 0.18 }) - h) / 0.18,
-      )
-    }
-    mantle.visible = !water
+    capeK = clamp(capeK + (water ? -dt : dt) / 0.2)
+    mantle.visible = capeK > 0.01
+    mantle.scale.set(0.856 * capeK, 0.86 * capeK, 0.96 * capeK)
     const gust = 0.7 + 0.35 * s.swell
     mantle.rotation.set(
       hero.inertiaPitch * 0.62 + Math.sin(t * 1.8) * 0.055 * gust,
@@ -588,15 +707,29 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hero.inertiaRoll * 0.32 + Math.sin(t * 3.13) * 0.045,
       hero.inertiaRoll * 0.72 + Math.sin(t * 2.2) * 0.042 * gust,
     )
-    for (let i = 0; i < 7; i++)
-      loadout[i].visible =
-        i === j.weapon &&
-        !water &&
-        !aboard &&
-        !s.climb &&
-        (j.weapon !== 1 || s.inBattle || c.charge > 0 || c.strike > 0)
+    // Draw and stow: the weapon travels between the hand grip and the back sheath over 0.25 s (it is never hidden); it rides the back while swimming, climbing, sailing and out of a club's battle
+    const stowed = water || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
+    draw = clamp(draw + (stowed ? -dt : dt) / 0.25)
+    if (draw < 1) hero.root.updateMatrixWorld(true)
+    for (let i = 0; i < 7; i++) {
+      const w = loadout[i]
+      w.visible = i === j.weapon
+      if (!w.visible) continue
+      if (draw >= 1) {
+        w.position.set(0, 0, 0)
+        w.quaternion.identity()
+        w.scale.set(1, 1, 1)
+      } else {
+        const k = 1 - draw * draw * (3 - 2 * draw)
+        BACK.copy(w.parent!.matrixWorld).invert().multiply(back.matrixWorld).decompose(SLOT, SLOTQ, SLOTS)
+        w.position.copy(SLOT).multiplyScalar(k)
+        w.quaternion.identity().slerp(SLOTQ, k)
+        w.scale.set(1, 1, 1).lerp(SLOTS, k)
+      }
+    }
     if (aboard) {
       const vessel = sail(s, j, s.boatYaw, j.aboard, true, hullOf(s, j.aboard))
+      drive(vessel, t * 3.22, s.speed / 4, s.marine.rudder)
       hero.root.rotation.z = vessel.rotation.z
       keels[3].set(j.x, j.z, s.boatYaw, j.aboard >= 4 ? -(s.speed + .1) : s.speed)
     } else {
@@ -608,7 +741,6 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (moored && !aboard && !s.below && dist(j, moored) < 400) sail(s, moored, moored.yaw, moored.type, false, hullOf(s, moored.type), true)
     if (s.drowning) hero.root.rotation.x = -.46
     else hero.root.rotation.x = aboard ? -s.hull(j, s.boatYaw, j.aboard >= 4).pitch : 0
-    const hook = s.marine.hook
     rope.visible = bobber.visible = !!hook && aboard
     if (hook && aboard) {
       const tip = step(j, s.boatYaw + Math.PI*.5, j.aboard >= 4 ? 3.65 : .7), f = hook.progress * .79
@@ -631,36 +763,48 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           let large = 0
           for (const ship of s.traffic.vessels) {
             if (fast && dist(j, ship) > 78 && ship.type < 3) continue
-            sail(s, ship, ship.yaw, ship.type)
+            const hull = sail(s, ship, ship.yaw, ship.type),
+              ph = t * 3.2 + 0.4 + ship.index * 1.7 // every boat strokes on its own beat
+            drive(hull, ph, ship.speed / 4)
             if (ship.type >= 4 && large < 3) keels[large++].set(ship.x, ship.z, ship.yaw, ship.speed)
             if (ship.type <= 2 && dist(j, ship) < (fast ? 42 : 72))
               npc(ship, s.surface(ship) + 0.29, ship.yaw, ship.speed, 0, false, ship.index, dt, t, {
                 rowing: true,
+                rowPhase: ph,
               })
           }
           for (let k = 0; k < (current.id === 0 ? (fast ? 12 : 27) : current.id === 6 ? 0 : 9); k++) {
             const item = residents[k],
               v = 19 + Math.sin(item.offset + t * 0.134) * 11,
               clock = item.offset + t * item.pace
-            const p = place(current.id, item.side * (item.u + Math.cos(clock) * 1.66), k % 2 ? v : item.v),
-              d = dist(p, j)
-            if (
-              d > (fast ? 26 : 61) ||
-              d < 1.6 ||
-              s.barriers.some((w) => Math.abs(p.x - w.x) < w.r && Math.abs(p.z - w.z) < w.r)
-            )
+            const base = place(current.id, item.side * (item.u + Math.cos(clock) * 1.66), k % 2 ? v : item.v),
+              // walking into one: it steps aside over 0.4 s instead of vanishing
+              away = step(base, angle(j, base), clamp((2.6 - dist(base, j)) / 1.3) * 1.7),
+              ease = 1 - Math.exp(-dt * (dist({ x: base.x + item.ax, z: base.z + item.az }, j) < 2.4 ? 18 : 7)) // quicker once close, so a run does not catch it
+            item.ax += (away.x - base.x - item.ax) * ease
+            item.az += (away.z - base.z - item.az) * ease
+            const p = { x: base.x + item.ax, z: base.z + item.az },
+              d = dist(p, j),
+              gone = d > (fast ? 26 : 61) || s.barriers.some((w) => Math.abs(p.x - w.x) < w.r && Math.abs(p.z - w.z) < w.r)
+            // appears and disappears by scaling over 0.3 s, not by popping
+            item.fade = clamp(item.fade + (gone ? -dt : dt) / 0.3)
+            if (item.fade <= 0) {
+              item.seen = false
               continue
-            npc(
-              p,
-              ground(p),
-              Math.sin(clock) * 1.32 + item.offset,
-              Math.abs(Math.cos(clock)) * 0.87,
-              0,
-              current.id === 7 && !has(j, 'liani_free'),
-              k,
-              dt,
-              t,
-            )
+            }
+            // speed and heading come from where it actually went since the last frame
+            if (!item.seen) {
+              item.seen = true
+              item.speed = 0
+              item.yaw = Math.sin(clock) * 1.32 + item.offset
+            } else {
+              const moved = Math.hypot(p.x - item.x, p.z - item.z) / Math.max(dt, 0.001)
+              item.speed += (Math.min(moved, 2.4) - item.speed) * (1 - Math.exp(-dt * 10))
+              if (moved > 0.05) item.yaw += delta(item.yaw, angle({ x: item.x, z: item.z }, p)) * clamp(dt * 8)
+            }
+            item.x = p.x
+            item.z = p.z
+            npc(p, ground(p), item.yaw, item.speed, 0, current.id === 7 && !has(j, 'liani_free'), k, dt, t, { fade: item.fade })
           }
         }
       }
@@ -690,13 +834,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         matron.root.visible = true
         matron.root.position.set(goal.x, y, goal.z)
         matron.root.rotation.y = -toward
-        matron.pose(dt, t, 0, 0)
+        matron.pose(dt, t + clock, 0, 0, { talking: s.paused && s.talking })
       } else if (task.speaker) {
         const bad = /Ibarra|Vela|Valderrama/.test(task.speaker)
-        npc(goal, y, toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t, {
+        npc(goal, y, toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t + clock, {
           elite: true,
           boss: bad,
           small: task.speaker === 'Liani',
+          talking: s.paused && s.talking,
+          weapon: bad ? 0 : -1,
         })
       }
       if (task.kind === 'collect')
@@ -758,7 +904,31 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         continue
       }
       const h = Math.max(s.floor(mob), -0.72)
-      const body = npc(mob, h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
+      // Render-only slide: a knockback moves the logic position at once, the body slides there over about 0.18 s
+      let f = feel.get(mob)
+      if (!f) feel.set(mob, (f = { x: mob.x, z: mob.z, sx: 0, sz: 0, until: 0, fall: 0 }))
+      if (Math.hypot(mob.x - f.x, mob.z - f.z) > 0.15 + 2 * mob.speed * dt) {
+        f.sx += f.x - mob.x
+        f.sz += f.z - mob.z
+      }
+      f.x = mob.x
+      f.z = mob.z
+      const decay = Math.exp(-dt * 22)
+      f.sx *= decay
+      f.sz *= decay
+      drawAt.x = mob.x + f.sx
+      drawAt.z = mob.z + f.sz
+      // Knockdown (a kd hit or a poise break): it topples, lies for the stun and gets up as the stun ends
+      const rem = Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
+      if (rem > 0.05) {
+        if (f.until <= t) f.fall = fallOf({ yaw: mob.yaw, knockDir: angle(j, mob), hitZone: mob.hitZone } as Body)
+        f.until = Math.max(f.until, t + rem)
+      }
+      const down = Math.max(0, f.until - t)
+      const body = npc(drawAt, down > 0 ? lieHeight(s, mob, f.fall) : h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
+        weapon: armOf(mob.name, mob.index, mob.boss, mob.name === 'Cage Shade'),
+        down,
+        fall: f.fall,
         boss: mob.boss,
         hurt: mob.hurt,
         wind: mob.wind,

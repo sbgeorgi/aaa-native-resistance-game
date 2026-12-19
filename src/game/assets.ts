@@ -58,6 +58,7 @@ export type Assets = {
   textures: Textures
   court: { brazier: T.Group; stele: T.Group }
   craft: T.Group
+  arms: T.Group // FoeBlade, FoeSpear, FoeAxe: weapons for the expedition foes, each origin at the grip
   legacy: T.Group
   house: T.Group
   compact: boolean
@@ -88,9 +89,9 @@ export async function loadAssets(
   const meshes = {} as Assets['models'],
     textures = {} as Textures
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 6
+  const total = models.length + surfaces.length + cutouts.length + 7
   const done = () => progress(++count / total)
-  let craft!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
+  let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   let courtBrazier!: T.Group, courtStele!: T.Group
   await Promise.all([
     gltf.loadAsync(`/models/palm-house${compact ? '-lod' : ''}.glb`).then((f) => {
@@ -99,6 +100,13 @@ export async function loadAssets(
     }),
     gltf.loadAsync(`/models/island-craft${compact ? '-lod' : ''}.glb`).then((f) => {
       craft = f.scene
+      done()
+    }),
+    gltf.loadAsync(`/models/foe-arms${compact ? '-lod' : ''}.glb`).then((f) => {
+      arms = f.scene
+      arms.traverse((m) => {
+        if (m instanceof T.Mesh) m.castShadow = m.receiveShadow = true
+      })
       done()
     }),
     gltf.loadAsync('/models/araya.glb').then((f) => {
@@ -378,7 +386,7 @@ export async function loadAssets(
       }
     }
   })
-  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, legacy, house, compact })
+  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

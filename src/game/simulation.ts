@@ -56,7 +56,7 @@ import { campaign, gate, type Beat, type Choice } from './missions'
 import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
-import { Combat, type Body } from './combat'
+import { Combat, fallOf, type Body } from './combat'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
@@ -125,6 +125,20 @@ export class Simulation {
   savedAt = 0
   private saveWarned = { done: false }
   defeat: { source: string; progress: string; place: string } | null = null
+  // 0.9 s the hero falls before the defeat card (input locked, damage ignored); the fall direction for the pose
+  dying = 0
+  dyingFall = 0
+  // Render-only glide of the hero from where it was to where the logic now stands (lunge, boarding)
+  slideFrom: Point | null = null
+  slideT0 = -9
+  slideDur = 0.08
+  slideArc = 0
+  slideDrop = 0 // start height above the landing, shed by the end of the slide
+  // Last gather or touch: when and where, so the hero reaches for it
+  reachT0 = -9
+  reachAt: Point | null = null
+  // A dialogue is open: the speaker gestures on the render clock while the sim is paused
+  talking = false
   paused = true
   barriers: Barrier[] = []
   islandId = 0
@@ -307,6 +321,7 @@ export class Simulation {
     })
   }
   menu(panel: Overlay) {
+    this.talking = panel.type === 'dialogue'
     this.paused = true
     this.input.reset()
     this.open(panel)
@@ -319,6 +334,7 @@ export class Simulation {
     this.deferSave = this.time + 0.25
   }
   store() {
+    if (this.dying > 0) this.finishDie() // a close or reload during the fall saves the same state the defeat card would
     this.lastSave = this.time
     this.deferSave = 0
     const ok = saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
@@ -384,6 +400,7 @@ export class Simulation {
   board(type: number, p: Point, yaw = 0, keepHull = false) {
     const j = this.j,
       hull = keepHull ? j.hull : vessels[type].hull + 100 * j.ship.tiers[0]
+    if (!this.sailing && dist(j, p) < 14) this.slideTo(j, 0.6, 0.5) // climbs over the gunwale instead of jumping aboard
     Object.assign(j, {
       x: p.x,
       z: p.z,
@@ -413,6 +430,8 @@ export class Simulation {
       dock = place(a.id, 0, -11),
       d = dist(j, dock)
     const hull = { x: j.x, z: j.z, yaw: this.boatYaw, type: j.aboard }
+    const deckY = this.y
+    const from = { x: j.x, z: j.z }
     j.aboard = -1
     this.marine.hook = null
     this.sailSpeed = 0
@@ -431,17 +450,36 @@ export class Simulation {
       Object.assign(j, this.floor(sides[1]) > this.floor(sides[0]) ? sides[1] : sides[0])
     }
     this.y = Math.max(-0.7, this.floor(j))
+    if (dist(from, j) < 14) this.slideTo(from, 0.6, 0.5, Math.max(0, deckY - this.y)) // vaults the rail from deck height
     this.swimming = this.y < -0.5
     this.vy = 0
     sound.play('water')
     this.persist()
   }
+  // The render glides from `from` to the logic position over `dur` s; the logic itself never moves slowly
+  slideTo(from: Point, dur: number, arc = 0, drop = 0) {
+    this.slideDrop = drop
+    this.slideFrom = { x: from.x, z: from.z }
+    this.slideT0 = this.time
+    this.slideDur = dur
+    this.slideArc = arc
+  }
   die() {
+    if (this.dying > 0) return
     const j = this.j,
       m = campaign[j.mission],
+      c = this.combat,
+      near = c.nearest
+    if (m && j.missionTimes[m.id]) j.missionTimes[m.id].deaths++
+    // fall away from the blow, shaped by the side it landed on (as a foe's body falls)
+    this.dyingFall = fallOf({ yaw: this.facing, knockDir: near ? angle(near, j) : this.facing + Math.PI, hitZone: c.hitZone ?? undefined } as Body)
+    this.dying = 0.9
+  }
+  private finishDie() {
+    this.dying = 0
+    const j = this.j,
       source = this.combat.lastHitBy,
       reset = this.task?.kind === 'fight' || this.task?.kind === 'fleet' ? this.task.count : 0
-    if (m && j.missionTimes[m.id]) j.missionTimes[m.id].deaths++
     restore(j)
     const room = this.below,
       point = room ? { x: 0, z: 3 } : returnPoint(j)
@@ -524,6 +562,8 @@ export class Simulation {
       p = t.points[j.done]
     if (p) {
       this.collected.push({ o: { ...p, y: ground(p), kind: 'task' }, t0: this.time })
+      this.reachT0 = this.time
+      this.reachAt = p
       this.pulse('spark', 1.4, p, gold)
     }
     j.done++
@@ -791,6 +831,8 @@ export class Simulation {
         return
     }
     sound.play('bell')
+    this.reachT0 = this.time
+    this.reachAt = o
     this.pulse('spark', 2, o, gold)
     if (['loot', 'flotilla', 'relic', 'song', 'echo'].includes(o.kind)) this.collected.push({ o, t0: this.time })
     xp(j, o.kind === 'loot' ? 4 : 25)
@@ -1262,6 +1304,7 @@ export class Simulation {
     const j = this.j,
       i = this.input
     this.time += dt
+    this.talking = false
     if (this.collected.length) this.collected = this.collected.filter((e) => this.time - e.t0 < 0.5)
     j.playtimeMs += dt * 1000
     j.hour = (j.hour + dt / 60) % 24
@@ -1269,6 +1312,12 @@ export class Simulation {
     this.dockTimer -= dt
     this.shake = Math.max(0, this.shake - dt)
     this.tickNotice(dt)
+    if (this.dying > 0) {
+      this.dying -= dt
+      this.combat.flash = Math.max(0, this.combat.flash - dt) // the hit flash fades through the fall (combat.update does not run)
+      if (this.dying <= 0) this.finishDie()
+      return
+    }
     if (i.spin || i.pitch || i.holding('lookLeft') || i.holding('lookRight')) this.lastLook = this.time
     j.yaw += i.spin + dt * 2.14 * (+i.holding('lookRight') - +i.holding('lookLeft'))
     this.pitch = clamp(
