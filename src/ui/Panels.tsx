@@ -823,7 +823,7 @@ function PromptPanel(props: PanelProps) {
                     disabled={!available}
                     key={v.name}
                     onClick={() => {
-                      game.sim.board(i, place(panel.value ?? 0, 0, -18))
+                      game.sim.board(i, place(panel.value ?? 0, 0, i >= 4 ? -26 : i === 3 ? -21 : -18)) // a long hull starts clear of the deck
                       close()
                     }}
                   >

@@ -45,7 +45,9 @@ export type POI = Point & {
   flag: string
 }
 export const markers: POI[] = []
-export const dockPoint = (i: number) => place(i, 2.35, -11)
+// A ship ties up beside the deck: pier half-width + hull half-beam + 0.4 (canoe 2.5, launch 3.4, caravel 8.5, galleon at 1.26x scale 10.2)
+export const berth = (type: number) => (type >= 5 ? 10.2 : type === 4 ? 8.5 : type === 3 ? 3.4 : 2.5)
+export const dockPoint = (i: number) => place(i, 4.5, -11)
 export const wildCache = (i: number) => place(i, 0, islands[i].rz * 0.57)
 export const chiefPoints = [
   toaro,

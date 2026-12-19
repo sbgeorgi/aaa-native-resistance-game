@@ -15,6 +15,8 @@ type Trail = {
   style: string
   angle: number
   tilt: number
+  // An arrow that ends on the ground: where it lands (floor height) it stays, stuck
+  arrow?: number
   // Slash shape: across-arc scale (negative mirrors the sweep), roll and yaw sweep
   sy?: number
   roll?: number
@@ -90,7 +92,8 @@ export function makeFX(scene: T.Scene, low: boolean) {
     vel = new Float32Array(3 * size),
     age = new Float32Array(size),
     time = new Float32Array(size),
-    mass = new Float32Array(size)
+    mass = new Float32Array(size),
+    floor = new Float32Array(size).fill(-1000) // height of the ground a spark was thrown from; it lands there instead of falling through
   pos.fill(-1000)
   let k = 0
   const geo = new T.BufferGeometry(),
@@ -145,7 +148,10 @@ export function makeFX(scene: T.Scene, low: boolean) {
     slash = makeSlashRibbon(),
     shot = new T.SphereGeometry(0.16, 12, 10)
   const random = rand(1931)
-  let slashFlip = 1
+  let slashFlip = 1,
+    thrownFrom = -1000,
+    clock = 0,
+    fadeAt = 0
 
   const spark = (
     x: number, y: number, z: number,
@@ -157,6 +163,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     colors.set([col.r, col.g, col.b], k * 3)
     age[k] = time[k] = duration
     mass[k] = gravity
+    floor[k] = gravity > 6 ? thrownFrom : -1000 // only hit sparks (gravity 7+) settle; embers, rain and spray are not stopped
     k = (k + 1) % size
   }
 
@@ -178,6 +185,69 @@ export function makeFX(scene: T.Scene, low: boolean) {
     emberCol = new T.Color(0xff8a2b),
     fireflyCol = new T.Color(0xd8ff6e)
 
+  // Marks that stay: a ring buffer of ground decals (prints, stains, scorch) and arrows stuck in the ground
+  const DECALS = low ? 32 : 128,
+    ARROWS = low ? 8 : 24
+  const dGeo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    dFade = new T.InstancedBufferAttribute(new Float32Array(DECALS), 1),
+    dKind = new T.InstancedBufferAttribute(new Float32Array(DECALS), 1),
+    dBorn = new Float32Array(DECALS),
+    dLife = new Float32Array(DECALS)
+  dGeo.setAttribute('aFade', dFade)
+  dGeo.setAttribute('aKind', dKind)
+  const dMat = new T.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  dMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float aFade; attribute float aKind; varying float vFade; varying float vKind; varying vec2 vQ;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade; vKind = aKind; vQ = uv;')
+    shader.fragmentShader = 'varying float vFade; varying float vKind; varying vec2 vQ;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 e = (vQ - .5) * 2.;
+      float r = length(e);
+      // a bare footprint: round heel, narrow arch, wide ball, toe pad; the toe points along the travel direction (uv v)
+      float heel = length(vec2(e.x / .5, (e.y + .62) / .36)), ball = length(vec2(e.x / .78, (e.y - .12) / .5)), toe = length(vec2((e.x - .16) / .34, (e.y - .86) / .2));
+      float foot = max(max(smoothstep(1., .72, heel), smoothstep(1., .72, ball)), smoothstep(1., .72, toe)) * (.8 + .2 * smoothstep(.2, 1., r));
+      float m = vKind < .5 ? foot : vKind < 1.5 ? smoothstep(1., .25, r) * (.72 + .28 * sin(vQ.x * 23. + vQ.y * 17.)) : smoothstep(1., .88, r) * smoothstep(.4, .68, r);
+      diffuseColor.a *= m * vFade;`)
+  }
+  dMat.customProgramCacheKey = () => 'tideborn-marks'
+  const decals = new T.InstancedMesh(dGeo, dMat, DECALS),
+    mark = new T.Object3D(),
+    markColor = new T.Color()
+  decals.count = 1 // slot 0 is drawn invisible (fade 0) from the start so the decal shader compiles before the first kill
+  decals.frustumCulled = false
+  scene.add(decals)
+  let dNext = 0
+  const stamp = (x: number, y: number, z: number, yaw: number, sx: number, sz: number, kind: number, color: number, life: number) => {
+    const i = dNext
+    dNext = (dNext + 1) % DECALS
+    decals.count = Math.max(decals.count, i + 1)
+    mark.position.set(x, y + 0.13, z) // above the court slabs (+0.087 over the ground), still flat to the eye on sand
+    mark.rotation.set(0, -yaw, 0)
+    mark.scale.set(sx, 1, sz)
+    mark.updateMatrix()
+    decals.setMatrixAt(i, mark.matrix)
+    decals.setColorAt(i, markColor.set(color))
+    dKind.array[i] = kind
+    dBorn[i] = clock
+    dLife[i] = life
+    dFade.array[i] = 1
+    decals.instanceMatrix.needsUpdate = true
+    if (decals.instanceColor) decals.instanceColor.needsUpdate = true
+    dKind.needsUpdate = dFade.needsUpdate = true
+  }
+  const arrowMesh = new T.InstancedMesh(new T.BoxGeometry(0.025, 0.025, 0.9), new T.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9 }), ARROWS),
+    stuck: { at: T.Vector3; quat: T.Quaternion; born: number }[] = []
+  arrowMesh.count = 0
+  arrowMesh.frustumCulled = false
+  scene.add(arrowMesh)
+  const stick = (from: T.Vector3, to: T.Vector3, floorY: number) => {
+    const aim = new T.Object3D()
+    aim.position.set(to.x, floorY + 0.12, to.z)
+    aim.lookAt(to.x + (to.x - from.x), floorY - 0.5, to.z + (to.z - from.z)) // in at a downward slant
+    if (stuck.length >= ARROWS) stuck.shift()
+    stuck.push({ at: aim.position.clone(), quat: aim.quaternion.clone(), born: clock })
+  }
+  const unit = new T.Vector3(1, 1, 1)
+  let footLeft = false
+
   const pulse = (e: Pulse) => {
     const { p, y, kind, color, angle, radius, zone } = e,
       origin = new T.Vector3(p.x, y + 0.98, p.z),
@@ -185,6 +255,19 @@ export function makeFX(scene: T.Scene, low: boolean) {
       arc = kind === 'slash',
       rain = kind === 'storm',
       tint = new T.Color(color)
+
+    if (kind === 'print') {
+      // alternate left and right foot, set a little to either side of the line of travel
+      const side = (footLeft = !footLeft) ? -1 : 1
+      stamp(p.x + Math.cos(angle) * 0.13 * side, y, p.z + Math.sin(angle) * 0.13 * side, angle, 0.14, 0.3, 0, 0x4a3f33, 25)
+      return
+    }
+    if (kind === 'stain') {
+      if (y > -0.2) stamp(p.x, y, p.z, random() * tau, 1.4 + random() * 0.5, 1.15 + random() * 0.5, 1, 0x230b08, 60)
+      return
+    }
+    thrownFrom = y > -0.2 ? y : -1000 // set after the early returns, reset at the end, so only this pulse's sparks use it
+    if (kind === 'burst' && radius >= 2 && y > -0.2) stamp(p.x, y, p.z, 0, radius * 0.7, radius * 0.7, 2, 0x1c1814, 20)
 
     if (kind !== 'step' && kind !== 'spark' && kind !== 'hurt') {
       const mat = arc
@@ -209,13 +292,14 @@ export function makeFX(scene: T.Scene, low: boolean) {
       trails.push({
         mesh: obj,
         age: 0,
-        span: ranged ? 0.28 : arc ? 0.26 : rain ? 1.8 : 0.68,
+        span: e.span ?? (ranged ? 0.28 : arc ? 0.26 : rain ? 1.8 : 0.68),
         start: origin,
         end: dest,
         radius: arc ? radius * 1.15 : radius,
         style: kind,
         angle,
         tilt,
+        arrow: ranged && dest && radius <= 1 && color === 0xffac57 && y > -0.2 ? y : undefined, // a foe's arrow, not a gift or a cannon
         ...(shape && { sy: shape[1], roll: shape[2], sweep: shape[3], yaw: shape[5] }),
       })
     }
@@ -278,6 +362,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
         kind === 'spark' ? 9.5 : 7,
       )
     }
+    thrownFrom = -1000
   }
 
   const dust = new T.Color(0xffe39a),
@@ -285,8 +370,11 @@ export function makeFX(scene: T.Scene, low: boolean) {
 
   return {
     pulse,
+    // What stays in the world (for the checks)
+    marks: () => ({ decals: Array.from(dLife).filter((life, i) => i < decals.count && clock - dBorn[i] < life).length, arrows: stuck.length }),
     tick(s: Simulation, dt: number) {
       const j = s.j
+      clock += dt
       // Ambient drifting golden sun-motes (day) or glowing fireflies (night) or plankton (underwater)
       const moteCount = low ? 1 : 3
       for (let l = 0; l < moteCount; l++) {
@@ -374,6 +462,13 @@ export function makeFX(scene: T.Scene, low: boolean) {
             if (age[i] <= 0) pos[i * 3 + a] = -1000
             else if (age[i] < 0.20) colors[i * 3 + a] *= Math.max(0, 1 - dt * 11)
           }
+          // a hit spark lands on the ground it came from and skids to a stop there
+          if (age[i] > 0 && pos[i * 3 + 1] < floor[i] + 0.02) {
+            pos[i * 3 + 1] = floor[i] + 0.02
+            vel[i * 3 + 1] = 0
+            vel[i * 3] *= 1 - dt * 7
+            vel[i * 3 + 2] *= 1 - dt * 7
+          }
         }
       geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true
 
@@ -391,6 +486,26 @@ export function makeFX(scene: T.Scene, low: boolean) {
         }
       sGeo.attributes.position.needsUpdate = sGeo.attributes.color.needsUpdate = true
 
+      // Fade the marks and shrink old arrows away
+      if (clock - fadeAt >= 0.1) { // a 10 Hz fade is smooth over 7+ s
+        fadeAt = clock
+        for (let i = 0; i < decals.count; i++) {
+          const left = dBorn[i] + dLife[i] - clock
+          dFade.array[i] = left <= 0 ? 0 : Math.min(1, left / (dLife[i] * 0.35))
+        }
+        dFade.needsUpdate = true
+      }
+      for (let i = stuck.length - 1; i >= 0; i--) if (clock - stuck[i].born > 20) stuck.splice(i, 1)
+      arrowMesh.count = stuck.length
+      stuck.forEach((a, i) => {
+        mark.position.copy(a.at)
+        mark.quaternion.copy(a.quat)
+        mark.scale.copy(unit).multiplyScalar(Math.min(1, (20 - (clock - a.born)) / 2))
+        mark.updateMatrix()
+        arrowMesh.setMatrixAt(i, mark.matrix)
+      })
+      if (stuck.length) arrowMesh.instanceMatrix.needsUpdate = true
+
       // Animate trails & slash ribbons
       for (let i = trails.length - 1; i >= 0; i--) {
         const q = trails[i],
@@ -404,7 +519,8 @@ export function makeFX(scene: T.Scene, low: boolean) {
           o.rotation.set(-Math.PI / 2 + q.tilt, -q.angle + (q.yaw ?? 0) + (f - 0.5) * (q.sweep ?? 0.9), q.roll ?? q.tilt * 0.5, 'YXZ')
         } else {
           const mat = o.material as T.MeshBasicMaterial
-          mat.opacity = Math.sin(Math.PI * f) * (q.style === 'ring' ? 0.95 : 0.88)
+          // a shot with a target stays solid until it arrives; everything else fades in and out
+          mat.opacity = q.style === 'shot' && q.end ? 0.92 : Math.sin(Math.PI * f) * (q.style === 'ring' ? 0.95 : 0.88)
           if (q.end) {
             o.position.lerpVectors(q.start, q.end, f)
             o.position.y += Math.sin(Math.PI * f) * 0.72
@@ -417,6 +533,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
           }
         }
         if (f >= 1) {
+          if (q.arrow !== undefined && q.end) stick(q.start, q.end, q.arrow)
           scene.remove(o)
           ;(o.material as T.Material).dispose()
           trails.splice(i, 1)

@@ -41,8 +41,19 @@ for (const invalid of [
   { flags: ['ibarra_dead', 'ibarra_ally'] },
   { settings: { binds: null } },
   { inventory: { untrusted: 999 } },
+  { moored: { x: 0, z: 0, yaw: 0, type: 9 } },
+  { fights: { camp: [2] } },
 ])
   assert(!validJourney({ ...j, ...invalid }))
+// 0.16 adds optional moored/fights: a save written before them still loads
+{
+  const raw = JSON.parse(store.get(key)), body = raw.journey ?? raw
+  delete body.moored
+  delete body.fights
+  store.set(key, JSON.stringify(raw))
+  const back = readSlot(defaults).journey
+  assert(back && validJourney(back) && back.moored === undefined)
+}
 store.set(key, 'broken json')
 const warning = readSlot(defaults)
 assert(warning.error.length && warning.journey === null)

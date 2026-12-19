@@ -351,6 +351,11 @@ export function ground(p: Point, a = nearSite(p)) {
     y += Math.min(5, 1 + Math.floor((7.82 - Math.max(u, Math.abs(v))) / 0.86)) * 0.86
   return y
 }
+// The pier deck in an island's frame (ground() raises the same footprint); boats bounce off it
+export function onPier(p: Point, a = nearSite(p)) {
+  const z = p.z - a.z + a.rz
+  return a.id < 8 && Math.abs(p.x - a.x) < 1.9 && z >= -14.4 && z <= 3
+}
 export function road(a: Site, x: number, z: number) {
   if (a.id >= 8) return 100
   const v = z + a.rz,

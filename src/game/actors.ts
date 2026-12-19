@@ -4,9 +4,10 @@ import { type Assets, glowTexture } from './assets'
 import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, nearSite, place, rand, step, type Point } from './world'
 import { has, maxStamina, target } from './journey'
+import { vessels } from './catalog'
 import { campaign } from './missions'
 
-import type { POI } from './places'
+import { berth, type POI } from './places'
 import { rival } from './fleet'
 import { bodyHold, bodySink, fallOf } from './combat'
 import type { Zone } from './zones'
@@ -90,7 +91,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   })
   const allies: Actor[] = [],
     opponents: Actor[] = [],
-    ships: T.Object3D[] = [],
+    // One pool per hull design (the player's caravel and the far, simpler caravels apart), so a slot never changes design
+    ships = new Map<string, T.Object3D[]>(),
+    shipUse = new Map<string, number>(),
     models = new Map<string, T.Object3D[]>(),
     used = new Map<string, number>(),
     attachments = new WeakMap<Actor, { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D }>()
@@ -235,7 +238,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     )
     return l
   }
-  const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number> }>()
+  const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number>; tear: T.IUniform<number>; furl: T.IUniform<number> }>()
   const ropeGeo = new T.BufferGeometry()
   const ropePositions = new T.Float32BufferAttribute(new Float32Array(72), 3)
   ropePositions.setUsage(T.DynamicDrawUsage)
@@ -245,20 +248,25 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const bobber = new T.Mesh(new T.SphereGeometry(.17, 12, 8), new T.MeshStandardMaterial({ color: 0xf57b3c, roughness: .5 }))
   bobber.visible = false
   scene.add(rope, bobber)
-  const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false) => {
-    const idx = boats++,
+  // Your own hull as a fraction of its full strength (the saved j.hull), for the torn sail and the list
+  const hullOf = (s: Simulation, type: number) => clamp(s.j.hull / (vessels[type].hull + 100 * s.j.ship.tiers[0]))
+  const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false, strength = 1, furled = false) => {
+    const n = boats++,
+      idx = (p as { index?: number }).index ?? n,
       t = s.time,
-      design = type < 3 ? 'canoe' : type === 3 ? 'launch' : 'caravel'
-    let obj = ships[idx]
-    if (!obj || obj.name !== design) {
-      if (obj) scene.remove(obj)
-      const o = design === 'caravel' && (!main || fast) ? a.models['caravel-lod'] : a.models[design]
-      obj = o.clone()
+      design = type < 3 ? 'canoe' : type === 3 ? 'launch' : 'caravel',
+      kind = design === 'caravel' && (!main || fast) ? 'caravel-lod' : design,
+      pool = ships.get(kind) ?? ships.set(kind, []).get(kind)!,
+      slot = shipUse.get(kind) ?? 0
+    shipUse.set(kind, slot + 1)
+    let obj = pool[slot]
+    if (!obj) {
+      obj = a.models[kind].clone()
       obj.name = design
-      ships[idx] = obj
+      pool[slot] = obj
       scene.add(obj)
       if (design === 'caravel') {
-        const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 } }
+        const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 }, tear: { value: 0 }, furl: { value: 0 } }
         cloth.set(obj, rig)
         obj.traverse((node) => {
           if (!(node instanceof T.Mesh) || Array.isArray(node.material)) return
@@ -276,8 +284,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             side: T.DoubleSide,
           })
           mat.onBeforeCompile = (shader) => {
-            shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own
-            shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+            shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own; shader.uniforms.sailTear = rig.tear; shader.uniforms.sailFurl = rig.furl
+            shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; uniform float sailFurl; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
               #include <begin_vertex>
               sailPoint = position;
               float high=smoothstep(4.75,8.5,position.y);
@@ -286,10 +294,17 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
               float gust=sin(sailTime*1.7-position.y*.25+position.x*.65);
               transformed.z+=high*edge*(sailSheet*position.x*.24+sailLoad*.60+.17*gust+.09*fold*(1.-sailLoad));
               transformed.x+=high*edge*.061*sin(sailTime*4.+position.y*.58);
+              // an unmanned ship lies with the canvas brailed up against the masts
+              transformed.x=mix(transformed.x,sign(position.x)*(.4+(abs(position.x)-.4)*.16),high*edge*sailFurl*step(.4,abs(position.x)));
             `)
-            shader.fragmentShader = 'varying vec3 sailPoint; uniform float ownShip;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+            shader.fragmentShader = 'varying vec3 sailPoint; uniform float ownShip; uniform float sailTear;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
               #include <color_fragment>
               float upper=smoothstep(4.25,6.15,sailPoint.y);
+              // below 65% hull the canvas splits: jagged diagonal slits that gape wider as the hull goes, in patches across every sail (not the masts)
+              float jag=sin(sailPoint.y*7.3+sailPoint.x*2.1)*.09+sin(sailPoint.y*17.+sailPoint.x*5.)*.04+sin(sailPoint.y*41.+sailPoint.x*13.)*.02;
+              float slit=abs(sin((sailPoint.x+jag)*2.4+sailPoint.y*.5+1.3));
+              float zone=sin(sailPoint.y*1.3+sailPoint.x*.8+2.)*sin(sailPoint.y*.7-sailPoint.x*1.1+.6);
+              if(upper>.5&&abs(sailPoint.x)>.45&&sailTear>.02&&zone>.2-.55*sailTear&&slit<.03+.34*sailTear) discard;
               float grain=.87+.15*sin(sailPoint.z*2.1+sin(sailPoint.x*8.)*3.0+sailPoint.y*45.0);
               float seam=1.-.13*pow(abs(sin(sailPoint.y*10.7+sailPoint.x*.15)),18.);
               float weave=.96+.055*sin(sailPoint.x*83.)*sin(sailPoint.y*123.);
@@ -299,15 +314,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
               diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.72,.61,.52)*grain,linen,upper)*seam;
             `)
           }
-          mat.customProgramCacheKey = () => 'tideborn-cloth-3'
+          mat.customProgramCacheKey = () => 'tideborn-cloth-5'
           node.material = mat
         })
       }
     }
     obj.visible = true
     const wave = s.hull(p, yaw, type >= 4), rig = cloth.get(obj)
-    const heel = main ? -Math.sin(s.marine.wind.relative) * s.marine.canvas * .087 + s.marine.rudder * .032 + s.marine.recoil : .026 * Math.sin(t * 1.22 + idx)
-    if (rig) { rig.time.value = t + idx * .4; rig.load.value = main ? s.marine.canvas : .7; rig.sheet.value = main ? Math.sign(s.marine.wind.relative) * s.marine.trim : .43; rig.own.value = main ? 1 : 0 }
+    const list = strength < .65 ? (.65 - strength) * .25 : 0 // a battered hull rides low on one side (about 5 degrees at 25%)
+    const heel = (main ? -Math.sin(s.marine.wind.relative) * s.marine.canvas * .087 + s.marine.rudder * .032 + s.marine.recoil : .026 * Math.sin(t * 1.22 + idx)) + list
+    if (rig) { rig.tear.value = clamp((.65 - strength) / .65); rig.furl.value = furled ? 1 : 0; rig.time.value = t + idx * .4; rig.load.value = main ? s.marine.canvas : .7; rig.sheet.value = main ? Math.sign(s.marine.wind.relative) * s.marine.trim : .43; rig.own.value = main ? 1 : 0 }
     obj.position.set(p.x, wave.level, p.z)
     obj.scale.setScalar(type === 5 ? 1.26 : type === 2 ? 1.35 : type === 1 ? 1.09 : 1)
     obj.rotation.set(-wave.pitch, -yaw, wave.roll + heel, 'YXZ')
@@ -392,7 +408,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         break
       case 'vessel':
       case 'pier':
-        if (!s.sailing && d > 3) sail(s, o, 0, j.ship.type === 4 ? 1 : j.ship.type)
+        // your own ship ties up beside the deck (unless it waits at sea, or went down and has not been replaced yet)
+        if (!s.sailing && !j.moored && j.hull > 0) sail(s, place(o.site, berth(j.ship.type), -11), 0, j.ship.type, false, hullOf(s, j.ship.type))
         break
       case 'loot':
         {
@@ -441,17 +458,21 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }
   // Defeated foes stay on the ground, boats go down and stay as wrecks (session only; Combat owns the list and the timers)
   const lie = (s: Simulation, c: Simulation['combat'], dt: number, t: number) => {
-    for (const b of c.bodies) {
+    // bodies then wrecks, indexed so the frame loop allocates nothing
+    for (let i = 0, n = c.bodies.length + s.wrecks.length; i < n; i++) {
+      const b = i < c.bodies.length ? c.bodies[i] : s.wrecks[i - c.bodies.length]
+      if (b.keep && dist(b, s.j) > 350) continue
       const age = t - b.t0,
         out = clamp((age - bodyHold(b)) / bodySink(b))
       if (b.boat) {
-        const ship = sail(s, b, b.yaw, b.max > 235 ? 5 : 3),
-          go = clamp(age / 4),
+        const ship = sail(s, b, b.yaw, b.type ?? (b.max > 235 ? 5 : 3)),
+          go = clamp(age / (b.keep ? 3 : 4)),
           k = go * go * (3 - 2 * go),
-          // a launch rolls and settles about half under (low freeboard, hull still readable); only the caravel dips deeper before it lies on its side
+          // it rolls and goes down steadily to a half-sunk listing wreck (hull still readable), never dipping deeper and bobbing back up
           big = b.max > 235,
-          drop = -(big ? 1.2 : 0.95) * k - (big ? 1.8 : 0.3) * Math.sin(Math.PI * go) - 4 * out
-        ship.position.y += drop
+          drop = -(big ? 1.2 : 0.95) * k - 4 * out
+        // a settled wreck rides the swell at 35% (it is waterlogged), so it reads as sunk, not bobbing
+        ship.position.y += drop - ship.position.y * 0.65 * (b.keep ? k : 0)
         ship.rotation.z += 1.1 * clamp(age / 2.2)
         ship.rotation.x += 0.16 * k
         if (age < 4 && Math.floor(age / 0.6) !== b.spray) {
@@ -460,7 +481,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         const spread = 1 - Math.exp(-age / 3)
         for (let n = 0; n < 8; n++) {
-          const left = clamp((20 - age) / 2)
+          const left = b.keep ? 1 : clamp((20 - age) / 2)
           if (left <= 0) break
           const a = n * 2.4 + b.index,
             r = 2 + spread * (3 + (n % 4) * 1.4),
@@ -503,6 +524,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       water = s.swimming,
       aboard = s.sailing
     citizens = foes = boats = 0
+    shipUse.clear()
     used.clear()
     matron.root.visible = false
     const goal = s.goal,
@@ -574,7 +596,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         !s.climb &&
         (j.weapon !== 1 || s.inBattle || c.charge > 0 || c.strike > 0)
     if (aboard) {
-      const vessel = sail(s, j, s.boatYaw, j.aboard, true)
+      const vessel = sail(s, j, s.boatYaw, j.aboard, true, hullOf(s, j.aboard))
       hero.root.rotation.z = vessel.rotation.z
       keels[3].set(j.x, j.z, s.boatYaw, j.aboard >= 4 ? -(s.speed + .1) : s.speed)
     } else {
@@ -582,6 +604,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       keels[3].set(3000, 3000, 0, 0)
     }
     for (let n = 0; n < 3; n++) keels[n].set(3000, 3000, 0, 0)
+    const moored = j.moored
+    if (moored && !aboard && !s.below && dist(j, moored) < 400) sail(s, moored, moored.yaw, moored.type, false, hullOf(s, moored.type), true)
     if (s.drowning) hero.root.rotation.x = -.46
     else hero.root.rotation.x = aboard ? -s.hull(j, s.boatYaw, j.aboard >= 4).pitch : 0
     const hook = s.marine.hook
@@ -791,7 +815,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     models.forEach((pool, key) => {
       for (let i = used.get(key) ?? 0; i < pool.length; i++) pool[i].visible = false
     })
-    for (let k = boats; k < ships.length; k++) ships[k].visible = false
+    ships.forEach((pool, kind) => {
+      for (let k = shipUse.get(kind) ?? 0; k < pool.length; k++) pool[k].visible = false
+    })
     for (let i = citizens; i < allies.length; i++) allies[i].root.visible = false
     for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
   }

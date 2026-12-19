@@ -11,6 +11,7 @@ import {
   LIMIT,
   mix,
   nearSite,
+  onPier,
   place,
   step,
   tide,
@@ -54,7 +55,7 @@ import {
 import { campaign, gate, type Beat, type Choice } from './missions'
 import type { Input } from './input'
 import { sound } from './sound'
-import { Combat } from './combat'
+import { Combat, type Body } from './combat'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
@@ -90,13 +91,15 @@ export type Overlay = {
 export type Pulse = {
   p: Point
   y: number
-  kind: 'spray' | 'burst' | 'spark' | 'shot' | 'wave' | 'slash' | 'vision' | 'storm' | 'step' | 'hurt'
+  kind: 'spray' | 'burst' | 'spark' | 'shot' | 'wave' | 'slash' | 'vision' | 'storm' | 'step' | 'hurt' | 'stain' | 'print'
   radius: number
   dest?: Point
   color: number
   angle: number
   // Melee zone of a slash, in the swinger's own frame; shapes the smear ribbon
   zone?: import('./zones').Zone
+  // Seconds a shot takes to arrive (the ball is drawn for exactly that long)
+  span?: number
 }
 // A pickup that is playing its 0.35 s vanish (actors.ts draws it; pruned after 0.5 s)
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
@@ -141,6 +144,8 @@ export class Simulation {
   crouch = false
   first = false
   glide = false
+  // Your ship that sank this session stays on the surface as a wreck
+  wrecks: Body[] = []
   sailSpeed = 0
   boatYaw = 0
   dockTimer = 0
@@ -173,6 +178,8 @@ export class Simulation {
     // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
     const ids = new Set(markers.map((o) => o.id))
     j.spent = j.spent.filter((id) => ids.has(id))
+    j.moored ??= null // saves from before 0.16 have neither field
+    j.fights ??= {}
     this.combat = new Combat(this)
     this.position()
     if (scenario) this.field = new FieldTrial(scenario, this)
@@ -282,7 +289,7 @@ export class Simulation {
   key(k: Action) {
     return keyLabel(this.settings.binds[k])
   }
-  pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing, zone?: Pulse['zone']) {
+  pulse(kind: Pulse['kind'], radius = 1, p: Point = this.j, color = blue, dest?: Point, angle = this.facing, zone?: Pulse['zone'], span?: number) {
     this.emit({
       kind,
       radius,
@@ -292,6 +299,7 @@ export class Simulation {
       dest: dest && { x: dest.x, z: dest.z },
       angle,
       zone,
+      span,
     })
   }
   menu(panel: Overlay) {
@@ -369,15 +377,17 @@ export class Simulation {
     j.ship.crew = Math.min(30, j.ship.crew + (ship.type === 0 ? 1 : 4))
     this.brief('Crew joined · ' + vessels[ship.type].name)
   }
-  board(type: number, p: Point, yaw = 0) {
-    const j = this.j
+  board(type: number, p: Point, yaw = 0, keepHull = false) {
+    const j = this.j,
+      hull = keepHull ? j.hull : vessels[type].hull + 100 * j.ship.tiers[0]
     Object.assign(j, {
       x: p.x,
       z: p.z,
       yaw,
       cave: -1,
       aboard: type,
-      hull: vessels[type].hull + 100 * j.ship.tiers[0],
+      hull,
+      moored: null, // the ship you board is the one that was waiting, never a second copy
     })
     this.boatYaw = this.facing = yaw
     this.marine.reset()
@@ -398,15 +408,23 @@ export class Simulation {
     const a = nearSite(j),
       dock = place(a.id, 0, -11),
       d = dist(j, dock)
+    const hull = { x: j.x, z: j.z, yaw: this.boatYaw, type: j.aboard }
     j.aboard = -1
     this.marine.hook = null
     this.sailSpeed = 0
     this.dockTimer = 0.4
+    // Off the pier the ship stays where you left it (saved), riding the swell until you board it again
+    j.moored = a.id < 8 && d <= 24 ? null : hull
     if (a.id < 8 && d <= 24) {
       j.x = dock.x
       j.z = dock.z
       j.yaw = Math.PI
       this.facing = j.yaw
+    } else {
+      // Step off the hull, never out of its middle (the camera would sit inside the planks): abeam, on the shoreward side
+      const off = hull.type >= 4 ? 6.4 : hull.type === 3 ? 2.7 : 1.2,
+        sides = [hull.yaw + Math.PI / 2, hull.yaw - Math.PI / 2].map((a) => step(hull, a, off))
+      Object.assign(j, this.floor(sides[1]) > this.floor(sides[0]) ? sides[1] : sides[0])
     }
     this.y = Math.max(-0.7, this.floor(j))
     this.swimming = this.y < -0.5
@@ -942,6 +960,11 @@ export class Simulation {
         )
       return
     }
+    const m = j.moored
+    if (m && !this.below && !this.drowning && !this.diving && this.dockTimer <= 0 && dist(j, m) < 8) {
+      offer('Board ' + (m.type === 4 ? j.ship.name : vessels[m.type].name), () => this.board(m.type, m, m.yaw, true))
+      return
+    }
     let best = Infinity
     for (const o of this.nearby) {
       const delta = dist(j, o),
@@ -987,7 +1010,18 @@ export class Simulation {
       return
     }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
-      offer('Call your vessel', () => this.board(j.ship.type, j, j.yaw))
+      offer('Call your vessel', () => this.board(j.moored?.type ?? j.ship.type, j, j.yaw, !!j.moored))
+  }
+  // The sea under the hull: bow, stern and beam of a launch or caravel, not just its centre, and the pier deck is solid
+  hullClear(p: Point) {
+    const j = this.j,
+      [bow, stern, beam] = j.aboard >= 4 ? [12, 8, 5] : j.aboard === 3 ? [4, 3, 1.3] : [0, 0, 0],
+      yaw = this.boatYaw,
+      points = (c: Point) => (beam ? [c, step(c, yaw, bow), step(c, yaw, -stern), step(c, yaw + Math.PI / 2, beam), step(c, yaw - Math.PI / 2, beam)] : [c])
+    if (bare(p) >= -0.12) return false
+    // a hull already touching shore or deck (boarded beside it) may still move out; it may not move further in
+    const bad = (c: Point) => points(c).filter((q) => bare(q) >= -0.12 || onPier(q)).length
+    return bad(p) <= bad(j)
   }
   castProgress(a: Action) {
     const t = this.task
@@ -1029,7 +1063,7 @@ export class Simulation {
       this.facing = this.boatYaw
       if (t - this.lastLook > 0.65) j.yaw += delta(j.yaw, this.facing) * clamp(dt * (ship ? 2 : 4.5))
       const p = step(step(j, this.boatYaw, dt * this.sailSpeed), this.boatYaw + Math.PI / 2, dt * this.marine.leeway)
-      if (this.task?.kind !== 'race' && this.traffic.resolve(p)) {
+      if (this.task?.kind !== 'race' && this.traffic.resolve(p, j.aboard >= 4 ? 3 : 0)) {
         if (Math.abs(this.sailSpeed) > 4) {
           this.pulse('spray', 2)
           sound.play('water')
@@ -1037,7 +1071,7 @@ export class Simulation {
         }
         this.sailSpeed *= 0.36
       }
-      if (bare(p) < -0.12) {
+      if (this.hullClear(p)) {
         j.x = clamp(p.x, -LIMIT, LIMIT)
         j.z = clamp(p.z, -LIMIT, LIMIT)
       } else {
@@ -1168,6 +1202,8 @@ export class Simulation {
       if (water) sound.play('water')
       else sound.footfall(under < 0.19 && !this.below ? 'surf' : this.below || Math.abs(slope) > 0.35 ? 'stone' : under < 2.8 ? 'sand' : 'earth', clamp(this.speed / 6.4, 0.28, 1))
       if (!this.diving) this.pulse(water ? 'wave' : 'step', water ? 1.9 : 0.38, j, water ? blue : 0xffdeb4)
+      // sand and mud keep the print (dry ground under 2.8 m, not surf, rock or a cave floor)
+      if (!water && !this.below && under >= 0.19 && under < 2.8 && Math.abs(slope) <= 0.35) this.pulse('print', 0.3, j, blue, undefined, this.facing)
     }
   }
   // Walking's bounds, cave walls and pillars, and barriers (not in water); lunges share it

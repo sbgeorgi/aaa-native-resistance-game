@@ -76,10 +76,13 @@ export type Mob = Point & {
   feinted: boolean
   // A grapple takes the hull whole, so no wreck or corpse is left behind
   claimed?: boolean
+  // Which of this fight's foes it is, so a fight left behind can be remembered per foe
+  slot?: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
-export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number }
-export const bodyHold = (b: Body) => (b.boat ? 60 : 25)
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean }
+// A wreck of your own ship (keep) lies on the surface for the whole session
+export const bodyHold = (b: Body) => (b.keep ? Infinity : b.boat ? 60 : 25)
 // Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
 // a flat cut twists it to that side, a sweep takes the legs so it lands on its back, a thrust throws it back along the blow
 export function fallOf(b: Body) {
@@ -119,7 +122,9 @@ export class Combat {
   buffered: Windup | null = null
   parryFlash = 0
   reload = [0, 0]
-  rounds: { delay: number; target: Mob; aim: Point; damage: number }[] = []
+  rounds: { delay: number; target?: Mob; aim: Point; damage: number }[] = [] // no target: the ball lands in the sea and sprays
+  // Ranged shots in flight: they hurt when they arrive (distance / 22 m/s), and a dodge during the flight still avoids them
+  volleys: { delay: number; power: number; from: Mob }[] = []
   impact = 0
   chain = false
   vision = 0
@@ -164,6 +169,7 @@ export class Combat {
     this.hitZone = null
     this.blockFx = 0
     this.rounds = []
+    this.volleys = []
     this.reload = [0, 0]
     this.impact = 0
     this.safe = 2.2
@@ -233,8 +239,15 @@ export class Combat {
         reactT: brain.react,
         brain,
         feinted: false,
+        slot: k,
       })
     }
+    // A fight left half-won comes back with the survivors at the hp they had; the dead stay dead
+    const rec = j.fights?.[this.fightKey]
+    if (rec?.length === n)
+      rec.forEach((f, k) => {
+        this.mobs[k].hp = f > 0 ? Math.max(1, Math.round(this.mobs[k].max * f)) : 0
+      })
     j.pin = null
     this.safe = 0.85
     this.outOfDanger = 0
@@ -246,6 +259,28 @@ export class Combat {
       3.8,
     )
     sound.play('hurt')
+  }
+  // the three camps of one beat share a stepId, so the foe name keeps their records apart
+  get fightKey() {
+    return this.reward || `${this.stepId}:${this.mobs[0]?.name ?? ''}`
+  }
+  // Keeps each foe's hp fraction (0 = dead) in the journey, so leaving, dying or reloading does not heal or respawn them
+  note() {
+    const j = this.sim.j
+    if (!this.mobs.length) return
+    ;(j.fights ??= {})[this.fightKey] = this.mobs.map((m) => (m.hp <= 0 ? 0 : Math.max(0.01, m.hp / m.max)))
+  }
+  // A perfect dodge: the swing found nothing and the tide hands you the opening
+  slip() {
+    const s = this.sim,
+      j = s.j
+    this.stormGain(8)
+    this.slow = Math.max(this.slow, 0.45)
+    this.counter = Math.max(this.counter, 1.6)
+    j.stamina = Math.min(maxStamina(j), j.stamina + 14)
+    s.pulse('spark', 1.4, j, sea)
+    if (s.field) s.field.dodges++
+    s.brief('Tide Slip · Perfect dodge', 1.2)
   }
   canGrapple() {
     const m = this.nearest
@@ -315,7 +350,11 @@ export class Combat {
       j.hull -= Math.max(1, amount * (s.input.holding('jump') ? 0.45 : 1))
       if (j.hull <= 0) {
         j.hull = 0
+        // The hull goes down where it floated and stays as a wreck; nothing is left moored
+        s.wrecks.push({ x: j.x, z: j.z, yaw: s.boatYaw, name: 'Vessel', index: 900 + s.wrecks.length, boss: false, boat: true, max: vessels[j.aboard].hull, knockDir: 0, t0: s.time, type: j.aboard, keep: true })
+        if (s.wrecks.length > 4) s.wrecks.shift()
         s.leave()
+        j.moored = null
         s.brief('Vessel lost · Call another from the water')
       }
     } else j.hp = Math.max(0, j.hp - amount)
@@ -368,6 +407,7 @@ export class Combat {
     }
     if (s.field) s.field.hits++
     m.hp = Math.max(0, m.hp - amount)
+    this.note()
     m.hurt = 0.26
     // Posture / poise stagger accumulation (non-boat enemies)
     if (!m.boat && m.hp > 0) {
@@ -403,6 +443,8 @@ export class Combat {
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')
       m.dead = 0.66
       if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
+      if (!m.boat) s.pulse('stain', 1, m)
+      s.persist() // a kill and its reward are saved at once
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
     } else if (m.boss && m.phase === 1 && m.hp < m.max * 0.56) {
       m.phase = 2
@@ -436,12 +478,15 @@ export class Combat {
     s.shake = .30
     if (s.field) s.field.shots++
     s.emit({ kind: 'burst', p: muzzle, y: s.y - .5, angle: heading, color: 0xffb563, radius: 2.6 })
-    s.emit({ kind: 'shot', p: muzzle, y: s.y - .46, angle: heading, color: 0xffd19b, radius: 2, dest: aim })
+    s.emit({ kind: 'shot', p: muzzle, y: s.y - .46, angle: heading, color: 0xffd19b, radius: 2, dest: aim, span: flight })
     sound.play('burst')
     if (target) {
       this.rounds.push({ delay: flight, target, aim, damage: 82 + 17 * j.ship.tiers[2] })
       s.brief(`${label} broadside`, 1.1)
-    } else s.brief(`${label} volley · no target in arc`, 1.5)
+    } else {
+      this.rounds.push({ delay: flight, aim, damage: 0 })
+      s.brief(`${label} volley · no target in arc`, 1.5)
+    }
   }
   action(heavy: boolean, wave = false, committed = false, zone: Zone = this.aim) {
     const s = this.sim,
@@ -666,10 +711,16 @@ export class Combat {
     this.rounds = this.rounds.filter((round) => {
       round.delay -= dt
       if (round.delay > 0) return true
-      if (round.target.hp > 0 && dist(round.target, round.aim) < 8.5) {
+      if (round.target && round.target.hp > 0 && dist(round.target, round.aim) < 8.5) {
         this.hit(round.target, round.damage, 0, 0, true)
         s.pulse('burst', 3.4, round.target, 0xffab62)
       } else s.pulse('spray', 2, round.aim)
+      return false
+    })
+    this.volleys = this.volleys.filter((v) => {
+      if ((v.delay -= dt) > 0) return true
+      if (this.dodge < 0.045) this.damage(v.power, v.from)
+      else if (this.dodge > 0.01) this.slip()
       return false
     })
     // Aim: zone keys set it; a quick mouse flick (hover or RMB drag) sets it by the dominant axis
@@ -761,6 +812,7 @@ export class Combat {
       }
       if (this.mobs.length) {
         const mode = this.mode
+        delete j.fights?.[this.fightKey]
         this.mobs = []
         this.lock = false
         s.persist()
@@ -852,23 +904,16 @@ export class Combat {
           if (m.heavy) {
             s.pulse('burst', 4.6, m, fire)
             sound.play('burst')
-          } else if (ranged) s.pulse('shot', 0.55, m, fire, step(m, m.intent, d))
+          } else if (ranged) s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
           else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
           const sidestep = Math.abs(delta(m.intent, turn))
           const connects = m.heavy
             ? d < 4.6 && s.air < 0.22
             : d < (ranged ? Math.max(12, m.range) + 1 : m.range + 0.45) &&
               sidestep < (ranged ? Math.max(0.108, 2.4 / Math.max(1, d)) : 1.51)
-          if (connects && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
-          else if (this.dodge > 0.01) {
-            this.stormGain(8)
-            this.slow = Math.max(this.slow, 0.45)
-            this.counter = Math.max(this.counter, 1.6)
-            j.stamina = Math.min(maxStamina(j), j.stamina + 14)
-            s.pulse('spark', 1.4, j, sea)
-            if (s.field) s.field.dodges++
-            s.brief('Tide Slip · Perfect dodge', 1.2)
-          }
+          if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, power: m.power, from: m })
+          else if (connects && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
+          else if (this.dodge > 0.01) this.slip()
           if (s.paused) return
         }
         continue

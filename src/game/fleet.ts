@@ -102,11 +102,12 @@ export class Traffic {
   nearby(j: Journey) {
     return this.vessels.find((ship) => dist(j, ship) < (ship.type >= 4 ? 11 : 5.2))
   }
-  resolve(p: Point) {
+  // rad widens the player's hull (a point otherwise) so the caravel's beam cannot sit inside a neighbour
+  resolve(p: Point, rad = 0) {
     let collision = false
     for (const ship of this.vessels) {
       const big = ship.type >= 4
-      if (dist(p, ship) > (big ? 16 : 7)) continue
+      if (dist(p, ship) > (big ? 16 : 7) + rad) continue
       const c = Math.cos(ship.yaw),
         s = Math.sin(ship.yaw),
         x = p.x - ship.x,
@@ -115,7 +116,7 @@ export class Traffic {
       const qx = ship.x - s * dz,
         qz = ship.z + c * dz,
         d = Math.hypot(p.x - qx, p.z - qz),
-        r = big ? 4.82 : 1.92
+        r = (big ? 4.82 : 1.92) + rad
       if (d < r) {
         const nx = d > 0.001 ? (p.x - qx) / d : c,
           nz = d > 0.001 ? (p.z - qz) / d : s
