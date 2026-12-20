@@ -4,7 +4,7 @@ require.extensions['.ts'] = (module, p) => module._compile(ts.transpileModule(fs
 const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { Input } = require('../src/game/input.ts')
-const { SAVE_WARNING, fresh } = require('../src/game/journey.ts')
+const { SAVE_WARNING, fresh, expedition } = require('../src/game/journey.ts')
 const { FLICK_PX } = require('../src/game/zones.ts')
 const input = { x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), press: new Set(), release: new Set(), holding: () => false, hit: () => false, lifted: () => false, up() {}, reset() {}, clean() {} }
 const mk = (j = fieldJourney('duel', 'Balanced')) => { const s = new Simulation(j, input, () => {}, 'duel'); s.paused = false; return s }
@@ -79,6 +79,31 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
   assert.equal(s.startTrial(), true, 'a tier-1 trial starts on an expedition')
   assert.ok(s.inBattle && s.combat.mobs.some((m) => m.name === 'The Ash Warden'), 'the trial boss is in the fight')
   assert.equal(s.startTrial(), false, 'no second trial during a fight')
+  // Aboard a ship the land boss would spawn on the water and wreck the hull: Start trial waits for land
+  const camp = fresh()
+  camp.flags.push('campaign_complete'); camp.level = 30; camp.tide.tier = 1
+  const sea = new Simulation(expedition(camp.settings, 0, false, camp), input, () => {})
+  sea.paused = false
+  sea.j.aboard = sea.j.ship.type
+  assert(sea.sailing && sea.startTrial() === false && !sea.inBattle, 'no trial while sailing')
+  assert(/game\?\.sim\.sailing \|\| game\?\.sim\.swimming \? 'Land first'/.test(panels), 'the Atlas says Land first at sea')
+}
+// Mouse wheel: it skips schools gated by story flag or level, as setWeapon does, so it never sticks on a gated school
+{
+  const j = fresh()
+  j.level = 5 // 1-4 start level: Pedernal (req 9) and Guayacan (req 6) are flag-open but level-gated
+  for (const f of ['p_drowned', 'met_arani', 'aroa_free']) if (!j.flags.includes(f)) j.flags.push(f)
+  j.weapon = 2
+  const s = new Simulation(j, input, () => {})
+  s.paused = false
+  const seq = []
+  for (const dir of [1, 1, 1, -1, -1, -1]) {
+    input.wheel = dir
+    s.update(0.016)
+    input.wheel = 0
+    seq.push(j.weapon)
+  }
+  assert.deepEqual(seq, [0, 1, 2, 1, 0, 2], 'the wheel wraps past level-gated schools both ways')
 }
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')

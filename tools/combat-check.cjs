@@ -489,6 +489,9 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
     assert.equal(salvageItem(r, 'b'), null, 'a locked item cannot be salvaged')
     toggleLock(r, 'b')
     assert.ok(salvageItem(r, 'b'), 'an unlocked item salvages')
+    r.inventory.tidestone = 9999
+    r.stash.push(ring('d'))
+    assert.ok(salvageItem(r, 'd') && r.inventory.tidestone === 9999, 'salvage stops at the 9999 stock cap the save validator accepts')
   }
   // Weapon gate: the Toledo sabre needs its flag and level 18; the school follows through selectSchool
   const g = create('duel').s

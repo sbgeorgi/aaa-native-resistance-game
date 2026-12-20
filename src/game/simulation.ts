@@ -358,11 +358,13 @@ export class Simulation {
   persist() {
     this.deferSave = this.time + 0.25
   }
+  settle?: () => boolean
   store() {
     if (this.dying > 0) this.finishDie() // a close or reload during the fall saves the same state the defeat card would
     this.lastSave = this.time
     this.deferSave = 0
-    const ok = saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
+    // An expedition never saves itself; after the campaign it settles into the campaign slot (page.tsx sets settle)
+    const ok = this.j.roam ? (this.settle?.() ?? false) : saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
     if (ok) this.savedAt = Date.now()
     return ok
   }
@@ -1360,7 +1362,7 @@ export class Simulation {
   startTrial() {
     const j = this.j,
       tier = TIDE_TIERS[j.tide.tier]
-    if (!j.roam || !tier.trialBoss || this.inBattle) return false
+    if (!j.roam || !tier.trialBoss || this.inBattle || this.sailing || this.swimming) return false // the land boss would spawn on the water
     this.combat.start(tier.trialBoss, 1, j, 'optional', TRIAL_FLAGS[tier.id], tier.base + 6)
     return true
   }
@@ -1423,7 +1425,8 @@ export class Simulation {
       let n = j.weapon
       for (let k = 0; k < 7; k++) {
         n = (n + i.wheel + 7) % 7
-        if (has(j, weapons[n].requires)) break
+        // Same gates as setWeapon, or the wheel sticks on a level-gated school
+        if (has(j, weapons[n].requires) && j.level >= (BASE_BY_ID[WEAPON_BASE_BY_INDEX[n]]?.reqLevel ?? 1)) break
       }
       this.setWeapon(n)
     }

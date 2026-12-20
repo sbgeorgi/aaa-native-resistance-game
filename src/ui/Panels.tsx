@@ -351,8 +351,9 @@ function Backup({ j, note, recover, open }: PanelProps) {
       <section>
         <h3>On this device</h3>
         <p>
-          Story progress saves to this browser automatically. Free-roam expeditions are temporary. Download a
-          file to keep your own copy.
+          Story progress saves to this browser automatically. After the campaign, an expedition brings its level,
+          gear, loot and Tide progress home; before it, free-roam expeditions are temporary. Download a file to keep
+          your own copy.
         </p>
         {j && (
           <div className="save-card">
@@ -670,7 +671,11 @@ function Pause({ j, game, close, open, home }: PanelProps) {
               ? open({
                   type: 'confirm',
                   title: 'End this expedition?',
-                  lines: ['Expeditions are not saved. Your main journey is not affected.'],
+                  lines: [
+                    has(j, 'campaign_complete')
+                      ? 'Your level, gear, loot and Tide progress return to your journey. The story stays as it is.'
+                      : 'Expeditions are not saved. Your main journey is not affected.',
+                  ],
                   finish: () => home(),
                 })
               : home()
@@ -916,7 +921,7 @@ function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | '
           title={`Face ${tier.trialBoss} at AL ${tier.base + 6}`}
           onClick={() => {
             if (game?.sim.startTrial()) close()
-            else note('Finish this fight first')
+            else note(game?.sim.sailing || game?.sim.swimming ? 'Land first' : 'Finish this fight first')
           }}
         >
           Start trial

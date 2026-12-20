@@ -232,5 +232,15 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   assert(back.stash.some((it) => it.uid === item.uid), 'expedition loot is in the campaign stash')
   assert.deepEqual([back.level, back.xp, back.tide.depth, back.inventory.tidestone], [run.level, run.xp, 1, 5])
   assert(back.level > 26 && back.mission === 35, 'level kept, story untouched')
+  // A closed tab or lost context only runs sim.store(): with page.tsx's settle hook it settles too; without one it saves nothing
+  xp(run, 4000)
+  run.inventory.tidestone = 9
+  sim.settle = undefined
+  assert.equal(sim.store(), false, 'an expedition never saves itself')
+  assert.equal(readSlot(defaults).journey.inventory.tidestone, 5, 'nothing settled without the hook')
+  sim.settle = () => settleExpedition(back, sim.j) && save(back)
+  assert(sim.store(), 'store() settles an expedition after the campaign')
+  const again = readSlot(defaults).journey
+  assert.deepEqual([again.level, again.xp, again.inventory.tidestone, again.mission], [run.level, run.xp, 9, 35], 'autosave and pagehide bring the run home')
 }
 console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed; v3 saves migrate to v4 with nothing lost; Tide trial progress, expedition loot and level settle into the campaign save.')

@@ -35,7 +35,8 @@ function Campaign() {
     [fs, setFs] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null),
     app = useRef<HTMLElement>(null),
-    timeout = useRef(0)
+    timeout = useRef(0),
+    camp = useRef<Journey | null>(null) // the campaign slot an expedition settles into (read by sim.settle)
   const [repaint, bump] = useState(0)
   const current = modal.at(-1)
   function note(message: string) {
@@ -112,11 +113,18 @@ function Campaign() {
             open: (p) => setModal([p]),
             progress: (n) => setProgress(n),
             frame: setFrame,
-            lost: () => setError('The graphics context was lost. Your journey was saved.'),
+            lost: () =>
+              setError(
+                playing.roam && !playing.flags.includes('campaign_complete')
+                  ? 'The graphics context was lost. Expeditions are not saved.'
+                  : 'The graphics context was lost. Your journey was saved.',
+              ),
           },
           stop.signal,
         )
         if (!engine || stop.signal.aborted) return
+        const sim = engine.sim
+        if (playing.roam) sim.settle = () => !!camp.current && settleExpedition(camp.current, sim.j) && save(camp.current)
         setGame(engine)
         engine.resume()
         if (!playing.roam) {
@@ -162,9 +170,13 @@ function Campaign() {
     callback?.(answer)
     refresh()
   }
-  // An expedition after the campaign brings its level, gear, loot and Tide progress home to the campaign save (SPEC2 H7)
+  // An expedition after the campaign brings its level, gear, loot and Tide progress home to the campaign save (SPEC2 H7).
+  // The sim calls sim.settle on every store() (30 s autosave, pagehide, lost context), so a closed tab keeps the run too
+  useEffect(() => {
+    camp.current = slot
+  }, [slot])
   function settle() {
-    if (slot && game?.sim.j.roam && settleExpedition(slot, game.sim.j)) save(slot)
+    game?.sim.settle?.()
   }
   function title(saveGame = true) {
     if (game && saveGame && !game.sim.j.roam) {

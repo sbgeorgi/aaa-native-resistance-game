@@ -181,6 +181,6 @@ export function salvageItem(j: JourneyLike, uid: string): { tidestones: number }
   if (item.locked) return null
   j.stash.splice(idx, 1)
   const tidestones = SALVAGE_TIDESTONES[item.rarity]
-  j.inventory.tidestone = (j.inventory.tidestone ?? 0) + tidestones
+  j.inventory.tidestone = Math.min(9999, (j.inventory.tidestone ?? 0) + tidestones) // stock cap: validJourney quarantines a count above 9999
   return { tidestones }
 }
