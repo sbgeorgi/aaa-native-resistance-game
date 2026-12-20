@@ -4,7 +4,7 @@ require.extensions['.ts'] = (module, p) => module._compile(ts.transpileModule(fs
 const craft = require('../src/game/items/craft.ts')
 const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
-const { angle, dist, step } = require('../src/game/world.ts')
+const { angle, delta, dist, step } = require('../src/game/world.ts')
 const { foeKind } = require('../src/game/combat.ts')
 const { enemies } = require('../src/game/catalog.ts')
 const { pickZone, brainOf } = require('../src/game/zones.ts')
@@ -18,6 +18,11 @@ const TABLE = {
 }
 const ELITE_NEW = ['Montantero', 'Old Tusker', 'American crocodile', 'Jaguar']
 const CREATURES = ['Alano', 'Feral hog', 'Old Tusker', 'American crocodile', 'Jaguar']
+// The SPEC section 2 movement rows: [lunge m/s, track, skid, leap m, circle]
+const MOVES = {
+  Alano: [11, 0.7, false, 0, true], 'Feral hog': [12, 0.2, true, 0, false], 'Old Tusker': [12.5, 0.2, true, 0, false],
+  'American crocodile': [9, 0.5, false, 0, false], Jaguar: [14, 0.8, false, 0.85, true],
+}
 
 // Seeded rng (mulberry32) so a run is the same every time
 const seeded = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
@@ -68,6 +73,13 @@ check('catalog rows and AL 1 stats', () => {
     assert.deepEqual([m.name, m.max, m.power, m.range, m.interval], [name, ...stats], `${name} at AL 1`)
   }
 })
+check('creature lunge, track, skid, leap and circle rows', () => {
+  assert.deepEqual(Object.keys(MOVES).sort(), [...CREATURES].sort())
+  for (const [name, row] of Object.entries(MOVES)) {
+    const sp = SPECIES[name]
+    assert.deepEqual([sp.lunge, sp.track, !!sp.skid, sp.leap ?? 0, !!sp.circle], row, name)
+  }
+})
 check('foeKind: the four new elites are elite, the rest foot', () => {
   for (const name of Object.keys(TABLE)) assert.equal(foeKind(name, false), ELITE_NEW.includes(name) ? 'elite' : 'foot', name)
 })
@@ -110,6 +122,30 @@ check('creatures are not ranged: the release is a dash, never a volley', () => {
     assert.ok(m.dash, `${name} dashes`)
   }
 })
+check('creatures are melee in damage(): a guard on the wrong side never parries a bite (directional cover applies)', () => {
+  for (const name of CREATURES) {
+    const { s, c, j, m } = fight(name)
+    place(s, m, 2); m.zone = 'low'; m.heavy = false
+    c.guard = true; c.guardAt = s.time - 0.1; c.guardZone = 'left'; j.hp = 100
+    const parries = s.field.parries
+    c.damage(15, m)
+    assert.equal(s.field.parries, parries, `${name}: a 'left' guard parried a 'low' bite`)
+    assert.ok(j.hp < 100, `${name}: the bite lands`)
+  }
+})
+check('attack token: one pack member winds up or lunges at a time (a dash holds the token)', () => {
+  for (const squad of ['Dog pack', 'Sounder']) {
+    const { c, j } = fight(squad, 3)
+    for (const m of c.mobs) m.hp = m.max = 5000
+    j.hp = 1e9
+    let worst = 0
+    run(c, 30, 1 / 60, () => {
+      j.hp = 1e9
+      worst = Math.max(worst, c.mobs.filter((m) => m.hp > 0 && (m.wind > 0 || m.dash) && m.stun <= 0).length)
+    })
+    assert.equal(worst, 1, `${squad}: at most one foe winding or dashing (${worst})`)
+  }
+})
 
 // 3. The dash: damage only at its end, through damage(); dodge, stun and cover
 function hogDash() {
@@ -136,6 +172,12 @@ check('dash: no damage before it ends, damage at the end, speed and yaw follow i
   assert.ok(!m.dash && frames > 3, `the dash ran several frames and ended (${frames})`)
   assert.ok(j.hp < 100, 'the hog hits at the end of its dash')
   assert.ok(dist(m, s.j) < 1.9, 'it ended on the hero')
+  assert.ok(m.stun <= 0, `a hit does not skid (stun ${m.stun})`)
+})
+check('dash pace: the hog lunges at 12 m/s over its reach plus the 2.2 m skid overrun', () => {
+  const { m } = hogDash()
+  const reach = 5 - 0.9 + 2.2
+  assert.ok(Math.abs(m.dash.v - 12) < 1e-6 && Math.abs(m.dash.total - reach / 12) < 1e-6, `v ${m.dash.v}, total ${m.dash.total}`)
 })
 check('dash: a dodge at the end avoids it (slip)', () => {
   const { c, j, m, s } = hogDash()
@@ -157,8 +199,16 @@ check('dash: a stun cancels it, no damage', () => {
 check('dash: a hog that misses skids (stun 0.95)', () => {
   const { c, j, m, s } = hogDash()
   Object.assign(s.j, step(s.j, angle(m, s.j) + Math.PI / 2, 5)) // the hero steps aside; track 0.2 keeps the line
-  let stunAtEnd = -1
-  for (let k = 0; k < 120 && stunAtEnd < 0; k++) { c.update(1 / 60); if (!m.dash) stunAtEnd = m.stun }
+  let stunAtEnd = -1, off = 0
+  for (let k = 0; k < 120 && stunAtEnd < 0; k++) {
+    c.update(1 / 60)
+    if (!m.dash) stunAtEnd = m.stun
+    else {
+      assert.ok(Math.abs(m.yaw - m.dash.dir) < 1e-9, 'yaw holds the dash direction while the hero moves')
+      off = Math.max(off, Math.abs(delta(m.yaw, angle(m, s.j))))
+    }
+  }
+  assert.ok(off > 0.3, `the hog kept its line instead of turning to the hero (${off.toFixed(2)} rad off)`)
   assert.equal(j.hp, 100, 'the charge missed')
   assert.ok(Math.abs(stunAtEnd - 0.95) < 1e-9, `skid stun 0.95, got ${stunAtEnd}`)
 })
@@ -176,6 +226,54 @@ check('dash: cover stops it and is not passed', () => {
   run(c, 1, 1 / 60, () => { minAlong = Math.min(minAlong, dist(m, s.j)) })
   assert.equal(j.hp, 100, 'no damage through cover')
   assert.ok(minAlong > treeAt, `the hog stayed behind the tree (${minAlong.toFixed(2)} > ${treeAt.toFixed(2)})`)
+})
+check('dash: cover inside bite range stops it (a tree between, the hog ending within 1.9 m)', () => {
+  const { s, c, j, m } = fight('Feral hog')
+  m.hp = m.max = 1000
+  place(s, m, 1.8)
+  s.barriers.push({ ...step(s.j, s.facing, 0.95), r: 0.25, h: 99, k: 'palm', id: 'bestiary-palm-near' })
+  release(s, m)
+  j.hp = 100
+  let end = -1
+  run(c, 1, 1 / 60, () => { if (end < 0 && !m.dash) end = dist(m, s.j) })
+  assert.ok(end > 0 && end < 1.9, `the hog ended inside bite range (${end.toFixed(2)})`)
+  assert.equal(j.hp, 100, 'no bite across the tree')
+})
+// A creature released at d metres, the hero (hp 100) still; `each` runs before every frame until the dash ends
+function lunge(name, d, heavy = false, each = () => {}) {
+  const r = fight(name)
+  r.m.hp = r.m.max = 1000
+  place(r.s, r.m, d); r.m.heavy = heavy; release(r.s, r.m)
+  r.j.hp = 100
+  r.c.update(1 / 60)
+  for (let f = 0; r.m.dash && f < 200; f++) { each(r); r.c.update(1 / 60) }
+  return r
+}
+check('jump: a ground lunge passes under, the jaguar leap does not', () => {
+  assert.equal(lunge('Feral hog', 4, false, (r) => (r.s.air = 0.6)).j.hp, 100, 'the hog misses a jumping hero')
+  assert.ok(lunge('Jaguar', 4, false, (r) => (r.s.air = 0.6)).j.hp < 100, 'the jaguar takes a jumping hero')
+})
+check('Old Tusker: a heavy charge does x1.37 a light one', () => {
+  const light = 100 - lunge('Old Tusker', 4).j.hp, heavy = 100 - lunge('Old Tusker', 4, true).j.hp
+  assert.ok(light > 0 && Math.abs(heavy - 1.37 * light) < 1e-6, `light ${light}, heavy ${heavy}`)
+})
+check('a non-skid creature that misses is not stunned (alano)', () => {
+  const r = lunge('Alano', 4, false, (q) => { if (!q.moved) { q.moved = true; Object.assign(q.s.j, step(q.s.j, angle(q.m, q.s.j) + Math.PI / 2, 5)) } })
+  assert.ok(r.moved, 'the alano dashed')
+  assert.equal(r.j.hp, 100, 'the alano missed')
+  assert.ok(r.m.stun <= 0, `no skid stun (${r.m.stun})`)
+})
+check('sidestep 2 m in the wind-up: the hog (track 0.2) misses and skids, the alano (track 0.7) bites', () => {
+  for (const [name, d, bites] of [['Feral hog', 4.5, false], ['Alano', 2.5, true]]) {
+    const { s, c, j, m } = fight(name)
+    m.hp = m.max = 1000
+    place(s, m, d)
+    m.wind = 0.3; m.windMax = 0.5; m.feinted = true; m.intent = angle(m, s.j); j.hp = 100
+    Object.assign(s.j, step(s.j, angle(m, s.j) + Math.PI / 2, 2))
+    for (let f = 0; (m.wind > 0 || m.dash) && f < 200; f++) c.update(1 / 60)
+    assert.equal(j.hp < 100, bites, `${name} ${bites ? 'bites' : 'misses'}`)
+    if (!bites) assert.ok(Math.abs(m.stun - 0.95) < 1e-9, `${name} skids (${m.stun})`)
+  }
 })
 
 // 4. Heavy rhythm: Old Tusker every 2nd charge, Montantero every 3rd swing
@@ -283,6 +381,14 @@ check('alano circles at 0.4 speed', () => {
   assert.ok(Math.abs(m.speed - 0.4 * 6.2) < 1e-9, `circle speed ${m.speed}`)
   assert.ok(Math.abs(dist(m, s.j) - d0) < 0.1, 'a strafe, not an approach')
 })
+check('alano circles for 1 s: the range holds and it goes round the hero', () => {
+  const { s, c, m } = fight('Alano')
+  place(s, m, 2); m.timer = 1.5
+  const a0 = angle(s.j, m)
+  run(c, 1, 1 / 30)
+  assert.ok(Math.abs(dist(m, s.j) - 2) < 0.3, `range after 1 s ${dist(m, s.j).toFixed(2)} from 2`)
+  assert.ok(Math.abs(delta(a0, angle(s.j, m))) > 0.5, `went round ${delta(a0, angle(s.j, m)).toFixed(2)} rad`)
+})
 check('espingarda shot: grey smoke burst, a volley; the crossbow has none', () => {
   for (const [name, smoke] of [['Espingardero', true], ['Ballestero', false]]) {
     const { s, c, m } = fight(name)
@@ -330,4 +436,4 @@ if (failed.length) {
   console.log(`bestiary-check: ${failed.length} failed, ${passed.length} passed`)
   process.exit(1)
 }
-console.log(`bestiary-check passed: ${passed.length} checks (stats, kinds, zones, guard, dash, skid, cover, heavies, lurk, auras, squads, circle, smoke, kills).`)
+console.log(`bestiary-check passed: ${passed.length} checks (stats, kinds, zones, guard, dash, skid, cover, heavies, lurk, auras, squads, circle, smoke, kills, tokens, jump, heavy charge, track).`)
