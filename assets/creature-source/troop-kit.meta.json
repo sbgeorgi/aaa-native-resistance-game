@@ -1,0 +1,242 @@
+{
+  "file": "troop-kit.glb",
+  "lod": "troop-kit-lod.glb",
+  "class": "troop-kit",
+  "pieces": {
+    "Crossbow": {
+      "tris": [
+        682,
+        310
+      ],
+      "size": [
+        0.743,
+        0.101,
+        0.855
+      ],
+      "hold": "grip on the tiller at the trigger; tip = stirrup",
+      "mount": {
+        "node": "HandR",
+        "p": [
+          0.01,
+          -0.36,
+          -0.07
+        ],
+        "e": [
+          -0.557,
+          -0.051,
+          0.397
+        ]
+      }
+    },
+    "Arquebus": {
+      "tris": [
+        656,
+        300
+      ],
+      "size": [
+        0.083,
+        0.265,
+        1.351
+      ],
+      "hold": "grip at the wrist of the stock; tip = muzzle",
+      "mount": {
+        "node": "HandR",
+        "p": [
+          0.01,
+          -0.36,
+          -0.07
+        ],
+        "e": [
+          -0.557,
+          -0.051,
+          0.397
+        ]
+      }
+    },
+    "Rodela": {
+      "tris": [
+        1248,
+        296
+      ],
+      "size": [
+        0.552,
+        0.552,
+        0.171
+      ],
+      "hold": "grip bar behind the boss; face toward -Z",
+      "mount": {
+        "node": "HandL",
+        "p": [
+          -0.051,
+          -0.19,
+          -0.155
+        ],
+        "e": [
+          -0.66,
+          0.55,
+          0.26
+        ]
+      }
+    },
+    "Montante": {
+      "tris": [
+        656,
+        204
+      ],
+      "size": [
+        0.052,
+        0.436,
+        1.697
+      ],
+      "hold": "grip at the cross; blade along -Z, grip and pommel +Z",
+      "mount": {
+        "node": "HandR",
+        "p": [
+          0.01,
+          -0.36,
+          -0.07
+        ],
+        "e": [
+          2.0,
+          0.08,
+          0.0
+        ]
+      }
+    },
+    "Drum": {
+      "tris": [
+        752,
+        336
+      ],
+      "size": [
+        0.41,
+        0.462,
+        0.48
+      ],
+      "hold": "sling hook at the origin; drum hangs along -Z, heads face +-X",
+      "mount": {
+        "node": "Torso",
+        "p": [
+          -0.42,
+          0.04,
+          -0.04
+        ],
+        "e": [
+          -1.5708,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "Quiver": {
+      "tris": [
+        364,
+        220
+      ],
+      "size": [
+        0.128,
+        0.11,
+        0.51
+      ],
+      "hold": "belt hook at the mouth; body along -Z, bolt heads out at +Z",
+      "mount": {
+        "node": "Torso",
+        "p": [
+          0.23,
+          0.03,
+          0.06
+        ],
+        "e": [
+          -1.75,
+          -0.15,
+          0.0
+        ]
+      }
+    },
+    "Flask": {
+      "tris": [
+        580,
+        216
+      ],
+      "size": [
+        0.164,
+        0.164,
+        0.264
+      ],
+      "hold": "cord loop at the stopper; gourd along -Z",
+      "mount": {
+        "node": "Torso",
+        "p": [
+          -0.2,
+          0.0,
+          -0.11
+        ],
+        "e": [
+          -1.62,
+          0.1,
+          0.0
+        ]
+      }
+    },
+    "Leash": {
+      "tris": [
+        630,
+        296
+      ],
+      "size": [
+        0.048,
+        0.239,
+        0.409
+      ],
+      "hold": "belt ring at the origin; coil along -Z in the Y-Z plane",
+      "mount": {
+        "node": "Torso",
+        "p": [
+          0.25,
+          0.0,
+          -0.07
+        ],
+        "e": [
+          -1.5708,
+          -0.12,
+          0.0
+        ]
+      }
+    },
+    "Pavise": {
+      "tris": [
+        292,
+        80
+      ],
+      "size": [
+        0.52,
+        0.105,
+        1.049
+      ],
+      "hold": "top of the carry strap; board along -Z, painted face -Y (back-slung: face out)",
+      "mount": {
+        "node": "Torso",
+        "p": [
+          0.0,
+          0.5,
+          0.27
+        ],
+        "e": [
+          -1.62,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "tris": [
+    5860,
+    2258
+  ],
+  "bytes": [
+    79192,
+    44832
+  ],
+  "convention": "glTF frame, +Y up, soldier faces -Z; one node per KitPiece with one child mesh; grip or hook at the origin, long axis along -Z",
+  "source": "Made for Tideborn 0.18 (tools/forge/troop-kit.py): shapes ported by hand from pass X forge-invader-kit.py, pavise after pass Y; no third-party input"
+}
