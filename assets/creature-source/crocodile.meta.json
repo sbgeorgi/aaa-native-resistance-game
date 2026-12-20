@@ -1,0 +1,30 @@
+{
+  "file": "crocodile.glb",
+  "lod": "crocodile-lod.glb",
+  "height": 0.689,
+  "stride": {
+    "walk": 1.68,
+    "run": 3.5
+  },
+  "attack": {
+    "crouch": 0.389,
+    "land": 0.806,
+    "travel": 0.0,
+    "peak": 0.059
+  },
+  "bones": {
+    "root": "Hips",
+    "head": "Head",
+    "neck": "Neck",
+    "spine": [
+      "Spine",
+      "Chest"
+    ],
+    "jaw": "Jaw"
+  },
+  "tris": [
+    19000,
+    4800
+  ],
+  "source": "Mint \"Crocodile\" (mint.gg/free-3d-models/crocodile), CC0 1.0; re-rigged and animated for Tideborn 0.18"
+}
