@@ -1,0 +1,343 @@
+// SPEC2 §11 progression, item-data and balance checks (T0). Usage: node tools/progression-check.cjs [--mutate=xp-l10|strike-l1]
+// Exit 0: every assertion that is not PENDING passes. PENDING lines name the track that must land first.
+// Mutant runs: exit 1 = mutant killed (expected), 2 = mutant survived, 3 = mutation pattern missing.
+const fs = require('node:fs'), path = require('node:path'), Module = require('node:module')
+const ts = require('typescript'), assert = require('node:assert/strict')
+
+const ROOT = path.join(__dirname, '..')
+const TS_OPTS = { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
+require.extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), TS_OPTS).outputText, file)
+const abs = (rel) => path.join(ROOT, rel)
+const read = (rel) => fs.readFileSync(abs(rel), 'utf8')
+// Compiles a .ts file, optionally from an in-memory source override (mutation runs; nothing is written to disk).
+function loadTs(rel, source) {
+  const file = abs(rel)
+  const mod = new Module(file, module)
+  mod.filename = file
+  mod.paths = Module._nodeModulePaths(path.dirname(file))
+  mod._compile(ts.transpileModule(source ?? read(rel), TS_OPTS).outputText, file)
+  return mod.exports
+}
+
+// Each mutant substitutes one exact line of progression.ts. killedBy names the assertion that must fail.
+const MUTANTS = {
+  'xp-l10': { from: '120 + (level - 1) * 95', to: '120 + (level - 1) * 150', killedBy: 'cumXp(10) is 4500' },
+  'strike-l1': { from: 'export const REFERENCE_POWER = 42 as const', to: 'export const REFERENCE_POWER = 41 as const', killedBy: 'REFERENCE_POWER is the Macana power' },
+}
+const mutateArg = process.argv.find((a) => a.startsWith('--mutate='))?.slice('--mutate='.length)
+let P
+if (mutateArg) {
+  const mut = MUTANTS[mutateArg]
+  if (!mut) { console.error(`unknown mutant: ${mutateArg}`); process.exit(3) }
+  const src = read('src/game/progression.ts')
+  const hits = src.split(mut.from).length - 1
+  if (hits !== 1) { console.error(`MUTANT PATTERN FOUND ${hits} TIMES (need 1): ${mutateArg}`); process.exit(3) }
+  P = loadTs('src/game/progression.ts', src.replace(mut.from, mut.to))
+} else {
+  P = require(abs('src/game/progression.ts'))
+}
+const D = require(abs('src/game/items/data.ts'))
+const T = require(abs('src/game/items/types.ts'))
+const catalog = require(abs('src/game/catalog.ts'))
+
+const passed = [], failed = [], pending = [], report = []
+function check(name, fn) {
+  try { fn(); passed.push(name) } catch (e) { failed.push(`${name}: ${String(e.message).split('\n').slice(0, 3).join(' | ')}`) }
+}
+function checkWhenLanded(name, landed, waitsFor, fn) {
+  if (landed) check(name, fn)
+  else pending.push(`${name} [PENDING: waits for ${waitsFor}]`)
+}
+const near = (a, b, eps) => assert.ok(Math.abs(a - b) <= eps, `expected ${b} ± ${eps}, got ${a}`)
+const ELITE = new Set(['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel']) // SPEC2 §5.2 elite kinds
+const ALS = [26, 41, 56, 70]
+const LIVE_ACT_SUMS = [60, 825, 1415, 1770, 1300] // missions.ts liveXp per act (verified by parse, SPEC2 C2)
+const AL_SEQUENCE = [1, 1, 3, 4, 4, 5, 5, 6, 7, 8, 8, 8, 9, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 18, 19, 19, 20, 21, 21, 22, 22, 23, 23, 25, 25] // SPEC2 §3.3
+const exists = (rel) => fs.existsSync(abs(rel))
+const srcOf = (rel) => (exists(rel) ? read(rel) : '')
+
+// ---------- §11.1 XP, levels, missions ----------
+check('xpToNext(1) is 120 and xpToNext(29) is 2780', () => { assert.equal(P.xpToNext(1), 120); assert.equal(P.xpToNext(29), 2780) })
+check('xpToNext(30) is 2875 (curve switches at L30)', () => assert.equal(P.xpToNext(30), 2875))
+check('cumXp(10) is 4500 and within 15% of 4500', () => { assert.equal(P.cumXp(10), 4500); near(P.cumXp(10) / 4500, 1, 0.15) })
+check('cumXp matches tables.json at L5, L20, L50, L60', () => {
+  assert.equal(P.cumXp(5), 1050); assert.equal(P.cumXp(20), 18525); assert.equal(P.cumXp(50), 127663); assert.equal(P.cumXp(60), 203294)
+})
+check('feeding 1e6 XP gives level 60, never 61', () => assert.equal(P.levelForXp(1e6), 60))
+check('levelForXp boundary: cumXp(60) is level 60, one XP less is 59', () => {
+  assert.equal(P.levelForXp(P.cumXp(60)), 60); assert.equal(P.levelForXp(P.cumXp(60) - 1), 59)
+})
+check('xpToNext(60) is Infinity and does not throw', () => assert.equal(P.xpToNext(60), Infinity))
+check('overlevelMult bands: d<=3 1, d<=6 0.5, else 0.1', () => {
+  // d = level - al: d<=3 -> 1, d 4..6 -> 0.5, d>=7 -> 0.1 (SPEC2 3.5)
+  assert.equal(P.overlevelMult(10, 7), 1); assert.equal(P.overlevelMult(10, 6), 0.5); assert.equal(P.overlevelMult(10, 5), 0.5); assert.equal(P.overlevelMult(10, 3), 0.1); assert.equal(P.overlevelMult(10, 2), 0.1)
+})
+check('killXp floors and coefficients match tables.json killXp', () => {
+  assert.equal(P.killXp(1, 'foot'), 30); assert.equal(P.killXp(10, 'foot'), 72); assert.equal(P.killXp(10, 'boat'), 132)
+  assert.equal(P.killXp(10, 'boss'), 168); assert.equal(P.killXp(70, 'boss'), 1008)
+})
+check('mission table has 35 rows', () => assert.equal(P.MISSION_TABLE.length, 35))
+check('live act sums are 60/825/1415/1770/1300 (total 5370)', () => {
+  const sums = [0, 1, 2, 3, 4].map((a) => P.MISSION_TABLE.filter((m) => m.act === a).reduce((s, m) => s + m.liveXp, 0))
+  assert.deepEqual(sums, LIVE_ACT_SUMS)
+})
+check('budgetXp is liveXp x MISSION_XP_MULT (4) on every mission', () => {
+  assert.equal(P.MISSION_XP_MULT, 4)
+  for (const m of P.MISSION_TABLE) assert.equal(m.budgetXp, m.liveXp * 4, m.id)
+})
+check('missionBudgetTotal is 21480 and ACT_BUDGET equals 4 x live act sums', () => {
+  assert.equal(P.missionBudgetTotal, 21480)
+  LIVE_ACT_SUMS.forEach((s, a) => assert.equal(P.ACT_BUDGET[a], 4 * s, `act ${a}`))
+})
+check('mission AL sequence matches SPEC2 3.3 (P-1 and P-2 forced to 1)', () => {
+  assert.deepEqual(P.MISSION_TABLE.map((m) => m.al), AL_SEQUENCE)
+  assert.equal(P.missionAl('P-1'), 1); assert.equal(P.missionAl('P-2'), 1)
+  assert.throws(() => P.missionAl('no-such-mission'))
+})
+check('storyMult per act is 1, 1, 1.25, 1.5, 1.75', () => assert.deepEqual([0, 1, 2, 3, 4].map((a) => P.storyMult(a)), [1, 1, 1.25, 1.5, 1.75]))
+
+// ---------- §11.2 day one, Tide tiers, bands ----------
+const macana = catalog.weapons[1]
+check('day one: Macana strike at L1 with no gear is 42', () => assert.equal(P.strikeBase(macana.power, 1), 42))
+check('REFERENCE_POWER is the Macana power', () => assert.equal(P.REFERENCE_POWER, macana.power))
+check('strike term at L2 is 42 x 1.075 (level term live, not zero)', () => near(P.strikeBase(macana.power, 2), 45.15, 1e-9))
+check('expectedStrike(1) is 42 x (1 + dmgInc(1)/100)', () => near(P.expectedStrike(1), 42 * (1 + P.EXPECTED_GEAR_DMG_INC[0] / 100), 1e-9))
+check('Raider at AL 1: foeHp 70 and foePower 11 (live stats)', () => { assert.equal(P.foeHp(70, 'foot', 1), 70); assert.equal(P.foePower(11, 1), 11) })
+check('Tide tier base AL is 1/26/41/56', () => assert.deepEqual(P.TIDE_TIERS.map((t) => t.base), [1, 26, 41, 56]))
+check('AL(T1, site 0, depth 0) is 26', () => assert.equal(P.expeditionAl(1, 0, 0), 26))
+check('AL(T3, site 7, depth 9) is 70 (cap)', () => assert.equal(P.expeditionAl(3, 7, 9), 70))
+check('TTK bands at AL 26/41/56/70: foot 1-3, elite 3-7, boss 4-22 strikes', () => {
+  const bad = []
+  for (const al of ALS) {
+    const E = P.expectedStrike(al)
+    for (const [name, [hp]] of Object.entries(catalog.enemies)) {
+      const elite = ELITE.has(name)
+      const s = P.foeHp(hp, elite ? 'elite' : 'foot', al) / E
+      const [lo, hi] = elite ? [3, 7] : [1, 3]
+      if (s < lo || s > hi) bad.push(`${name}@${al}=${s.toFixed(2)}`)
+    }
+    for (const [name, hp] of Object.entries(catalog.bosses)) {
+      const s = P.foeHp(hp, 'boss', al) / E
+      if (s < 4 || s > 22) bad.push(`${name}@${al}=${s.toFixed(2)}`)
+    }
+  }
+  assert.deepEqual(bad, [])
+})
+check('courts term: 0 below AL10, 2 at AL10, 4 at AL15, 7 at AL20+', () => {
+  assert.deepEqual([9, 10, 15, 20, 70].map((a) => P.courtsAt(a)), [0, 2, 4, 7, 7])
+})
+check('expected gear: 70 entries, non-decreasing, dmgInc(1) in [11,14], dmgInc(70) in [80,90]', () => {
+  for (const arr of [P.EXPECTED_GEAR_DMG_INC, P.EXPECTED_GEAR_LIFE_INC]) {
+    assert.equal(arr.length, 70)
+    for (let i = 1; i < 70; i++) assert.ok(arr[i] >= arr[i - 1], `non-decreasing at ilvl ${i + 1}`)
+  }
+  assert.ok(P.EXPECTED_GEAR_DMG_INC[0] >= 11 && P.EXPECTED_GEAR_DMG_INC[0] <= 14)
+  assert.ok(P.EXPECTED_GEAR_DMG_INC[69] >= 80 && P.EXPECTED_GEAR_DMG_INC[69] <= 90)
+  assert.equal(P.EXPECTED_GEAR_LIFE_INC[0], 17.18)
+})
+
+// ---------- §11.3 affixes, stats, drops ----------
+check('affix tier gates are strictly increasing and <= 73', () => {
+  const gates = [...D.AFFIX_TIER_GATES, D.GREATER_TIER_GATE]
+  for (let i = 1; i < gates.length; i++) assert.ok(gates[i] > gates[i - 1], `gate ${gates[i]}`)
+  assert.ok(gates.every((g) => g <= P.ILVL_CAP))
+})
+check('Greater tier gate equals the Ancestral gate, both 60 (lead H2)', () => {
+  assert.equal(D.GREATER_TIER_GATE, P.ANCESTRAL_MIN_ILVL); assert.equal(P.ANCESTRAL_MIN_ILVL, 60)
+})
+check('affix tier ranges: 7 tiers per kind, lo <= hi', () => {
+  for (const [kind, rows] of Object.entries(D.AFFIX_TIER_RANGES)) {
+    assert.equal(rows.length, 7, kind)
+    for (const [lo, hi] of rows) assert.ok(lo <= hi, `${kind} ${lo}-${hi}`)
+  }
+})
+check('STAT_KEYS: 21 keys (20 of SPEC2 15.2 plus lifeRegen per lead M1)', () => assert.equal(Object.keys(T.STAT_KEYS).length, 21))
+// SPEC2 §4 consumer table: stat -> the function that must read it. Checked once T3 and T2 have landed.
+const STAT_CONSUMERS = {
+  dmgInc: ['combat.ts', 'action'], critChance: ['combat.ts', 'action'], critDamage: ['combat.ts', 'action'],
+  attackSpeed: ['combat.ts', 'action'], parryWindow: ['combat.ts', 'damage'], riposteDmg: ['combat.ts', 'hit'],
+  blockMit: ['combat.ts', 'damage'], dmgRed: ['combat.ts', 'damage'], lifeInc: ['journey.ts', 'maxHp'],
+  spirit: ['journey.ts', 'maxSpirit'], stamina: ['journey.ts', 'maxStamina'], moveSpeed: ['simulation.ts', 'move'],
+  staminaRegen: ['simulation.ts', 'spend'], staminaCostRed: ['combat.ts', 'action'], spiritCostRed: ['combat.ts', 'action'],
+  lifeOnHit: ['combat.ts', 'hit'], lifeRegen: ['combat.ts', 'update'], goldFind: ['combat.ts', 'hit'],
+  magicFind: ['combat.ts', 'hit'], xpGain: ['journey.ts', 'xp'], stormGain: ['combat.ts', 'stormGain'],
+}
+check('every STAT_KEYS entry has a §4 consumer entry, and no consumer names an unknown key', () => {
+  assert.deepEqual(Object.keys(STAT_CONSUMERS).sort(), Object.keys(T.STAT_KEYS).sort())
+})
+// Body of `fn` in `src`: from its declaration to the closing brace at the same indent (empty if not found).
+function bodyOf(src, fn) {
+  const lines = src.split('\n')
+  const decl = lines.findIndex((l) => new RegExp(`^\\s*(export\\s+|static\\s+|private\\s+|public\\s+|get\\s+)*(const\\s+|function\\s+)?${fn}\\s*(=|\\()`).test(l))
+  if (decl < 0) return ''
+  const indent = lines[decl].match(/^\s*/)[0].length
+  let end = decl
+  for (let i = decl + 1; i < lines.length; i++) {
+    if (lines[i].match(/^\s*\}/) && lines[i].match(/^\s*/)[0].length === indent) { end = i; break }
+  }
+  return lines.slice(decl, end + 1).join('\n')
+}
+const CONSUMER_FILES = ['combat.ts', 'simulation.ts', 'journey.ts']
+const consumersLanded = CONSUMER_FILES.every((f) => srcOf(`src/game/${f}`).includes('aggregateStats'))
+checkWhenLanded('each stat is read inside its §4 consumer function', consumersLanded, 'T2 journey.ts and T3 combat/simulation aggregateStats wiring', () => {
+  const bad = []
+  for (const [key, [file, fn]] of Object.entries(STAT_CONSUMERS)) {
+    const body = bodyOf(srcOf(`src/game/${file}`), fn)
+    if (!new RegExp(`\\.${key}\\b|['"]${key}['"]`).test(body)) bad.push(`${key} not read in ${file}:${fn}`)
+  }
+  assert.deepEqual(bad, [])
+})
+const freq = (kind, mf, ilvl) => {
+  const w = P.rarityWeights(kind, mf, ilvl)
+  const total = Object.values(w).reduce((s, x) => s + x, 0)
+  return Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v / total]))
+}
+check('foot MF0 ilvl30 shares match tables.json rarityDrop.foot_mf0', () => {
+  const f = freq('foot', 0, 30)
+  near(f.normal, 0.68027, 6e-6); near(f.magic, 0.23129, 6e-6); near(f.rare, 0.07483, 6e-6); near(f.set, 0.00748, 6e-6); near(f.unique, 0.00612, 6e-6)
+})
+check('elite MF0 shares match tables.json rarityDrop.elite_mf0', () => {
+  const f = freq('elite', 0, 30)
+  near(f.normal, 0.41494, 6e-6); near(f.magic, 0.42324, 6e-6); near(f.rare, 0.13693, 6e-6); near(f.set, 0.01369, 6e-6); near(f.unique, 0.0112, 6e-6)
+})
+check('boss MF0 rare-or-better shares match tables.json rarityDrop.boss_mf0_rareplus', () => {
+  const f = freq('boss', 0, 30)
+  assert.equal(f.normal, 0); assert.equal(f.magic, 0)
+  near(f.rare, 0.84615, 6e-6); near(f.set, 0.08462, 6e-6); near(f.unique, 0.06923, 6e-6)
+})
+check('drop shares sum to 1 (±1e-9) for foot, elite, boss at MF 0 and MF 100, ilvl 73', () => {
+  for (const kind of ['foot', 'elite', 'boss']) for (const mf of [0, 100]) {
+    const sum = Object.values(P.rarityWeights(kind, mf, 73)).reduce((s, x) => s + x, 0)
+    const shares = freq(kind, mf, 73)
+    near(Object.values(shares).reduce((s, x) => s + x, 0), 1, 1e-9); assert.ok(sum > 0)
+  }
+})
+check('magic find is capped: MF 100 gives the same weights as MF 60', () => assert.deepEqual(P.rarityWeights('foot', 100, 73), P.rarityWeights('foot', 60, 73)))
+check('pity threshold is 300 elite-or-better kills (lead M2)', () => assert.equal(P.PITY_UNIQUE_KILLS, 300))
+checkWhenLanded('pityForce fires at 300 kills and not at 299 (craft.ts)', srcOf('src/game/items/craft.ts').includes('pityForce'), 'T1 items/craft.ts', () => {
+  const craft = require(abs('src/game/items/craft.ts'))
+  assert.equal(craft.pityForce(299), false); assert.equal(craft.pityForce(300), true)
+})
+checkWhenLanded('validateItem rejects a unique on the wrong base, a set on a non-set base, and a normal with affixes', exists('src/game/items/index.ts') && srcOf('src/game/items/index.ts').includes('validateItem'), 'T1 items/index.ts', () => {
+  const idx = require(abs('src/game/items/index.ts'))
+  const base = (baseId) => ({ uid: 'x', baseId, ilvl: 10, rarity: 'normal', affixes: [] })
+  assert.equal(idx.validateItem({ ...base('w_macana'), rarity: 'unique', uniqueId: 'undertow_blade' }).ok, true)
+  assert.equal(idx.validateItem({ ...base('w_azagaya'), rarity: 'unique', uniqueId: 'undertow_blade' }).ok, false)
+  assert.equal(idx.validateItem({ ...base('w_macana'), rarity: 'set', setId: 'sunline' }).ok, false)
+  assert.equal(idx.validateItem({ ...base('c_mail'), affixes: [{ family: 'spirit', side: 'suffix', tier: 1, value: 2 }] }).ok, false)
+})
+checkWhenLanded('rollItem clamps ilvl to 73 (generate.ts)', srcOf('src/game/items/generate.ts').includes('rollItem'), 'T1 items/generate.ts', () => {
+  const gen = require(abs('src/game/items/generate.ts'))
+  const item = gen.rollItem({ ilvl: 200, slot: 'chest', kind: 'boss', magicFind: 0, rng: () => 0.5 })
+  if (item) assert.ok(item.ilvl <= 73)
+})
+
+// ---------- data integrity (T0 owns data.ts) ----------
+check('BASES: 34 entries; 7 weapons in catalog order with catalog names; 27 others', () => {
+  assert.equal(D.BASES.length, 34)
+  const weapons = D.BASES.filter((b) => b.slot === 'weapon')
+  assert.equal(weapons.length, 7)
+  weapons.forEach((b, i) => { assert.equal(b.weaponSchool, i); assert.equal(b.name, catalog.weapons[i].name) })
+  assert.equal(new Set(D.BASES.map((b) => b.id)).size, 34)
+})
+check('base implicit stats are STAT_KEYS keys and slots are valid', () => {
+  for (const b of D.BASES) {
+    assert.ok(T.SLOTS.includes(b.slot), b.id)
+    if (b.implicit && b.implicit.kind === 'stat') assert.ok(Object.hasOwn(T.STAT_KEYS, b.implicit.stat), b.id)
+  }
+})
+check('ring bases fit ring1 and ring2 through baseFitsSlot; amulets fit only amulet', () => {
+  const rings = D.BASES.filter((b) => b.id.startsWith('r_'))
+  assert.equal(rings.length, 4)
+  for (const r of rings) { assert.ok(D.baseFitsSlot(r, 'ring1')); assert.ok(D.baseFitsSlot(r, 'ring2')); assert.ok(!D.baseFitsSlot(r, 'helm')) }
+  assert.ok(!D.baseFitsSlot(D.BASE_BY_ID.a_shell, 'ring2'))
+})
+check('AFFIX_FAMILIES: 20 families, slots and stats valid, every family has a tier kind', () => {
+  assert.equal(D.AFFIX_FAMILIES.length, 20)
+  for (const f of D.AFFIX_FAMILIES) {
+    assert.ok(Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
+    assert.ok(f.slots.every((s) => T.SLOTS.includes(s)), f.id)
+    assert.ok(Object.hasOwn(D.AFFIX_TIER_RANGES, f.kind), f.id)
+  }
+})
+check('UNIQUES: 14 entries, bases exist, each hook used once, mods use STAT_KEYS', () => {
+  assert.equal(D.UNIQUES.length, 14)
+  assert.equal(new Set(D.UNIQUES.map((u) => u.hook)).size, 14)
+  assert.equal(new Set(T.HOOK_IDS).size, 14)
+  for (const u of D.UNIQUES) {
+    assert.ok(Object.hasOwn(D.BASE_BY_ID, u.baseId), `${u.id} base ${u.baseId}`)
+    assert.ok(T.HOOK_IDS.includes(u.hook), u.id)
+    for (const m of u.mods) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${u.id} ${m.stat}`)
+  }
+  assert.deepEqual(D.UNIQUE_BY_ID.undertow_blade.mods, [{ stat: 'dmgInc', value: 10 }]) // H12: no fixed riposte +80
+})
+check('SETS: 4 sets, 3 allowed bases each, all bases exist, no base in two sets, stats valid', () => {
+  assert.equal(D.SETS.length, 4)
+  const seen = new Set()
+  for (const s of D.SETS) {
+    assert.equal(s.allowedBases.length, 3, s.id)
+    for (const b of s.allowedBases) { assert.ok(Object.hasOwn(D.BASE_BY_ID, b), `${s.id} ${b}`); assert.ok(!seen.has(b), b); seen.add(b) }
+    for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
+  }
+})
+check('MATERIALS: 12 unique ids; ORBS: 9, all orb_* materials', () => {
+  assert.equal(D.MATERIALS.length, 12)
+  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 12)
+  assert.equal(D.ORBS.length, 9)
+  for (const o of D.ORBS) assert.ok(D.MATERIALS.some((m) => m.id === o.id), o.id)
+})
+check('RARITY_COLORS covers every rarity; SALVAGE_TIDESTONES normal/magic/rare/unique/set/ancestral = 1/2/5/14/12/30', () => {
+  for (const r of T.RARITIES_ORDER) assert.ok(D.RARITY_COLORS[r], r)
+  assert.deepEqual(T.RARITIES_ORDER.map((r) => D.SALVAGE_TIDESTONES[r]), [1, 2, 5, 14, 12, 30])
+})
+const MATERIAL_IDS = D.MATERIALS.map((m) => m.id)
+const materialsInCatalog = MATERIAL_IDS.every((id) => Object.hasOwn(catalog.items, id))
+checkWhenLanded('every crafting material id exists in catalog items (lead H1)', materialsInCatalog, 'T2 catalog.ts material ids', () => {
+  assert.deepEqual(MATERIAL_IDS.filter((id) => !Object.hasOwn(catalog.items, id)), [])
+})
+
+// ---------- §11.5 layering grep ----------
+const FORBIDDEN = (spec) => /(^|\/)(combat|simulation|journey|actors)$/.test(spec) || /(^|\/)ui(\/|$)/.test(spec) || spec === 'three' || spec.startsWith('three/')
+const layeredFiles = [...fs.readdirSync(abs('src/game/items')).filter((f) => f.endsWith('.ts')).map((f) => `src/game/items/${f}`), 'src/game/progression.ts']
+check('items/*.ts and progression.ts import nothing from combat, simulation, journey, actors, ui or three', () => {
+  const bad = []
+  for (const rel of layeredFiles) {
+    for (const m of read(rel).matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)) if (FORBIDDEN(m[1])) bad.push(`${rel} -> ${m[1]}`)
+  }
+  assert.deepEqual(bad, [])
+})
+check('combat.ts and simulation.ts never read .affixes or .uniqueId', () => {
+  const bad = []
+  for (const f of ['combat.ts', 'simulation.ts']) if (/\.affixes\b|\.uniqueId\b/.test(read(`src/game/${f}`))) bad.push(f)
+  assert.deepEqual(bad, [])
+})
+
+// ---------- report only (not gated): SPEC2 §5.2 hits-to-die bands (a known spec defect, H5) ----------
+{
+  const HTD_BANDS = { foot: [15, 30], elite: [12, 20], boss: [10, 16] }
+  const htd = (name, hp, power, kind) => {
+    const row = [1, 26, 41, 56, 70].map((al) => {
+      const v = P.expectedMaxHp(al) / P.foePower(power, al)
+      const [lo, hi] = HTD_BANDS[kind]
+      return `AL${al}=${v.toFixed(1)}${v < lo || v > hi ? '(OUT)' : ''}`
+    })
+    report.push(`hits-to-die ${name} (${kind}, band ${HTD_BANDS[kind].join('-')}): ${row.join(' ')}`)
+  }
+  htd('Raider', catalog.enemies.Raider[0], catalog.enemies.Raider[1], 'foot')
+  htd('Ironclad', catalog.enemies.Ironclad[0], catalog.enemies.Ironclad[1], 'elite')
+}
+
+// ---------- output ----------
+if (mutateArg) {
+  const killedBy = MUTANTS[mutateArg].killedBy
+  if (failed.length === 0) { console.log(`MUTANT ${mutateArg} SURVIVED: no assertion failed`); process.exit(2) }
+  const hit = failed.some((f) => f.startsWith(killedBy))
+  console.log(`MUTANT ${mutateArg} KILLED by ${hit ? 'the intended assertion' : 'OTHER assertions (intended was: ' + killedBy + ')'}:`)
+  for (const f of failed) console.log('  FAIL ' + f)
+  process.exit(1)
+}
+for (const line of report) console.log('REPORT ' + line)
+for (const line of pending) console.log('PENDING ' + line)
+for (const f of failed) console.log('FAIL ' + f)
+console.log(`progression-check: ${passed.length} passed, ${failed.length} failed, ${pending.length} pending`)
+process.exit(failed.length ? 1 : 0)
