@@ -49,7 +49,7 @@ function checkWhenLanded(name, landed, waitsFor, fn) {
   else pending.push(`${name} [PENDING: waits for ${waitsFor}]`)
 }
 const near = (a, b, eps) => assert.ok(Math.abs(a - b) <= eps, `expected ${b} ± ${eps}, got ${a}`)
-const ELITE = new Set(['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel']) // SPEC2 §5.2 elite kinds
+const ELITE = new Set(['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', 'Montantero', 'Old Tusker', 'American crocodile', 'Jaguar']) // SPEC2 §5.2 elite kinds; 0.18 bestiary elites
 const ALS = [26, 41, 56, 70]
 const LIVE_ACT_SUMS = [60, 825, 1415, 1770, 1300] // missions.ts liveXp per act (verified by parse, SPEC2 C2)
 const AL_SEQUENCE = [1, 1, 3, 4, 4, 5, 5, 6, 7, 8, 8, 8, 9, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 18, 19, 19, 20, 21, 21, 22, 22, 23, 23, 25, 25] // SPEC2 §3.3

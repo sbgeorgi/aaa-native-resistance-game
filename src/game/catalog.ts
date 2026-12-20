@@ -1,3 +1,4 @@
+import { SPECIES } from './bestiary'
 export const weapons = [
   {
     name: 'Tidecall Staff',
@@ -303,6 +304,7 @@ export const enemies: Record<string, [number, number, number, number]> = {
   'Cage Shade': [90, 15, 2.8, 1.9],
   Sailor: [50, 9, 2.3, 1.75],
   Sentinel: [130, 18, 4.1, 2.4],
+  ...Object.fromEntries(Object.entries(SPECIES).map(([name, sp]) => [name, sp.stats])), // 0.18 bestiary rows
 }
 export const bosses: Record<string, number> = {
   'Captain Vela': 220,
