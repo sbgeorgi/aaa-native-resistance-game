@@ -67,6 +67,13 @@ for (const [mode, foe] of Object.entries(SCENES)) {
     ok(spot && dist(c, spot) < 0.01 && Math.abs(dist(start, spot) - 9) < 0.5, 'shore: the crocodile waits at the shore spot, the player 9 m inland')
   } else ok(Math.abs(dist(start, c) - 8.5) < 0.01 && Math.abs(angle(start, c) - j.yaw) < 0.01, `${mode}: the foes stand 8.5 m ahead`)
   if (mode === 'pack' || mode === 'muster') ok(Math.abs(j.hour - 17.66) < 0.01 && s.field.clearing, `${mode}: the Sanctum court at golden hour`)
+  else {
+    // The wild trials fight in a glade: plants cleared around the hero and the foes, no court, on level ground
+    const g = s.field.glade
+    ok(g && !s.field.clearing && dist(g, start) < 12 && dist(g, c) < 12, `${mode}: a plant-free glade (no court) holds the hero and the foes`)
+    const rise = Math.max(...[0, 1.57, 3.14, 4.71].map((q) => Math.abs(ground(step(start, q, 6)) - ground(start))))
+    ok(rise < 2, `${mode}: the hero starts on level ground (${rise.toFixed(2)} m over 6 m)`)
+  }
   ok(!s.field.done, `${mode}: not complete before a blow lands`)
 }
 

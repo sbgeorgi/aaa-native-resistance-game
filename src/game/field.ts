@@ -4,7 +4,7 @@ import { expedition, type Journey } from './journey'
 import { angle, bare, dist, ground, islands, place, step, type Point } from './world'
 import type { Simulation } from './simulation'
 import { creatureGate, SQUADS } from './bestiary'
-import { shoreSpot } from './patrols'
+import { inlandSpot, shoreSpot } from './patrols'
 
 const sites: Record<ScenarioId, number> = { sail: 0, broadside: 1, fishing: 4, duel: 0, gauntlet: 0, swim: 4, glide: 5, magic: 5, wilds: 2, falls: 1, volcano: 6, pack: 0, muster: 0, sounder: 2, tierra: 2, shore: 4 }
 const isBoat = (mode: ScenarioId) => mode === 'sail' || mode === 'broadside' || mode === 'fishing'
@@ -51,7 +51,7 @@ export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   if (mode === 'fishing') { p = water(place(4, -14, -10), 2.2, 12); yaw = angle(p, islands[4]) }
   if (mode === 'swim') { p = water(place(4, 44, -10), 5, 14); yaw = angle(islands[4], p) + .12 }
   if (mode === 'duel' || mode === 'gauntlet' || mode === 'pack' || mode === 'muster') { p = court(0); yaw = 0 }
-  if (mode === 'sounder' || mode === 'tierra') { p = place(2, 34, 75); yaw = 2.18 }
+  if (mode === 'sounder' || mode === 'tierra') { p = inlandSpot(2) ?? place(2, 34, 75); yaw = angle(p, islands[2]) }
   if (mode === 'shore') { const bank = shoreSpot(4) ?? place(4, -36, 58); p = step(bank, angle(bank, islands[4]), 9); yaw = angle(p, bank) }
   if (mode === 'duel' || mode === 'gauntlet' || BESTIARY[mode]) { j.weapon = 1; j.level = 2 }
   if (mode === 'magic') { p = court(5); yaw = 0; j.weapon = 0 }
@@ -88,6 +88,7 @@ export class FieldTrial {
   usedGifts = new Set<string>()
   foes = '' // a bestiary fight waiting on creatureGate
   foesAt?: Point
+  glade?: Point // wild bestiary trials: plants cleared around the fight, no court
   constructor(readonly mode: ScenarioId, s: Simulation) {
     const j = s.j
     this.last = { x: j.x, z: j.z }
@@ -109,6 +110,7 @@ export class FieldTrial {
     } else if (BESTIARY[mode]) {
       this.foes = BESTIARY[mode]!
       this.foesAt = mode === 'shore' ? shoreSpot(4) ?? step(j, j.yaw, 9) : step(j, j.yaw, 8.5)
+      if (!courtly(mode)) this.glade = { x: (j.x + this.foesAt.x) / 2, z: (j.z + this.foesAt.z) / 2 }
     } else if (mode === 'glide') {
       s.y += 4.1; s.vy = -.26; s.air = .44; s.pitch = .21
     } else if (mode === 'wilds') {
