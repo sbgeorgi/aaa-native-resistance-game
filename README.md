@@ -32,10 +32,24 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 - Whiff punish: a melee swing that hits nothing lets nearby foes swing sooner.
 - Master Strike: the first strike after a perfect parry (riposte) ignores foe guards.
 
+## Itemization and progression (0.17.0)
+
+- **Levels**: cap 60. L1-29 keep the live curve (`120 + 95(L-1)`, 4,500 XP to L10); L30+ grow 4% a level (203,294 XP to L60). Mission XP is the live value x `MISSION_XP_MULT` (4); kills pay `killXp(AL)` (foot `max(30, 6(AL+2))`, boat x11, boss x14), cut to 0.5x / 0.1x when the player is 4-6 / 7+ levels above the area. A full campaign ends near L24 (measured; see checks).
+- **Area levels and Tide tiers**: each story mission has an area level (AL 1-25, `MISSION_TABLE` in `progression.ts`); foes scale with AL, and AL 1 keeps the live stats (Macana strike 42 at L1). Finishing 4-6 opens the Tide ladder: Calm (AL 1), Rising (26), Storm (41), Abyssal (56), each unlocked by beating the previous tier's trial boss; expedition AL = tier base + 2 x site + depth, capped at 70. Expeditions copy the campaign level and gear.
+- **Slots**: weapon, offhand, helm, chest, gloves, boots, amulet and two rings (34 bases). The weapon slot is the school: equipping a weapon item changes the school, and a weapon or base below its required level cannot be equipped.
+- **Rarities**: normal, magic (1-2 affixes), rare (4-6), set, unique and ancestral (ilvl 60+, always one Greater affix). Foot foes drop 32% of the time, elites 78%, bosses always (rare or better). Item level = AL (+2 elite, +3 boss), capped at 73. Magic find (cap 60) raises set, unique and ancestral odds only.
+- **Affix tiers**: 20 families (prefix/suffix), tiers 1-7 gated at ilvl 1/6/12/20/30/42/56, top tiers weighted 2^t; tier 8 (Greater) for ancestral only. Every stat has one consumer in combat, simulation or journey.
+- **Uniques and sets**: 14 uniques, each with fixed modifiers and one hook at a named call site (parry, riposte, rear strike, sunburst, storm, block, slip, sailing, XP/gold, shockwave, kill pulse, life on kill, feint, tide path). 4 three-piece sets with 2- and 3-piece bonuses.
+- **Crafting**: orbs (transmute, augment, alchemy, regal, exalt, chaos, annul, scour, ancestral) and the sigil reroll (1 sigil shard + 1 tidestone, keeps the better value) in the Equipment tab; salvage returns tidestones (1/2/5/12/14/30 by rarity); locked items cannot be salvaged or annulled. Pity forces a unique after 300 elite-or-better kills without one.
+- **Saves**: schema v4 (`tideborn:sovereign:journey:4`) adds equipped gear, a 60-item stash, pity and Tide state. A v3 save migrates on load (weapon becomes a normal weapon item); unknown items go to `quarantinedItems` instead of being dropped, and unparseable v4 JSON is copied to a `:quarantine:` key. Ground drops are session only.
+
 ## Checks
 
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
 - `node tools/campaign.cjs`, `node tools/storage.cjs`, `node tools/prologue.cjs`, and `node tools/route.cjs`: campaign data, save isolation, prologue, and both accelerated story routes.
+- `node tools/progression-check.cjs`: XP curve, mission budget, day-one strike, AL and Tide tiers, TTK bands, item rules, drop tables, pity, layering greps, and two mutants that must fail.
+- `node tools/combat-check.cjs` (gear section), `node tools/storage.cjs`, `node tools/persistence-check.cjs` and `node tools/item-models-check.cjs`: every gear stat and unique hook at its call site, v3 to v4 migration and quarantine, kill pays once on v4, item models.
+- `node tools/progression-sim.cjs [--tables=<tables.json>] [--out=<report.json>]`: seeded headless fights at AL 26/41/56/70 (strikes-to-kill, seconds, hits-to-die against the bands), drops per 100 kills and per combat hour by rarity, pity frequency, and the campaign end level. It reports out-of-band values; `--strict` exits 1 on them.
 - `npx next typegen`, `npm exec tsc -- --noEmit --pretty false`, and `npm run build`: production checks.
 
 Tideborn depicts an invented archipelago inspired by early Caribbean and Mesoamerican maritime environments. It is not a depiction of sacred practices or a historical reconstruction; cultural review and human playtesting remain important before a public release.

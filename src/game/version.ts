@@ -1,4 +1,4 @@
-export const VERSION = '0.16.0'
+export const VERSION = '0.17.0'
 export const BUILD_NAME = 'Lasting Mark'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
