@@ -32,6 +32,7 @@ import {
   restore,
   returnPoint,
   saveOrWarn,
+  selectSchool,
   siteName,
   unity,
   claimCharts,
@@ -57,11 +58,18 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
+import { aggregateStats, applyHook, BASE_BY_ID, type ItemInstance } from './items'
+import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
+import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
 import type { ScenarioId } from '@/lib/trials'
 
+// An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
+export type GroundItem = Point & { item: ItemInstance; age: number }
+// The flag each Tide tier's trial sets when won (SPEC2 §3.4, §8.5)
+const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss']
 export type Panel =
   | 'dialogue'
   | 'rest'
@@ -167,6 +175,7 @@ export class Simulation {
   glide = false
   // Your ship that sank this session stays on the surface as a wreck
   wrecks: Body[] = []
+  groundItems: GroundItem[] = []
   sailSpeed = 0
   boatYaw = 0
   dockTimer = 0
@@ -1104,8 +1113,16 @@ export class Simulation {
       this.brief(weapons[i].hint)
       return
     }
+    const req = BASE_BY_ID[WEAPON_BASE_BY_INDEX[i]]?.reqLevel ?? 1
+    if (j.level < req) {
+      this.brief(`${weapons[i].name} · Requires level ${req}`, 1.7)
+      return
+    }
     if (i === 0 && j.weapon === 0 && has(j, 'spirit_ray')) this.combat.chain = !this.combat.chain
-    j.weapon = i
+    if (!selectSchool(j, i)) {
+      this.brief('Stash full · Salvage or drop an item first', 1.7)
+      return
+    }
     this.brief(i === 0 && this.combat.chain ? 'Stormsong' : weapons[i].name, 1.7)
   }
   move(dt: number) {
@@ -1121,7 +1138,8 @@ export class Simulation {
     if (i.hit('camera')) this.first = !this.first
     if (this.sailing) {
       const sh = vessels[j.aboard],
-        cap = sh.speed + j.ship.tiers[1]
+        { stats, hooks } = aggregateStats(j),
+        cap = applyHook('sail_speed_plus', { stats, activeHooks: hooks }, sh.speed + j.ship.tiers[1])
       const ship = j.aboard >= 4
       const target = this.marine.update(j, dt, t, this.swell > 2, this.boatYaw, this.sailSpeed, ship,
         forward, i.x, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
@@ -1172,6 +1190,7 @@ export class Simulation {
       j.stamina = Math.max(0, j.stamina - cost)
       this.staminaTime = t
     }
+    const gear = aggregateStats(j).stats
     this.crouch = i.holding('crouch') && !this.swimming
     if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= 18 || j.settings.difficulty === 'Story')) {
       c.pending = null
@@ -1179,7 +1198,7 @@ export class Simulation {
       c.safe = Math.max(0.3, c.safe)
       this.dodgeAngle = norm ? dir : j.yaw
       c.stormGain(6)
-      if (j.settings.difficulty !== 'Story') spend(18)
+      if (j.settings.difficulty !== 'Story') spend(18 * (1 - gear.staminaCostRed / 100))
       this.pulse('wave', 2)
       sound.play('water')
       if (j.tidePath.includes(13)) c.slow = 3
@@ -1210,7 +1229,8 @@ export class Simulation {
             : sprint
               ? 8.8
               : 5.05
-    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * max * (c.pending && !water ? .58 : 1),
+    const moved = max * (1 + gear.moveSpeed / 100) // SPEC2 §4 moveSpeed; sailing returned above
+    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1),
       amount = 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : this.air > 0.27 ? 5.6 : 16))
     this.vx = mix(this.vx, Math.sin(dir) * sp, amount)
     this.vz = mix(this.vz, -Math.cos(dir) * sp, amount)
@@ -1275,7 +1295,7 @@ export class Simulation {
         this.air = 0
       } else this.air += dt
     }
-    if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt)
+    if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt * (1 + gear.staminaRegen / 100))
     if (this.speed > 0.8 && this.air < 0.08 && t - this.stepTime > (water ? 0.62 : 1.56 / this.speed)) {
       this.stepTime = t
       if (water) sound.play('water')
@@ -1331,6 +1351,31 @@ export class Simulation {
       p.x = w.x + ((p.x - w.x) * r) / d
       p.z = w.z + ((p.z - w.z) * r) / d
     }
+  }
+  // A Tide trial (SPEC2 §3.4, H7): the tier's trial boss at AL = tier base + 6, on an expedition only. Winning sets the tier's flag
+  startTrial() {
+    const j = this.j,
+      tier = TIDE_TIERS[j.tide.tier]
+    if (!j.roam || !tier.trialBoss || this.inBattle) return false
+    this.combat.start(tier.trialBoss, 1, j, 'optional', TRIAL_FLAGS[tier.id], tier.base + 6)
+    return true
+  }
+  // Ground items are picked up out of battle within the loot reach (4.3 m, seek()); a full stash leaves them lying
+  pickUp(dt: number) {
+    const j = this.j
+    for (const g of this.groundItems) g.age += dt
+    if (this.inBattle) return
+    const near = this.groundItems.find((g) => dist(j, g) < 4.3)
+    if (!near) return
+    if (j.stash.length >= STASH_MAX) {
+      if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)
+      return
+    }
+    this.groundItems.splice(this.groundItems.indexOf(near), 1)
+    j.stash.push(near.item)
+    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${near.item.rarity})`, 2)
+    sound.play('clear')
+    this.persist()
   }
   update(dt: number) {
     if (this.paused) return
@@ -1411,6 +1456,7 @@ export class Simulation {
     }
     this.seek(dt)
     if (this.paused) return
+    if (this.groundItems.length) this.pickUp(dt)
     this.combat.update(dt)
     if (!this.paused) this.field?.update(this, dt)
     if (this.time - this.lastSave > 30 || (this.deferSave && this.time >= this.deferSave)) this.store()

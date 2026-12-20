@@ -1,7 +1,9 @@
 import { angle, clamp, delta, dist, step, type Point } from './world'
-import { add, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } from './journey'
+import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } from './journey'
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
+import { aggregateStats, applyHook, hookActive, ORB_IDS, pityForce, recordKill, rollItem, SLOTS, type HookCtx, type Kind } from './items'
+import { CURRENCY_CHANCE, foeHp, foePower, killXp, MISSION_TABLE } from './progression'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
@@ -33,6 +35,10 @@ const fire = 0xffac57,
 // Ranged mobs and phase-2 bosses (they swing from 12 m) keep the pre-0.12 rules: no zones, no guard
 const isRanged = (m: Mob) => m.range > 5 || (m.phase === 2 && m.boss)
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
+// SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
+const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel']
+const STORY_AL = Math.max(...MISSION_TABLE.map((m) => m.al))
+export const foeKind = (name: string, boss: boolean): Kind => (boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 export type Mob = Point & {
   index: number
@@ -149,6 +155,15 @@ export class Combat {
   blockFx = 0
   // Mob rolls use this so tests can stub it
   rng: () => number = Math.random
+  // Area level of the current fight (kill XP, drop ilvl)
+  al = 1
+  // A feint with feint_refund_crit makes the next strike crit
+  feintCrit = false
+  // Gear stats and unique hooks, read only through here so tests can stub them
+  gear = (): HookCtx => {
+    const a = aggregateStats(this.sim.j)
+    return { stats: a.stats, activeHooks: a.hooks }
+  }
   constructor(s: Simulation) {
     this.sim = s
   }
@@ -181,10 +196,12 @@ export class Combat {
     this.slow = 0
     this.shield = 0
   }
-  start(name: string, n: number, p: Point, mode: Encounter, reward = '') {
+  // al: area level of the fight (SPEC2 C3); a caller that passes none fights at the journey's current area level
+  start(name: string, n: number, p: Point, mode: Encounter, reward = '', al = areaLevel(this.sim.j)) {
     if (this.mobs.length) return
     const s = this.sim,
       j = s.j
+    this.al = al
     this.mode = mode
     this.reward = reward
     this.at = { x: p.x, z: p.z }
@@ -200,15 +217,15 @@ export class Combat {
         naval ? 14 : n > 1 ? 3.6 : dist(j, p) < 3 ? 3 : 0,
       )
       const [hp, power, reach, interval] = enemies[id] ?? [bosses[id] || 210, 19, 3.15, 2.38]
-      const act = campaign[j.mission]?.act || 1,
-        level = 1 + Math.max(0, act - 1) * 0.25
+      const act = campaign[j.mission]?.act || 1
+      // Lead C3/H6: the AL multiplier replaces the act multiplier, AL1 = the live stats. Naval foes keep their live numbers
       const max = naval
         ? mode === 'bounty'
           ? 340
           : act === 4
             ? 290
             : 145
-        : Math.round(hp * (boss ? 1 : level))
+        : foeHp(hp, al > STORY_AL ? foeKind(id, boss) : 'foot', al)
       const brain = brainOf(id, boss, j.settings.difficulty === 'Story')
       this.mobs.push({
         ...pos,
@@ -217,7 +234,7 @@ export class Combat {
         hp: max,
         max,
         range: naval ? 48 : reach,
-        power: naval ? 15 : Math.round(power * level),
+        power: naval ? 15 : foePower(power, al),
         timer: 1.22 + k * 0.39,
         interval: naval ? 4.7 : interval,
         boss,
@@ -279,7 +296,7 @@ export class Combat {
     this.stormGain(8)
     this.slow = Math.max(this.slow, 0.45)
     this.counter = Math.max(this.counter, 1.6)
-    j.stamina = Math.min(maxStamina(j), j.stamina + 14)
+    j.stamina = Math.min(maxStamina(j), j.stamina + applyHook('slip_stamina', this.gear(), 14))
     s.pulse('spark', 1.4, j, sea)
     if (s.field) s.field.dodges++
     s.brief('Tide Slip · Perfect dodge', 1.2)
@@ -297,25 +314,33 @@ export class Combat {
     if (vessels[type].hull > vessels[j.ship.type].hull) j.ship.type = type
     m.claimed = true
     s.board(type, m, m.yaw)
-    if (j.tidePath.includes(16)) j.hp = maxHp(j)
+    if (j.tidePath.includes(16)) {
+      j.hp = maxHp(j)
+      // tide_grapple_pulse (lead H15): the heal also pulses the tide pulse's hit (18, the tidePath 12 parry pulse) at the other foes
+      const g = this.gear()
+      if (hookActive('tide_grapple_pulse', g)) for (const o of this.live) if (o !== m) this.hit(o, applyHook('tide_grapple_pulse', g, 18), 0, 0, true)
+    }
     this.hit(m, m.max, 0, 0, true)
     s.brief('Vessel claimed · Crew joined you')
     j.ship.crew = Math.min(30, j.ship.crew + 4)
   }
   stormGain(n: number) {
-    const j = this.sim.j
-    j.storm = Math.min(100, j.storm + n * (j.tidePath.includes(11) ? 1.25 : 1))
+    const j = this.sim.j,
+      g = this.gear()
+    j.storm = Math.min(100, j.storm + applyHook('storm_double', g, n * (j.tidePath.includes(11) ? 1.25 : 1) * (1 + g.stats.stormGain / 100)))
   }
   damage(n: number, source?: Mob) {
     const s = this.sim,
       j = s.j
     if (this.safe > 0 || s.paused || s.dying > 0) return
     this.lastHitBy = source?.name ?? ''
+    const g = this.gear(),
+      S = g.stats
     const frontal = !source || Math.abs(delta(s.facing, angle(j, source))) < 1.44
     // Foot melee from a melee mob is directional; environment, naval and ranged keep the old rules
     const melee = !!source && !source.boat && !s.sailing && !isRanged(source)
     const cov = melee ? coverage(source!.zone, this.guardZone) : 1
-    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < (j.weapon === 6 ? .32 : .26) && (!melee || cov === 1)) {
+    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < applyHook('parry_window_plus', g, (j.weapon === 6 ? .32 : .26) * (1 + S.parryWindow / 100)) && (!melee || cov === 1)) {
       if (s.field) s.field.parries++
       source.stun = 2.1
       source.staggered = 2.1
@@ -338,7 +363,9 @@ export class Combat {
     // Half block: a partial cover, or a mismatched guard on Story. A mismatched guard otherwise takes full damage
     const block = this.guard && frontal && !source?.boat && (!melee || cov > 0 || s.settings.difficulty === 'Story')
     const half = melee && cov < 1
-    const amount = n * modifier * (this.shield > 0 ? .25 : block ? half ? HALF_MULT : source?.heavy ? .72 : .34 : 1)
+    // Gear (SPEC2 §4, H13, M4): blockMit on a block and dmgRed always, block_full included, then one floor of 0.4 after all of them
+    const mit = Math.max(0.4, block ? applyHook('block_full', g, (1 - S.blockMit / 100) * (1 - S.dmgRed / 100)) : 1 - S.dmgRed / 100)
+    const amount = n * modifier * (this.shield > 0 ? .25 : block ? half ? HALF_MULT : source?.heavy ? .72 : .34 : 1) * mit
     if (block && !s.sailing) {
       j.stamina = Math.max(0, j.stamina - (half ? HALF_STAMINA : source?.heavy ? 25 : 13)); s.staminaTime = s.time
       if (!j.stamina) { this.guardAt = -5; s.brief('Guard broken · recover stamina', 1.5) }
@@ -395,20 +422,23 @@ export class Combat {
   hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0) {
     if (m.hp <= 0) return
     const s = this.sim,
-      j = s.j
+      j = s.j,
+      g = this.gear(),
+      S = g.stats
     let amount = n
     if (m.name === 'Cage Shade' && !energy && s.night) amount = 1
     if (m.name === 'Ironclad' && !energy && n < 48) amount *= 0.58
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
     const riposte = this.counter > 0 || m.stun > 0.65
     if (this.counter > 0) {
-      amount *= 2.1
+      amount *= applyHook('riposte_x3', g, 2.1) * (1 + S.riposteDmg / 100) // H12: the unique replaces 2.1, never adds
       this.counter = 0
     } else if (m.stun > 0.65) {
       amount *= 1.35
     }
     if (s.field) s.field.hits++
     m.hp = Math.max(0, m.hp - amount)
+    if (S.lifeOnHit) j.hp = Math.min(maxHp(j), j.hp + S.lifeOnHit)
     this.note()
     m.hurt = 0.26
     // Posture / poise stagger accumulation (non-boat enemies)
@@ -437,12 +467,20 @@ export class Combat {
     if (knock > 0) {
       this.impact = Math.max(this.impact, knock > 4 ? 0.092 : 0.044) // never cut a running heavy hitstop short
       s.shake = Math.max(s.shake, knock > 4 ? 0.192 : 0.084)
+      // shockwave_on_knock (H14, B's gavel numbers 0.35 within 4.5 m): a heavy blow splashes onto near foes through hit(), never around it
+      if (knock > 4 && hookActive('shockwave_on_knock', g))
+        for (const o of this.live) if (o !== m && dist(m, o) < 4.5) this.hit(o, applyHook('shockwave_on_knock', g, amount * 0.35), 0, 0, true)
     }
     if (!m.hp) {
       this.stormGain(4)
-      xp(j, m.boss ? 70 : m.boat ? 55 : 30)
-      j.gold += m.boss ? 24 : 5
+      xp(j, killXp(this.al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot')) // raw: xp() applies xpGain and the overlevel factor
+      j.gold += Math.round((m.boss ? 24 : 5) * applyHook('xp_gold_split', g, 1 + S.goldFind / 100))
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')
+      const pulse = applyHook('kill_pulse', g, 0),
+        heal = applyHook('life_on_kill', g, 0)
+      if (pulse) this.stormGain(pulse)
+      if (heal) j.hp = Math.min(maxHp(j), j.hp + heal)
+      if (!m.boat) this.drop(m, foeKind(m.name, m.boss), S.magicFind)
       m.dead = 0.66
       if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
       if (!m.boat) s.pulse('stain', 1, m)
@@ -465,6 +503,18 @@ export class Combat {
       s.brief(`${m.name} · Last stand`)
       s.pulse('storm', 6, m, fire)
     }
+  }
+  // SPEC2 C4, §6.2, §6.5: one item roll per kill on foot (a boat's would sink) at ilvl = AL (+2 elite, +3 boss), pity on elite
+  // and up, and a currency roll. The item lies where the foe fell until it is picked up (simulation groundItems, session only)
+  drop(m: Mob, kind: Kind, magicFind: number) {
+    const s = this.sim,
+      j = s.j
+    const slot = SLOTS[Math.floor(this.rng() * SLOTS.length)]
+    const forceRarity = kind !== 'foot' && pityForce(j.pity.elite) ? 'unique' : undefined
+    const item = rollItem({ ilvl: this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0), slot, kind, magicFind, rng: this.rng, forceRarity })
+    recordKill(j, kind, item)
+    if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
+    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, ORB_IDS[Math.floor(this.rng() * ORB_IDS.length)])
   }
   broadside(side: -1 | 1) {
     const s = this.sim, j = s.j, bank = side === -1 ? 0 : 1, label = bank === 0 ? 'Port' : 'Starboard'
@@ -497,17 +547,21 @@ export class Combat {
     const naval = s.sailing,
       idx = wave ? 0 : j.weapon,
       w = weapons[idx],
-      energy = idx === 0 || naval
-    if (energy && !naval && (!has(j, 'p_drowned') || j.spirit < (this.chain ? 8 : 4))) {
+      energy = idx === 0 || naval,
+      g = this.gear(),
+      S = g.stats,
+      inc = 1 + S.dmgInc / 100,
+      spiritCost = (this.chain ? 8 : 4) * (1 - S.spiritCostRed / 100)
+    if (energy && !naval && (!has(j, 'p_drowned') || j.spirit < spiritCost)) {
       s.brief(!has(j, 'p_drowned') ? 'The sea is quiet.' : 'Spirit depleted · Use a different ability')
       return
     }
     if (!naval && committed) {
-      const cost = heavy ? 19 : energy ? 3 : 8
+      const cost = (heavy ? 19 : energy ? 3 : 8) * (1 - S.staminaCostRed / 100)
       if (j.stamina < cost && j.settings.difficulty !== 'Story') { s.brief('Catch your breath · stamina is low', 1.35); return }
       if (j.settings.difficulty !== 'Story') { j.stamina = Math.max(0, j.stamina - cost); s.staminaTime = s.time }
     }
-    if (energy && !naval) j.spirit -= this.chain ? 8 : 4
+    if (energy && !naval) j.spirit -= spiritCost
     if (s.field && wave && !naval) { s.field.casts++; s.field.usedGifts.add('tidecall') }
     // Foot melee with a melee weapon is directional (bow and atlatl keep the old rules); a light strike chains zones
     const melee = !naval && !energy && w.reach <= 5,
@@ -522,20 +576,25 @@ export class Combat {
     this.stamp = s.time
     this.strike = 1
     this.strikeZone = fz
-    this.strikeDelay = naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38
+    this.strikeDelay = (naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38) / (1 + S.attackSpeed / 100)
     const surge = heavy && energy && !naval,
       d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0) + (named?.reach ?? 0) + (melee && fz === 'thrust' ? 0.5 : 0)
     // A named combo replaces the 0-3 counter multipliers so they never stack
     const comboMult = named ? named.dmg / LIGHT_DMG[fz] : finisher ? 1.48 : this.combo === 2 ? 1.24 : sprintLunge ? 1.22 : 1
+    // SPEC2 §4.3 power equation. Naval and the Stormsong chain take dmgInc but never crit; no critChance means no crit roll
+    const crit = () => (this.feintCrit || (S.critChance > 0 && this.rng() < S.critChance / 100) ? 1.5 + S.critDamage / 100 : 1)
     const n = naval
-      ? 74 + j.ship.tiers[2] * 21
+      ? (74 + j.ship.tiers[2] * 21) * inc
       : energy && this.chain
-        ? 18
+        ? 18 * inc
         : w.power *
           (heavy ? 1.85 : 1) *
           (1 + 0.075 * (j.level - 1)) *
           comboMult *
-          (idx === 4 && Math.random() < 0.34 ? 2 : 1)
+          inc *
+          crit() *
+          (idx === 4 && this.rng() < 0.34 ? 2 : 1)
+    if (!naval && !(energy && this.chain)) this.feintCrit = false
     if (master) s.brief('Master Strike', 1.2)
     if (named) s.brief(named.name, 1.4)
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
@@ -587,7 +646,7 @@ export class Combat {
       const knock = (j.tidePath.includes(4) ? 2 : 1) * (named ? named.knock * 1.4 : heavy ? 7 : 2) * (melee && fz === 'low' ? 1.5 : 1)
       // A cut into a foe's back lands harder; reachable in practice only while it is winding up, stunned or staggered (a free foe turns to face you)
       if (melee && !m.boat && !isRanged(m) && Math.abs(delta(m.yaw, angle(m, j))) > REAR_ARC) {
-        amount *= REAR_MULT
+        amount *= applyHook('rear_bonus_1_5', g, REAR_MULT)
         if (!named && !master && !td) s.brief('Rear strike', 0.9)
       }
       if (td) amount *= TAKEDOWN_MULT
@@ -681,9 +740,11 @@ export class Combat {
       s.pulse(storm ? 'storm' : 'burst', r, j, storm ? sea : sun)
       sound.play('burst')
       s.shake = 0.48
+      const g = this.gear(),
+        inc = 1 + g.stats.dmgInc / 100
       for (const m of this.live)
         if (dist(j, m) < r)
-          this.hit(m, storm ? 225 : m.name === 'Cage Shade' ? 174 : 58, 14, angle(j, m), true)
+          this.hit(m, (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * inc, 14, angle(j, m), true)
     }
     this.strike = 1
     if (s.field && !s.sailing) { s.field.casts++; s.field.usedGifts.add(key) }
@@ -746,8 +807,12 @@ export class Combat {
     const press = i.hit('guard')
     if (press && this.pending && !this.pending.heavy && this.pending.left > this.pending.total * 0.4) {
       this.pending = null
-      j.stamina = Math.max(0, j.stamina - FEINT_STAMINA)
-      s.staminaTime = s.time
+      // feint_refund_crit (lead H15): the feint costs nothing and the next strike crits
+      if (hookActive('feint_refund_crit', this.gear())) this.feintCrit = true
+      else {
+        j.stamina = Math.max(0, j.stamina - FEINT_STAMINA)
+        s.staminaTime = s.time
+      }
       s.brief('Feint', 1)
     }
     this.guard = i.holding('guard') && j.stamina > 0 && !this.pending
@@ -815,7 +880,7 @@ export class Combat {
       this.outOfDanger += dt
       if (this.outOfDanger > 4) {
         j.spirit = Math.min(maxSpirit(j), j.spirit + dt * 4)
-        if (this.outOfDanger > 8) j.hp = Math.min(maxHp(j), j.hp + dt * 3.6)
+        if (this.outOfDanger > 8) j.hp = Math.min(maxHp(j), j.hp + dt * 3.6 * (1 + this.gear().stats.lifeRegen / 100)) // lead M1
       }
       if (this.mobs.length) {
         const mode = this.mode
@@ -832,6 +897,11 @@ export class Combat {
           const t = s.task
           if (t) s.increment(t)
           return
+        }
+        // A Tide trial won (SPEC2 §3.4): its flag opens the next tier
+        if (this.reward.startsWith('tide_trial_')) {
+          flag(j, this.reward)
+          s.brief('Tide trial won')
         }
         if (mode === 'watch' || mode === 'bounty') {
           flag(j, this.reward)

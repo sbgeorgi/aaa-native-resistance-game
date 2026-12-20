@@ -158,7 +158,7 @@ const STAT_CONSUMERS = {
   attackSpeed: ['combat.ts', 'action'], parryWindow: ['combat.ts', 'damage'], riposteDmg: ['combat.ts', 'hit'],
   blockMit: ['combat.ts', 'damage'], dmgRed: ['combat.ts', 'damage'], lifeInc: ['journey.ts', 'maxHp'],
   spirit: ['journey.ts', 'maxSpirit'], stamina: ['journey.ts', 'maxStamina'], moveSpeed: ['simulation.ts', 'move'],
-  staminaRegen: ['simulation.ts', 'spend'], staminaCostRed: ['combat.ts', 'action'], spiritCostRed: ['combat.ts', 'action'],
+  staminaRegen: ['simulation.ts', 'move'], staminaCostRed: ['combat.ts', 'action'], spiritCostRed: ['combat.ts', 'action'],
   lifeOnHit: ['combat.ts', 'hit'], lifeRegen: ['combat.ts', 'update'], goldFind: ['combat.ts', 'hit'],
   magicFind: ['combat.ts', 'hit'], xpGain: ['journey.ts', 'xp'], stormGain: ['combat.ts', 'stormGain'],
 }

@@ -6,6 +6,9 @@ const { Simulation } = require('../src/game/simulation.ts')
 const { angle, step } = require('../src/game/world.ts')
 const { REAR_MULT } = require('../src/game/combat.ts')
 const { coverage, matchCombo, COMBOS, pickZone, brainOf } = require('../src/game/zones.ts')
+const { STAT_KEYS, HOOK_IDS } = require('../src/game/items/index.ts')
+// A stub for Combat.gear(): the given stats over zeroes and the given unique hooks
+const gearOf = (stats = {}, hooks = []) => () => ({ stats: { ...Object.fromEntries(Object.keys(STAT_KEYS).map((k) => [k, 0])), ...stats }, activeHooks: new Set(hooks) })
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
   keys = new Set(); press = new Set(); release = new Set()
@@ -31,8 +34,11 @@ function duel(difficulty) {
   return { s, i, c, j: s.j, foe }
 }
 // Damage done by one committed Macana strike at a foe 2 m ahead
-function strike({ guardZ = null, hist = [], counter = 0, staggered = 0, zone = 'top', back = false, ranged = false } = {}) {
+function strike({ guardZ = null, hist = [], counter = 0, staggered = 0, zone = 'top', back = false, ranged = false, gear = null, level = 0, rng = null } = {}) {
   const { c, j, foe } = duel()
+  if (gear) c.gear = gear
+  if (level) j.level = level
+  if (rng) c.rng = rng
   foe.yaw = angle(foe, j) + (back ? Math.PI : 0) // facing the hero, or turned away
   if (ranged) foe.range = 20
   j.stamina = 100
@@ -212,6 +218,14 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(e.c.strikeZone, 'top', 'sun crown resolves to its top zone')
   assert.equal(e.c.zoneHist.length, 0, 'a named combo clears the chain')
   assert.ok(Math.abs((before - e.foe.hp) / strike({ zone: 'thrust' }) - 52 / 15) < 1e-6, 'sun crown damage ratio')
+  // 0.17: the same ratio through the §4.3 power equation with gear (dmgInc multiplies the named and the plain strike alike)
+  const gd = gearOf({ dmgInc: 30 }), f = duel()
+  f.c.gear = gd
+  f.foe.hp = f.foe.max = 1000
+  for (const z of ['top', 'right', 'low']) swingAt(f, z)
+  const fb = f.foe.hp
+  swingAt(f, 'thrust')
+  assert.ok(Math.abs((fb - f.foe.hp) / strike({ zone: 'thrust', gear: gd }) - 52 / 15) < 1e-6, 'sun crown damage ratio with gear')
 }
 
 // 17. Chain expiry: the zones clear once the 1.15 s window has passed without a hit
@@ -309,6 +323,151 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.ok(front > 0 && Math.abs(back - front * REAR_MULT) < 1e-6, `rear x${REAR_MULT}: front ${front}, back ${back}`)
   assert.ok(Math.abs(strike({ back: true, ranged: true }) - strike({ ranged: true })) < 1e-6, 'ranged foes get no rear bonus')
 }
+// 21. 0.17 gear (SPEC2 §4.3): Macana at L1 strikes exactly 42 with no gear, and each stat acts at its consumer
+{
+  const boom = () => { throw new Error('no critChance must mean no crit roll') }
+  assert.equal(strike({ level: 1, rng: boom }), 42, 'Macana L1 strike is exactly 42')
+  assert.ok(Math.abs(strike({ level: 2 }) - 42 * 1.075) < 1e-9, 'L2 strike is 42 x 1.075')
+  assert.ok(Math.abs(strike({ level: 1, gear: gearOf({ dmgInc: 20 }) }) - 42 * 1.2) < 1e-9, 'dmgInc multiplies the strike')
+  const critGear = gearOf({ critChance: 10, critDamage: 40 })
+  assert.ok(Math.abs(strike({ level: 1, gear: critGear, rng: () => 0 }) - 42 * 1.9) < 1e-9, 'a crit is x(1.5 + critDamage/100)')
+  assert.equal(strike({ level: 1, gear: critGear, rng: () => 0.5 }), 42, 'a missed crit roll leaves the strike')
+  const { c } = duel()
+  c.gear = gearOf({ attackSpeed: 25 })
+  c.strikeDelay = 0; c.safe = 0
+  c.action(false, false, true, 'top')
+  assert.ok(Math.abs(c.strikeDelay - 0.38 / 1.25) < 1e-9, 'attackSpeed shortens the strike delay')
+  const taken = (gear, guard) => {
+    const { c, j } = duel()
+    c.gear = gear; c.safe = 0; c.guard = guard; j.hp = 100
+    c.damage(20)
+    return 100 - j.hp
+  }
+  assert.ok(Math.abs(taken(gearOf(), true) - 6.8) < 1e-9, 'a plain block takes x0.34')
+  assert.ok(Math.abs(taken(gearOf({ blockMit: 30, dmgRed: 10 }), true) - 20 * 0.34 * 0.7 * 0.9) < 1e-9, 'blockMit and dmgRed on a block')
+  assert.ok(Math.abs(taken(gearOf({ blockMit: 60, dmgRed: 60 }), true) - 20 * 0.34 * 0.4) < 1e-9, 'item mitigation floors at 0.4 (H13)')
+  assert.ok(Math.abs(taken(gearOf({ dmgRed: 25 }), false) - 15) < 1e-9, 'dmgRed on an open hit')
+  const riposte = (gear) => {
+    const { c, foe } = duel()
+    c.gear = gear; foe.hp = foe.max = 1000; c.counter = 1
+    c.hit(foe, 10, 1, 0)
+    return 1000 - foe.hp
+  }
+  assert.ok(Math.abs(riposte(gearOf({ riposteDmg: 50 })) - 31.5) < 1e-9, 'riposte is 2.1 x (1 + riposteDmg)')
+  assert.ok(Math.abs(riposte(gearOf({ riposteDmg: 50 }, ['riposte_x3'])) - 48) < 1e-9, 'riposte_x3 replaces 2.1 with 3.2 (H12)')
+}
+
+// 22. Unique hooks (SPEC2 §6.6): each hook changes only the value at its own call site
+{
+  const probes = {
+    strike: (g) => strike({ level: 1, gear: g }),
+    rear: (g) => strike({ level: 1, gear: g, back: true }),
+    riposte: (g) => { const { c, foe } = duel(); c.gear = g; foe.hp = foe.max = 1000; c.counter = 1; c.hit(foe, 10, 1, 0); return 1000 - foe.hp },
+    storm: (g) => { const { c, j } = duel(); c.gear = g; j.storm = 0; c.stormGain(10); return j.storm },
+    slip: (g) => { const { c, j } = duel(); c.gear = g; j.stamina = 0; c.slip(); return j.stamina },
+    block: (g) => { const { c, j } = duel(); c.gear = g; c.safe = 0; c.guard = true; j.hp = 100; c.damage(20); return 100 - j.hp },
+    parry: (g) => {
+      const { c, j, foe, s } = duel()
+      c.gear = g; Object.assign(foe, step(j, s.facing, 2.55)); foe.zone = 'top'
+      c.safe = 0; c.guard = true; c.guardAt = s.time - 0.27; c.guardZone = 'top'
+      const before = s.field.parries
+      c.damage(22, foe)
+      return s.field.parries - before
+    },
+    sunburst: (g) => { const { c, foe } = duel(); c.gear = g; foe.hp = foe.max = 1000; c.cool.sunburst = 0; c.power('sunburst', true); return 1000 - foe.hp },
+    // a kill with no drop (rng 0.99): gold, hp, storm
+    kill: (g) => {
+      const { c, j, foe } = duel()
+      c.gear = g; c.rng = () => 0.99; foe.hp = 1; j.gold = 0; j.hp = 50; j.storm = 0
+      c.hit(foe, 10, 1, 0)
+      return `${j.gold}/${j.hp}/${j.storm}`
+    },
+    feint: (g) => {
+      const { c, i, j } = duel()
+      c.gear = g; j.stamina = 50
+      c.pending = { left: 0.2, total: 0.25, heavy: false, wave: false, zone: 'top' }
+      i.press.add('guard')
+      c.update(0)
+      return j.stamina
+    },
+    // a heavy blow on one foe, read on a second foe a metre away
+    shock: (g) => {
+      const { s, i } = create('gauntlet'), c = s.combat, [a, b, far] = c.mobs
+      i.reset()
+      c.gear = g; c.safe = 0
+      Object.assign(a, step(s.j, s.facing, 2)); Object.assign(b, step(a, s.facing, 1)); Object.assign(far, step(s.j, s.facing, 40))
+      for (const m of c.mobs) m.hp = m.max = 1000
+      c.hit(a, 50, 7, 0)
+      return 1000 - b.hp
+    },
+  }
+  // Call sites per hook; grapple (tide_grapple_pulse) and sailing (sail_speed_plus) are not probed here
+  const sites = {
+    parry_window_plus: ['parry'], riposte_x3: ['riposte'], rear_bonus_1_5: ['rear'], sunburst_power_plus: ['sunburst'],
+    storm_double: ['storm', 'kill'], block_full: ['block'], slip_stamina: ['slip'], sail_speed_plus: [], xp_gold_split: ['kill'],
+    shockwave_on_knock: ['shock'], kill_pulse: ['kill'], life_on_kill: ['kill'], feint_refund_crit: ['feint'], tide_grapple_pulse: [],
+  }
+  // Hooks with a number in SPEC2 (uniques.ts); parry_window_plus and xp_gold_split are identity until the lead sets one
+  const acting = ['riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double', 'block_full', 'slip_stamina', 'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'shockwave_on_knock']
+  assert.deepEqual(Object.keys(sites).sort(), [...HOOK_IDS].sort(), 'every hook has a call-site entry')
+  const base = Object.fromEntries(Object.entries(probes).map(([k, f]) => [k, f(gearOf())]))
+  for (const h of HOOK_IDS) {
+    const changed = Object.entries(probes).filter(([k, f]) => f(gearOf({}, [h])) !== base[k]).map(([k]) => k)
+    assert.deepEqual(changed.filter((k) => !sites[h].includes(k)), [], `${h} changes only its own call site`)
+    if (acting.includes(h)) assert.ok(changed.length > 0, `${h} changes its call site`)
+  }
+  // feint_refund_crit: the feint is free and the next strike crits
+  const { c, i, j, foe } = duel()
+  c.gear = gearOf({}, ['feint_refund_crit']); j.level = 1; j.stamina = 50
+  c.pending = { left: 0.2, total: 0.25, heavy: false, wave: false, zone: 'top' }
+  i.press.add('guard')
+  c.update(0)
+  Object.assign(foe, step(j, c.sim.facing, 2.0)); foe.yaw = angle(foe, j); foe.hp = foe.max = 1000; foe.guard = null
+  c.strikeDelay = 0; c.safe = 0
+  c.action(false, false, true, 'top')
+  assert.ok(Math.abs(1000 - foe.hp - 42 * 1.5) < 1e-9, 'the strike after a feint crits')
+  assert.equal(c.feintCrit, false, 'the feint crit is spent')
+}
+// 23. Area level, drops and the weapon gate (SPEC2 C3, C4, §9.2)
+{
+  const { foeHp, foePower, killXp } = require('../src/game/progression.ts')
+  const fight = (name, al) => {
+    const { s } = create('duel'), c = s.combat
+    c.mobs = []
+    c.start(name, 1, s.j, 'optional', '', al)
+    return { s, c, m: c.mobs[0] }
+  }
+  const r1 = fight('Raider', 1).m
+  assert.deepEqual([r1.max, r1.power], [70, 11], 'AL1 Raider has the live stats')
+  assert.equal(fight('Ironclad', 1).m.max, 145, 'AL1 Ironclad has the live hp')
+  const r20 = fight('Raider', 20).m
+  assert.deepEqual([r20.max, r20.power], [foeHp(70, 'foot', 20), foePower(11, 20)], 'story foes scale by AL')
+  assert.equal(fight('Ironclad', 25).m.max, foeHp(145, 'foot', 25), 'story elites keep kind x1')
+  assert.equal(fight('Ironclad', 41).m.max, foeHp(145, 'elite', 41), 'Tide elites are x2')
+  // A kill at AL 20 pays its kill XP, rolls a drop and a currency orb (rng 0), and the item is picked up after the fight
+  const { s, c, m } = fight('Raider', 20), j = s.j
+  j.level = 20; j.xp = 0; j.stash = []
+  const inv = j.inventory.orb_transmute || 0
+  c.rng = () => 0; c.safe = 0
+  Object.assign(m, step(j, s.facing, 2)); m.hp = 1
+  c.hit(m, 10, 1, 0)
+  assert.equal(j.xp, Math.round(killXp(20, 'foot') * require('../src/game/progression.ts').overlevelMult(20, require('../src/game/journey.ts').areaLevel(j))), 'kill XP is killXp(AL) through xp()')
+  assert.equal(s.groundItems.length, 1, 'the kill dropped an item')
+  assert.equal(s.groundItems[0].item.ilvl, 20, 'drop ilvl is the fight AL')
+  assert.equal(j.inventory.orb_transmute, inv + 1, 'the currency roll paid an orb')
+  s.pickUp(0)
+  assert.deepEqual([s.groundItems.length, j.stash.length], [0, 1], 'the item is picked up out of battle')
+  // Weapon gate: the Toledo sabre needs its flag and level 18; the school follows through selectSchool
+  const g = create('duel').s
+  g.j.flags.push('itana_free'); g.j.level = 1
+  g.setWeapon(6)
+  assert.equal(g.j.weapon, 1, 'below reqLevel the weapon is refused')
+  g.j.level = 18
+  g.setWeapon(6)
+  assert.deepEqual([g.j.weapon, g.j.equipped.weapon.baseId], [6, 'w_toledo'], 'at reqLevel the school and the weapon slot change together')
+}
+console.log('Gear checks passed: Macana L1 42, dmgInc, crit, attackSpeed, blockMit and dmgRed with the 0.4 floor, riposte, and each unique hook only at its call site.')
+
 console.log('Combat checks passed: zone coverage, half block, parry window, riposte, seven combos, takedown, poise break, feint, whiff punish, mob guard and poise, unblockable and master strikes, chain and expiry, named hitstop and knockdown, Story rails, zone rolls, mouse flick aim, struck side, rear strike.')
 
 // World hits and cover (0.16): scenery never feeds the combat numbers, and solid things stop a blow
