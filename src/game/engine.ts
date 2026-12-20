@@ -381,10 +381,9 @@ export class Engine {
             this.gl
               .compileAsync(probe.root, this.eye, this.scene)
               .catch(() => undefined)
-              .finally(() => {
-                warm.set(id, 'ready')
-                probe.dispose()
-              })
+              // The probe is never disposed: its material keeps the compiled program referenced (three r180 destroys a program at 0
+              // users), so the first spawn and every fight after an idle dispose reuse it instead of recompiling
+              .finally(() => warm.set(id, 'ready'))
           }
         }
       }

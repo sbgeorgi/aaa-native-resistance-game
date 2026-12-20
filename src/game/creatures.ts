@@ -2,7 +2,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { animRate, jawOpen, locoClip, scrubTime, timeScaleFor, topple, type AttackTiming, type Loco } from './creature-anim'
+import { animRate, jawOpen, leapLift, locoClip, scrubTime, timeScaleFor, topple, type AttackTiming, type Loco } from './creature-anim'
 
 // 0.18 creature runtime (SPEC 5): one skinned GLB per model (public/creatures, written by T1's forge), loaded lazily on first request on
 // the gear-visual.ts requestForged pattern, never in the boot loader. The sidecar /creatures/creatures.json holds stride, attack timing
@@ -176,7 +176,7 @@ export class CreatureActor {
     }
     this.tilt.rotation.x += (p.pitch - this.tilt.rotation.x) * clamp01(dt * 8)
     this.tilt.rotation.z = p.dead01 >= 0 && !this.actions.has('death') ? topple(p.dead01) : this.tilt.rotation.z + (p.roll - this.tilt.rotation.z) * clamp01(dt * 8)
-    this.root.position.y += p.dash01 >= 0 ? Math.sin(p.dash01 * Math.PI) * p.leap : 0
+    this.root.position.y += leapLift(p.dash01, p.leap, (this.meta.attack?.peak ?? 0) * this.root.scale.y)
     if (this.frozen) return
     const rate = animRate(p.dist, this.seen)
     this.seen = false
@@ -249,6 +249,7 @@ export class CreatureActor {
     this.mixer.stopAllAction()
     this.mixer.uncacheRoot(this.body)
     this.material?.dispose()
+    this.mesh?.skeleton.dispose() // each SkeletonUtils clone owns a skeleton and its bone texture
     this.root.removeFromParent()
   }
 }

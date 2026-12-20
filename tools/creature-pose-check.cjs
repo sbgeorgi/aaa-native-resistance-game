@@ -21,7 +21,7 @@ const ok = (c, m) => {
 
 const anim = load('src/game/creature-anim.ts')
 const { SPECIES } = load('src/game/bestiary.ts')
-const { locoClip, timeScaleFor, scrubTime, animRate, topple, jawOpen, CUES } = anim
+const { locoClip, timeScaleFor, scrubTime, animRate, topple, jawOpen, leapLift, CUES } = anim
 const animSrc = src('src/game/creature-anim.ts')
 ok(!/from ['"]three/.test(animSrc) && !/require\(['"]three/.test(animSrc), 'creature-anim.ts imports nothing from three')
 
@@ -88,6 +88,38 @@ for (const old of ['hover', 'select', 'cast', 'burst', 'hit', 'hurt', 'bell', 'c
   ok(soundSrc.includes(`case '${old}'`), `0.17 cue '${old}' kept`)
 ok(/\n {2}drum\(/.test(soundSrc), 'sound.ts has the drum roll loop')
 
+// Drum roll: the cast asks for it every frame, so it must fall silent once the asking stops (pause, blur, quit) or the game is left
+{
+  const queue = []
+  globalThis.window = { setTimeout: (f) => queue.push(f) }
+  try {
+    const { sound } = load('src/game/sound.ts')
+    const d = new sound.constructor()
+    let strokes = 0
+    Object.assign(d, { ctx: {}, inGame: true, gust: () => strokes++, tone: () => {} })
+    const beats = (n) => { for (let k = 0; k < n && queue.length; k++) queue.shift()() }
+    d.drum(1)
+    beats(30)
+    ok(strokes > 0 && strokes <= 5 && !queue.length, `the roll stops within 5 strokes once drum() is no longer called (paused): ${strokes}`)
+    strokes = 0
+    for (let k = 0; k < 30; k++) { d.drum(1); beats(1) }
+    ok(strokes >= 30, `a roll asked for every frame keeps playing (${strokes} strokes)`)
+    d.situation(false)
+    strokes = 0
+    beats(30)
+    ok(strokes === 0 && !queue.length, `leaving the game (situation(false)) stops the roll (${strokes} strokes)`)
+  } finally { delete globalThis.window }
+}
+
+// Leap: the dash lift tops up the attack clip's own root rise (sidecar attack.peak, at the creature's scale) to the species leap
+const sidecar = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/creatures/creatures.json'), 'utf8'))
+const jag = SPECIES.Jaguar, jagScale = jag.scale ?? 1, jagPeak = sidecar.jaguar.attack.peak * jagScale
+ok(Math.abs(leapLift(0.5, jag.leap, jagPeak) + jagPeak - jag.leap) < 1e-9, `jaguar apex = leap ${jag.leap} m (clip ${jagPeak.toFixed(3)} + lift)`)
+ok(leapLift(-1, jag.leap, jagPeak) === 0 && leapLift(0, jag.leap, jagPeak) === 0 && leapLift(0.5, 0, 0.05) === 0, 'no lift off the dash, at its start, or with no leap')
+// Size: the jaguar stands about life size (head top 0.85-0.95 m; the idle bounds include the ears)
+const jagTall = sidecar.jaguar.height * jagScale
+ok(jagTall >= 0.85 && jagTall <= 0.95, `jaguar idle height x scale ${jagTall.toFixed(3)} m in 0.85..0.95`)
+
 // Source contracts
 const assets = src('src/game/assets.ts')
 ok(!assets.includes('creatures/') && !assets.includes('/creatures'), 'no creature path in assets.ts (creatures load lazily, never in the boot Promise.all)')
@@ -105,9 +137,11 @@ ok(/const AIM = /.test(actors), 'actors.ts has the AIM hold for kit.aim weapons'
 const engine = src('src/game/engine.ts')
 ok(/creatureGate\.check = /.test(engine) && engine.includes('compileAsync'), 'engine.ts assigns creatureGate.check with a compileAsync warm-up')
 ok(/tellY[^\n]*\+ 0\.55/.test(engine), 'creature labels sit at tellY + 0.55')
+ok(!/probe\.dispose\(\)/.test(engine), 'the warm-up probe is kept, so its compiled program stays referenced (three frees a program at 0 users)')
 const creatures = src('src/game/creatures.ts')
 ok(creatures.includes('SkeletonUtils') && creatures.includes('MeshoptDecoder') && creatures.includes('/creatures/creatures.json'), 'creatures.ts clones skins with SkeletonUtils, decodes Meshopt and reads the sidecar')
 ok(creatures.includes('animations'), 'creatures.ts keeps gltf.animations')
+ok(/dispose\(\) \{[^}]*skeleton\.dispose\(\)/.test(creatures), "CreatureActor.dispose frees its cloned skeleton's bone texture")
 
 if (fail) {
   console.log(`creature-pose-check: ${fail} FAILED`)

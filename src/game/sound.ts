@@ -24,6 +24,7 @@ class Soundscape {
   private drumLevel = 0
   private drumBeat = 0
   private drumOn = false
+  private drumFresh = 0
 
   configure({ volume, sound }: Settings) {
     this.level = volume / 100
@@ -210,10 +211,11 @@ class Soundscape {
   // scheduled on its own short timer so the score's 220 ms tick is untouched
   drum(level: number) {
     this.drumLevel = level
+    this.drumFresh = 4 // strokes the roll outlives the last call: the cast asks every frame, so a paused or quit game falls silent
     if (level <= 0 || this.drumOn || !this.ctx) return
     this.drumOn = true
     const roll = () => {
-      if (!this.ctx || this.drumLevel <= 0) {
+      if (!this.ctx || this.drumLevel <= 0 || !this.inGame || this.drumFresh-- <= 0) {
         this.drumOn = false
         return
       }

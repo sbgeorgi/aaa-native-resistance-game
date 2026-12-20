@@ -81,6 +81,7 @@ const KIT_MOUNT: Record<KitPiece, [string, [number, number, number], [number, nu
   Quiver: ['Torso', [0.23, 0.03, 0.06], [-1.75, -0.15, 0]],
   Flask: ['Torso', [-0.2, 0, -0.11], [-1.62, 0.1, 0]],
   Leash: ['Torso', [0.25, 0, -0.07], [-1.5708, -0.12, 0]],
+  Pavise: ['Torso', [0, 0.5, 0.27], [-1.62, 0, 0]],
 }
 const KIT_Q = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, , e]]) => [k, new T.Quaternion().setFromEuler(new T.Euler(...e))])) as Record<KitPiece, T.Quaternion>
 const KIT_P = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, p]]) => [k, new T.Vector3(...p)])) as Record<KitPiece, T.Vector3>
@@ -246,7 +247,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     )
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
     const troop = a.kit ? options.kit : undefined,
-      pick = troop?.right ? -1 : (options.weapon ?? (hostile ? 0 : -1))
+      // a kit soldier without a kit weapon (Rodelero, Perrero, Atambor) carries the FoeBlade (SPEC 2), whatever armOf's index says
+      pick = troop?.right ? -1 : options.kit ? 0 : (options.weapon ?? (hostile ? 0 : -1))
     extra.arms.forEach((w, i) => {
       w.visible = i === pick
       if (i !== pick) return

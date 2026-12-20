@@ -1,7 +1,7 @@
 // 0.18 enemies: the one data seam every track reads (SPEC section 2-3 with SPEC-AMEND). Imports nothing: three-free and
 // node-requireable, so combat, render, spawns and the checks all share these rows. catalog.ts spreads the stats into enemies.
 
-export type KitPiece = 'Crossbow' | 'Arquebus' | 'Rodela' | 'Montante' | 'Drum' | 'Quiver' | 'Flask' | 'Leash'
+export type KitPiece = 'Crossbow' | 'Arquebus' | 'Rodela' | 'Montante' | 'Drum' | 'Quiver' | 'Flask' | 'Leash' | 'Pavise'
 export type Species = {
   stats: [number, number, number, number] // [hp, power, reach m, interval s] at AL 1
   elite?: true
@@ -31,7 +31,7 @@ const CREATURE_BRAIN: [number, number, number] = [0.3, 0, 0]
 const HOG_ZONES: [number, number, number, number, number] = [0, 0.15, 0.15, 0.4, 0.3]
 
 export const SPECIES: Record<string, Species> = {
-  Ballestero: { stats: [65, 14, 16, 3.2], speed: 3.15, wind: 0.72, kit: { right: 'Crossbow', worn: ['Quiver'], aim: true } },
+  Ballestero: { stats: [65, 14, 16, 3.2], speed: 3.15, wind: 0.72, kit: { right: 'Crossbow', worn: ['Quiver', 'Pavise'], aim: true } },
   Espingardero: { stats: [60, 16, 20, 5.0], speed: 3.15, wind: 1.0, kit: { right: 'Arquebus', worn: ['Flask'], aim: true, muzzle: true } },
   Rodelero: { stats: [110, 12, 2.3, 1.75], speed: 3.15, wind: 0.52, brain: [0.2, 0.8, 0.15], kit: { left: 'Rodela' } },
   Montantero: { stats: [140, 21, 3.2, 3.0], elite: true, speed: 3.15, wind: 0.7, heavyEvery: 3, kit: { right: 'Montante' } },
@@ -54,7 +54,7 @@ export const SPECIES: Record<string, Species> = {
     lunge: 9, track: 0.5, ambush: 6, zones: [0, 0.2, 0.2, 0.6, 0], brain: CREATURE_BRAIN,
   },
   Jaguar: {
-    stats: [130, 20, 5.0, 3.1], elite: true, creature: true, model: 'jaguar', tellY: 0.75, speed: 5.2, wind: 0.85,
+    stats: [130, 20, 5.0, 3.1], elite: true, creature: true, model: 'jaguar', scale: 0.75, tellY: 0.75, speed: 5.2, wind: 0.85,
     lunge: 14, track: 0.8, leap: 0.85, circle: true, zones: [0.6, 0.15, 0.15, 0.1, 0], brain: [0.3, 0, 0.18], labOnly: true,
   },
 }

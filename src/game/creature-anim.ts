@@ -30,6 +30,11 @@ export const topple = (dead01: number) => {
   return 1.42 * k * k * (3 - 2 * k)
 }
 
+// Root lift through the lunge (m): tops up the attack clip's own root rise (`clipPeak`, sidecar attack.peak at the creature's scale; it
+// peaks mid-dash) so the apex is `leap`, not leap + peak
+export const leapLift = (dash01: number, leap: number, clipPeak: number) =>
+  dash01 >= 0 ? Math.sin(clamp01(dash01) * Math.PI) * Math.max(0, leap - clipPeak) : 0
+
 // Jaw overlay (rad): opens with the wind-up, wide through the lunge, snaps shut on the bite (dash 0.75 -> 0.9)
 export const jawOpen = (wind01: number, dash01: number) =>
   dash01 >= 0 ? 0.42 * (1 - clamp01((dash01 - 0.75) / 0.15)) : wind01 >= 0 ? 0.3 * clamp01(wind01) : 0
