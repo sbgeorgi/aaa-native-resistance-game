@@ -24,15 +24,62 @@ export const STAT_KEYS = {
   magicFind: 'magicFind',
   xpGain: 'xpGain',
   stormGain: 'stormGain',
+  // 0.19 Armory. Attributes are flat points (allocated, gear, gems); stats.ts converts them (ATTR_RULES) before caps.
+  might: 'might',
+  grace: 'grace',
+  lore: 'lore',
+  resolve: 'resolve',
+  armor: 'armor',                 // flat; armorReduction(armor, areaLevel) in stats.ts
+  armorInc: 'armorInc',           // % more armor
+  skillDmg: 'skillDmg',           // % damage of tide skills and the storm (sunburst, call, storm, pulses)
+  poiseDmg: 'poiseDmg',           // % more poise build-up on foes
+  lifeOnKill: 'lifeOnKill',       // flat life per kill
+  spiritOnKill: 'spiritOnKill',   // flat spirit per kill
+  staminaOnKill: 'staminaOnKill', // flat stamina per kill
+  healInc: 'healInc',             // % more healing received (food, life on hit or kill, heal effects, regen)
+  thorns: 'thorns',               // flat damage returned to a melee attacker that hits you
+  shieldDur: 'shieldDur',         // % longer tide shield (combat.shield timer)
+  offeringGain: 'offeringGain',   // % more Offering from rite glyphs
+  cooldownRed: 'cooldownRed',     // % shorter tide skill cooldowns (combat.cool)
 } as const
 export type StatKey = keyof typeof STAT_KEYS
 
-export interface StatMod { stat: StatKey; value: number }
+export const ATTR_KEYS = ['might', 'grace', 'lore', 'resolve'] as const
+export type AttrKey = (typeof ATTR_KEYS)[number]
 
-export const SLOTS = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'boots', 'amulet', 'ring1', 'ring2'] as const
+// ---------- conditional modifiers (0.19) ----------
+// A Mod with `when` counts only while that condition holds. Self conditions come from combat state; target conditions are read
+// only for an outgoing hit on that target; schoolN is the weapon school in hand (journey.weapon).
+export const COND_IDS = [
+  'healthy', 'wounded', 'guarding', 'fullStamina', 'stormReady', 'shielded', 'sailing',
+  'afterParry', 'afterDodge', 'afterKill', 'afterSkill', 'afterHurt',
+  'vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far',
+  'school0', 'school1', 'school2', 'school3', 'school4', 'school5', 'school6',
+] as const
+export type CondId = (typeof COND_IDS)[number]
+export const TARGET_CONDS: readonly CondId[] = ['vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far']
+
+export interface StatMod { stat: StatKey; value: number; when?: CondId }
+
+// ---------- procs (0.19): an event fires an effect. Used by aspects, new uniques, set capstones and glyph words ----------
+export const EVENT_IDS = [
+  'hit', 'crit', 'kill', 'eliteKill', 'parry', 'riposte', 'dodge', 'block', 'hurt', 'stagger', 'takedown', 'skill', 'storm', 'heavy', 'lowLife', 'tick',
+] as const
+export type EventId = (typeof EVENT_IDS)[number]
+// value meaning per effect: heal = % of max life; spirit, stamina, storm, offering, gold = flat; shield = seconds of tide shield;
+// nova = % of the triggering strike (weapon power when the event has no strike) dealt to foes within 5 m;
+// chain = % of the strike dealt to the nearest other foe within 8 m; stun = seconds of stagger on foes within 4 m;
+// haste, fury, focus, ward = % bonus for 4 s (haste: moveSpeed and attackSpeed; fury: dmgInc; focus: critChance; ward: dmgRed).
+export const EFFECT_IDS = [
+  'heal', 'spirit', 'stamina', 'storm', 'shield', 'nova', 'chain', 'stun', 'haste', 'fury', 'focus', 'ward', 'offering', 'gold',
+] as const
+export type EffectId = (typeof EFFECT_IDS)[number]
+export interface Proc { on: EventId; effect: EffectId; value: number; chance?: number; cooldown?: number } // chance 0..1 (default 1); cooldown in s
+
+export const SLOTS = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1', 'ring2'] as const
 export type Slot = (typeof SLOTS)[number]
 
-export const RARITIES_ORDER = ['normal', 'magic', 'rare', 'unique', 'set', 'ancestral'] as const
+export const RARITIES_ORDER = ['normal', 'magic', 'rare', 'legendary', 'unique', 'set', 'ancestral'] as const // legendary (0.19) = rare + an aspect
 export type Rarity = (typeof RARITIES_ORDER)[number]
 
 export type BaseId = string        // e.g. 'w_macana', 'h_cap' (data.ts BASES)
@@ -48,10 +95,20 @@ export interface BaseDef {
   implicit?: { kind: 'weaponPower'; weaponIndex: number } | { kind: 'stat'; stat: StatKey; value: number }
   weaponSchool?: number            // index into catalog weapons (weapon slot only)
   icon: string                     // lucide-react icon name
+  // 0.19
+  tier?: number                    // 1..5 material tier inside its family (display and drop weighting)
+  family?: string                  // BASE_FAMILIES id, e.g. 'helm_plate', 'w_macana', 'ring'
+  weight?: ArmorWeight             // armour pieces and shields only
+  armor?: number                   // armour at ilvl 1; itemArmor() in stats.ts scales it by ilvl
+  extra?: readonly StatMod[]       // further fixed implicits (higher tiers)
+  maxSockets?: number              // default: SOCKET_MAX[slot]
 }
+export type ArmorWeight = 'cloth' | 'hide' | 'plate'
+// model: the gear-visual model key the family draws with (worn and as its inventory icon)
+export interface BaseFamilyDef { id: string; slot: Slot; name: string; weight?: ArmorWeight; attr?: AttrKey; model?: string }
 
 export type AffixSide = 'prefix' | 'suffix'
-export type AffixKind = 'pct' | 'flatSpirit' | 'flatStamina' | 'flatKill'
+export type AffixKind = 'pct' | 'flatSpirit' | 'flatStamina' | 'flatKill' | 'flatAttr' | 'flatArmor'
 
 export interface AffixFamilyDef {
   id: AffixFamilyId
@@ -60,6 +117,8 @@ export interface AffixFamilyDef {
   scale: number
   slots: readonly Slot[]
   stat: StatKey
+  when?: CondId                    // 0.19: a conditional affix (e.g. dmgInc vsElite); its id differs from its stat
+  label?: string                   // 0.19: tooltip text when the stat label alone is not enough
 }
 
 export interface AffixRoll {
@@ -78,7 +137,15 @@ export interface ItemInstance {
   uniqueId?: string                // present iff rarity==='unique' (data.ts UNIQUES key)
   setId?: string                   // present iff rarity==='set' (data.ts SETS key)
   locked?: boolean                 // Pack lock; crafting respects it
+  // 0.19 (all optional: a 0.18 item is valid as it is)
+  junk?: boolean                   // marked for bulk salvage
+  sockets?: (string | null)[]      // one entry per socket: a gem id, a glyph id, or null when empty
+  aspect?: { id: string; roll: number } // legendary power; roll 0..1 between the aspect's lo and hi
+  tempers?: TemperRoll[]           // at most 2, from different manual categories
+  temperLeft?: number              // temper attempts left (starts at TEMPER_CHARGES)
+  mw?: { rank: number; crits: number[] } // masterwork: rank 0..12; crits = affix indexes boosted at ranks 4, 8, 12
 }
+export interface TemperRoll { manual: string; index: number; value: number } // index into the manual's pool
 
 // Structural journey view used by items/* (so items/* never imports journey.ts).
 export interface JourneyLike {
@@ -87,6 +154,12 @@ export interface JourneyLike {
   inventory: Record<string, number>
   level: number
   pity: { elite: number }
+  weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
+  // 0.19 (sanitizeGear fills these on a 0.18 save)
+  attrs?: Record<AttrKey, number>  // allocated attribute points; unspent = level - 1 - sum
+  gearVault?: ItemInstance[]       // village vault for gear (GEAR_VAULT_MAX)
+  codex?: Record<string, number>   // aspect id -> best roll stored (0..1)
+  manuals?: string[]               // temper manuals learned
 }
 
 // Unique and set hook names (SPEC2 §15.3). Hook logic lives in items/uniques.ts (T1), which re-exports this type.
@@ -102,15 +175,20 @@ export interface UniqueDef {
   name: string
   baseId: BaseId                   // must exist in BASES; the item's base must match
   mods: readonly StatMod[]         // fixed modifiers (may be empty when the hook carries the effect)
-  hook: HookId
+  hook?: HookId                    // the 14 bespoke 0.17 hooks
+  procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
+  text?: string                    // 0.19 power sentence for the tooltip
 }
 
 export interface SetDef {
   id: string
   name: string
-  allowedBases: readonly BaseId[]  // exactly 3 pieces
+  allowedBases: readonly BaseId[]  // 3 pieces (0.17 sets) or 5 pieces (0.19 sets)
   twoPiece: readonly StatMod[]     // applies at 2 worn pieces
   threePiece: readonly StatMod[]   // applies at 3 worn pieces, on top of twoPiece (cumulative)
+  fivePiece?: readonly StatMod[]   // 0.19: applies at 5 worn pieces, cumulative
+  capstone?: readonly Proc[]       // 0.19: active while every piece in allowedBases is worn
+  text?: string                    // capstone sentence
 }
 
 // Crafting materials and orbs. An orb is a material: OrbId is the orb_* material id (SPEC2 §7.4).
@@ -121,5 +199,45 @@ export const ORB_IDS = [
 export type OrbId = (typeof ORB_IDS)[number]
 export const MATERIAL_IDS = [
   'tidestone', 'sigil_shard', 'ember_shard', ...ORB_IDS,
+  // 0.19: prism adds a socket; essence pays an imprint; whetstone pays a temper; the three mw_* pay masterwork ranks 1-4, 5-8, 9-12
+  'prism', 'essence', 'whetstone', 'mw_coral', 'mw_guanin', 'mw_sunstone',
 ] as const
 export type MaterialId = (typeof MATERIAL_IDS)[number]
+
+// ---------- 0.19 Armory definitions ----------
+export type SocketKind = 'weapon' | 'armor' | 'jewelry' // which gem effect a slot uses
+export const GEM_KINDS = ['jade', 'pearl', 'amber', 'obsidian', 'coral', 'larimar', 'guanin'] as const
+export type GemKind = (typeof GEM_KINDS)[number]
+export interface GemDef {
+  id: string                       // gem_<kind>_<grade>, also the inventory stack id
+  kind: GemKind
+  grade: number                    // 1..5
+  name: string
+  reqLevel: number
+  weapon: StatMod                  // effect in a weapon or off-hand socket
+  armor: StatMod                   // effect in helm, chest or legs
+  jewelry: StatMod                 // effect in amulet or ring
+}
+// Glyphs: an item holding one rite and one invocation is a glyph word. The rite earns Offering; the invocation spends it.
+export interface RiteDef { id: string; name: string; tier: number; on: EventId; gain: number; cooldown?: number } // id glyph_r_*
+export interface InvocationDef { id: string; name: string; tier: number; cost: number; effect: EffectId; value: number; cooldown: number } // id glyph_i_*
+
+export const ASPECT_CATEGORIES = ['offensive', 'defensive', 'resource', 'mobility', 'utility'] as const
+export type AspectCategory = (typeof ASPECT_CATEGORIES)[number]
+export interface AspectDef {
+  id: string
+  name: string                     // "Aspect of ..." or "...'s Aspect"
+  category: AspectCategory         // decides the slots (ASPECT_SLOTS in data)
+  mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId }[]
+  proc?: { on: EventId; effect: EffectId; lo: number; hi: number; chance?: number; cooldown?: number }
+  text: string                     // tooltip sentence; {0} {1} ... are the rolled numbers in order (mods, then proc)
+}
+export const TEMPER_CATEGORIES = ['weapons', 'offensive', 'defensive', 'utility', 'mobility', 'resource'] as const
+export type TemperCategory = (typeof TEMPER_CATEGORIES)[number]
+export interface TemperManualDef {
+  id: string
+  name: string
+  category: TemperCategory
+  slots: readonly Slot[]
+  pool: readonly { stat: StatKey; lo: number; hi: number; when?: CondId }[] // 3 or 4 entries; a temper rolls one at random
+}

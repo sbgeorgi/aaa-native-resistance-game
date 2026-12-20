@@ -16,31 +16,8 @@ import {
 
 // Tooltip and comparison (layout ported from attempt B ui/armory/ItemTooltipCard.tsx, fields rewritten to ItemInstance; SPEC2 §9.1).
 
-// Flat stats read as points; every other stat is a percent (SPEC2 §4).
-const FLAT = new Set<StatKey>(['spirit', 'stamina', 'lifeOnHit'])
-export const STAT_LABEL: Record<StatKey, string> = {
-  dmgInc: 'damage',
-  critChance: 'critical chance',
-  critDamage: 'critical damage',
-  attackSpeed: 'attack speed',
-  parryWindow: 'parry window',
-  riposteDmg: 'riposte damage',
-  blockMit: 'block mitigation',
-  dmgRed: 'damage reduction',
-  lifeInc: 'maximum life',
-  spirit: 'spirit',
-  stamina: 'stamina',
-  moveSpeed: 'move speed',
-  staminaRegen: 'stamina regeneration',
-  staminaCostRed: 'stamina cost reduction',
-  spiritCostRed: 'spirit cost reduction',
-  lifeOnHit: 'life on hit',
-  lifeRegen: 'life regeneration',
-  goldFind: 'gold found',
-  magicFind: 'magic find',
-  xpGain: 'experience gained',
-  stormGain: 'storm gain',
-}
+import { FLAT_STATS as FLAT, STAT_LABEL } from '@/game/items/labels'
+export { STAT_LABEL }
 // Hook effects as the hooks apply them (items/uniques.ts, SPEC2 §6.6 and lead H12/H15).
 const HOOK_TEXT: Record<HookId, string> = {
   parry_window_plus: 'Widens the parry window.',
@@ -137,7 +114,7 @@ export function ItemTooltipCard({
             })}
           </div>
         )}
-        {unique && <div style={{ ...section, color: c.hex }}>✦ {HOOK_TEXT[unique.hook]}</div>}
+        {unique?.hook && <div style={{ ...section, color: c.hex }}>✦ {HOOK_TEXT[unique.hook]}</div>}
         {set && (
           <div style={section}>
             <div style={{ color: c.hex, fontWeight: 700 }}>

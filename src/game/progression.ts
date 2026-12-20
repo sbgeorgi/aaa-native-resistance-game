@@ -126,6 +126,10 @@ export const DROP_CHANCE = { foot: 0.32, elite: 0.78, boss: 1 } as const
 export const CURRENCY_CHANCE = { foot: 0.05, elite: 0.28, boss: 0.9 } as const
 export const RARITY_WEIGHT = { normal: 1000, magic: 340, rare: 110, set: 11, unique: 9, ancestral: 1 } as const
 export const TIER_MULT = { foot: 1, elite: 3, boss: 8 } as const
+// 0.19: a legendary is a rare that also carries an aspect. It is a sub-roll of the rare weight, so the table above is unchanged:
+// a rolled rare at ilvl >= LEGENDARY_MIN_ILVL becomes legendary with this chance (magic find multiplies it, capped like the weights).
+export const LEGENDARY_MIN_ILVL = 12 as const
+export const LEGENDARY_CHANCE = { foot: 0.12, elite: 0.22, boss: 0.4 } as const
 
 // Weights per rarity for one kill. Normal is untiered; magic/rare/set/unique/ancestral scale by TIER_MULT.
 // Boss is rare-or-better (normal and magic weight 0). Magic find multiplies set, unique, ancestral only, capped at 1.6x.

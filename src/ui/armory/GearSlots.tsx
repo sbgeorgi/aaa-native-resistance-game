@@ -1,5 +1,6 @@
 import {
   CircleDot,
+  Columns2,
   Crosshair,
   Crown,
   Feather,
@@ -32,6 +33,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
   helm: 'Helm',
   chest: 'Chest',
   gloves: 'Gloves',
+  legs: 'Legs',
   boots: 'Boots',
   amulet: 'Amulet',
   ring1: 'Ring',
@@ -43,6 +45,7 @@ const EMPTY_ICON: Record<Slot, LucideIcon> = {
   helm: HardHat,
   chest: Shirt,
   gloves: Hand,
+  legs: Columns2,
   boots: Footprints,
   amulet: Gem,
   ring1: CircleDot,

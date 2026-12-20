@@ -22,7 +22,7 @@ const SIDE_MAX = 3
 export const ANCESTRAL_SLOTS: readonly Slot[] = ['gloves', 'amulet', 'ring1', 'ring2']
 // Generation targets per rarity: [min, max]. Clamped by affixCapacity(slot).
 const TARGET: Record<Rarity, readonly [number, number]> = {
-  normal: [0, 0], magic: [1, 2], rare: [4, 6], unique: [0, 2], set: [0, 2], ancestral: [5, 6],
+  normal: [0, 0], magic: [1, 2], rare: [4, 6], legendary: [4, 6], unique: [0, 2], set: [0, 2], ancestral: [5, 6],
 }
 
 const clampIlvl = (x: number) => Math.max(1, Math.min(ILVL_CAP, Math.round(x)))
@@ -111,15 +111,15 @@ export function rollRarity(kind: Kind, magicFind: number, ilvl: number, slot: Sl
     (candidatesFor(r, slot, ilvl).length > 0 || SLOTS.some((s) => candidatesFor(r, s, ilvl).length > 0)) &&
     (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
   if (forced) return legal(forced) ? forced : 'rare'
-  const w = rarityWeights(kind, magicFind, ilvl)
-  const total = RARITIES_ORDER.reduce((s, r) => s + w[r], 0)
+  const w: Partial<Record<Rarity, number>> = rarityWeights(kind, magicFind, ilvl) // legendary has no weight: a sub-roll of rare
+  const total = RARITIES_ORDER.reduce((s, r) => s + (w[r] ?? 0), 0)
   let x = rng() * total
   let picked: Rarity = 'rare'
   for (const r of RARITIES_ORDER) {
-    if (w[r] <= 0) continue
+    if ((w[r] ?? 0) <= 0) continue
     picked = r
-    if (x < w[r]) break
-    x -= w[r]
+    if (x < (w[r] ?? 0)) break
+    x -= (w[r] ?? 0)
   }
   return legal(picked) ? picked : 'rare'
 }
@@ -174,7 +174,7 @@ export function validateItem(item: ItemInstance): { ok: true } | { ok: false; re
     if (!s.allowedBases.includes(item.baseId)) return bad('set on a non-set base')
   } else if (item.setId !== undefined) return bad('setId on a non-set')
   // §6.1 maximums (type comment: normal 0, magic 1-2, rare 4-6, unique/set 0-2 rolled, ancestral 5-6). Lower bounds are not checked.
-  const max = { normal: 0, magic: 2, rare: 6, unique: 2, set: 2, ancestral: 6 }[item.rarity]
+  const max = { normal: 0, magic: 2, rare: 6, legendary: 6, unique: 2, set: 2, ancestral: 6 }[item.rarity]
   if (item.affixes.length > max) return bad(`${item.rarity} holds at most ${max} affixes`)
   const seen = new Set<string>()
   let pre = 0

@@ -1,8 +1,22 @@
 // Item data (SPEC2 §6.2-6.7, §7.1, §7.3, §7.4). Pure data and lookups: no runtime deps beyond progression.ts.
 import { ANCESTRAL_MIN_ILVL } from '../progression'
 import type {
-  AffixFamilyDef, AffixKind, BaseDef, BaseId, MaterialId, OrbId, Rarity, SetDef, Slot, StatMod, UniqueDef,
+  AffixFamilyDef, AffixKind, AspectDef, BaseDef, BaseFamilyDef, BaseId, GemDef, InvocationDef, MaterialId, OrbId, Rarity, RiteDef, SetDef,
+  Slot, StatMod, TemperManualDef, UniqueDef,
 } from './types'
+import { NEW_AFFIX_FAMILIES } from './data/affixes'
+import { ASPECTS } from './data/aspects'
+import { BASE_FAMILIES, BASE_PATCH, NEW_BASES } from './data/bases'
+import { GEMS, INVOCATIONS, RITES } from './data/socketables'
+import { TEMPER_MANUALS } from './data/tempers'
+import { NEW_SETS, NEW_UNIQUES } from './data/uniques'
+
+// 0.19: the data/ files hold the Armory content. This file keeps the 0.17 tables (ids are save data: never rename or remove one)
+// and joins both, so every consumer still imports from './data'.
+export { ASPECTS, ASPECT_SLOTS } from './data/aspects'
+export { BASE_FAMILIES } from './data/bases'
+export { GEMS, INVOCATIONS, RITES, SOCKET_MAX, socketKind } from './data/socketables'
+export { MW_COST, TEMPER_CHARGES, TEMPER_MANUALS, TEMPER_MAX } from './data/tempers'
 
 // ---------- bases (§6.4): 7 weapons (catalog.ts:1-43 order) + 27 others = 34 ----------
 const W = (i: number, id: string, name: string, reqLevel: number, icon: string): BaseDef => ({
@@ -11,7 +25,7 @@ const W = (i: number, id: string, name: string, reqLevel: number, icon: string):
 const S = (id: string, slot: Slot, name: string, reqLevel: number, stat: StatMod['stat'], value: number, icon: string): BaseDef =>
   ({ id, slot, name, reqLevel, implicit: { kind: 'stat', stat, value }, icon })
 
-export const BASES: readonly BaseDef[] = [
+const OLD_BASES: readonly BaseDef[] = [
   W(0, 'w_tidecall', 'Tidecall Staff', 3, 'WandSparkles'),
   W(1, 'w_macana', 'Macana', 1, 'Hammer'),
   W(2, 'w_azagaya', 'Azagaya', 1, 'Slash'),
@@ -50,7 +64,14 @@ export const BASES: readonly BaseDef[] = [
 // Lookups by id from save data are null-prototype maps: an id like 'constructor' or '__proto__' finds nothing (review C1 hole)
 const byId = <T extends { id: string }>(list: readonly T[]): Record<string, T> =>
   Object.assign(Object.create(null) as Record<string, T>, Object.fromEntries(list.map((x) => [x.id, x])))
+export const BASES: readonly BaseDef[] = [...OLD_BASES.map((b) => ({ ...b, ...BASE_PATCH[b.id] })), ...NEW_BASES]
 export const BASE_BY_ID: Readonly<Record<BaseId, BaseDef>> = byId(BASES)
+export const FAMILY_BY_ID: Readonly<Record<string, BaseFamilyDef>> = byId(BASE_FAMILIES)
+export const ASPECT_BY_ID: Readonly<Record<string, AspectDef>> = byId(ASPECTS)
+export const GEM_BY_ID: Readonly<Record<string, GemDef>> = byId(GEMS)
+export const RITE_BY_ID: Readonly<Record<string, RiteDef>> = byId(RITES)
+export const INVOCATION_BY_ID: Readonly<Record<string, InvocationDef>> = byId(INVOCATIONS)
+export const MANUAL_BY_ID: Readonly<Record<string, TemperManualDef>> = byId(TEMPER_MANUALS)
 
 const RING_SLOTS: readonly Slot[] = ['ring1', 'ring2']
 // Ring bases carry 'ring1' and fit either ring slot. Every other base fits only its own slot.
@@ -84,6 +105,7 @@ export const AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   fam('staminaCostRed', SF, 'pct', 0.6, ['gloves', 'boots']),
   fam('staminaRegen', SF, 'pct', 1.0, ['boots', 'chest']),
   fam('stormGain', SF, 'pct', 1.5, ['amulet', 'ring1', 'ring2']),
+  ...NEW_AFFIX_FAMILIES,
 ]
 export const AFFIX_FAMILY_BY_ID: Readonly<Record<string, AffixFamilyDef>> = byId(AFFIX_FAMILIES)
 
@@ -96,7 +118,12 @@ export const AFFIX_TIER_RANGES: Record<AffixKind, readonly (readonly [number, nu
   flatSpirit: [[2, 4], [4, 7], [7, 11], [11, 16], [16, 22], [22, 28], [28, 36]],
   flatStamina: [[3, 6], [6, 10], [10, 15], [15, 22], [22, 30], [30, 40], [40, 52]],
   flatKill: [[1, 2], [2, 3], [3, 4], [4, 6], [6, 8], [8, 10], [10, 13]],
+  flatAttr: [[2, 4], [4, 7], [7, 10], [10, 14], [14, 19], [19, 25], [25, 32]],
+  flatArmor: [[3, 6], [6, 10], [10, 16], [16, 24], [24, 34], [34, 46], [46, 60]],
 }
+// 0.19: any family can roll Greater (tier 8) at the Ancestral gate: its tier-7 range x GREATER_MULT. dmgInc keeps GREATER_DMG_RANGE.
+export const GREATER_MULT = 1.25
+export const GREATER_CHANCE = 0.06 // per affix on a rare or better item at ilvl >= GREATER_TIER_GATE
 export const GREATER_DMG_RANGE: readonly [number, number] = [28, 34]
 
 // ---------- uniques (§6.6, with lead H12/H15/H16 applied; 14 entries) ----------
@@ -116,6 +143,7 @@ export const UNIQUES: readonly UniqueDef[] = [
   // H15 additions. No fixed numbers exist in the spec: modifiers are empty and the hook carries the effect (open item).
   { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [], hook: 'feint_refund_crit' },
   { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [], hook: 'tide_grapple_pulse' },
+  ...NEW_UNIQUES,
 ]
 export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
 
@@ -124,7 +152,8 @@ export const SETS: readonly SetDef[] = [
   { id: 'sovereign_tide', name: 'Sovereign Tide', allowedBases: ['o_tideshield', 'h_helm', 'c_mail'], twoPiece: [{ stat: 'lifeInc', value: 8 }], threePiece: [{ stat: 'dmgRed', value: 4 }, { stat: 'lifeOnHit', value: 3 }] },
   { id: 'sunline', name: 'Sunline', allowedBases: ['h_crown', 'a_pearl', 'r_ember'], twoPiece: [{ stat: 'spirit', value: 10 }], threePiece: [{ stat: 'spiritCostRed', value: 12 }, { stat: 'dmgInc', value: 6 }] },
   { id: 'reef_runner', name: 'Reef Runner', allowedBases: ['b_sea_leather', 'c_coat', 'r_coral'], twoPiece: [{ stat: 'moveSpeed', value: 8 }], threePiece: [{ stat: 'staminaRegen', value: 20 }] },
-  { id: 'drowned_rite', name: 'Drowned Rite', allowedBases: ['g_grip', 'o_buckler', 'a_tooth'], twoPiece: [{ stat: 'attackSpeed', value: 6 }], threePiece: [{ stat: 'goldFind', value: 15 }, { stat: 'critChance', value: 4 }] },
+  { id: 'drowned_rite', name: 'Drowned Rite', allowedBases: ['g_grip', 'o_buckler', 'a_tooth'], twoPiece: [{ stat: 'attackSpeed', value: 6 }], threePiece: [{ stat: 'goldFind', value: 15 }, { stat: 'critChance', value: 4 }] },
+  ...NEW_SETS,
 ]
 export const SET_BY_ID: Readonly<Record<string, SetDef>> = byId(SETS)
 
@@ -142,18 +171,25 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'orb_annul', name: 'Orb of Annulment' },
   { id: 'orb_scour', name: 'Orb of Scouring' },
   { id: 'orb_ancestral', name: 'Ancestral Orb' },
+  { id: 'prism', name: 'Tide Prism' },
+  { id: 'essence', name: 'Cemí Essence' },
+  { id: 'whetstone', name: 'Reef Whetstone' },
+  { id: 'mw_coral', name: 'Coral Ingot' },
+  { id: 'mw_guanin', name: 'Guanín Leaf' },
+  { id: 'mw_sunstone', name: 'Sunstone Core' },
 ]
 export const ORBS: readonly { id: OrbId; name: string }[] = MATERIALS.filter((m) => m.id.startsWith('orb_')) as { id: OrbId; name: string }[]
 
 // Tidestones returned per salvaged item (§7.3, C salvage column).
-export const SALVAGE_TIDESTONES: Readonly<Record<Rarity, number>> = { normal: 1, magic: 2, rare: 5, set: 12, unique: 14, ancestral: 30 }
+export const SALVAGE_TIDESTONES: Readonly<Record<Rarity, number>> = { normal: 1, magic: 2, rare: 5, legendary: 9, set: 12, unique: 14, ancestral: 30 }
 
 // ---------- rarity colours (A itemization.ts:226-233; ancestral DESIGN) ----------
 export const RARITY_COLORS: Readonly<Record<Rarity, { hex: string; bg: string; border: string; label: string; beam: number }>> = {
   normal: { hex: '#d8d5cc', bg: 'rgba(216,213,204,0.08)', border: '#757268', label: 'Normal', beam: 0xd8d5cc },
   magic: { hex: '#6da8ff', bg: 'rgba(82,148,255,0.12)', border: '#467ad6', label: 'Magic', beam: 0x5c9eff },
   rare: { hex: '#ffd659', bg: 'rgba(255,214,89,0.13)', border: '#cfa22b', label: 'Rare', beam: 0xffd24c },
+  legendary: { hex: '#ff8e3c', bg: 'rgba(255,132,48,0.15)', border: '#d96b1f', label: 'Legendary', beam: 0xff7b29 },
   set: { hex: '#3ee88a', bg: 'rgba(46,222,126,0.13)', border: '#26b368', label: 'Sovereign Set', beam: 0x35e884 },
-  unique: { hex: '#ff8e3c', bg: 'rgba(255,132,48,0.15)', border: '#d96b1f', label: 'Unique', beam: 0xff7b29 },
+  unique: { hex: '#e2b877', bg: 'rgba(226,184,119,0.16)', border: '#b08a4c', label: 'Unique', beam: 0xe8c58a },
   ancestral: { hex: '#ff3dbd', bg: 'rgba(255,61,189,0.15)', border: '#d12a9a', label: 'Ancestral', beam: 0xff3dbd },
 }
