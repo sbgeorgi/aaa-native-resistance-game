@@ -1,6 +1,7 @@
 """Troop kit forge (0.18): the Spanish 1490s-1520s kit the bestiary troops carry. Not a creature: no skin, vertex colour, one material.
 
-  blender -b --factory-startup --python tools/forge/troop-kit.py -- [--only troop-kit] [--sheet <png>] [--no-pack]
+  blender -b --factory-startup --python-exit-code 1 --python tools/forge/troop-kit.py -- [--only troop-kit] [--sheet <png>] [--no-pack]
+(without --python-exit-code Blender exits 0 after a Python error: the guard's FileExistsError only shows in the log)
 
 Writes public/models/troop-kit.glb and troop-kit-lod.glb (Meshopt via tools/pack-creatures.mjs) and
 assets/creature-source/troop-kit.meta.json. Refuses to overwrite them without --only troop-kit (SPEC 4 forge rules).
