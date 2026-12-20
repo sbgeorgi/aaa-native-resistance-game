@@ -120,7 +120,8 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
     const gem = id ? GEM_BY_ID[id] : undefined // a glyph in a socket gives no modifier; it acts through its word
     if (gem) out.push({ ...gem[socketKind(slot)], label: gem.name })
   }
-  return out
+  // attributes are whole points: a masterworked +Resolve roll rounds here, so the tooltip and the total agree
+  return out.map((m) => ((ATTR_KEYS as readonly string[]).includes(m.stat) ? { ...m, value: Math.round(m.value) } : m))
 }
 
 // Pure, uncached. Used directly by compareItemWithEquipped so it never sees a stale memo.

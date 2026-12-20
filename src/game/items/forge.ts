@@ -77,7 +77,7 @@ export function allocateAttr(j: ForgeJourney, attr: AttrKey, n = 1): Ok {
 export function respecAttrs(j: ForgeJourney): Ok {
   if (!ATTR_KEYS.some((k) => (j.attrs?.[k] ?? 0) > 0)) return fail('no attribute points to refund')
   const cost = respecCost(j.level)
-  if (j.gold < cost) return fail(`a respec costs ${cost} gold`)
+  if (j.gold < cost) return fail(`a respec costs ${cost} guanín`)
   j.gold -= cost
   j.attrs = zeroAttrs()
   bump(j)
@@ -126,7 +126,7 @@ export function unsocket(j: ForgeJourney, uid: string, index: number): Ok {
   const id = Number.isInteger(index) ? sockets[index] : null
   if (!id) return fail('that socket is empty')
   const cost = unsocketCost(j.level)
-  if (j.gold < cost) return fail(`taking it out costs ${cost} gold`)
+  if (j.gold < cost) return fail(`taking it out costs ${cost} guanín`)
   j.gold -= cost
   give(j, id)
   commit(j, hit.loc, { ...hit.item, sockets: sockets.map((s, i) => (i === index ? null : s)) })
@@ -166,7 +166,7 @@ export function imprintAspect(j: ForgeJourney, uid: string, aspectId: string): O
   if (!ASPECT_SLOTS[def.category].includes(slotOf(hit))) return fail(`${def.name} does not fit this slot`)
   const cost = imprintCost(hit.item)
   if (!have(j, 'essence', cost.essence)) return fail(`an imprint needs ${cost.essence} essence`)
-  if (j.gold < cost.gold) return fail(`an imprint costs ${cost.gold} gold`)
+  if (j.gold < cost.gold) return fail(`an imprint costs ${cost.gold} guanín`)
   take(j, 'essence', cost.essence)
   j.gold -= cost.gold
   commit(j, hit.loc, { ...hit.item, rarity: 'legendary', aspect: { id: aspectId, roll } })
@@ -198,7 +198,7 @@ export function temperItem(j: ForgeJourney, uid: string, manualId: string, rng: 
   if (same < 0 && tempers.length >= TEMPER_MAX) return fail('the item holds two tempers: use a manual of a category it already has')
   const gold = temperCost(item)
   if (!have(j, 'whetstone')) return fail('tempering needs a whetstone')
-  if (j.gold < gold) return fail(`tempering costs ${gold} gold`)
+  if (j.gold < gold) return fail(`tempering costs ${gold} guanín`)
   const index = Math.min(manual.pool.length - 1, Math.floor(rng() * manual.pool.length))
   const { lo, hi } = manual.pool[index]
   const roll = { manual: manualId, index, value: round2(lo + rng() * (hi - lo)) }
@@ -219,7 +219,7 @@ export function masterwork(j: ForgeJourney, uid: string, rng: () => number): Ok 
   const slots = item.affixes.length + (item.tempers?.length ?? 0)
   if (!slots) return fail('the item has no rolled affix to improve')
   const cost = MW_COST[rank]
-  if (j.gold < cost.gold) return fail(`masterwork rank ${rank + 1} costs ${cost.gold} gold`)
+  if (j.gold < cost.gold) return fail(`masterwork rank ${rank + 1} costs ${cost.gold} guanín`)
   for (const [id, n] of Object.entries(cost.mats)) if (!have(j, id, n)) return fail(`masterwork rank ${rank + 1} needs ${n} ${id}`)
   j.gold -= cost.gold
   for (const [id, n] of Object.entries(cost.mats)) take(j, id, n)
@@ -234,7 +234,7 @@ export function resetMasterwork(j: ForgeJourney, uid: string): Ok {
   if (hit.item.locked) return fail('the item is locked')
   if (!hit.item.mw) return fail('the item has no masterwork')
   const cost = mwResetCost(hit.item)
-  if (j.gold < cost) return fail(`clearing the masterwork costs ${cost} gold`)
+  if (j.gold < cost) return fail(`clearing the masterwork costs ${cost} guanín`)
   j.gold -= cost
   const next = { ...hit.item }
   delete next.mw

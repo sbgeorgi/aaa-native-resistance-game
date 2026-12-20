@@ -1,22 +1,45 @@
-import type { CSSProperties } from 'react'
+import { Anvil, Star } from 'lucide-react'
+import type { CSSProperties, ReactNode } from 'react'
 import { weapons } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID,
+  ASPECT_BY_ID,
   BASE_BY_ID,
+  EVENT_LABEL,
+  GEM_BY_ID,
+  INVOCATION_BY_ID,
+  MANUAL_BY_ID,
+  MW_MAX_RANK,
   RARITY_COLORS,
+  RITE_BY_ID,
   SET_BY_ID,
+  TEMPER_CHARGES,
   UNIQUE_BY_ID,
+  aspectValues,
   compareItemWithEquipped,
+  effectText,
+  fillText,
+  glyphWord,
+  itemArmor,
+  itemPower,
+  modText,
+  mwMult,
+  procText,
+  socketKind,
+  statText,
+  type AspectDef,
+  type CondId,
   type HookId,
   type ItemInstance,
   type JourneyLike,
   type Slot,
   type StatKey,
 } from '@/game/items'
+import { STAT_LABEL } from '@/game/items/labels'
+import { MW_CRIT_PCT } from '@/game/items/stats'
+import './forge.css'
 
-// Tooltip and comparison (layout ported from attempt B ui/armory/ItemTooltipCard.tsx, fields rewritten to ItemInstance; SPEC2 §9.1).
-
-import { FLAT_STATS as FLAT, STAT_LABEL } from '@/game/items/labels'
+// Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
 export { STAT_LABEL }
 // Hook effects as the hooks apply them (items/uniques.ts, SPEC2 §6.6 and lead H12/H15).
 const HOOK_TEXT: Record<HookId, string> = {
@@ -36,113 +59,273 @@ const HOOK_TEXT: Record<HookId, string> = {
   tide_grapple_pulse: 'Grapple heals also pulse damage around you.',
 }
 
-const num = (v: number) => String(Math.round(v * 10) / 10)
-const statLine = (stat: StatKey, value: number) =>
-  `${value < 0 ? '−' : '+'}${num(Math.abs(value))}${FLAT.has(stat) ? '' : '%'} ${STAT_LABEL[stat]}`
-
+// ---------- shared helpers (the bench and the stat sheet read the same sentences) ----------
+const n2 = (v: number) => String(Math.round(v * 100) / 100)
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+const SLOT_NAME: Record<Slot, string> = {
+  weapon: 'Weapon', offhand: 'Off-hand', helm: 'Helm', chest: 'Chest', gloves: 'Gloves', legs: 'Legs', boots: 'Boots', amulet: 'Amulet', ring1: 'Ring', ring2: 'Ring',
+}
+export const slotName = (s: Slot) => SLOT_NAME[s]
+// Wrap every number of a sentence so the rolled values read in the accent colour.
+export function accent(text: string): ReactNode {
+  return text.split(/(\d+(?:\.\d+)?)/).map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))
+}
+// "Aspect of the Counterstrike" on a Macana reads "Macana of the Counterstrike"; "Cacique's Aspect" reads "Cacique's Macana".
 export function itemName(it: ItemInstance) {
   const base = BASE_BY_ID[it.baseId]?.name ?? it.baseId
   if (it.uniqueId && UNIQUE_BY_ID[it.uniqueId]) return UNIQUE_BY_ID[it.uniqueId].name
   if (it.setId && SET_BY_ID[it.setId]) return `${SET_BY_ID[it.setId].name} ${base}`
+  const asp = it.aspect ? ASPECT_BY_ID[it.aspect.id] : undefined
+  if (asp && it.rarity === 'legendary') {
+    const of = /^Aspect of (.+)$/.exec(asp.name)
+    if (of) return `${base} of ${of[1]}`
+    const poss = /^(.+) Aspect$/.exec(asp.name)
+    if (poss) return `${poss[1]} ${base}`
+  }
   return base
 }
+// The effect of an aspect at a roll on a slot: its generated lines (or its filled {0} sentence) and a flavour line when it has one.
+export function aspectEffect(def: AspectDef, roll: number, slot: Slot): { lines: string[]; flavour?: string } {
+  const vals = aspectValues(def, roll, slot)
+  if (def.text && /\{\d+\}/.test(def.text)) return { lines: [fillText(def.text, vals)] }
+  const lines = (def.mods ?? []).map((m, i) => modText({ stat: m.stat, value: vals[i], ...(m.when ? { when: m.when } : {}) }))
+  if (def.proc) lines.push(procText({ on: def.proc.on, effect: def.proc.effect, value: vals[def.mods?.length ?? 0], chance: def.proc.chance, cooldown: def.proc.cooldown }))
+  return { lines, flavour: def.text }
+}
+export const socketName = (id: string) => GEM_BY_ID[id]?.name ?? RITE_BY_ID[id]?.name ?? INVOCATION_BY_ID[id]?.name ?? id
+// What a socketed gem or glyph does in a slot (a glyph does the same everywhere).
+export function socketEffect(id: string, slot: Slot): string {
+  const g = GEM_BY_ID[id]
+  if (g) return modText(g[socketKind(slot)])
+  const r = RITE_BY_ID[id]
+  if (r) return `gain ${n2(r.gain)} Offering ${EVENT_LABEL[r.on].toLowerCase()}${r.cooldown ? ` (${n2(r.cooldown)} s cooldown)` : ''}`
+  const v = INVOCATION_BY_ID[id]
+  if (v) return `at ${n2(v.cost)} Offering, ${effectText(v.effect, v.value)} (${n2(v.cooldown)} s cooldown)`
+  return ''
+}
+export const wordText = (w: { rite: { id: string; name: string }; invocation: { id: string; name: string } }, slot: Slot) =>
+  `${w.rite.name}: ${socketEffect(w.rite.id, slot)}; ${w.invocation.name}: ${socketEffect(w.invocation.id, slot)}`
+// One temper pool entry as a range: "+15–20% damage against elites".
+export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: CondId }): string {
+  const rest = modText({ stat: e.stat, value: e.hi, ...(e.when ? { when: e.when } : {}) }).replace(/^[+-]?[\d.]+/, '')
+  return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
+}
 
-const row: CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: '0.8em' }
-const section: CSSProperties = { padding: '0.55em 0', borderTop: '1px solid var(--line)' }
-const tag: CSSProperties = { color: 'var(--muted)', fontSize: '0.8em', whiteSpace: 'nowrap' }
+function Line({ mark, tag, className, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <div className={'fgt-line' + (className ? ' ' + className : '')}>
+      {mark}
+      <span className="fgt-txt">{children}</span>
+      {tag ? <span className="fgt-tag">{tag}</span> : null}
+    </div>
+  )
+}
 
 export function ItemTooltipCard({
   item,
   j,
   equipped = false,
   slot,
+  flash,
 }: {
   item: ItemInstance
   j: Pick<JourneyLike, 'equipped' | 'level'>
   equipped?: boolean
   slot?: Slot // the slot being compared against (ring2), default: the slot the item would take
+  flash?: { id: number; rows: readonly number[] } // rows (affixes, then tempers) to flash after a masterwork rank
 }) {
   const base = BASE_BY_ID[item.baseId],
     c = RARITY_COLORS[item.rarity],
+    at: Slot = slot ?? base?.slot ?? 'weapon',
     unique = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined,
     set = item.setId ? SET_BY_ID[item.setId] : undefined,
-    worn = set ? Object.values(j.equipped).filter((e) => e?.setId === set.id).length : 0,
-    cmp = equipped ? null : compareItemWithEquipped(j, item, slot),
-    imp = base?.implicit
+    wornIds = new Set(set ? Object.values(j.equipped).filter((e) => e?.setId === set.id).map((e) => e?.baseId) : []),
+    aspect = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined,
+    word = glyphWord(item),
+    armor = itemArmor(item),
+    cmp = equipped || !base ? null : compareItemWithEquipped(j, item, slot),
+    imp = base?.implicit,
+    crits = item.mw?.crits ?? [],
+    tempers = item.tempers ?? [],
+    sockets = item.sockets ?? [],
+    glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
+    fkey = (i: number) => `${i}-${flash?.id ?? 0}`
+  const type = [
+    `${c.label} ${SLOT_NAME[at]}`,
+    base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
+    ...(base?.weight && (unique || set) ? [base.name] : []),
+    `Item level ${item.ilvl}`,
+  ].join(' · ')
+  const aspectFx = aspect && item.aspect ? aspectEffect(aspect, item.aspect.roll, at) : null
+  const tiers = set
+    ? ([
+        [2, set.twoPiece],
+        [3, set.threePiece],
+        [5, set.fivePiece ?? []],
+      ] as const).filter(([, mods]) => mods.length)
+    : []
+  const lowLevel = !!base && j.level < base.reqLevel
   return (
-    <div style={{ border: `1px solid ${c.border}`, background: 'rgba(8, 14, 13, 0.82)', fontSize: '0.92em' }}>
-      <div style={{ padding: '0.6em 0.8em', background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
-        <h3 style={{ color: c.hex, margin: 0, fontSize: '1.1em' }}>{itemName(item)}</h3>
-        <div style={{ ...row, ...tag }}>
+    <div className="fgt" style={{ '--c': c.hex, '--cb': c.border } as CSSProperties}>
+      <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
+        <h3 className="fgt-name">{itemName(item)}</h3>
+        {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
+        <div className="fgt-type">{type}</div>
+      </header>
+      <div className="fgt-body">
+        <div className="fgt-big">
           <span>
-            {c.label} {base?.name ?? item.baseId}
+            <b>{itemPower(item)}</b> Item power
           </span>
-          <span>
-            iLvl {item.ilvl} ·{' '}
-            <b style={{ color: base && j.level < base.reqLevel ? '#ff7a6b' : undefined }}>Req {base?.reqLevel ?? 1}</b>
-          </span>
-        </div>
-      </div>
-      <div style={{ padding: '0 0.8em 0.4em' }}>
-        {imp && (
-          <div style={{ ...section, ...row }}>
+          {armor > 0 && (
             <span>
-              {imp.kind === 'weaponPower'
-                ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
-                : statLine(imp.stat, imp.value)}
+              <b>{armor}</b> Armor
             </span>
-            <span style={tag}>IMPLICIT</span>
+          )}
+        </div>
+        {(imp || base?.extra?.length) && (
+          <div className="fgt-g">
+            {imp && (
+              <Line tag="Base">
+                {imp.kind === 'weaponPower'
+                  ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
+                  : modText(imp)}
+              </Line>
+            )}
+            {base?.extra?.map((m, i) => (
+              <Line key={i} tag="Base">
+                {modText(m)}
+              </Line>
+            ))}
           </div>
         )}
-        {(unique?.mods.length || item.affixes.length > 0) && (
-          <div style={section}>
-            {unique?.mods.map((m) => (
-              <div key={'u' + m.stat} style={{ ...row, color: c.hex }}>
-                <span>{statLine(m.stat, m.value)}</span>
-              </div>
+        {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
+          <div className="fgt-g">
+            {unique?.mods.map((m, i) => (
+              <Line key={'u' + i} className="fgt-accent" tag="Fixed">
+                {modText(m)}
+              </Line>
             ))}
             {item.affixes.map((a, i) => {
               const f = AFFIX_FAMILY_BY_ID[a.family]
+              const value = Math.round(a.value * mwMult(item, i) * 100) / 100
+              const crit = crits.includes(i)
               return (
-                <div key={i} style={row}>
-                  <span>{f ? statLine(f.stat, a.value) : a.family}</span>
-                  <span style={{ ...tag, color: a.tier >= 7 ? c.hex : tag.color }}>
-                    {a.side === 'prefix' ? 'P' : 'S'}·T{a.tier}
-                  </span>
-                </div>
+                <Line
+                  key={fkey(i)}
+                  className={(crit ? 'fgt-mwcrit' : '') + glow(i)}
+                  mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
+                  tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
+                >
+                  {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
+                </Line>
+              )
+            })}
+            {tempers.map((t, i) => {
+              const e = MANUAL_BY_ID[t.manual]?.pool[t.index]
+              const idx = item.affixes.length + i
+              const value = Math.round(t.value * mwMult(item, idx) * 100) / 100
+              return (
+                <Line
+                  key={fkey(idx)}
+                  className={'fgt-temper' + (crits.includes(idx) ? ' fgt-mwcrit' : '') + glow(idx)}
+                  mark={<Anvil className="fgt-anvil" size={12} aria-hidden />}
+                  tag="tempered"
+                >
+                  {e ? modText({ stat: e.stat, value, ...(e.when ? { when: e.when } : {}) }) : t.manual}
+                </Line>
               )
             })}
           </div>
         )}
-        {unique?.hook && <div style={{ ...section, color: c.hex }}>✦ {HOOK_TEXT[unique.hook]}</div>}
-        {set && (
-          <div style={section}>
-            <div style={{ color: c.hex, fontWeight: 700 }}>
-              {set.name} ({worn}/{set.allowedBases.length})
-            </div>
-            {(
-              [
-                [2, set.twoPiece],
-                [3, set.threePiece],
-              ] as const
-            ).map(([n, mods]) => (
-              <div key={n} style={{ color: worn >= n ? c.hex : 'var(--muted)' }}>
-                ({n}) {mods.map((m) => statLine(m.stat, m.value)).join(' · ')}
-              </div>
+        {sockets.length > 0 && (
+          <div className="fgt-g">
+            {sockets.map((id, i) => (
+              <Line key={i} mark={<span className={'fgt-well' + (id ? ' on' : '')} aria-hidden />} className={id ? '' : 'fgt-dim'}>
+                {id ? (
+                  <>
+                    <span className="fgt-sname">{socketName(id)}</span> {socketEffect(id, at)}
+                  </>
+                ) : (
+                  'Empty socket'
+                )}
+              </Line>
             ))}
+            {word && (
+              <div className="fgt-word">
+                <span className="fgt-tag">Glyph word</span> {wordText(word, at)}
+              </div>
+            )}
           </div>
         )}
+        {aspect && aspectFx && item.aspect && (
+          <div className="fgt-g fgt-accent">
+            <div className="fgt-gh">
+              {aspect.name} <span className="fgt-tag">roll {Math.round(item.aspect.roll * 100)}%</span>
+            </div>
+            {aspectFx.lines.map((l, i) => (
+              <div key={i}>{accent(l)}</div>
+            ))}
+            {aspectFx.flavour && <div className="fgt-flav">{aspectFx.flavour}</div>}
+          </div>
+        )}
+        {unique && (unique.procs?.length || unique.hook) && (
+          <div className="fgt-g fgt-accent">
+            {unique.procs?.map((p, i) => (
+              <div key={i}>{accent(procText(p))}</div>
+            ))}
+            {unique.hook && <div>{HOOK_TEXT[unique.hook]}</div>}
+          </div>
+        )}
+        {set && (
+          <div className="fgt-g">
+            <div className="fgt-gh fgt-accent">
+              {set.name} ({wornIds.size}/{set.allowedBases.length})
+            </div>
+            <div className="fgt-pieces">
+              {set.allowedBases.map((id) => (
+                <span key={id} className={wornIds.has(id) ? 'on' : ''}>
+                  {BASE_BY_ID[id]?.name ?? id}
+                </span>
+              ))}
+            </div>
+            {tiers.map(([n, mods]) => (
+              <div key={n} className={wornIds.size >= n ? 'fgt-accent' : 'fgt-dim'}>
+                ({n}) {mods.map(modText).join(', ')}
+              </div>
+            ))}
+            {set.capstone?.length ? (
+              <div className={wornIds.size >= set.allowedBases.length ? 'fgt-accent' : 'fgt-dim'}>
+                (Full set) {set.capstone.map(procText).join(' ')}
+              </div>
+            ) : null}
+          </div>
+        )}
+        <div className="fgt-g fgt-meta">
+          {item.mw && item.mw.rank > 0 && (
+            <span>
+              Masterwork rank <b>{item.mw.rank}</b> / {MW_MAX_RANK}
+            </span>
+          )}
+          {(tempers.length > 0 || item.temperLeft !== undefined) && (
+            <span>
+              Temper charges <b>{item.temperLeft ?? TEMPER_CHARGES}</b> / {TEMPER_CHARGES}
+            </span>
+          )}
+          <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
+        </div>
+        {(unique?.text || set?.text) && <div className="fgt-g fgt-flav">{unique?.text ?? set?.text}</div>}
         {cmp && (
-          <div style={{ ...section, display: 'flex', flexWrap: 'wrap', gap: '0.3em 0.9em' }}>
-            <span style={{ ...tag, width: '100%' }}>If equipped</span>
+          <div className="fgt-g fgt-cmp">
+            <span className="fgt-tag">If equipped</span>
             {cmp.length ? (
               cmp.map((d) => (
-                <span key={d.stat} style={{ color: d.delta > 0 ? '#6fe39a' : '#ff7a6b' }}>
-                  {statLine(d.stat, d.delta)}
+                <span key={d.stat} className={d.delta > 0 ? 'up' : 'down'}>
+                  {statText(d.stat, d.delta)}
                 </span>
               ))
             ) : (
-              <span style={{ color: 'var(--muted)' }}>No stat change</span>
+              <span className="fgt-dim">No stat change</span>
             )}
           </div>
         )}

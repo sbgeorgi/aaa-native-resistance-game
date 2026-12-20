@@ -1,5 +1,6 @@
 // Display text for stats, conditions and procs (0.19 Armory). Pure, no React: the tooltip, the stat sheet and the checks read it.
 import { BUFF_SECONDS } from './procs'
+import { ATTR_KEYS } from './types'
 import type { CondId, EffectId, EventId, Proc, StatKey, StatMod } from './types'
 
 // Flat stats read as points; every other stat is a percent.
@@ -132,9 +133,11 @@ export function procText(p: Proc): string {
   const cd = p.cooldown ? ` (${num(p.cooldown)} s cooldown)` : ''
   return `${EVENT_LABEL[p.on]}${chance}: ${effectText(p.effect, p.value)}${cd}.`
 }
+// One decimal on a stat line (two only when one would read as 0); attributes are whole points (stats.ts itemMods).
 export function statText(stat: StatKey, value: number): string {
   const sign = value >= 0 ? '+' : ''
-  return `${sign}${num(value)}${FLAT_STATS.has(stat) ? '' : '%'} ${STAT_LABEL[stat]}`
+  const v = (ATTR_KEYS as readonly string[]).includes(stat) ? Math.round(value) : Math.round(value * 10) / 10 || num(value)
+  return `${sign}${v}${FLAT_STATS.has(stat) ? '' : '%'} ${STAT_LABEL[stat]}`
 }
 export const modText = (m: StatMod): string => statText(m.stat, m.value) + (m.when ? ` ${COND_LABEL[m.when]}` : '')
 // Fill an aspect or unique sentence: {0} {1} ... become the numbers.
