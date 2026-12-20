@@ -24,7 +24,7 @@ import { itemName } from './ItemTooltipCard'
 
 // Base icons are lucide names in data.ts (BaseDef.icon); this maps the ones the bases use.
 const ICONS: Record<string, LucideIcon> = {
-  CircleDot, Crosshair, Crown, Feather, Footprints, Gem, Hammer, Hand, HardHat, Shell, Shield, ShieldHalf, Shirt, Slash, Sun, Sword,
+  CircleDot, Columns2, Crosshair, Crown, Feather, Footprints, Gem, Hammer, Hand, HardHat, Shell, Shield, ShieldHalf, Shirt, Slash, Sun, Sword,
   WandSparkles,
 }
 export const SLOT_LABEL: Record<Slot, string> = {

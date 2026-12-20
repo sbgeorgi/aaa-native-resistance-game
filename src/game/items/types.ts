@@ -177,7 +177,7 @@ export interface UniqueDef {
   mods: readonly StatMod[]         // fixed modifiers (may be empty when the hook carries the effect)
   hook?: HookId                    // the 14 bespoke 0.17 hooks
   procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
-  text?: string                    // 0.19 power sentence for the tooltip
+  text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
 }
 
 export interface SetDef {
@@ -188,7 +188,7 @@ export interface SetDef {
   threePiece: readonly StatMod[]   // applies at 3 worn pieces, on top of twoPiece (cumulative)
   fivePiece?: readonly StatMod[]   // 0.19: applies at 5 worn pieces, cumulative
   capstone?: readonly Proc[]       // 0.19: active while every piece in allowedBases is worn
-  text?: string                    // capstone sentence
+  text?: string                    // optional flavour line; the capstone text is generated from its procs
 }
 
 // Crafting materials and orbs. An orb is a material: OrbId is the orb_* material id (SPEC2 §7.4).
@@ -230,7 +230,7 @@ export interface AspectDef {
   category: AspectCategory         // decides the slots (ASPECT_SLOTS in data)
   mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId }[]
   proc?: { on: EventId; effect: EffectId; lo: number; hi: number; chance?: number; cooldown?: number }
-  text: string                     // tooltip sentence; {0} {1} ... are the rolled numbers in order (mods, then proc)
+  text?: string                    // optional flavour line. The effect text is generated from mods and proc (labels.ts), never typed here
 }
 export const TEMPER_CATEGORIES = ['weapons', 'offensive', 'defensive', 'utility', 'mobility', 'resource'] as const
 export type TemperCategory = (typeof TEMPER_CATEGORIES)[number]

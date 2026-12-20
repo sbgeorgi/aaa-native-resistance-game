@@ -152,7 +152,7 @@ check('affix tier ranges: 7 tiers per kind, lo <= hi', () => {
     for (const [lo, hi] of rows) assert.ok(lo <= hi, `${kind} ${lo}-${hi}`)
   }
 })
-check('STAT_KEYS: 21 keys (20 of SPEC2 15.2 plus lifeRegen per lead M1)', () => assert.equal(Object.keys(T.STAT_KEYS).length, 21))
+check('STAT_KEYS: 37 keys (the 21 of 0.18 plus the 16 of the 0.19 Armory spec)', () => assert.equal(Object.keys(T.STAT_KEYS).length, 37))
 // SPEC2 §4 consumer table: stat -> the function that must read it. Checked once T3 and T2 have landed.
 const STAT_CONSUMERS = {
   dmgInc: ['combat.ts', 'action'], critChance: ['combat.ts', 'action'], critDamage: ['combat.ts', 'action'],
@@ -281,15 +281,15 @@ check('SETS: 4 sets, 3 allowed bases each, all bases exist, no base in two sets,
     for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
   }
 })
-check('MATERIALS: 12 unique ids; ORBS: 9, all orb_* materials', () => {
-  assert.equal(D.MATERIALS.length, 12)
-  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 12)
+check('MATERIALS: 18 unique ids (12 of 0.18 plus 6 Armory materials); ORBS: 9, all orb_* materials', () => {
+  assert.equal(D.MATERIALS.length, 18)
+  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 18)
   assert.equal(D.ORBS.length, 9)
   for (const o of D.ORBS) assert.ok(D.MATERIALS.some((m) => m.id === o.id), o.id)
 })
-check('RARITY_COLORS covers every rarity; SALVAGE_TIDESTONES normal/magic/rare/unique/set/ancestral = 1/2/5/14/12/30', () => {
+check('RARITY_COLORS covers every rarity; SALVAGE_TIDESTONES normal/magic/rare/legendary/unique/set/ancestral = 1/2/5/9/14/12/30', () => {
   for (const r of T.RARITIES_ORDER) assert.ok(D.RARITY_COLORS[r], r)
-  assert.deepEqual(T.RARITIES_ORDER.map((r) => D.SALVAGE_TIDESTONES[r]), [1, 2, 5, 14, 12, 30])
+  assert.deepEqual(T.RARITIES_ORDER.map((r) => D.SALVAGE_TIDESTONES[r]), [1, 2, 5, 9, 14, 12, 30])
 })
 const MATERIAL_IDS = D.MATERIALS.map((m) => m.id)
 const materialsInCatalog = MATERIAL_IDS.every((id) => Object.hasOwn(catalog.items, id))
