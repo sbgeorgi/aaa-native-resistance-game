@@ -1,0 +1,27 @@
+{
+  "file": "hog.glb",
+  "lod": "hog-lod.glb",
+  "height": 0.893,
+  "stride": {
+    "walk": 1.196,
+    "run": 5.716
+  },
+  "attack": null,
+  "bones": {
+    "root": "root",
+    "head": "neck2",
+    "neck": "neck1",
+    "spine": [
+      "spine_05",
+      "spine_06",
+      "spine2",
+      "chest"
+    ],
+    "jaw": "jaw_01"
+  },
+  "tris": [
+    18931,
+    4800
+  ],
+  "source": "Z ashback = Grab3D wild boar (CC0 1.0), decimated, darkened to an Antillean feral hog"
+}
