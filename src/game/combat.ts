@@ -28,6 +28,7 @@ import {
   ZONES,
   type Zone,
 } from './zones'
+const CURRENCY_POOL: readonly string[] = [...ORB_IDS, 'sigil_shard']
 
 const fire = 0xffac57,
   sea = 0x36fff4,
@@ -514,7 +515,8 @@ export class Combat {
     const item = rollItem({ ilvl: this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0), slot, kind, magicFind, rng: this.rng, forceRarity })
     recordKill(j, kind, item)
     if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
-    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, ORB_IDS[Math.floor(this.rng() * ORB_IDS.length)])
+    // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
+    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, CURRENCY_POOL[Math.floor(this.rng() * CURRENCY_POOL.length)])
   }
   broadside(side: -1 | 1) {
     const s = this.sim, j = s.j, bank = side === -1 ? 0 : 1, label = bank === 0 ? 'Port' : 'Starboard'

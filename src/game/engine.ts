@@ -11,6 +11,7 @@ import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
 import { makeFX } from './particles'
+import { createLootBeams } from './loot-beam'
 import { maskKey } from './scars'
 import { landscape } from './village'
 import { buildChamber } from './temple'
@@ -227,6 +228,7 @@ export class Engine {
   private cave: ReturnType<typeof buildChamber> | null = null
   private courtFx: Court | null = null
   private effects: ReturnType<typeof makeFX>
+  private beams!: ReturnType<typeof createLootBeams>
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
   private callback: Callbacks
@@ -343,6 +345,7 @@ export class Engine {
     cb.progress(0.81)
     this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow)
     this.effects = makeFX(this.scene, slow)
+    this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
@@ -781,6 +784,7 @@ export class Engine {
     this.terrain.wake.sample(s.time, j.x, j.z, s.sailing ? s.speed : 0, () => s.combat.live.filter((m) => m.boat))
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
+    this.beams.sync(s.groundItems)
   }
 
   project(p: Point, h: number): ScreenMarker {

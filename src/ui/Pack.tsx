@@ -16,7 +16,7 @@ import {
   Wheat,
 } from 'lucide-react'
 import { items, tidePath, weapons, recipes, skillGroups, type Stock } from '@/game/catalog'
-import { BASE_BY_ID, RARITY_COLORS, baseFitsSlot, salvageItem, type ItemInstance, type Slot } from '@/game/items'
+import { BASE_BY_ID, ORBS, RARITY_COLORS, applyOrb, applySigil, baseFitsSlot, salvageItem, type ItemInstance, type Slot } from '@/game/items'
 import { add, consume, equipGear, has, maxHp, maxSpirit, xpTarget } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
@@ -240,6 +240,40 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
                 >
                   Salvage
                 </button>
+              </div>
+            )}
+            {pick && (
+              // Crafting (SPEC2 §7.1-7.2): orbs the player holds, and the never-worse sigil reroll per affix on a rare item
+              <div style={{ display: 'flex', gap: '0.4em', flexWrap: 'wrap' }}>
+                {ORBS.filter((o) => (j.inventory[o.id] || 0) > 0).map((o) => (
+                  <button
+                    key={o.id}
+                    title={o.name}
+                    onClick={() => {
+                      const r = applyOrb(j, pick.uid, o.id, Math.random)
+                      if (r.ok) done(`${o.name} · ${itemName(pick)}`)
+                      else note(r.reason ?? 'Cannot craft')
+                    }}
+                  >
+                    {o.name.replace(/^Orb of /, '')} ×{j.inventory[o.id]}
+                  </button>
+                ))}
+                {pick.rarity === 'rare' &&
+                  (j.inventory.sigil_shard || 0) > 0 &&
+                  (j.inventory.tidestone || 0) > 0 &&
+                  pick.affixes.map((a) => (
+                    <button
+                      key={a.family}
+                      title="Sigil reroll: keeps the better value · 1 sigil shard + 1 tidestone"
+                      onClick={() => {
+                        const r = applySigil(j, pick.uid, a.family, Math.random)
+                        if (r.ok) done(`Sigil · ${a.family}`)
+                        else note(r.reason ?? 'Cannot craft')
+                      }}
+                    >
+                      Sigil {a.family}
+                    </button>
+                  ))}
               </div>
             )}
             <div className="equipment-list">
