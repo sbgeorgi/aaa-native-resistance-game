@@ -30,7 +30,7 @@ const xf = (m, v) => [0, 1, 2].map(r => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r]
 // What a pass must not change: joints per skin, clip names, durations and channel counts, rest-pose skinned bounds.
 function fingerprint(doc) {
   const root = doc.getRoot()
-  const skins = root.listSkins().map(s => s.listJoints().map(j => j.getName()))
+  const skins = [...new Set(root.listSkins().map(s => s.listJoints().map(j => j.getName()).join(',')))].sort().map(s => s.split(',')) // identical skins may be merged
   const clips = root.listAnimations().map(a => ({ name: a.getName(), channels: a.listChannels().length, end: Math.max(...a.listSamplers().map(s => s.getInput().getMax([])[0])) }))
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], v = [0, 0, 0], jn = [0, 0, 0, 0], w = [0, 0, 0, 0]
   for (const node of root.listNodes()) {
