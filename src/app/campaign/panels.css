@@ -1943,15 +1943,6 @@
     height: min(42vh, 80vw);
   }
 }
-.supply {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-  filter: drop-shadow(0 3px 6px #04131196);
-}
 .memory-still {
   position: absolute;
   inset: 7% 0;

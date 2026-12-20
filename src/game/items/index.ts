@@ -3,7 +3,7 @@ export { aggregateStats, compareItemWithEquipped, targetSlot } from './stats'
 export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'
-export { applyOrb, applySigil, equipItem, pityForce, recordKill, salvageItem } from './craft'
+export { applyOrb, applySigil, equipItem, pityForce, recordKill, salvageItem, unequipItem } from './craft'
 export { applyHook, hookActive } from './uniques'
 export type { HookCtx } from './uniques'
 export {

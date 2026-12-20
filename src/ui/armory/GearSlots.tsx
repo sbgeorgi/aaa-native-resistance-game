@@ -39,7 +39,7 @@ export const SLOT_LABEL: Record<Slot, string> = {
   ring1: 'Ring',
   ring2: 'Ring',
 }
-const EMPTY_ICON: Record<Slot, LucideIcon> = {
+export const SLOT_ICON: Record<Slot, LucideIcon> = {
   weapon: Sword,
   offhand: Shield,
   helm: HardHat,
@@ -80,7 +80,7 @@ export function GearSlots({
       {DOLL.map((slot) => {
         const it = equipped[slot],
           c = it && RARITY_COLORS[it.rarity],
-          Icon = it ? itemIconOf(it) : EMPTY_ICON[slot],
+          Icon = it ? itemIconOf(it) : SLOT_ICON[slot],
           on = slot === selected
         return (
           <button

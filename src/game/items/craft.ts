@@ -3,6 +3,7 @@
 import { ANCESTRAL_MIN_ILVL, PITY_UNIQUE_KILLS } from '../progression'
 import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, baseFitsSlot } from './data'
 import { ANCESTRAL_SLOTS, affixBounds, fillAffixes, rollValue, validateItem } from './generate'
+import { STASH_MAX } from './migrate'
 import { targetSlot } from './stats'
 import {
   SLOTS, type AffixFamilyId, type AffixRoll, type ItemInstance, type JourneyLike, type OrbId, type Rarity, type Slot,
@@ -169,6 +170,20 @@ export function toggleLock(j: JourneyLike, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   commit(j, hit.loc, { ...hit.item, locked: !hit.item.locked })
+  bump(j)
+  return { ok: true }
+}
+
+// 0.19 character screen: a worn item goes back to the stash while it has room. The weapon slot is never empty (swap it instead).
+export function unequipItem(j: JourneyLike, slot: Slot): Ok {
+  const it = j.equipped[slot]
+  if (!it) return fail('nothing is worn there')
+  if (slot === 'weapon') return fail('the weapon slot cannot be empty')
+  if (j.stash.length >= STASH_MAX) return fail('the stash is full')
+  const next = { ...j.equipped }
+  delete next[slot]
+  j.equipped = next
+  j.stash.push(it)
   bump(j)
   return { ok: true }
 }
