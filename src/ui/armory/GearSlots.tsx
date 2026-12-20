@@ -64,7 +64,7 @@ export function GearSlots({
 }) {
   return (
     <div
-      role="radiogroup"
+      role="group"
       aria-label="Equipped gear"
       style={{
         display: 'grid',
@@ -82,9 +82,8 @@ export function GearSlots({
         return (
           <button
             key={slot}
-            role="radio"
-            aria-checked={on}
-            aria-label={`${SLOT_LABEL[slot]}: ${it ? itemName(it) : 'empty'}`}
+            aria-pressed={on}
+            aria-label={`${SLOT_LABEL[slot]}${slot.startsWith('ring') ? ' ' + slot.slice(4) : ''}: ${it ? itemName(it) : 'empty'}`}
             onClick={() => onSelect(slot)}
             style={{
               display: 'flex',

@@ -10,6 +10,7 @@ import {
   type HookId,
   type ItemInstance,
   type JourneyLike,
+  type Slot,
   type StatKey,
 } from '@/game/items'
 
@@ -17,7 +18,7 @@ import {
 
 // Flat stats read as points; every other stat is a percent (SPEC2 §4).
 const FLAT = new Set<StatKey>(['spirit', 'stamina', 'lifeOnHit'])
-const STAT_LABEL: Record<StatKey, string> = {
+export const STAT_LABEL: Record<StatKey, string> = {
   dmgInc: 'damage',
   critChance: 'critical chance',
   critDamage: 'critical damage',
@@ -77,17 +78,19 @@ export function ItemTooltipCard({
   item,
   j,
   equipped = false,
+  slot,
 }: {
   item: ItemInstance
   j: Pick<JourneyLike, 'equipped' | 'level'>
   equipped?: boolean
+  slot?: Slot // the slot being compared against (ring2), default: the slot the item would take
 }) {
   const base = BASE_BY_ID[item.baseId],
     c = RARITY_COLORS[item.rarity],
     unique = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined,
     set = item.setId ? SET_BY_ID[item.setId] : undefined,
     worn = set ? Object.values(j.equipped).filter((e) => e?.setId === set.id).length : 0,
-    cmp = equipped ? null : compareItemWithEquipped(j, item),
+    cmp = equipped ? null : compareItemWithEquipped(j, item, slot),
     imp = base?.implicit
   return (
     <div style={{ border: `1px solid ${c.border}`, background: 'rgba(8, 14, 13, 0.82)', fontSize: '0.92em' }}>

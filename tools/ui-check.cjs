@@ -69,4 +69,17 @@ assert(/offer\('Hold to dive'.*'dive', true\)/.test(src) && /offer\('Cast fishin
 const hud = fs.readFileSync('src/ui/Hud.tsx', 'utf8')
 assert(/s\.prompt\.hold \?\s*\(\s*<div className="use-prompt">/.test(hud), 'hold prompts render as a div')
 assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
-console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts passed.')
+// Atlas Tide trial (0.17): the Start trial button calls sim.startTrial(), which needs an expedition and a tier with a trial boss
+{
+  const s = mk(), panels = fs.readFileSync('src/ui/Panels.tsx', 'utf8')
+  assert(/j\.roam && tier\.id >= 1 &&[\s\S]{0,200}game\?\.sim\.startTrial\(\)/.test(panels), 'the Atlas tier selector offers Start trial on an expedition')
+  s.combat.mobs = []; s.j.tide.tier = 1; s.j.roam = false // the duel field spawns its own foe: clear it
+  assert.equal(s.startTrial(), false, 'no trial outside an expedition')
+  s.j.roam = true
+  assert.equal(s.startTrial(), true, 'a tier-1 trial starts on an expedition')
+  assert.ok(s.inBattle && s.combat.mobs.some((m) => m.name === 'The Ash Warden'), 'the trial boss is in the fight')
+  assert.equal(s.startTrial(), false, 'no second trial during a fight')
+}
+// Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
+for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
+console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial and toggle-button checks passed.')

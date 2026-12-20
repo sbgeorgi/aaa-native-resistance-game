@@ -63,9 +63,13 @@ export function targetSlot(equipped: Equipped, item: ItemInstance): Slot {
   return !equipped.ring1 ? 'ring1' : !equipped.ring2 ? 'ring2' : 'ring1'
 }
 
-// Port of B stats.ts:215 compareItemWithEquipped: stat deltas if `item` replaced what the slot would take. Never reads .affixes in combat.
-export function compareItemWithEquipped(j: Pick<JourneyLike, 'equipped'>, item: ItemInstance): Array<{ stat: StatKey; delta: number }> {
-  const slot = targetSlot(j.equipped, item)
+// Port of B stats.ts:215 compareItemWithEquipped: stat deltas if `item` replaced what `slot` holds (default: the slot it would take,
+// pass ring2 to compare against the second ring). Never reads .affixes in combat.
+export function compareItemWithEquipped(
+  j: Pick<JourneyLike, 'equipped'>,
+  item: ItemInstance,
+  slot: Slot = targetSlot(j.equipped, item),
+): Array<{ stat: StatKey; delta: number }> {
   const before = computeStats(j.equipped).stats
   const after = computeStats({ ...j.equipped, [slot]: item }).stats
   return (Object.keys(STAT_KEYS) as StatKey[])

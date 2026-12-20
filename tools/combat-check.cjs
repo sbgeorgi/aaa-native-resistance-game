@@ -461,6 +461,35 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(j.inventory.orb_transmute, inv + 1, 'the currency roll paid an orb')
   s.pickUp(0)
   assert.deepEqual([s.groundItems.length, j.stash.length], [0, 1], 'the item is picked up out of battle')
+  // Ground items (SPEC2 §9.1): at most 16, the lowest rarity goes first; out of battle an unpicked drop expires at 60 s
+  {
+    const { GROUND_TTL_S } = require('../src/game/simulation.ts')
+    const lie = (rarity, uid, age = 0) => ({ item: { uid, baseId: 'r_brass', ilvl: 1, rarity, affixes: [] }, x: j.x + 50, z: j.z, age })
+    s.groundItems.push(lie('unique', 'u0', 5), ...Array.from({ length: 16 }, (_, k) => lie('normal', 'n' + k, k)))
+    s.pickUp(0)
+    assert.equal(s.groundItems.length, 16, 'the ground holds at most 16 drops')
+    assert.ok(s.groundItems.some((g) => g.item.uid === 'u0') && !s.groundItems.some((g) => g.item.uid === 'n15'), 'the cap drops the oldest plain item, never the unique')
+    s.groundItems.splice(0, s.groundItems.length, lie('rare', 'r0', GROUND_TTL_S - 1))
+    s.pickUp(0.5)
+    assert.equal(s.groundItems.length, 1, 'a drop lies until its beam has faded')
+    s.pickUp(0.6)
+    assert.equal(s.groundItems.length, 0, 'an unpicked drop expires at GROUND_TTL_S')
+  }
+  // Rings: Equip and compare honour the chosen ring slot (ring2 with both worn); a locked item refuses salvage
+  {
+    const { equipItem, salvageItem, compareItemWithEquipped } = require('../src/game/items/index.ts')
+    const { toggleLock } = require('../src/game/items/craft.ts')
+    const ring = (uid, baseId = 'r_brass') => ({ uid, baseId, ilvl: 10, rarity: 'normal', affixes: [] })
+    const r = { level: 30, equipped: { ring1: ring('a'), ring2: ring('b', 'r_coral') }, stash: [ring('c')], inventory: {}, gearVersion: 0 }
+    assert.deepEqual([compareItemWithEquipped(r, ring('c')).length, compareItemWithEquipped(r, ring('c'), 'ring2').length > 0], [0, true], 'compare reads the chosen ring slot')
+    assert.ok(equipItem(r, r.stash[0], 'ring2').ok, 'a ring equips into ring2')
+    assert.deepEqual([r.equipped.ring1.uid, r.equipped.ring2.uid, r.stash[0].uid], ['a', 'c', 'b'], 'ring2 is swapped, ring1 stays')
+    assert.ok(!equipItem(r, r.stash[0], 'weapon').ok, 'a ring does not fit the weapon slot')
+    assert.ok(toggleLock(r, 'b').ok && r.stash[0].locked && r.gearVersion === 2, 'Lock replaces the item and bumps gearVersion')
+    assert.equal(salvageItem(r, 'b'), null, 'a locked item cannot be salvaged')
+    toggleLock(r, 'b')
+    assert.ok(salvageItem(r, 'b'), 'an unlocked item salvages')
+  }
   // Weapon gate: the Toledo sabre needs its flag and level 18; the school follows through selectSchool
   const g = create('duel').s
   g.j.flags.push('itana_free'); g.j.level = 1

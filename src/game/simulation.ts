@@ -58,7 +58,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { aggregateStats, applyHook, BASE_BY_ID, type ItemInstance } from './items'
+import { aggregateStats, applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -70,6 +70,9 @@ import type { ScenarioId } from '@/lib/trials'
 export type GroundItem = Point & { item: ItemInstance; age: number }
 // The flag each Tide tier's trial sets when won (SPEC2 §3.4, §8.5)
 const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss']
+// SPEC2 §9.1: a drop's beam fades after 60 s unpicked (out of battle); the item expires with it. At most 16 lie on the ground.
+export const GROUND_TTL_S = 60
+const GROUND_MAX = 16
 export type Panel =
   | 'dialogue'
   | 'rest'
@@ -1363,16 +1366,27 @@ export class Simulation {
   }
   // Ground items are picked up out of battle within the loot reach (4.3 m, seek()); a full stash leaves them lying
   pickUp(dt: number) {
-    const j = this.j
-    for (const g of this.groundItems) g.age += dt
+    const j = this.j,
+      ground = this.groundItems
+    // Cap: the lowest rarity goes first, the oldest among equals, so a flood of plain drops never pushes a unique out
+    while (ground.length > GROUND_MAX) {
+      let k = 0
+      for (let i = 1; i < ground.length; i++) {
+        const d = RARITIES_ORDER.indexOf(ground[i].item.rarity) - RARITIES_ORDER.indexOf(ground[k].item.rarity)
+        if (d < 0 || (d === 0 && ground[i].age > ground[k].age)) k = i
+      }
+      ground.splice(k, 1)
+    }
+    // The clock runs only out of battle, where pickup is possible; the item leaves with its faded beam (loot-beam.ts)
     if (this.inBattle) return
-    const near = this.groundItems.find((g) => dist(j, g) < 4.3)
+    for (let i = ground.length - 1; i >= 0; i--) if ((ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
+    const near = ground.find((g) => dist(j, g) < 4.3)
     if (!near) return
     if (j.stash.length >= STASH_MAX) {
       if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)
       return
     }
-    this.groundItems.splice(this.groundItems.indexOf(near), 1)
+    ground.splice(ground.indexOf(near), 1)
     j.stash.push(near.item)
     this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${near.item.rarity})`, 2)
     sound.play('clear')

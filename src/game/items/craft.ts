@@ -1,7 +1,7 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
 import { ANCESTRAL_MIN_ILVL, PITY_UNIQUE_KILLS } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES } from './data'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, baseFitsSlot } from './data'
 import { ANCESTRAL_SLOTS, affixBounds, fillAffixes, rollValue, validateItem } from './generate'
 import { targetSlot } from './stats'
 import {
@@ -145,7 +145,8 @@ export function recordKill(j: Pick<JourneyLike, 'pity'>, kind: Kind, dropped: It
 }
 
 // §6.5 equip gate: journey level >= base.reqLevel. The item must be in the stash. Items/* never sets journey.weapon: the caller syncs the school (H8).
-export function equipItem(j: JourneyLike, item: ItemInstance): Ok {
+// `slot` picks the ring (ring1/ring2) the player chose; the default is targetSlot's first empty ring, else ring1.
+export function equipItem(j: JourneyLike, item: ItemInstance, slot?: Slot): Ok {
   const stashIdx = j.stash.findIndex((i) => i.uid === item.uid)
   if (stashIdx < 0) return fail('item is not in the stash')
   const it = j.stash[stashIdx]
@@ -153,11 +154,21 @@ export function equipItem(j: JourneyLike, item: ItemInstance): Ok {
   if (!v.ok) return fail(v.reason)
   const base = BASE_BY_ID[it.baseId]
   if (j.level < base.reqLevel) return fail(`needs level ${base.reqLevel}`)
-  const slot = targetSlot(j.equipped, it)
-  const prev = j.equipped[slot]
+  if (slot && !baseFitsSlot(base, slot)) return fail(`${base.name} does not fit ${slot}`)
+  const to = slot ?? targetSlot(j.equipped, it)
+  const prev = j.equipped[to]
   j.stash.splice(stashIdx, 1)
   if (prev) j.stash.push(prev)
-  j.equipped = { ...j.equipped, [slot]: it }
+  j.equipped = { ...j.equipped, [to]: it }
+  bump(j)
+  return { ok: true }
+}
+
+// §9.1 Pack lock: a locked item refuses salvage and annul. Worn or stashed; the item is replaced, not edited (stats memo).
+export function toggleLock(j: JourneyLike, uid: string): Ok {
+  const hit = locate(j, uid)
+  if (!hit) return fail('item not found')
+  commit(j, hit.loc, { ...hit.item, locked: !hit.item.locked })
   bump(j)
   return { ok: true }
 }

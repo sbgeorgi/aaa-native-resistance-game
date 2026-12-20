@@ -15,15 +15,19 @@ import {
   Trees,
   Wheat,
 } from 'lucide-react'
-import { items, tidePath, weapons, recipes, skillGroups, type Stock } from '@/game/catalog'
-import { BASE_BY_ID, ORBS, RARITY_COLORS, applyOrb, applySigil, baseFitsSlot, salvageItem, type ItemInstance, type Slot } from '@/game/items'
-import { add, consume, equipGear, has, maxHp, maxSpirit, xpTarget } from '@/game/journey'
+import { items, tidePath, weapons, recipes, skillGroups, WEAPON_BASE_BY_INDEX, type Stock } from '@/game/catalog'
+import {
+  AFFIX_FAMILY_BY_ID, BASE_BY_ID, ORBS, RARITY_COLORS, applyOrb, applySigil, baseFitsSlot, equipItem, salvageItem,
+  type ItemInstance, type Slot,
+} from '@/game/items'
+import { toggleLock } from '@/game/items/craft'
+import { add, consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
 import { GoldDiamond } from './Ornaments'
 import { GearSlots, SLOT_LABEL } from './armory/GearSlots'
 import { Item3DViewer } from './armory/Item3DViewer'
-import { ItemTooltipCard, itemName } from './armory/ItemTooltipCard'
+import { ItemTooltipCard, STAT_LABEL, itemName } from './armory/ItemTooltipCard'
 
 export const itemIcon = (id: string) => {
   const item = items[id]
@@ -53,7 +57,8 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
     [item, setItem] = useState('guava'),
     [mode, setMode] = useState<'items' | 'inventory'>('items'),
     [slot, setSlot] = useState<Slot>('weapon'),
-    [focus, setFocus] = useState('')
+    [focus, setFocus] = useState(''),
+    [confirm, setConfirm] = useState('') // uid awaiting a second Salvage click (set, unique, ancestral)
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
     tabs = market
@@ -190,7 +195,9 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
         const school = BASE_BY_ID[it.baseId]?.weaponSchool
         return school !== undefined && !has(j, weapons[school].requires) ? weapons[school].hint : ''
       },
-      why = pick && pick !== worn ? (base && j.level < base.reqLevel ? `Needs level ${base.reqLevel}` : lock(pick)) : ''
+      why = pick && pick !== worn ? (base && j.level < base.reqLevel ? `Needs level ${base.reqLevel}` : lock(pick)) : '',
+      precious = pick && ['set', 'unique', 'ancestral'].includes(pick.rarity),
+      affixName = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7em', flex: 1, minHeight: 0 }}>
         <span className="eyebrow">
@@ -211,35 +218,60 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             onSelect={(n) => {
               setSlot(n)
               setFocus('')
+              setConfirm('')
             }}
           />
           <aside style={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.7em' }}>
             {pick && <Item3DViewer item={pick} />}
-            {pick && <ItemTooltipCard item={pick} j={j} equipped={pick === worn} />}
-            {pick && pick !== worn && (
+            {pick && <ItemTooltipCard item={pick} j={j} equipped={pick === worn} slot={slot} />}
+            {pick && (
               <div style={{ display: 'flex', gap: '0.6em', alignItems: 'center' }}>
+                {pick !== worn && (
+                  <button
+                    className="primary"
+                    disabled={!!why}
+                    title={why || undefined}
+                    onClick={() => {
+                      // A ring goes to the ring slot the player picked; equipGear would take the first empty ring, else ring1
+                      const r = slot === 'ring1' || slot === 'ring2' ? equipItem(j, pick, slot) : equipGear(j, pick)
+                      if (!r.ok) return note(r.reason ?? 'Cannot equip')
+                      j.hp = Math.min(j.hp, maxHp(j))
+                      j.spirit = Math.min(j.spirit, maxSpirit(j))
+                      j.stamina = Math.min(j.stamina, maxStamina(j))
+                      setFocus('')
+                      done(itemName(pick) + ' equipped')
+                    }}
+                  >
+                    {why || 'Equip'}
+                  </button>
+                )}
                 <button
-                  className="primary"
-                  disabled={!!why}
-                  title={why || undefined}
+                  aria-pressed={!!pick.locked}
+                  title="A locked item cannot be salvaged or annulled"
                   onClick={() => {
-                    const r = equipGear(j, pick)
-                    if (!r.ok) return note(r.reason ?? 'Cannot equip')
-                    setFocus('')
-                    done(itemName(pick) + ' equipped')
+                    toggleLock(j, pick.uid)
+                    setConfirm('')
+                    done()
                   }}
                 >
-                  {why || 'Equip'}
+                  <Lock />
+                  {pick.locked ? 'Locked' : 'Lock'}
                 </button>
-                <button
-                  disabled={!!pick.locked}
-                  onClick={() => {
-                    const r = salvageItem(j, pick.uid)
-                    if (r) done(`Salvaged · +${r.tidestones} tidestones`)
-                  }}
-                >
-                  Salvage
-                </button>
+                {pick !== worn && (
+                  <button
+                    disabled={!!pick.locked}
+                    title={pick.locked ? 'Unlock to salvage' : undefined}
+                    onClick={() => {
+                      // Set, unique and ancestral items ask twice: salvage cannot be undone
+                      if (precious && confirm !== pick.uid) return setConfirm(pick.uid)
+                      setConfirm('')
+                      const r = salvageItem(j, pick.uid)
+                      if (r) done(`Salvaged · +${r.tidestones} tidestones`)
+                    }}
+                  >
+                    {confirm === pick.uid ? `Destroy ${pick.rarity}? Confirm` : 'Salvage'}
+                  </button>
+                )}
               </div>
             )}
             {pick && (
@@ -267,29 +299,37 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
                       title="Sigil reroll: keeps the better value · 1 sigil shard + 1 tidestone"
                       onClick={() => {
                         const r = applySigil(j, pick.uid, a.family, Math.random)
-                        if (r.ok) done(`Sigil · ${a.family}`)
+                        if (r.ok) done(`Sigil · ${affixName(a.family)}`)
                         else note(r.reason ?? 'Cannot craft')
                       }}
                     >
-                      Sigil {a.family}
+                      Sigil · {affixName(a.family)}
                     </button>
                   ))}
               </div>
             )}
             <div className="equipment-list">
               {shown.map((it) => (
-                <button key={it.uid} className={it === pick ? 'equipped-row' : ''} onClick={() => setFocus(it.uid)}>
+                <button
+                  key={it.uid}
+                  className={it === pick ? 'equipped-row' : ''}
+                  onClick={() => {
+                    setFocus(it.uid)
+                    setConfirm('')
+                  }}
+                >
                   <span>
                     <strong style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</strong>
                     <em>iLvl {it.ilvl}</em>
                   </span>
-                  {it === worn && <GoldDiamond />}
+                  {it === worn ? <GoldDiamond /> : it.locked && <Lock aria-label="Locked" />}
                 </button>
               ))}
               {!shown.length && <p>No {SLOT_LABEL[slot].toLowerCase()} yet. Foes drop gear.</p>}
               {slot === 'weapon' &&
                 weapons.map((w, n) => {
-                  const locked = !has(j, w.requires)
+                  const req = BASE_BY_ID[WEAPON_BASE_BY_INDEX[n]]?.reqLevel ?? 1,
+                    locked = !has(j, w.requires) || j.level < req
                   return (
                     <button
                       key={w.name}
@@ -303,7 +343,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
                       <span className="item-num">{n + 1}</span>
                       <span>
                         <strong>{w.name}</strong>
-                        <em>{locked ? w.hint : w.school + '  ·  ' + w.power + ' power'}</em>
+                        <em>{!has(j, w.requires) ? w.hint : locked ? `Needs level ${req}` : w.school + '  ·  ' + w.power + ' power'}</em>
                       </span>
                       {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>School</span>}
                     </button>

@@ -890,14 +890,14 @@ function PromptPanel(props: PanelProps) {
 }
 // Atlas Tide tier selector (SPEC2 §3.4, §9.1): only unlocked tiers are enabled. An expedition launched from the atlas copies this tier
 // (journey.ts expedition()); inside one it is that expedition's tier. AL = the expedition's area level, or the tier's base before one.
-function TideTier({ j, refresh }: { j: Journey; refresh: () => void }) {
+function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | 'refresh' | 'close' | 'note'> & { j: Journey }) {
+  const tier = TIDE_TIERS[j.tide.tier]
   return (
-    <span role="radiogroup" aria-label="Tide tier">
+    <span role="group" aria-label="Tide tier">
       {TIDE_TIERS.map((t) => (
         <button
           key={t.id}
-          role="radio"
-          aria-checked={j.tide.tier === t.id}
+          aria-pressed={j.tide.tier === t.id}
           disabled={!has(j, t.unlockFlag ?? '')}
           title={t.unlockFlag && !has(j, t.unlockFlag) ? (t.id === 1 ? 'Finish the campaign' : `Defeat ${TIDE_TIERS[t.id - 1].trialBoss}`) : undefined}
           style={{ color: j.tide.tier === t.id ? 'var(--gold)' : undefined }}
@@ -910,6 +910,18 @@ function TideTier({ j, refresh }: { j: Journey; refresh: () => void }) {
         </button>
       ))}
       <b>AL {j.roam ? areaLevel(j) : TIDE_TIERS[j.tide.tier].base}</b>
+      {/* The tier's trial (SPEC2 §3.4): only on an expedition; winning it unlocks the next tier */}
+      {j.roam && tier.id >= 1 && (
+        <button
+          title={`Face ${tier.trialBoss} at AL ${tier.base + 6}`}
+          onClick={() => {
+            if (game?.sim.startTrial()) close()
+            else note('Finish this fight first')
+          }}
+        >
+          Start trial
+        </button>
+      )}
     </span>
   )
 }
@@ -938,7 +950,7 @@ export function Panels(props: PanelProps) {
                 <Compass /> {j ? j.discovered.length + ` / ${NAMED_ISLES} discovered` : `${NAMED_ISLES} islands · 4 seas`}
               </span>
             )}
-            {p === 'atlas' && j && <TideTier j={j} refresh={props.refresh} />}
+            {p === 'atlas' && j && <TideTier j={j} game={props.game} refresh={props.refresh} close={close} note={props.note} />}
             <Close onClick={close} />
           </div>
         </Heading>

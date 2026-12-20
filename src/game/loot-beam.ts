@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { RARITIES_ORDER, RARITY_COLORS, type ItemInstance, type Rarity } from './items'
+import { GROUND_TTL_S } from './simulation'
 import { ground } from './world'
 
 // A dropped item on the ground: T3's groundItems entity (simulation.ts, C4). Read-only here.
@@ -13,8 +14,8 @@ interface GroundItemLike {
 // Beam height runs from 6 m (normal) to 14 m (ancestral) (spec 9.1, DESIGN). Rarities between them are spaced evenly by RARITIES_ORDER.
 const BEAM_MIN_H = 6
 const BEAM_MAX_H = 14
-// Spec 9.1 says the beam fades after 60 s unpicked, but gives no fade length. It is hidden at 60 s with no fade (open question).
-const BEAM_TTL_S = 60
+// Spec 9.1: the beam fades after 60 s unpicked (GROUND_TTL_S, the item expires then). shortcut: no spec fade length, 8 s by eye
+const FADE_S = 8
 // shortcut: visual radius with no spec value, tune by eye, no gameplay effect
 const BEAM_RADIUS = 0.08
 
@@ -34,34 +35,42 @@ function materialFor(rarity: Rarity): T.MeshBasicMaterial {
 const beamHeight = (rarity: Rarity) =>
   BEAM_MIN_H + ((BEAM_MAX_H - BEAM_MIN_H) * RARITIES_ORDER.indexOf(rarity)) / (RARITIES_ORDER.length - 1)
 
-// One additive beam per ground item, keyed by item uid. sync() is cheap: a beam is built once per drop and removed when the drop leaves the list.
+// One additive beam per ground item, keyed by item uid. sync() runs every frame and allocates nothing in steady state: a beam is built
+// once per drop, gets its own material only when it starts to fade, and is removed when the drop leaves the list.
 export function createLootBeams(parent: T.Object3D) {
   const beams = new Map<string, T.Mesh>()
+  const live = new Set<string>()
+  const drop = (uid: string, beam: T.Mesh) => {
+    beam.removeFromParent()
+    if (beam.material !== materialFor((beam.userData as { rarity: Rarity }).rarity)) (beam.material as T.Material).dispose()
+    beams.delete(uid)
+  }
   return {
     sync(drops: readonly GroundItemLike[]) {
-      const live = new Set<string>()
+      if (!drops.length && !beams.size) return
+      live.clear()
       for (const d of drops) {
         const uid = d.item.uid
         live.add(uid)
         let beam = beams.get(uid)
         if (!beam) {
           beam = new T.Mesh(geometry, materialFor(d.item.rarity))
+          beam.userData = { rarity: d.item.rarity }
           beam.position.set(d.x, ground({ x: d.x, z: d.z }), d.z)
           beam.scale.y = beamHeight(d.item.rarity)
           parent.add(beam)
           beams.set(uid, beam)
         }
-        beam.visible = d.age < BEAM_TTL_S
+        const left = GROUND_TTL_S - d.age
+        if (left < FADE_S) {
+          if (beam.material === materialFor(d.item.rarity)) beam.material = materialFor(d.item.rarity).clone()
+          ;(beam.material as T.MeshBasicMaterial).opacity = Math.max(0, left / FADE_S)
+        }
       }
-      for (const [uid, beam] of beams) {
-        if (live.has(uid)) continue
-        beam.removeFromParent()
-        beams.delete(uid)
-      }
+      for (const [uid, beam] of beams) if (!live.has(uid)) drop(uid, beam)
     },
     dispose() {
-      for (const beam of beams.values()) beam.removeFromParent()
-      beams.clear()
+      for (const [uid, beam] of beams) drop(uid, beam)
     },
   }
 }

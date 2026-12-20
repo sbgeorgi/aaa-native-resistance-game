@@ -618,7 +618,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }))
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
   let heroYaw = 0
-  let wornKey = ''
+  let wornMap: object | undefined, wornVersion: number | undefined, wornWeapon = -1
   return (s: Simulation, dt: number, keels: T.Vector4[]) => {
     const j = s.j,
       t = s.time,
@@ -627,13 +627,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       aboard = s.sailing
     citizens = foes = boats = 0
     me = j
-    // Re-mount the body gear only when an equipped item changed (gear-visual.ts attachGear is idempotent per slot)
-    const equipped = (j as { equipped?: Partial<Record<Slot, ItemInstance>> }).equipped ?? {}
-    // j.weapon is in the key: the offhand moves to the back while the bow (HandL) is drawn
-    const key = `${j.weapon}|` + Object.entries(equipped).map(([slot, item]) => `${slot}:${item?.uid ?? ''}`).join()
-    if (key !== wornKey) {
-      wornKey = key
-      attachGear(hero, equipped, j.weapon)
+    // Re-mount the body gear only when the gear changed (gear-visual.ts attachGear is idempotent per slot). Gear mutators replace
+    // the equipped map and bump gearVersion (a craft keeps the uid but changes the rarity), so identity checks suffice, with no
+    // per-frame allocation. j.weapon is checked too: the offhand moves to the back while the bow (HandL) is drawn
+    const g = j as { equipped?: Partial<Record<Slot, ItemInstance>>; gearVersion?: number }
+    if (g.equipped !== wornMap || g.gearVersion !== wornVersion || j.weapon !== wornWeapon) {
+      wornMap = g.equipped
+      wornVersion = g.gearVersion
+      wornWeapon = j.weapon
+      attachGear(hero, g.equipped ?? {}, j.weapon)
     }
     if (s.paused) clock += dt // only while paused, so t + clock never jumps
     shipUse.clear()
