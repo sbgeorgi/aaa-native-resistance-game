@@ -47,7 +47,10 @@ export const BASES: readonly BaseDef[] = [
   S('r_jade', 'ring1', 'Jade Ring', 20, 'stormGain', 5, 'CircleDot'),
   S('r_ember', 'ring1', 'Ember Ring', 28, 'dmgInc', 4, 'CircleDot'),
 ]
-export const BASE_BY_ID: Readonly<Record<BaseId, BaseDef>> = Object.fromEntries(BASES.map((b) => [b.id, b]))
+// Lookups by id from save data are null-prototype maps: an id like 'constructor' or '__proto__' finds nothing (review C1 hole)
+const byId = <T extends { id: string }>(list: readonly T[]): Record<string, T> =>
+  Object.assign(Object.create(null) as Record<string, T>, Object.fromEntries(list.map((x) => [x.id, x])))
+export const BASE_BY_ID: Readonly<Record<BaseId, BaseDef>> = byId(BASES)
 
 const RING_SLOTS: readonly Slot[] = ['ring1', 'ring2']
 // Ring bases carry 'ring1' and fit either ring slot. Every other base fits only its own slot.
@@ -82,7 +85,7 @@ export const AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   fam('staminaRegen', SF, 'pct', 1.0, ['boots', 'chest']),
   fam('stormGain', SF, 'pct', 1.5, ['amulet', 'ring1', 'ring2']),
 ]
-export const AFFIX_FAMILY_BY_ID: Readonly<Record<string, AffixFamilyDef>> = Object.fromEntries(AFFIX_FAMILIES.map((f) => [f.id, f]))
+export const AFFIX_FAMILY_BY_ID: Readonly<Record<string, AffixFamilyDef>> = byId(AFFIX_FAMILIES)
 
 // Tier gates: tier t is eligible at ilvl >= gate. Tier 8 (Greater) gate equals the Ancestral gate (lead H2).
 export const AFFIX_TIER_GATES = [1, 6, 12, 20, 30, 42, 56] as const
@@ -114,7 +117,7 @@ export const UNIQUES: readonly UniqueDef[] = [
   { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [], hook: 'feint_refund_crit' },
   { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [], hook: 'tide_grapple_pulse' },
 ]
-export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = Object.fromEntries(UNIQUES.map((u) => [u.id, u]))
+export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
 
 // ---------- sets (§6.7; 4 sets, 3 pieces each; threePiece is cumulative with twoPiece) ----------
 export const SETS: readonly SetDef[] = [
@@ -123,7 +126,7 @@ export const SETS: readonly SetDef[] = [
   { id: 'reef_runner', name: 'Reef Runner', allowedBases: ['b_sea_leather', 'c_coat', 'r_coral'], twoPiece: [{ stat: 'moveSpeed', value: 8 }], threePiece: [{ stat: 'staminaRegen', value: 20 }] },
   { id: 'drowned_rite', name: 'Drowned Rite', allowedBases: ['g_grip', 'o_buckler', 'a_tooth'], twoPiece: [{ stat: 'attackSpeed', value: 6 }], threePiece: [{ stat: 'goldFind', value: 15 }, { stat: 'critChance', value: 4 }] },
 ]
-export const SET_BY_ID: Readonly<Record<string, SetDef>> = Object.fromEntries(SETS.map((s) => [s.id, s]))
+export const SET_BY_ID: Readonly<Record<string, SetDef>> = byId(SETS)
 
 // ---------- materials and orbs (§7.1, §7.4) ----------
 export const MATERIALS: readonly { id: MaterialId; name: string }[] = [

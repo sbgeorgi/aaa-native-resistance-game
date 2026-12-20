@@ -1,12 +1,12 @@
 // SPEC2 §11.4 / §14 (T6): headless progression sim through the real duel simulation, seeded, no WebGL.
 // Measures strikes-to-kill (and seconds) and hits-to-die at AL 26/41/56/70 against the §5.2 foes with expected gear, drops per
 // 100 kills and per combat hour by rarity, pity frequency, and where a full campaign lands (tools/campaign.cjs).
-// Out-of-band values are reported, never tuned away. Exit 0 always unless a measurement crashes; --strict exits 1 on any OUT.
-// Usage: node tools/progression-sim.cjs [--tables=<tables.json>] [--out=<report.json>] [--fights=200] [--strict]
+// Out-of-band values are reported, never tuned away. Exits 1 on any OUT (the gate); --report prints and exits 0.
+// Usage: node tools/progression-sim.cjs [--tables=<tables.json>] [--out=<report.json>] [--fights=200] [--report]
 const fs = require('node:fs'), ts = require('typescript'), path = require('node:path'), { execFileSync } = require('node:child_process')
 require.extensions['.ts'] = (module, p) => module._compile(ts.transpileModule(fs.readFileSync(p, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, p)
 const arg = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').split('=').slice(1).join('=') || d
-const FIGHTS = Number(arg('fights', 200)), STRICT = process.argv.includes('--strict')
+const FIGHTS = Number(arg('fights', 200)), STRICT = !process.argv.includes('--report') // a gate by default; --report only prints
 const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { step, angle } = require('../src/game/world.ts')

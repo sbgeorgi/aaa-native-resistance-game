@@ -3,7 +3,7 @@ import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } fr
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import { aggregateStats, applyHook, hookActive, ORB_IDS, pityForce, recordKill, rollItem, SLOTS, type HookCtx, type Kind } from './items'
-import { CURRENCY_CHANCE, foeHp, foePower, killXp, MISSION_TABLE } from './progression'
+import { CURRENCY_CHANCE, foeHp, foePower, killXp, STORY_AL, storyFoeScale } from './progression'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
@@ -38,7 +38,6 @@ const isRanged = (m: Mob) => m.range > 5 || (m.phase === 2 && m.boss)
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
 // SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
 const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel']
-const STORY_AL = Math.max(...MISSION_TABLE.map((m) => m.al))
 export const foeKind = (name: string, boss: boolean): Kind => (boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 export type Mob = Point & {
@@ -219,14 +218,19 @@ export class Combat {
       )
       const [hp, power, reach, interval] = enemies[id] ?? [bosses[id] || 210, 19, 3.15, 2.38]
       const act = campaign[j.mission]?.act || 1
-      // Lead C3/H6: the AL multiplier replaces the act multiplier, AL1 = the live stats. Naval foes keep their live numbers
+      // Lead C3/H6: story ALs scale by the mission's player-level ratio (storyFoeScale, AL1 = the live stats), endgame ALs by §5.2.
+      // Naval foes keep their live numbers
+      const kind = foeKind(id, boss),
+        story = al <= STORY_AL ? storyFoeScale(al) : null
       const max = naval
         ? mode === 'bounty'
           ? 340
           : act === 4
             ? 290
             : 145
-        : foeHp(hp, al > STORY_AL ? foeKind(id, boss) : 'foot', al)
+        : story
+          ? Math.round(hp * (boss ? story.bossHp : story.hp))
+          : foeHp(hp, kind, al)
       const brain = brainOf(id, boss, j.settings.difficulty === 'Story')
       this.mobs.push({
         ...pos,
@@ -235,7 +239,7 @@ export class Combat {
         hp: max,
         max,
         range: naval ? 48 : reach,
-        power: naval ? 15 : foePower(power, al),
+        power: naval ? 15 : story ? Math.round(power * story.power) : foePower(power, al, kind),
         timer: 1.22 + k * 0.39,
         interval: naval ? 4.7 : interval,
         boss,
@@ -420,7 +424,8 @@ export class Combat {
   sinkOut(b: Body) {
     b.t0 = Math.min(b.t0, this.sim.time - bodyHold(b))
   }
-  hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0) {
+  // byPlayer false: a blow the player did not land (the crew's shot); lifeOnHit (§4) skips it
+  hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0, byPlayer = true) {
     if (m.hp <= 0) return
     const s = this.sim,
       j = s.j,
@@ -439,7 +444,7 @@ export class Combat {
     }
     if (s.field) s.field.hits++
     m.hp = Math.max(0, m.hp - amount)
-    if (S.lifeOnHit) j.hp = Math.min(maxHp(j), j.hp + S.lifeOnHit)
+    if (S.lifeOnHit && byPlayer) j.hp = Math.min(maxHp(j), j.hp + S.lifeOnHit)
     this.note()
     m.hurt = 0.26
     // Posture / poise stagger accumulation (non-boat enemies)
@@ -937,7 +942,7 @@ export class Combat {
         has(j, 'council_full'))
     ) {
       this.crewTime = 3.8
-      this.hit(nearest, 8 + unity(j) * 0.18, 0, 0, true)
+      this.hit(nearest, 8 + unity(j) * 0.18, 0, 0, true, 0, false)
       s.pulse('shot', 0.7, step(j, j.yaw + 1.8, 3), sun, nearest)
     }
     // Attack tokens held by mobs winding up now, counted once per frame; a stunned mob holds none

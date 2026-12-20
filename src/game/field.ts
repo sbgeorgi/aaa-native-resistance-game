@@ -93,7 +93,7 @@ export class FieldTrial {
       const opponent = s.combat.mobs[0]
       if (opponent) { Object.assign(opponent, water(step(j, j.yaw + 1.42, 47), 4, 30)); opponent.hp = opponent.max = 235; opponent.timer = 3.8; opponent.yaw = j.yaw + .7 }
     } else if (mode === 'duel' || mode === 'gauntlet' || mode === 'magic') {
-      s.combat.start(mode === 'magic' ? 'Cage Shade' : 'Officer', mode === 'duel' ? 1 : 3, step(j, j.yaw, mode === 'magic' ? 7 : 5.4), 'optional')
+      s.combat.start(mode === 'magic' ? 'Cage Shade' : 'Officer', mode === 'duel' ? 1 : 3, step(j, j.yaw, mode === 'magic' ? 7 : 5.4), 'optional', '', 1) // field trials fight at AL1 (their expedition site would give AL 11)
       for (const enemy of s.combat.mobs) { enemy.timer += .85; if (mode === 'duel') enemy.hp = enemy.max = 194 }
     } else if (mode === 'glide') {
       s.y += 4.1; s.vy = -.26; s.air = .44; s.pitch = .21

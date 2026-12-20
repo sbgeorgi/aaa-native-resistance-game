@@ -1190,15 +1190,16 @@ export class Simulation {
       j.stamina = Math.max(0, j.stamina - cost)
       this.staminaTime = t
     }
-    const gear = aggregateStats(j).stats
+    const gear = aggregateStats(j).stats,
+      dodgeCost = 18 * (1 - gear.staminaCostRed / 100) // the gate and the charge use the same reduced cost
     this.crouch = i.holding('crouch') && !this.swimming
-    if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= 18 || j.settings.difficulty === 'Story')) {
+    if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
       c.pending = null
       c.dodge = 0.36
       c.safe = Math.max(0.3, c.safe)
       this.dodgeAngle = norm ? dir : j.yaw
       c.stormGain(6)
-      if (j.settings.difficulty !== 'Story') spend(18 * (1 - gear.staminaCostRed / 100))
+      if (j.settings.difficulty !== 'Story') spend(dodgeCost)
       this.pulse('wave', 2)
       sound.play('water')
       if (j.tidePath.includes(13)) c.slow = 3

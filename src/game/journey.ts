@@ -798,6 +798,14 @@ export function normalizeSlot(parsed: object): Record<string, unknown> {
 }
 // Greedy field-by-field rebuild of a parseable slot that still fails validation: start from a fresh journey and keep every
 // saved field that leaves it valid. Dependencies go first (vital maxima read level, flags, stock and gear; beat reads mission).
+// A throw inside validation counts as invalid, never as "storage unavailable" (which would set the whole save aside)
+const validSafe = (v: unknown) => {
+  try {
+    return validJourney(v)
+  } catch {
+    return false
+  }
+}
 function repair(slot: Record<string, unknown>, settings: Settings): Journey {
   const j = fresh(validSettings(slot.settings) ? slot.settings : settings) as unknown as Record<string, unknown>
   const first = ['level', 'flags', 'inventory', 'tidePath', 'equipped', 'stash', 'mission', 'beat', 'done', 'playtimeMs', 'checkpoint']
@@ -809,14 +817,14 @@ function repair(slot: Record<string, unknown>, settings: Settings): Journey {
       const was = j[k],
         v = slot[k]
       j[k] = v
-      if (validJourney(j)) continue
+      if (validSafe(j)) continue
       j[k] = was
       // An array is then kept element by element, so one bad flag does not cost every flag
       if (!Array.isArray(v)) continue
       const kept: unknown[] = []
       for (const e of v) {
         j[k] = [...kept, e]
-        if (validJourney(j)) kept.push(e)
+        if (validSafe(j)) kept.push(e)
       }
       j[k] = kept.length ? kept : was
     }
@@ -833,8 +841,13 @@ function loadRaw(raw: string, settings: Settings, slotKey: string) {
     quarantine(slotKey, raw)
     return null
   }
-  const slot = normalizeSlot(parsed)
-  if (validJourney(slot)) return { journey: slot, error: '' }
+  let slot: Record<string, unknown>
+  try {
+    slot = normalizeSlot(parsed)
+  } catch {
+    slot = parsed as Record<string, unknown> // migration threw: repair keeps every field that validates, the raw copy is kept below
+  }
+  if (validSafe(slot)) return { journey: slot as unknown as Journey, error: '' }
   localStorage.setItem(key + ':corrupt:' + Date.now(), raw)
   pruneCorrupt()
   return {

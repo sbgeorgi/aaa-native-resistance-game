@@ -407,8 +407,8 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
     storm_double: ['storm', 'kill'], block_full: ['block'], slip_stamina: ['slip'], sail_speed_plus: [], xp_gold_split: ['kill'],
     shockwave_on_knock: ['shock'], kill_pulse: ['kill'], life_on_kill: ['kill'], feint_refund_crit: ['feint'], tide_grapple_pulse: [],
   }
-  // Hooks with a number in SPEC2 (uniques.ts); parry_window_plus and xp_gold_split are identity until the lead sets one
-  const acting = ['riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double', 'block_full', 'slip_stamina', 'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'shockwave_on_knock']
+  // Hooks with a number (uniques.ts); parry_window_plus widens the window past the probe's 0.27 s, xp_gold_split lifts kill gold
+  const acting = ['parry_window_plus', 'xp_gold_split', 'riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double', 'block_full', 'slip_stamina', 'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'shockwave_on_knock']
   assert.deepEqual(Object.keys(sites).sort(), [...HOOK_IDS].sort(), 'every hook has a call-site entry')
   const base = Object.fromEntries(Object.entries(probes).map(([k, f]) => [k, f(gearOf())]))
   for (const h of HOOK_IDS) {
@@ -430,7 +430,7 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
 }
 // 23. Area level, drops and the weapon gate (SPEC2 C3, C4, §9.2)
 {
-  const { foeHp, foePower, killXp } = require('../src/game/progression.ts')
+  const { foeHp, foePower, killXp, storyFoeScale } = require('../src/game/progression.ts')
   const fight = (name, al) => {
     const { s } = create('duel'), c = s.combat
     c.mobs = []
@@ -441,9 +441,13 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.deepEqual([r1.max, r1.power], [70, 11], 'AL1 Raider has the live stats')
   assert.equal(fight('Ironclad', 1).m.max, 145, 'AL1 Ironclad has the live hp')
   const r20 = fight('Raider', 20).m
-  assert.deepEqual([r20.max, r20.power], [foeHp(70, 'foot', 20), foePower(11, 20)], 'story foes scale by AL')
-  assert.equal(fight('Ironclad', 25).m.max, foeHp(145, 'foot', 25), 'story elites keep kind x1')
+  const sc20 = storyFoeScale(20), sc25 = storyFoeScale(25)
+  assert.deepEqual([r20.max, r20.power], [Math.round(70 * sc20.hp), Math.round(11 * sc20.power)], 'story foes scale by AL')
+  assert.ok(r20.max > 70 * 1.5 && r20.power > 11 * 1.5, 'story foes at AL 20 are above the act-3 live numbers')
+  assert.equal(fight('Ironclad', 25).m.max, Math.round(145 * sc25.hp), 'story elites keep kind x1')
+  assert.equal(fight('Captain Vela', 25).m.max, Math.round(220 * sc25.bossHp), 'story bosses skip the act multiplier')
   assert.equal(fight('Ironclad', 41).m.max, foeHp(145, 'elite', 41), 'Tide elites are x2')
+  assert.equal(fight('Ironclad', 41).m.power, foePower(22, 41, 'elite'), 'Tide foes use the endgame power')
   // A kill at AL 20 pays its kill XP, rolls a drop and a currency orb (rng 0), and the item is picked up after the fight
   const { s, c, m } = fight('Raider', 20), j = s.j
   j.level = 20; j.xp = 0; j.stash = []

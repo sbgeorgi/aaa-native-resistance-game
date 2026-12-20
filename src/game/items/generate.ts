@@ -8,7 +8,7 @@ import {
   GREATER_DMG_RANGE, GREATER_TIER_GATE, SET_BY_ID, SETS, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
 } from './data'
 import {
-  RARITIES_ORDER, type AffixFamilyDef, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance, type Rarity, type Slot,
+  RARITIES_ORDER, SLOTS, type AffixFamilyDef, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance, type Rarity, type Slot,
 } from './types'
 
 export type Kind = 'foot' | 'elite' | 'boss'
@@ -93,22 +93,23 @@ export function fillAffixes(
   return out
 }
 
-// Candidate bases for a rarity in a slot. Empty means the rarity cannot be used there.
-function candidatesFor(rarity: Rarity, slot: Slot): Choice[] {
-  if (rarity === 'unique') {
-    return UNIQUES.filter((u) => fits(u.baseId, slot)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
-  }
-  if (rarity === 'set') {
-    return SETS.flatMap((s) => s.allowedBases.filter((b) => fits(b, slot)).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
-  }
+// Candidate bases for a rarity in a slot at an item level. Empty means the rarity cannot drop there. Only bases whose reqLevel is at
+// most the item level drop, so a drop is wearable by a player near its area level (every slot has a reqLevel 1 base).
+function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number): Choice[] {
+  const ok = (id: string) => fits(id, slot) && BASE_BY_ID[id].reqLevel <= ilvl
+  if (rarity === 'unique') return UNIQUES.filter((u) => ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
+  if (rarity === 'set') return SETS.flatMap((s) => s.allowedBases.filter(ok).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
   if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
-  return BASES.filter((b) => baseFitsSlot(b, slot)).map((base) => ({ base }))
+  return BASES.filter((b) => ok(b.id)).map((base) => ({ base }))
 }
 
-// Weighted rarity from progression.rarityWeights (§6.2). A rarity with no legal base in the slot becomes rare, so the roll never returns null.
+// Weighted rarity from progression.rarityWeights (§6.2). A rarity legal in no slot at this ilvl becomes rare, so the roll never returns
+// null. A rarity with no base in the given slot stays (rollItem moves it to a slot that has one), so the §6.2 weights hold.
 export function rollRarity(kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: Rarity): Rarity {
   // Ancestral needs ilvl >= ANCESTRAL_MIN_ILVL (its tier-8 roll is gated at 60) and a slot that can hold dmgInc.
-  const legal = (r: Rarity) => candidatesFor(r, slot).length > 0 && (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
+  const legal = (r: Rarity) =>
+    (candidatesFor(r, slot, ilvl).length > 0 || SLOTS.some((s) => candidatesFor(r, s, ilvl).length > 0)) &&
+    (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
   if (forced) return legal(forced) ? forced : 'rare'
   const w = rarityWeights(kind, magicFind, ilvl)
   const total = RARITIES_ORDER.reduce((s, r) => s + w[r], 0)
@@ -132,11 +133,13 @@ function newUid(rng: () => number): string {
 // Port of B generator.ts:147-159 shape (ilvl clamp, rng injection). Constants are §6.2 and progression.ts, not B's.
 // Per-kill drop roll (DROP_CHANCE, §6.2, §15.4): null = no drop. Callers must not roll the drop again. forceRarity does not bypass it.
 export function rollItem(opts: RollOpts): ItemInstance | null {
-  const { slot, rng } = opts
+  const { rng } = opts
   if (rng() >= DROP_CHANCE[opts.kind]) return null
   const ilvl = clampIlvl(opts.ilvl)
-  const rarity = rollRarity(opts.kind, opts.magicFind, ilvl, slot, rng, opts.forceRarity)
-  const choices = candidatesFor(rarity, slot)
+  const rarity = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, opts.forceRarity)
+  // No unique fits boots and no set the weapon: such a roll moves to a slot that has a base for it instead of becoming rare
+  const slot = candidatesFor(rarity, opts.slot, ilvl).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl).length > 0), rng)
+  const choices = candidatesFor(rarity, slot, ilvl)
   if (choices.length === 0) return null // only reachable for a slot with no bases (unknown slot)
   const c = pick(choices, rng)
   const [lo, hi] = affixBounds(rarity, slot)

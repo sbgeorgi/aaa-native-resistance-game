@@ -312,19 +312,54 @@ check('combat.ts and simulation.ts never read .affixes or .uniqueId', () => {
   assert.deepEqual(bad, [])
 })
 
-// ---------- report only (not gated): SPEC2 §5.2 hits-to-die bands (a known spec defect, H5) ----------
-{
+// ---------- §5.2 hits-to-die bands (gated): M(AL) / foePower(base, AL, kind), boss power 19 ----------
+check('hits-to-die at AL 26/41/56/70: foot 15-30, elite 12-20, boss 10-16', () => {
   const HTD_BANDS = { foot: [15, 30], elite: [12, 20], boss: [10, 16] }
-  const htd = (name, hp, power, kind) => {
-    const row = [1, 26, 41, 56, 70].map((al) => {
-      const v = P.expectedMaxHp(al) / P.foePower(power, al)
-      const [lo, hi] = HTD_BANDS[kind]
-      return `AL${al}=${v.toFixed(1)}${v < lo || v > hi ? '(OUT)' : ''}`
-    })
-    report.push(`hits-to-die ${name} (${kind}, band ${HTD_BANDS[kind].join('-')}): ${row.join(' ')}`)
+  const bad = []
+  const foes = [...Object.entries(catalog.enemies).map(([n, [, pw]]) => [n, pw, ELITE.has(n) ? 'elite' : 'foot']), ...Object.keys(catalog.bosses).map((n) => [n, 19, 'boss'])]
+  for (const al of ALS) for (const [name, power, kind] of foes) {
+    const v = P.expectedMaxHp(al) / P.foePower(power, al, kind), [lo, hi] = HTD_BANDS[kind]
+    if (v < lo || v > hi) bad.push(`${name}@${al}=${v.toFixed(2)}`)
   }
-  htd('Raider', catalog.enemies.Raider[0], catalog.enemies.Raider[1], 'foot')
-  htd('Ironclad', catalog.enemies.Ironclad[0], catalog.enemies.Ironclad[1], 'elite')
+  assert.deepEqual(bad, [])
+})
+
+// ---------- story balance vs 0.16 (review fix): per mission, naked player at the mission's start, ±25% ----------
+{
+  const { campaign } = require(abs('src/game/missions.ts'))
+  const lvl016 = (x) => { let l = 1, c = 0; while (l < 30 && x >= c + 120 + (l - 1) * 95) { c += 120 + (l - 1) * 95; l++ } return l }
+  const rows = []
+  let x016 = 0, x017 = 0
+  for (const m of campaign) {
+    const row = P.MISSION_TABLE.find((r) => r.id === m.id)
+    let k016 = 0, k017 = 0
+    for (const b of m.steps) if (b.kind === 'fight' || b.kind === 'fleet') {
+      const kind = b.kind === 'fleet' ? 'boat' : catalog.bosses[b.enemy] ? 'boss' : 'foot'
+      k016 += (b.count || 1) * { foot: 30, boat: 55, boss: 70 }[kind]
+      k017 += (b.count || 1) * P.killXp(row.al, kind)
+    }
+    rows.push({ row, lv0: lvl016(x016), lv: P.levelForXp(x017) })
+    x016 += m.xp + k016
+    x017 += row.budgetXp + k017
+  }
+  check('MISSION_TABLE lv0/lv match the 0.16 and 0.17 level at each mission start (missions + kill XP)', () => {
+    assert.deepEqual(rows.filter((r) => r.row.lv0 !== r.lv0 || r.row.lv !== r.lv).map((r) => `${r.row.id} ${r.row.lv0}/${r.row.lv} vs ${r.lv0}/${r.lv}`), [])
+  })
+  check('story strikes-to-kill and hits-to-die (Raider, a 990 boss) stay within ±25% of 0.16 at every mission', () => {
+    const bad = []
+    for (const { row, lv0, lv } of rows) {
+      const sc = P.storyFoeScale(row.al), act = P.storyMult(row.act), courts = P.courtsAt(row.al)
+      const life = (L) => 120 + (L - 1) * 18 + courts * 20, strike = (L) => 42 * (1 + 0.075 * (L - 1))
+      const pairs = {
+        raiderTtk: [Math.round(70 * act) / strike(lv0), Math.round(70 * sc.hp) / strike(lv)],
+        raiderHtd: [life(lv0) / Math.round(11 * act), life(lv) / Math.round(11 * sc.power)],
+        bossTtk: [990 / strike(lv0), Math.round(990 * sc.bossHp) / strike(lv)],
+        bossHtd: [life(lv0) / Math.round(19 * act), life(lv) / Math.round(19 * sc.power)],
+      }
+      for (const [k, [old, now]] of Object.entries(pairs)) if (Math.abs(now / old - 1) > 0.25) bad.push(`${row.id} ${k} 0.16 ${old.toFixed(2)} 0.17 ${now.toFixed(2)}`)
+    }
+    assert.deepEqual(bad, [])
+  })
 }
 
 // ---------- output ----------

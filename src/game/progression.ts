@@ -52,45 +52,47 @@ export function killXp(al: number, kind: 'foot' | 'boat' | 'boss'): number {
 }
 
 // ---------- missions (§3.2, §3.3; tables.json missions, AL = ML except P-1/P-2 = 1) ----------
-const MISSION_RAW: readonly { id: string; act: Act; liveXp: number; al: number }[] = [
-  { id: 'P-1', act: 0, liveXp: 0, al: 1 },
-  { id: 'P-2', act: 0, liveXp: 0, al: 1 },
-  { id: 'P-3', act: 0, liveXp: 60, al: 3 },
-  { id: '1-1', act: 1, liveXp: 60, al: 4 },
-  { id: '1-2', act: 1, liveXp: 25, al: 4 },
-  { id: '1-3', act: 1, liveXp: 80, al: 5 },
-  { id: '1-4', act: 1, liveXp: 100, al: 5 },
-  { id: '1-5', act: 1, liveXp: 140, al: 6 },
-  { id: '1-6', act: 1, liveXp: 120, al: 7 },
-  { id: '1-7', act: 1, liveXp: 160, al: 8 },
-  { id: '1-8', act: 1, liveXp: 40, al: 8 },
-  { id: '1-9', act: 1, liveXp: 100, al: 8 },
-  { id: '2-1', act: 2, liveXp: 120, al: 9 },
-  { id: '2-2', act: 2, liveXp: 180, al: 10 },
-  { id: '2-3', act: 2, liveXp: 120, al: 11 },
-  { id: '2-4', act: 2, liveXp: 45, al: 11 },
-  { id: '2-5', act: 2, liveXp: 200, al: 12 },
-  { id: '2-6', act: 2, liveXp: 240, al: 13 },
-  { id: '2-7', act: 2, liveXp: 160, al: 14 },
-  { id: '2-8', act: 2, liveXp: 90, al: 14 },
-  { id: '2-9', act: 2, liveXp: 260, al: 15 },
-  { id: '3-1', act: 3, liveXp: 180, al: 16 },
-  { id: '3-2', act: 3, liveXp: 220, al: 17 },
-  { id: '3-3', act: 3, liveXp: 320, al: 18 },
-  { id: '3-4', act: 3, liveXp: 260, al: 19 },
-  { id: '3-5', act: 3, liveXp: 120, al: 19 },
-  { id: '3-6', act: 3, liveXp: 220, al: 20 },
-  { id: '3-7', act: 3, liveXp: 400, al: 21 },
-  { id: '3-8', act: 3, liveXp: 50, al: 21 },
-  { id: '4-1', act: 4, liveXp: 300, al: 22 },
-  { id: '4-2', act: 4, liveXp: 100, al: 22 },
-  { id: '4-3', act: 4, liveXp: 300, al: 23 },
-  { id: '4-4', act: 4, liveXp: 0, al: 23 },
-  { id: '4-5', act: 4, liveXp: 600, al: 25 },
-  { id: '4-6', act: 4, liveXp: 0, al: 25 },
+// lv0 / lv: player level at the mission's start under 0.16 (its curve, mission XP, 30/55/70 kill XP) and under 0.17 (budget XP,
+// killXp). tools/progression-check.cjs recomputes both from missions.ts and fails when they drift (story scaling reads them).
+const MISSION_RAW: readonly { id: string; act: Act; liveXp: number; al: number; lv0: number; lv: number }[] = [
+  { id: 'P-1', act: 0, liveXp: 0, al: 1, lv0: 1, lv: 1 },
+  { id: 'P-2', act: 0, liveXp: 0, al: 1, lv0: 1, lv: 1 },
+  { id: 'P-3', act: 0, liveXp: 60, al: 3, lv0: 1, lv: 1 },
+  { id: '1-1', act: 1, liveXp: 60, al: 4, lv0: 2, lv: 3 },
+  { id: '1-2', act: 1, liveXp: 25, al: 4, lv0: 2, lv: 3 },
+  { id: '1-3', act: 1, liveXp: 80, al: 5, lv0: 2, lv: 4 },
+  { id: '1-4', act: 1, liveXp: 100, al: 5, lv0: 3, lv: 5 },
+  { id: '1-5', act: 1, liveXp: 140, al: 6, lv0: 3, lv: 6 },
+  { id: '1-6', act: 1, liveXp: 120, al: 7, lv0: 4, lv: 7 },
+  { id: '1-7', act: 1, liveXp: 160, al: 8, lv0: 5, lv: 8 },
+  { id: '1-8', act: 1, liveXp: 40, al: 8, lv0: 5, lv: 9 },
+  { id: '1-9', act: 1, liveXp: 100, al: 8, lv0: 5, lv: 9 },
+  { id: '2-1', act: 2, liveXp: 120, al: 9, lv0: 6, lv: 10 },
+  { id: '2-2', act: 2, liveXp: 180, al: 10, lv0: 6, lv: 10 },
+  { id: '2-3', act: 2, liveXp: 120, al: 11, lv0: 6, lv: 11 },
+  { id: '2-4', act: 2, liveXp: 45, al: 11, lv0: 6, lv: 11 },
+  { id: '2-5', act: 2, liveXp: 200, al: 12, lv0: 7, lv: 12 },
+  { id: '2-6', act: 2, liveXp: 240, al: 13, lv0: 7, lv: 12 },
+  { id: '2-7', act: 2, liveXp: 160, al: 14, lv0: 7, lv: 13 },
+  { id: '2-8', act: 2, liveXp: 90, al: 14, lv0: 8, lv: 14 },
+  { id: '2-9', act: 2, liveXp: 260, al: 15, lv0: 8, lv: 14 },
+  { id: '3-1', act: 3, liveXp: 180, al: 16, lv0: 8, lv: 15 },
+  { id: '3-2', act: 3, liveXp: 220, al: 17, lv0: 9, lv: 16 },
+  { id: '3-3', act: 3, liveXp: 320, al: 18, lv0: 9, lv: 16 },
+  { id: '3-4', act: 3, liveXp: 260, al: 19, lv0: 9, lv: 17 },
+  { id: '3-5', act: 3, liveXp: 120, al: 19, lv0: 10, lv: 18 },
+  { id: '3-6', act: 3, liveXp: 220, al: 20, lv0: 10, lv: 18 },
+  { id: '3-7', act: 3, liveXp: 400, al: 21, lv0: 10, lv: 19 },
+  { id: '3-8', act: 3, liveXp: 50, al: 21, lv0: 10, lv: 20 },
+  { id: '4-1', act: 4, liveXp: 300, al: 22, lv0: 10, lv: 20 },
+  { id: '4-2', act: 4, liveXp: 100, al: 22, lv0: 11, lv: 21 },
+  { id: '4-3', act: 4, liveXp: 300, al: 23, lv0: 11, lv: 21 },
+  { id: '4-4', act: 4, liveXp: 0, al: 23, lv0: 11, lv: 22 },
+  { id: '4-5', act: 4, liveXp: 600, al: 25, lv0: 11, lv: 22 },
+  { id: '4-6', act: 4, liveXp: 0, al: 25, lv0: 12, lv: 24 },
 ]
 
-export const MISSION_TABLE: readonly { id: string; act: Act; liveXp: number; budgetXp: number; al: number }[] =
+export const MISSION_TABLE: readonly { id: string; act: Act; liveXp: number; budgetXp: number; al: number; lv0: number; lv: number }[] =
   MISSION_RAW.map((m) => ({ ...m, budgetXp: m.liveXp * MISSION_XP_MULT }))
 
 const actBudget = (a: Act) => MISSION_TABLE.filter((m) => m.act === a).reduce((s, m) => s + m.budgetXp, 0)
@@ -104,6 +106,7 @@ export function missionAl(id: string): number {
 }
 
 export const storyMult = (act: Act): number => [1, 1, 1.25, 1.5, 1.75][act] // combat.ts:202-211 (story foes only)
+export const STORY_AL = 25 as const // the highest mission AL; above it foes use the §5.2 endgame scaling
 
 // ---------- Tide tiers (§3.4) ----------
 export const TIDE_TIERS: readonly { id: 0 | 1 | 2 | 3; name: 'Calm' | 'Rising' | 'Storm' | 'Abyssal'; base: number; trialBoss: string; unlockFlag: string | null }[] = [
@@ -144,6 +147,8 @@ export function rarityWeights(kind: Kind, magicFind: number, ilvl: number): Reco
 
 // ---------- expected gear and enemy scaling (§5.2) ----------
 // tables.json gearExpectByIlvl, index = ilvl-1, regenerated per lead M12 (running max, then linear between gates 1,6,12,20,30,42,56,70).
+// Deliberate M12 smoothing: between gates the table sits above what a full rare set rolls (review: AL41 dmgInc 65.4 vs 50.8,
+// lifeInc 90.3 vs 72.2, about +10% strike), so foes between gates are tuned for slightly better gear; at the gates it matches.
 export const EXPECTED_GEAR_DMG_INC: readonly number[] = [12.61, 13.92, 15.23, 16.55, 17.86, 19.17, 20.7, 22.22, 23.75, 25.28, 26.8, 28.33, 29.58, 30.84, 32.09, 33.35, 34.6, 35.85, 37.11, 38.36, 39.72, 41.08, 42.45, 43.81, 45.17, 46.53, 47.89, 49.26, 50.62, 51.98, 53.2, 54.42, 55.65, 56.87, 58.09, 59.31, 60.53, 61.75, 62.98, 64.2, 65.42, 66.64, 67.86, 69.07, 70.29, 71.5, 72.72, 73.93, 75.15, 76.36, 77.58, 78.79, 80.01, 81.22, 82.44, 83.65, 83.9, 84.15, 84.4, 84.65, 84.9, 85.15, 85.4, 85.65, 85.9, 86.15, 86.4, 86.65, 86.9, 87.15]
 export const EXPECTED_GEAR_LIFE_INC: readonly number[] = [17.18, 19.14, 21.1, 23.06, 25.02, 26.98, 29.16, 31.34, 33.52, 35.69, 37.87, 40.05, 41.72, 43.38, 45.04, 46.71, 48.38, 50.04, 51.71, 53.37, 55.05, 56.74, 58.42, 60.11, 61.79, 63.47, 65.16, 66.84, 68.53, 70.21, 72.04, 73.86, 75.69, 77.51, 79.33, 81.16, 82.99, 84.81, 86.64, 88.46, 90.29, 92.11, 94, 95.9, 97.79, 99.69, 101.58, 103.48, 105.37, 107.26, 109.16, 111.05, 112.95, 114.84, 116.74, 118.63, 118.87, 119.11, 119.35, 119.59, 119.83, 120.07, 120.31, 120.55, 120.79, 121.03, 121.27, 121.51, 121.75, 121.99]
 
@@ -171,11 +176,30 @@ export function expectedMaxHp(al: number): number {
   return (HP_BASE + (lvl - 1) * HP_PER_LEVEL + courtsAt(a) * HP_PER_COURT) * (1 + EXPECTED_GEAR_LIFE_INC[a - 1] / 100)
 }
 
-export function foeHp(base: number, kind: 'foot' | 'elite' | 'boss', al: number): number {
-  const kindMult = kind === 'elite' ? 2 : 1
-  return Math.round((base * kindMult * expectedStrike(al)) / expectedStrike(1))
+// Story foes (AL <= STORY_AL; §5.1, lead C3/H6). 0.17 levels the player about twice as fast as 0.16, so each mission's foes get
+// the 0.16 act multiplier times how much stronger the naked 0.17 player is than the 0.16 player at that mission's start: the strike
+// ratio for hp, the life ratio for power. Strikes-to-kill and hits-to-die then stay at their 0.16 values (progression-check, ±25%).
+// Bosses keep the 0.16 rule (hp without the act multiplier). Gear the story drops is on top, as in 0.16 weapons were.
+const nakedLife = (level: number, al: number) => HP_BASE + (level - 1) * HP_PER_LEVEL + courtsAt(al) * HP_PER_COURT
+export function storyFoeScale(al: number): { hp: number; bossHp: number; power: number } {
+  const a = clampAl(al)
+  const m = MISSION_TABLE.find((r) => r.al >= a) ?? MISSION_TABLE[MISSION_TABLE.length - 1]
+  const strike = strikeBase(1, m.lv) / strikeBase(1, m.lv0)
+  return { hp: storyMult(m.act) * strike, bossHp: strike, power: (storyMult(m.act) * nakedLife(m.lv, a)) / nakedLife(m.lv0, a) }
 }
 
-export function foePower(base: number, al: number): number {
-  return Math.round((base * expectedMaxHp(al)) / expectedMaxHp(1))
+// Endgame (AL > STORY_AL). Hits-to-die = M(AL)/power is M(1)/(base x k) at every AL, so k per kind puts every catalog foe inside the
+// §5.2 bands (foot 15-30, elite 12-20, boss 10-16 with the boss power 19). Captain Vela's 220 hp measured 3.96 strikes in the sim,
+// under the boss band's 4, so endgame bosses start from at least 260 (story hp untouched).
+const ENDGAME_POWER_MULT = { foot: 0.535, elite: 0.45, boss: 0.6 } as const
+const ENDGAME_BOSS_HP_MIN = 260
+export function foeHp(base: number, kind: 'foot' | 'elite' | 'boss', al: number): number {
+  const kindMult = kind === 'elite' ? 2 : 1
+  const b = kind === 'boss' && al > STORY_AL ? Math.max(base, ENDGAME_BOSS_HP_MIN) : base
+  return Math.round((b * kindMult * expectedStrike(al)) / expectedStrike(1))
+}
+
+export function foePower(base: number, al: number, kind: 'foot' | 'elite' | 'boss' = 'foot'): number {
+  const k = al > STORY_AL ? ENDGAME_POWER_MULT[kind] : 1
+  return Math.round((base * k * expectedMaxHp(al)) / expectedMaxHp(1))
 }

@@ -10,9 +10,11 @@
 //   sail_speed_plus       sailing speed (simulation.ts:1124)        speed               -> x1.15
 //   kill_pulse            kill block (combat.ts:441-449)            stormGain 0 base    -> +1
 //   life_on_kill         kill block (combat.ts:441-449)            heal 0 base         -> +4
-//   block_full           block branch (combat.ts:339-341)          block factor        -> 0.12 (replaces)
-// Identity (no number in SPEC2, UNSPECIFIED, the lead must set it; see the T1 report):
-//   parry_window_plus, xp_gold_split, shockwave_on_knock, feint_refund_crit, tide_grapple_pulse
+//   block_full           block branch (combat.ts mit)              block factor        -> x0.7 (H13: then the 0.4 floor)
+//   parry_window_plus    parry window (combat.ts damage())         window seconds      -> x1.25
+//   xp_gold_split        xp() and kill gold                        1+xpGain, 1+goldFind -> x1.25 (M5)
+// Identity here, the call site does the work: shockwave_on_knock (amount x0.35 splash), feint_refund_crit (hookActive),
+//   tide_grapple_pulse (18 per foe on the grapple heal)
 import type { HookId, StatKey } from './types'
 
 export type { HookId }
@@ -37,10 +39,9 @@ export function applyHook<T extends number>(id: HookId, ctx: HookCtx, value: T):
     case 'sail_speed_plus': return (value * 1.15) as T
     case 'kill_pulse': return (value + 1) as T
     case 'life_on_kill': return (value + 4) as T
-    case 'block_full': return 0.12 as T
-    // UNSPECIFIED: SPEC2 gives no number for these; identity until the lead sets one.
-    case 'parry_window_plus':
-    case 'xp_gold_split':
+    case 'block_full': return (value * 0.7) as T
+    case 'parry_window_plus': return (value * 1.25) as T
+    case 'xp_gold_split': return (value * 1.25) as T
     case 'shockwave_on_knock':
     case 'feint_refund_crit':
     case 'tide_grapple_pulse':
