@@ -130,6 +130,8 @@ export const TIER_MULT = { foot: 1, elite: 3, boss: 8 } as const
 // a rolled rare at ilvl >= LEGENDARY_MIN_ILVL becomes legendary with this chance (magic find multiplies it, capped like the weights).
 export const LEGENDARY_MIN_ILVL = 12 as const
 export const LEGENDARY_CHANCE = { foot: 0.12, elite: 0.22, boss: 0.4 } as const
+// 0.19: each socket an item's slot could hold appears on a drop independently with this chance (empty sockets; gems come from the forge)
+export const SOCKET_CHANCE = { foot: 0.14, elite: 0.22, boss: 0.32 } as const
 
 // Weights per rarity for one kill. Normal is untiered; magic/rare/set/unique/ancestral scale by TIER_MULT.
 // Boss is rare-or-better (normal and magic weight 0). Magic find multiplies set, unique, ancestral only, capped at 1.6x.

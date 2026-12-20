@@ -162,6 +162,12 @@ const STAT_CONSUMERS = {
   staminaRegen: ['simulation.ts', 'move'], staminaCostRed: ['combat.ts', 'action'], spiritCostRed: ['combat.ts', 'action'],
   lifeOnHit: ['combat.ts', 'hit'], lifeRegen: ['combat.ts', 'update'], goldFind: ['combat.ts', 'hit'],
   magicFind: ['combat.ts', 'hit'], xpGain: ['journey.ts', 'xp'], stormGain: ['combat.ts', 'stormGain'],
+  // 0.19 Armory. Attributes and armorInc are converted in stats.ts; offeringGain in procs.ts; the rest are read in combat.ts
+  might: ['items/stats.ts', 'computeStats'], grace: ['items/stats.ts', 'computeStats'], lore: ['items/stats.ts', 'computeStats'],
+  resolve: ['items/stats.ts', 'computeStats'], armor: ['combat.ts', 'damage'], armorInc: ['items/stats.ts', 'computeStats'],
+  skillDmg: ['combat.ts', 'power'], poiseDmg: ['combat.ts', 'hit'], lifeOnKill: ['combat.ts', 'hit'], spiritOnKill: ['combat.ts', 'hit'],
+  staminaOnKill: ['combat.ts', 'hit'], healInc: ['combat.ts', 'heal'], thorns: ['combat.ts', 'damage'], shieldDur: ['combat.ts', 'power'],
+  offeringGain: ['items/procs.ts', 'fireEvent'], cooldownRed: ['combat.ts', 'power'],
 }
 check('every STAT_KEYS entry has a §4 consumer entry, and no consumer names an unknown key', () => {
   assert.deepEqual(Object.keys(STAT_CONSUMERS).sort(), Object.keys(T.STAT_KEYS).sort())
@@ -234,12 +240,14 @@ checkWhenLanded('rollItem clamps ilvl to 73 (generate.ts)', srcOf('src/game/item
 })
 
 // ---------- data integrity (T0 owns data.ts) ----------
-check('BASES: 34 entries; 7 weapons in catalog order with catalog names; 27 others', () => {
-  assert.equal(D.BASES.length, 34)
-  const weapons = D.BASES.filter((b) => b.slot === 'weapon')
+check('BASES: 147 entries (the 34 of 0.18 first, unchanged); its 7 weapons in catalog order with catalog names; 5 tiers of each school', () => {
+  assert.equal(D.BASES.length, 147)
+  const old = D.BASES.slice(0, 34)
+  const weapons = old.filter((b) => b.slot === 'weapon')
   assert.equal(weapons.length, 7)
   weapons.forEach((b, i) => { assert.equal(b.weaponSchool, i); assert.equal(b.name, catalog.weapons[i].name) })
-  assert.equal(new Set(D.BASES.map((b) => b.id)).size, 34)
+  assert.equal(new Set(D.BASES.map((b) => b.id)).size, 147)
+  assert.equal(D.BASES.filter((b) => b.slot === 'weapon').length, 35)
 })
 check('base implicit stats are STAT_KEYS keys and slots are valid', () => {
   for (const b of D.BASES) {
@@ -249,34 +257,37 @@ check('base implicit stats are STAT_KEYS keys and slots are valid', () => {
 })
 check('ring bases fit ring1 and ring2 through baseFitsSlot; amulets fit only amulet', () => {
   const rings = D.BASES.filter((b) => b.id.startsWith('r_'))
-  assert.equal(rings.length, 4)
+  assert.equal(rings.length, 12)
   for (const r of rings) { assert.ok(D.baseFitsSlot(r, 'ring1')); assert.ok(D.baseFitsSlot(r, 'ring2')); assert.ok(!D.baseFitsSlot(r, 'helm')) }
   assert.ok(!D.baseFitsSlot(D.BASE_BY_ID.a_shell, 'ring2'))
 })
-check('AFFIX_FAMILIES: 20 families, slots and stats valid, every family has a tier kind', () => {
-  assert.equal(D.AFFIX_FAMILIES.length, 20)
+check('AFFIX_FAMILIES: the 20 of 0.18 first and unchanged, at least 60 in all, slots and stats valid, every family has a tier kind', () => {
+  assert.ok(D.AFFIX_FAMILIES.length >= 60, `${D.AFFIX_FAMILIES.length} families`)
+  assert.deepEqual(D.AFFIX_FAMILIES.slice(0, 20).map((f) => f.id), ['dmgInc', 'lifeInc', 'critChance', 'critDamage', 'attackSpeed', 'blockMit', 'parryWindow', 'riposteDmg', 'spirit', 'stamina', 'moveSpeed', 'dmgRed', 'lifeOnHit', 'goldFind', 'magicFind', 'xpGain', 'spiritCostRed', 'staminaCostRed', 'staminaRegen', 'stormGain'])
   for (const f of D.AFFIX_FAMILIES) {
     assert.ok(Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
     assert.ok(f.slots.every((s) => T.SLOTS.includes(s)), f.id)
     assert.ok(Object.hasOwn(D.AFFIX_TIER_RANGES, f.kind), f.id)
   }
 })
-check('UNIQUES: 14 entries, bases exist, each hook used once, mods use STAT_KEYS', () => {
-  assert.equal(D.UNIQUES.length, 14)
-  assert.equal(new Set(D.UNIQUES.map((u) => u.hook)).size, 14)
+check('UNIQUES: the 14 hooked uniques of 0.18 (each hook used once) plus at least 36 more, bases exist, mods use STAT_KEYS', () => {
+  assert.ok(D.UNIQUES.length >= 50, `${D.UNIQUES.length} uniques`)
+  const hooked = D.UNIQUES.filter((u) => u.hook)
+  assert.equal(hooked.length, 14)
+  assert.equal(new Set(hooked.map((u) => u.hook)).size, 14)
   assert.equal(new Set(T.HOOK_IDS).size, 14)
   for (const u of D.UNIQUES) {
     assert.ok(Object.hasOwn(D.BASE_BY_ID, u.baseId), `${u.id} base ${u.baseId}`)
-    assert.ok(T.HOOK_IDS.includes(u.hook), u.id)
+    if (u.hook) assert.ok(T.HOOK_IDS.includes(u.hook), u.id)
     for (const m of u.mods) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${u.id} ${m.stat}`)
   }
   assert.deepEqual(D.UNIQUE_BY_ID.undertow_blade.mods, [{ stat: 'dmgInc', value: 10 }]) // H12: no fixed riposte +80
 })
-check('SETS: 4 sets, 3 allowed bases each, all bases exist, no base in two sets, stats valid', () => {
-  assert.equal(D.SETS.length, 4)
+check('SETS: 10 sets (the 4 of 0.18 with 3 allowed bases, 6 new with 5), all bases exist, no base in two sets, stats valid', () => {
+  assert.equal(D.SETS.length, 10)
   const seen = new Set()
-  for (const s of D.SETS) {
-    assert.equal(s.allowedBases.length, 3, s.id)
+  for (const [i, s] of D.SETS.entries()) {
+    assert.equal(s.allowedBases.length, i < 4 ? 3 : 5, s.id)
     for (const b of s.allowedBases) { assert.ok(Object.hasOwn(D.BASE_BY_ID, b), `${s.id} ${b}`); assert.ok(!seen.has(b), b); seen.add(b) }
     for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
   }

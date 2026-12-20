@@ -1,4 +1,5 @@
 import { SPECIES } from './bestiary'
+import { GEMS, INVOCATIONS, MATERIALS, RITES, TEMPER_MANUALS } from './items/data'
 export const weapons = [
   {
     name: 'Tidecall Staff',
@@ -54,9 +55,13 @@ export const powers = [
   ['X', 'Unbound Storm', 'herald_pact', 'Release a full storm meter.'],
 ]
 export type Stock = Record<string, number>
+// Pack groups rows by kind (an unmapped kind falls back to the Gem icon). Gem, Glyph and Manual are the 0.19 Armory kinds.
+export type ItemKind =
+  | 'Food' | 'Herb' | 'Medicine' | 'Spirit' | 'Root' | 'Fiber' | 'Timber' | 'Stone' | 'Trade' | 'Relic' | 'Material'
+  | 'Gem' | 'Glyph' | 'Manual'
 export const items: Record<
   string,
-  { name: string; sell: number; buy: number; kind: string; heal?: number; icon?: string }
+  { name: string; sell: number; buy: number; kind: ItemKind; heal?: number; icon?: string }
 > = {
   reef_fish: { name: 'Reef fish', sell: 5, buy: 9, kind: 'Food', heal: 18 },
   guava: { name: 'Wild guava', sell: 2, buy: 5, kind: 'Food', heal: 24, icon: 'guava' },
@@ -91,6 +96,11 @@ export const items: Record<
   orb_scour: { name: 'Orb of Scouring', sell: 0, buy: 0, kind: 'Material' },
   orb_ancestral: { name: 'Ancestral Orb', sell: 0, buy: 0, kind: 'Material' },
 }
+// 0.19 Armory rows come from the item data, so a new gem, glyph, manual or material needs no edit here. None is sold by traders.
+for (const m of MATERIALS) items[m.id] ??= { name: m.name, sell: 0, buy: 0, kind: 'Material' }
+for (const g of GEMS) items[g.id] = { name: g.name, sell: 6 * g.grade ** 2, buy: 0, kind: 'Gem' }
+for (const g of [...RITES, ...INVOCATIONS]) items[g.id] = { name: g.name, sell: 20 * g.tier, buy: 0, kind: 'Glyph' }
+for (const m of TEMPER_MANUALS) items[m.id] = { name: m.name, sell: 60, buy: 0, kind: 'Manual' }
 export const recipes: { result: string; cost: Stock }[] = [
   { result: 'bread', cost: { yuca: 2 } },
   { result: 'salve', cost: { leaf: 2, cord: 1 } },

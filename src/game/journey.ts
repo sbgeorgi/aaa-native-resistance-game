@@ -3,13 +3,18 @@ import { binds, defaults, elders, items, tidePath, weapons, type Settings, type 
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
 import {
+  attrsOk,
+  codexOk,
+  gearVaultOk,
   itemOk,
+  manualsOk,
   migrate,
   sanitizeGear,
   starterWeapon,
   STASH_MAX,
   syncWeapon,
   WEAPON_BASE_BY_INDEX,
+  zeroAttrs,
   type Quarantined,
 } from './items/migrate'
 import { LEVEL_CAP, MISSION_TABLE, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
@@ -149,6 +154,11 @@ export function fresh(settings: Settings = defaults) {
     weapon: 1, // school selector; syncWeapon keeps it equal to the equipped weapon's school
     equipped: { weapon: starterWeapon(1, 'start-w') } as Partial<Record<Slot, ItemInstance>>,
     stash: [] as ItemInstance[],
+    // 0.19 Armory: allocated attribute points, the village gear vault, aspects known (id -> best roll 0..1), learned temper manuals
+    attrs: zeroAttrs(),
+    gearVault: [] as ItemInstance[],
+    codex: {} as Record<string, number>,
+    manuals: [] as string[],
     pity: { elite: 0 },
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
@@ -198,6 +208,9 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     xp: from ? from.xp : 0,
     equipped: from ? (structuredClone(from.equipped) as Journey['equipped']) : { weapon: starterWeapon(0, 'start-w') },
     stash: from ? structuredClone(from.stash) : [],
+    attrs: from ? { ...from.attrs } : j.attrs,
+    codex: from ? { ...from.codex } : j.codex,
+    manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
@@ -247,6 +260,9 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.xp = run.xp
   camp.equipped = structuredClone(run.equipped)
   camp.stash = structuredClone(run.stash)
+  camp.attrs = { ...run.attrs }
+  camp.codex = { ...run.codex }
+  camp.manuals = [...run.manuals]
   camp.pity = { ...run.pity }
   camp.tide = { ...run.tide }
   for (const id of MATERIALS) {
@@ -536,6 +552,11 @@ export function validSettings(t: unknown): t is Settings {
 // v3 backup or export (Panels restore, the voyage route) then holds a real v4 journey.
 function upgrade<T extends object>(v: T): T {
   const o = v as Record<string, unknown>
+  // 0.19: a 0.18 save has no attrs, gearVault, codex or manuals; they default in place. A present but bad value stays for validJourney to refuse.
+  if (o.attrs === undefined) o.attrs = zeroAttrs()
+  if (o.gearVault === undefined) o.gearVault = []
+  if (o.codex === undefined) o.codex = {}
+  if (o.manuals === undefined) o.manuals = []
   if (o.schemaVersion !== 3) return v
   const done = Number(o.mission) >= campaign.length
   Object.assign(o, migrate(o, done))
@@ -559,6 +580,10 @@ export function validJourney(value: unknown): value is Journey {
     !Array.isArray(j.stash) ||
     j.stash.length > STASH_MAX ||
     !j.stash.every((it) => itemOk(it)) ||
+    !attrsOk(j.attrs, j.level) ||
+    !gearVaultOk(j.gearVault) ||
+    !codexOk(j.codex) ||
+    !manualsOk(j.manuals) ||
     !pity ||
     typeof pity !== 'object' ||
     !integer(pity.elite as number) ||

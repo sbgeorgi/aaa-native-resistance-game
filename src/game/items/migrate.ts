@@ -1,10 +1,12 @@
 // v3 -> v4 save migration and gear sanitising (SPEC2 §8.3, §8.4, C1, H8). Pure: returns new objects, never mutates its input.
 // Nothing is dropped: an item or stock entry that cannot be kept is copied, raw, into quarantinedItems (C1).
 import { items, WEAPON_BASE_BY_INDEX } from '../catalog'
-import { AFFIX_FAMILY_BY_ID, AFFIX_TIER_RANGES, BASE_BY_ID, GREATER_DMG_RANGE, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
-import { validateItem } from './generate'
+import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, MANUAL_BY_ID, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
+import { GEAR_VAULT_MAX } from './forge'
+import { EXTRA_FIELDS, extraProblem, validateItem, valueRange } from './generate'
 import { MISSION_TABLE, xpToNext } from '../progression'
-import { SLOTS, type AffixRoll, type ItemInstance, type Slot } from './types'
+import { attrPointsTotal } from './stats'
+import { ATTR_KEYS, SLOTS, type AffixRoll, type AttrKey, type ItemInstance, type Slot } from './types'
 
 export { WEAPON_BASE_BY_INDEX }
 export const STASH_MAX = 60
@@ -28,10 +30,33 @@ export function syncWeapon(j: { equipped: Partial<Record<Slot, ItemInstance>>; w
 // An affix value's legal range: its tier range times the family scale (§6.3). Null for an unknown family or tier.
 function affixRange(a: AffixRoll): readonly [number, number] | null {
   const fam = AFFIX_FAMILY_BY_ID[a.family]
-  if (!fam || !Number.isInteger(a.tier) || a.tier < 1 || a.tier > 8) return null
-  const [lo, hi] = a.tier === 8 ? GREATER_DMG_RANGE : AFFIX_TIER_RANGES[fam.kind][a.tier - 1]
-  return [lo * fam.scale, hi * fam.scale]
+  return fam ? valueRange(fam, a.tier) : null
 }
+
+// ---- 0.19 journey fields: attrs, gearVault, codex, manuals. A 0.18 save has none; the clean* helpers give the safe default. ----
+export const zeroAttrs = (): Record<AttrKey, number> => ({ might: 0, grace: 0, lore: 0, resolve: 0 })
+export const attrsOk = (a: unknown, level: unknown): boolean =>
+  isObj(a) && Object.keys(a).length === ATTR_KEYS.length &&
+  ATTR_KEYS.every((k) => Number.isSafeInteger(a[k]) && (a[k] as number) >= 0) &&
+  ATTR_KEYS.reduce((n, k) => n + (a[k] as number), 0) <= attrPointsTotal(Number(level) || 0)
+export const codexOk = (c: unknown): boolean =>
+  isObj(c) && Object.entries(c).every(([id, n]) => !!ASPECT_BY_ID[id] && typeof n === 'number' && n >= 0 && n <= 1)
+export const manualsOk = (m: unknown): boolean =>
+  Array.isArray(m) && new Set(m).size === m.length && m.every((id) => typeof id === 'string' && !!MANUAL_BY_ID[id])
+export const gearVaultOk = (v: unknown): boolean => Array.isArray(v) && v.length <= GEAR_VAULT_MAX && v.every((it) => itemOk(it))
+
+function cleanAttrs(raw: unknown, level: unknown): Record<AttrKey, number> {
+  const a = zeroAttrs()
+  if (isObj(raw)) for (const k of ATTR_KEYS) if (Number.isSafeInteger(raw[k]) && (raw[k] as number) > 0) a[k] = raw[k] as number
+  return attrsOk(a, level) ? a : zeroAttrs() // over-allocated: all four reset
+}
+function cleanCodex(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (isObj(raw)) for (const [id, n] of Object.entries(raw)) if (ASPECT_BY_ID[id] && typeof n === 'number' && Number.isFinite(n)) out[id] = Math.min(1, Math.max(0, n))
+  return out
+}
+const cleanManuals = (raw: unknown): string[] =>
+  Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && !!MANUAL_BY_ID[id]))] : []
 
 // Strict item check used by validJourney: shape, the §6.1 rarity rules (validateItem), affix values in range, and the slot.
 export function itemOk(raw: unknown, slot?: string): raw is ItemInstance {
@@ -79,6 +104,19 @@ function repairItem(raw: unknown, q: Quarantined[], where: string): ItemInstance
     kept.push({ ...a, value })
   }
   fixed = { ...fixed, affixes: kept }
+  // A bad 0.19 optional field is dropped and the item stays; a legendary left without its aspect is a rare (like an unknown unique)
+  if (BASE_BY_ID[fixed.baseId]) {
+    for (const f of EXTRA_FIELDS) {
+      if (!extraProblem(fixed, f)) continue
+      const { [f]: _gone, ...rest } = fixed
+      fixed = rest as ItemInstance
+      touched = true
+    }
+    if (fixed.rarity === 'legendary' && !fixed.aspect) {
+      fixed = { ...fixed, rarity: 'rare' }
+      touched = true
+    }
+  }
   if (!itemOk(fixed)) {
     q.push({ reason: `${where}: failed item validation`, raw })
     return null
@@ -109,6 +147,13 @@ export function sanitizeGear(j: Obj): Obj {
     if (stash.length < STASH_MAX) stash.push(it)
     else q.push({ reason: 'stash: over the slot cap', raw })
   }
+  const gearVault: ItemInstance[] = []
+  for (const raw of Array.isArray(j.gearVault) ? j.gearVault : []) {
+    const it = repairItem(raw, q, 'gearVault')
+    if (!it) continue
+    if (gearVault.length < GEAR_VAULT_MAX) gearVault.push(it)
+    else q.push({ reason: 'gearVault: over the slot cap', raw })
+  }
   // Unknown stock ids would fail validJourney's strict inventory rule (storage.cjs:43); they are quarantined, not dropped
   const stock = (bag: unknown, name: string): unknown => {
     if (!isObj(bag)) return bag
@@ -123,6 +168,10 @@ export function sanitizeGear(j: Obj): Obj {
     ...j,
     equipped,
     stash,
+    attrs: cleanAttrs(j.attrs, j.level),
+    gearVault,
+    codex: cleanCodex(j.codex),
+    manuals: cleanManuals(j.manuals),
     inventory: stock(j.inventory, 'inventory'),
     hold: stock(j.hold, 'hold'),
     vault: stock(j.vault, 'vault'),

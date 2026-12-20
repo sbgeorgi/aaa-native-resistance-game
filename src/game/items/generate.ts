@@ -2,11 +2,13 @@
 // rollItem applies the per-kill drop roll (DROP_CHANCE) and returns null on a miss. Count targets (rare 4-6 etc.) are
 // generation targets, clamped to what the slot can hold (affixCapacity). validateItem enforces the upper count bounds
 // (§6.1 maximums) and no lower bound, so a crafted item never fails on reload for having too few affixes.
-import { ANCESTRAL_MIN_ILVL, DROP_CHANCE, ILVL_CAP, rarityWeights } from '../progression'
+import { ANCESTRAL_MIN_ILVL, DROP_CHANCE, ILVL_CAP, LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, SOCKET_CHANCE, rarityWeights } from '../progression'
 import {
-  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, AFFIX_TIER_RANGES, BASES, BASE_BY_ID,
-  GREATER_DMG_RANGE, GREATER_TIER_GATE, SET_BY_ID, SETS, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
+  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, AFFIX_TIER_RANGES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID,
+  GEM_BY_ID, GREATER_CHANCE, GREATER_DMG_RANGE, GREATER_MULT, GREATER_TIER_GATE, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SET_BY_ID,
+  SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
 } from './data'
+import { MW_MAX_RANK } from './stats'
 import {
   RARITIES_ORDER, SLOTS, type AffixFamilyDef, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance, type Rarity, type Slot,
 } from './types'
@@ -18,6 +20,8 @@ export interface RollOpts {
 type Choice = { base: BaseDef; uniqueId?: string; setId?: string }
 
 const SIDE_MAX = 3
+// Rarities that may roll Greater (tier 8) affixes, at ilvl >= GREATER_TIER_GATE
+const GREATER_RARITIES: readonly Rarity[] = ['rare', 'legendary', 'unique', 'set', 'ancestral']
 // Slots whose family set can hold dmgInc (the Greater affix) and 5 affixes (§6.8). Ancestral is rolled only here.
 export const ANCESTRAL_SLOTS: readonly Slot[] = ['gloves', 'amulet', 'ring1', 'ring2']
 // Generation targets per rarity: [min, max]. Clamped by affixCapacity(slot).
@@ -63,16 +67,27 @@ function pickTier(ilvl: number, rng: () => number): number {
   return eligible[eligible.length - 1]
 }
 
-// Value = uniform in the tier range x family scale, rounded to 2 decimals. Tier 8 is dmgInc only.
+// Legal value range of a tier (value = tier range x family scale). Tier 8 (Greater): dmgInc keeps GREATER_DMG_RANGE; every other
+// family is its tier-7 range x GREATER_MULT. Null for an unknown tier.
+export function valueRange(fam: AffixFamilyDef, tier: number): readonly [number, number] | null {
+  if (!Number.isInteger(tier) || tier < 1 || tier > 8) return null
+  if (tier === 8 && fam.id === 'dmgInc') return [GREATER_DMG_RANGE[0] * fam.scale, GREATER_DMG_RANGE[1] * fam.scale]
+  const [lo, hi] = AFFIX_TIER_RANGES[fam.kind][tier === 8 ? 6 : tier - 1]
+  const m = tier === 8 ? GREATER_MULT : 1
+  return [lo * m * fam.scale, hi * m * fam.scale]
+}
+
+// Value = uniform in the tier range x family scale, rounded to 2 decimals.
 export function rollValue(fam: AffixFamilyDef, tier: number, rng: () => number): number {
-  const [lo, hi] = tier === 8 ? GREATER_DMG_RANGE : AFFIX_TIER_RANGES[fam.kind][tier - 1]
-  return Math.round((lo + rng() * (hi - lo)) * fam.scale * 100) / 100
+  const [lo, hi] = valueRange(fam, tier) ?? [0, 0]
+  return Math.round((lo + rng() * (hi - lo)) * 100) / 100
 }
 
 // Adds affixes until the item holds targetLen. Each draw is taken without replacement from the families
-// still legal (unused, side below 3), so the loop cannot spin. greaterDmg puts a tier-8 dmgInc first (ancestral).
+// still legal (unused, side below 3), so the loop cannot spin. greaterDmg puts a tier-8 dmgInc first (ancestral). greaterAny lets
+// each other affix roll Greater (tier 8) with GREATER_CHANCE when ilvl allows (rare or better items).
 export function fillAffixes(
-  current: readonly AffixRoll[], slot: Slot, ilvl: number, targetLen: number, rng: () => number, greaterDmg = false,
+  current: readonly AffixRoll[], slot: Slot, ilvl: number, targetLen: number, rng: () => number, greaterDmg = false, greaterAny = false,
 ): AffixRoll[] {
   const out = [...current]
   const fams = familiesFor(slot)
@@ -88,7 +103,7 @@ export function fillAffixes(
     const pool = fams.filter((f) => !used.has(f.id) && sideCount(f.side) < SIDE_MAX)
     if (pool.length === 0) break
     const fam = pick(pool, rng)
-    place(fam, pickTier(ilvl, rng))
+    place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < GREATER_CHANCE ? 8 : pickTier(ilvl, rng))
   }
   return out
 }
@@ -102,6 +117,22 @@ function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number): Choice[] {
   if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
   return BASES.filter((b) => ok(b.id)).map((base) => ({ base }))
 }
+
+// Bases weigh 3^tier (BaseDef.tier, default 1): the best tier in reach is the most common, lower tiers stay possible. Uniques and sets
+// are picked flat.
+function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => number): Choice {
+  if (rarity === 'unique' || rarity === 'set') return pick(choices, rng)
+  const w = choices.map((c) => 3 ** (c.base.tier ?? 1))
+  let x = rng() * w.reduce((s, n) => s + n, 0)
+  for (let i = 0; i < choices.length; i++) {
+    x -= w[i]
+    if (x < 0) return choices[i]
+  }
+  return choices[choices.length - 1]
+}
+
+const aspectsFor = (slot: Slot) => ASPECTS.filter((a) => ASPECT_SLOTS[a.category].includes(slot))
+const socketCap = (base: BaseDef) => base.maxSockets ?? SOCKET_MAX[base.slot]
 
 // Weighted rarity from progression.rarityWeights (§6.2). A rarity legal in no slot at this ilvl becomes rare, so the roll never returns
 // null. A rarity with no base in the given slot stays (rollItem moves it to a slot that has one), so the §6.2 weights hold.
@@ -136,15 +167,28 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
   const { rng } = opts
   if (rng() >= DROP_CHANCE[opts.kind]) return null
   const ilvl = clampIlvl(opts.ilvl)
-  const rarity = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, opts.forceRarity)
+  const forced = opts.forceRarity
+  let rarity = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, forced === 'legendary' ? 'rare' : forced)
+  // Legendary is a sub-roll of a rolled rare (or forced): it needs an aspect that fits the slot. A forced rare stays rare.
+  let aspect: ItemInstance['aspect']
+  if (rarity === 'rare' && (forced === undefined || forced === 'legendary')) {
+    const fit = aspectsFor(opts.slot)
+    const chance = Math.min(0.75, LEGENDARY_CHANCE[opts.kind] * (1 + Math.max(0, opts.magicFind) / 100))
+    if (fit.length && (forced === 'legendary' || (ilvl >= LEGENDARY_MIN_ILVL && rng() < chance))) {
+      rarity = 'legendary'
+      aspect = { id: pick(fit, rng).id, roll: Math.round(rng() * 1000) / 1000 }
+    }
+  }
   // No unique fits boots and no set the weapon: such a roll moves to a slot that has a base for it instead of becoming rare
   const slot = candidatesFor(rarity, opts.slot, ilvl).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl).length > 0), rng)
   const choices = candidatesFor(rarity, slot, ilvl)
   if (choices.length === 0) return null // only reachable for a slot with no bases (unknown slot)
-  const c = pick(choices, rng)
+  const c = pickChoice(rarity, choices, rng)
   const [lo, hi] = affixBounds(rarity, slot)
   const count = lo + Math.floor(rng() * (hi - lo + 1))
-  const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral')
+  const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral', GREATER_RARITIES.includes(rarity))
+  let sockets = 0
+  for (let i = 0; i < socketCap(c.base); i++) if (rng() < SOCKET_CHANCE[opts.kind]) sockets++
   return {
     uid: newUid(rng),
     baseId: c.base.id,
@@ -153,6 +197,71 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     affixes,
     ...(c.uniqueId ? { uniqueId: c.uniqueId } : {}),
     ...(c.setId ? { setId: c.setId } : {}),
+    ...(sockets ? { sockets: Array<string | null>(sockets).fill(null) } : {}),
+    ...(aspect ? { aspect } : {}),
+  }
+}
+
+// ---- the 0.19 optional fields. extraProblem is shared with migrate.ts, which drops a bad field and keeps the item. ----
+export const EXTRA_FIELDS = ['sockets', 'aspect', 'tempers', 'temperLeft', 'mw', 'junk'] as const
+export type ExtraField = (typeof EXTRA_FIELDS)[number]
+const RING_SLOTS: readonly Slot[] = ['ring1', 'ring2']
+const slotAllowed = (list: readonly Slot[], base: BaseDef) =>
+  list.includes(base.slot) || (RING_SLOTS.includes(base.slot) && RING_SLOTS.some((s) => list.includes(s)))
+const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+// Why one new optional field is illegal on this item, or null when it is absent or fine. A legendary with no aspect is caught by validateItem.
+export function extraProblem(item: ItemInstance, field: ExtraField): string | null {
+  const base = BASE_BY_ID[item.baseId]
+  const v: unknown = item[field]
+  if (v === undefined) return null
+  switch (field) {
+    case 'junk':
+      return typeof v === 'boolean' ? null : 'junk is not a boolean'
+    case 'sockets': {
+      if (!Array.isArray(v) || v.length > socketCap(base)) return 'more sockets than the base holds'
+      let rites = 0
+      let invocations = 0
+      for (const id of v) {
+        if (id === null) continue
+        if (typeof id !== 'string') return 'bad socket entry'
+        if (RITE_BY_ID[id]) rites++
+        else if (INVOCATION_BY_ID[id]) invocations++
+        else if (!GEM_BY_ID[id]) return `unknown socketable ${id}`
+      }
+      return rites > 1 || invocations > 1 ? 'more than one rite or invocation' : null
+    }
+    case 'aspect': {
+      if (!isRec(v)) return 'aspect is not an object'
+      const a = typeof v.id === 'string' ? ASPECT_BY_ID[v.id] : undefined
+      if (!a) return 'unknown aspect'
+      if (typeof v.roll !== 'number' || !(v.roll >= 0 && v.roll <= 1)) return 'aspect roll outside 0..1'
+      if (!slotAllowed(ASPECT_SLOTS[a.category], base)) return `${a.id} not allowed on ${base.slot}`
+      return item.rarity === 'legendary' ? null : 'aspect on a non-legendary'
+    }
+    case 'tempers': {
+      if (!Array.isArray(v) || v.length > TEMPER_MAX) return 'too many tempers'
+      const cats = new Set<string>()
+      for (const t of v) {
+        const m = isRec(t) && typeof t.manual === 'string' ? MANUAL_BY_ID[t.manual] : undefined
+        if (!isRec(t) || !m) return 'unknown manual'
+        if (!Number.isInteger(t.index) || (t.index as number) < 0 || (t.index as number) >= m.pool.length) return 'temper index outside the pool'
+        if (!slotAllowed(m.slots, base)) return `${m.id} not allowed on ${base.slot}`
+        if (cats.has(m.category)) return 'two tempers of one category'
+        cats.add(m.category)
+        if (typeof t.value !== 'number' || !Number.isFinite(t.value)) return 'non-finite temper value'
+      }
+      return null
+    }
+    case 'temperLeft':
+      return Number.isInteger(v) && (v as number) >= 0 && (v as number) <= TEMPER_CHARGES ? null : 'temperLeft out of range'
+    case 'mw': {
+      if (!isRec(v) || !Number.isInteger(v.rank) || (v.rank as number) < 0 || (v.rank as number) > MW_MAX_RANK) return 'masterwork rank out of range'
+      const crits = v.crits
+      if (!Array.isArray(crits) || crits.length !== Math.floor((v.rank as number) / 4)) return 'masterwork crits do not match the rank'
+      const n = item.affixes.length + (Array.isArray(item.tempers) ? item.tempers.length : 0)
+      return crits.every((c) => Number.isInteger(c) && c >= 0 && c < n) ? null : 'masterwork crit index outside the affixes'
+    }
   }
 }
 
@@ -189,11 +298,16 @@ export function validateItem(item: ItemInstance): { ok: true } | { ok: false; re
     if (a.side === 'prefix') pre++
     else suf++
     if (!Number.isInteger(a.tier) || a.tier < 1 || a.tier > 8) return bad('tier out of range')
-    if (a.tier === 8 && !(a.family === 'dmgInc' && item.rarity === 'ancestral')) return bad('tier 8 is dmgInc on ancestral only')
+    if (a.tier === 8 && !GREATER_RARITIES.includes(item.rarity)) return bad('tier 8 needs a rare or better item')
     if (tierGate(a.tier) > item.ilvl) return bad('tier above the item level gate')
     if (!Number.isFinite(a.value)) return bad('non-finite value')
   }
   if (pre > SIDE_MAX || suf > SIDE_MAX) return bad('more than 3 affixes on one side')
   if (item.rarity === 'ancestral' && !item.affixes.some((a) => a.tier === 8)) return bad('ancestral without a tier-8 roll')
+  for (const f of EXTRA_FIELDS) {
+    const why = extraProblem(item, f)
+    if (why) return bad(why)
+  }
+  if (item.rarity === 'legendary' && !item.aspect) return bad('legendary without an aspect')
   return { ok: true }
 }
