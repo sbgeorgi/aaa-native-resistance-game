@@ -81,13 +81,14 @@ check('live act sums are 60/825/1415/1770/1300 (total 5370)', () => {
   const sums = [0, 1, 2, 3, 4].map((a) => P.MISSION_TABLE.filter((m) => m.act === a).reduce((s, m) => s + m.liveXp, 0))
   assert.deepEqual(sums, LIVE_ACT_SUMS)
 })
-check('budgetXp is liveXp x MISSION_XP_MULT (4) on every mission', () => {
-  assert.equal(P.MISSION_XP_MULT, 4)
-  for (const m of P.MISSION_TABLE) assert.equal(m.budgetXp, m.liveXp * 4, m.id)
+// Lead C2: the multiplier is the one tuning knob (was 4: campaign end L24, under the L25-30 target; 5 ends at L26, see progression-sim)
+check('budgetXp is liveXp x MISSION_XP_MULT (5) on every mission', () => {
+  assert.equal(P.MISSION_XP_MULT, 5)
+  for (const m of P.MISSION_TABLE) assert.equal(m.budgetXp, m.liveXp * 5, m.id)
 })
-check('missionBudgetTotal is 21480 and ACT_BUDGET equals 4 x live act sums', () => {
-  assert.equal(P.missionBudgetTotal, 21480)
-  LIVE_ACT_SUMS.forEach((s, a) => assert.equal(P.ACT_BUDGET[a], 4 * s, `act ${a}`))
+check('missionBudgetTotal is 26850 and ACT_BUDGET equals 5 x live act sums', () => {
+  assert.equal(P.missionBudgetTotal, 26850)
+  LIVE_ACT_SUMS.forEach((s, a) => assert.equal(P.ACT_BUDGET[a], 5 * s, `act ${a}`))
 })
 check('mission AL sequence matches SPEC2 3.3 (P-1 and P-2 forced to 1)', () => {
   assert.deepEqual(P.MISSION_TABLE.map((m) => m.al), AL_SEQUENCE)

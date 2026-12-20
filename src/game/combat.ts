@@ -905,9 +905,10 @@ export class Combat {
           if (t) s.increment(t)
           return
         }
-        // A Tide trial won (SPEC2 §3.4): its flag opens the next tier
+        // A Tide trial won (SPEC2 §3.4): its flag opens the next tier, and each win goes one depth deeper (AL +1, max 9)
         if (this.reward.startsWith('tide_trial_')) {
           flag(j, this.reward)
+          j.tide.depth = Math.min(9, j.tide.depth + 1)
           s.brief('Tide trial won')
         }
         if (mode === 'watch' || mode === 'bounty') {

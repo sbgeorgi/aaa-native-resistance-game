@@ -12,9 +12,10 @@ require.extensions['.ts'] = (module, path) =>
     }).outputText,
     path,
   )
-const { fresh, readSlot, validJourney, save, saveOrWarn, SAVE_WARNING, maxHp, has, expedition, key, keyV3 } = require('../src/game/journey.ts')
+const { fresh, readSlot, validJourney, save, saveOrWarn, SAVE_WARNING, maxHp, has, expedition, settleExpedition, selectSchool, flag, xp, key, keyV3 } = require('../src/game/journey.ts')
 const { defaults, weapons } = require('../src/game/catalog.ts')
-const { aggregateStats, BASE_BY_ID } = require('../src/game/items/index.ts')
+const { aggregateStats, BASE_BY_ID, rollItem } = require('../src/game/items/index.ts')
+const { MISSION_TABLE, TIDE_TIERS, xpToNext } = require('../src/game/progression.ts')
 const store = new Map()
 global.localStorage = {
   getItem: (k) => store.get(k) || null,
@@ -178,4 +179,58 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   assert(!validJourney({ ...fresh(), stash: [junk] }))
   assert(!validJourney({ ...fresh(), level: 61 }) && validJourney({ ...fresh(), level: 60 }))
 }
-console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed; v3 saves migrate to v4 with nothing lost.')
+// #15, #14: a v3 save below the 0.17 level at its mission is raised to it; a 0.16 level-30 bank stays below the next level
+{
+  store.clear()
+  const v3 = { ...fresh(), schemaVersion: 3, mission: 20, level: 3, xp: 50 }
+  for (const f of ['equipped', 'stash', 'pity', 'tide', 'gearVersion', 'quarantinedItems']) delete v3[f]
+  store.set(keyV3, JSON.stringify(v3))
+  const low = readSlot(defaults).journey
+  assert(low && low.level === MISSION_TABLE[20].lv && low.xp === 0, 'v3 level floor at its mission')
+  store.set(keyV3, JSON.stringify({ ...v3, mission: 35, level: 30, xp: 99999 }))
+  const cap = readSlot(defaults).journey
+  assert(cap && cap.level === 30 && cap.xp === xpToNext(30) - 1, 'v3 level-30 bank clamped below xpToNext(30)')
+}
+// #10: a dropped normal weapon is stashed on a school change; only the granted starter is discarded
+{
+  const j = fresh(), drop = { uid: 'drop-w', baseId: 'w_macana', ilvl: 60, rarity: 'normal', affixes: [] }
+  j.equipped = { weapon: drop }
+  assert(selectSchool(j, 0) && j.stash.some((it) => it.uid === 'drop-w'), 'dropped weapon kept')
+  assert(selectSchool(j, 1) && j.equipped.weapon.uid === 'drop-w' && !j.stash.some((it) => it.uid.startsWith('start-w')), 'starter discarded')
+}
+// #1/#9/#13/#7: a Tide trial won on an expedition comes home: settle -> save -> readSlot opens the next tier and keeps the loot
+{
+  store.clear()
+  const { Simulation } = require('../src/game/simulation.ts')
+  const input = { x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), press: new Set(), release: new Set(), holding: () => false, hit: () => false, lifted: () => false, up() {}, reset() {}, clean() {} }
+  const camp = fresh()
+  Object.assign(camp, { mission: 35, beat: 0, done: 0, level: 26 })
+  flag(camp, 'campaign_complete')
+  camp.tide = { unlocked: true, tier: 1, depth: 0 }
+  camp.inventory.tidestone = 3
+  assert(save(camp))
+  const run = expedition(defaults, 2, false, camp)
+  assert(run.level === 26 && has(run, 'campaign_complete') && run.inventory.tidestone === 3 && run.tide.tier === 1, 'expedition copies the campaign')
+  const sim = new Simulation(run, input, () => {})
+  sim.paused = false
+  assert(sim.startTrial(), 'trial starts on a Rising expedition')
+  for (const m of sim.combat.mobs) m.hp = 0
+  sim.combat.update(0.016)
+  assert(has(run, 'tide_trial_rising') && run.tide.depth === 1, 'trial win sets the flag and one depth')
+  let seed = 7
+  const item = rollItem({ ilvl: 32, slot: 'chest', kind: 'boss', magicFind: 0, rng: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) })
+  sim.groundItems.push({ item, x: run.x, z: run.z, age: 0 })
+  sim.pickUp(0)
+  run.inventory.tidestone = 5
+  xp(run, 4000)
+  assert(run.stash.some((it) => it.uid === item.uid), 'loot picked up on the expedition')
+  assert(!settleExpedition(fresh(), run), 'no settle before the campaign is complete')
+  assert(settleExpedition(camp, run) && save(camp))
+  const back = readSlot(defaults).journey
+  assert(back && validJourney(back), 'settled campaign is valid')
+  assert(has(back, TIDE_TIERS[2].unlockFlag), 'Storm tier enabled after reload')
+  assert(back.stash.some((it) => it.uid === item.uid), 'expedition loot is in the campaign stash')
+  assert.deepEqual([back.level, back.xp, back.tide.depth, back.inventory.tidestone], [run.level, run.xp, 1, 5])
+  assert(back.level > 26 && back.mission === 35, 'level kept, story untouched')
+}
+console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed; v3 saves migrate to v4 with nothing lost; Tide trial progress, expedition loot and level settle into the campaign save.')

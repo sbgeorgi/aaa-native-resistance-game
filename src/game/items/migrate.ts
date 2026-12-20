@@ -3,6 +3,7 @@
 import { items, WEAPON_BASE_BY_INDEX } from '../catalog'
 import { AFFIX_FAMILY_BY_ID, AFFIX_TIER_RANGES, BASE_BY_ID, GREATER_DMG_RANGE, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
 import { validateItem } from './generate'
+import { MISSION_TABLE, xpToNext } from '../progression'
 import { SLOTS, type AffixRoll, type ItemInstance, type Slot } from './types'
 
 export { WEAPON_BASE_BY_INDEX }
@@ -133,8 +134,16 @@ export function sanitizeGear(j: Obj): Obj {
 export function migrate(v3: Obj, tideUnlocked = false): Obj {
   const school = v3.weapon
   const weapon = Number.isInteger(school) && WEAPON_BASE_BY_INDEX[school as number] ? starterWeapon(school as number, 'legacy-w') : undefined
+  // #15: 0.17 foes at a mission expect the 0.17 level there, so a slower 0.16 save is raised to it (xp 0). #14: 0.16 capped the level
+  // at 30 but kept banking xp; with the cap at 60 that bank would cash in several levels at once, so xp stays below the next level.
+  const row = MISSION_TABLE[Math.min(Math.max(Number(v3.mission) || 0, 0), MISSION_TABLE.length - 1)]
+  const raise = Number.isInteger(v3.level) && (v3.level as number) < row.lv
+  const level = raise ? row.lv : v3.level
+  const xp = raise ? 0 : Number.isInteger(level) && typeof v3.xp === 'number' ? Math.min(v3.xp, xpToNext(level as number) - 1) : v3.xp
   return {
     ...v3,
+    level,
+    xp,
     schemaVersion: 4,
     equipped: weapon ? { weapon } : {},
     stash: [],

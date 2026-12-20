@@ -78,7 +78,9 @@ export function areaLevel(j: Journey) {
   if (j.roam) return expeditionAl(j.tide.tier, j.cave >= 0 ? j.cave : j.home, j.tide.depth)
   return missionAl(campaign[Math.min(j.mission, campaign.length - 1)].id)
 }
-const plainStarter = (it?: ItemInstance) => !!it && it.rarity === 'normal' && !it.affixes.length
+// Only the granted starter (uid start-w*, or legacy-w from a v3 migration) at ilvl 1 is disposable: a dropped normal weapon is kept (#10)
+const plainStarter = (it?: ItemInstance) =>
+  !!it && /^(start-w\d*|legacy-w)$/.test(it.uid) && it.ilvl === 1 && it.rarity === 'normal' && !it.affixes.length
 // T5 equips through here, not items' equipItem: the §9.2 reqLevel gate and stash swap, then the weapon school follows (H8)
 export function equipGear(j: Journey, item: ItemInstance) {
   const r = equipItem(j, item)
@@ -193,7 +195,10 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     mission: campaign.length,
     weapon: from ? from.weapon : 0,
     level: from ? from.level : 7,
-    equipped: from ? (JSON.parse(JSON.stringify(from.equipped)) as Journey['equipped']) : { weapon: starterWeapon(0, 'start-w') },
+    xp: from ? from.xp : 0,
+    equipped: from ? (structuredClone(from.equipped) as Journey['equipped']) : { weapon: starterWeapon(0, 'start-w') },
+    stash: from ? structuredClone(from.stash) : [],
+    pity: from ? { ...from.pity } : j.pity,
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -224,9 +229,35 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     'vision_chests',
   ]
   j.inventory = { guava: 5, salve: 3, cord: 10, leaf: 4, wood: 9, pearl: 3, tonic: 4, bread: 2, yuca: 3 }
+  if (from) {
+    // The Tide ladder state rides along (H7): the tier selector reads campaign_complete and the trial flags
+    j.flags.push(...from.flags.filter((f) => f === 'campaign_complete' || f.startsWith('tide_trial_')))
+    for (const id of MATERIALS) if (from.inventory[id]) j.inventory[id] = from.inventory[id]
+  }
   syncWeapon(j)
   restore(j)
   return j
+}
+const MATERIALS = Object.keys(items).filter((id) => items[id].kind === 'Material')
+// After the campaign an expedition is the endgame (SPEC2 §3.4, H7): what it earned comes home to the campaign journey. Story
+// state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox and changes nothing.
+export function settleExpedition(camp: Journey, run: Journey) {
+  if (!run.roam || camp.roam || !has(camp, 'campaign_complete')) return false
+  camp.level = run.level
+  camp.xp = run.xp
+  camp.equipped = structuredClone(run.equipped)
+  camp.stash = structuredClone(run.stash)
+  camp.pity = { ...run.pity }
+  camp.tide = { ...run.tide }
+  for (const id of MATERIALS) {
+    if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
+    else delete camp.inventory[id]
+  }
+  for (const f of run.flags) if (f.startsWith('tide_trial_')) flag(camp, f)
+  camp.gearVersion++
+  syncWeapon(camp)
+  clampVitals(camp)
+  return true
 }
 export function current(j: Journey): Beat | undefined {
   const m = campaign[j.mission],

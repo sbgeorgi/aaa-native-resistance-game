@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Front, type MenuCommand } from '@/ui/Title'
 import { Sun } from '@/ui/Ornaments'
-import { readSlot, save, fresh, expedition, validSettings, settingsKey, type Journey } from '@/game/journey'
+import { readSlot, save, fresh, expedition, settleExpedition, validSettings, settingsKey, type Journey } from '@/game/journey'
 import { defaults, type Settings } from '@/game/catalog'
 import { firstRunMotion, loadStage } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
@@ -162,11 +162,15 @@ function Campaign() {
     callback?.(answer)
     refresh()
   }
+  // An expedition after the campaign brings its level, gear, loot and Tide progress home to the campaign save (SPEC2 H7)
+  function settle() {
+    if (slot && game?.sim.j.roam && settleExpedition(slot, game.sim.j)) save(slot)
+  }
   function title(saveGame = true) {
     if (game && saveGame && !game.sim.j.roam) {
       game.sim.store()
       setSlot(game.sim.j)
-    }
+    } else if (saveGame) settle()
     setModal([])
     setError('')
     setProgress(0)
@@ -283,7 +287,9 @@ function Campaign() {
                 <p>
                   {error ||
                     (playing.roam
-                      ? 'All abilities are available. This expedition will not change your story save.'
+                      ? playing.flags.includes('campaign_complete')
+                        ? 'Level, gear, loot and Tide progress from this expedition return to your journey. The story stays as it is.'
+                        : 'All abilities are available. This expedition will not change your story save.'
                       : playing.mission === 0
                         ? 'Twelve years ago, the sea took Araya. Not a single hurricane has reached the islands since.'
                         : 'The tide remembers what people forget.')}
@@ -339,7 +345,11 @@ function Campaign() {
           fullscreen={full}
           fs={fs}
           note={note}
-          explore={(id, cave) => start(expedition(options, id, cave, game && !game.sim.j.roam ? game.sim.j : (slot ?? undefined)))}
+          explore={(id, cave) => {
+            if (game && !game.sim.j.roam) game.sim.store()
+            else settle()
+            start(expedition(options, id, cave, game && !game.sim.j.roam ? game.sim.j : (slot ?? undefined)))
+          }}
           version={repaint}
         />
       )}
