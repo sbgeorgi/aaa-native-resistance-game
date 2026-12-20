@@ -1,6 +1,6 @@
 # Tideborn: Sovereign Isles — Living World playtest
 
-The homepage launches eleven isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
+The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
 ## Run locally
 
@@ -43,6 +43,13 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 - **Crafting**: orbs (transmute, augment, alchemy, regal, exalt, chaos, annul, scour, ancestral) and the sigil reroll (1 sigil shard + 1 tidestone, keeps the better value) in the Equipment tab; salvage returns tidestones (1/2/5/12/14/30 by rarity); locked items cannot be salvaged or annulled. Pity forces a unique after 300 elite-or-better kills without one.
 - **Saves**: schema v4 (`tideborn:sovereign:journey:4`) adds equipped gear, a 60-item stash, pity and Tide state. A v3 save migrates on load (weapon becomes a normal weapon item); unknown items go to `quarantinedItems` instead of being dropped, and unparseable v4 JSON is copied to a `:quarantine:` key. Ground drops are session only.
 
+## Enemies (0.18.0)
+
+- **Roster** (`src/game/bestiary.ts`): six Castilian troop types with period kit (ballestero crossbow, espingardero matchlock with a 5 s reload, rodelero sword and buckler with the best guard, montantero two-hander elite with a heavy every 3rd swing, perrero dog handler, atambor drummer) and five creatures: alano war dog, feral hog, Old Tusker (elite, every 2nd charge heavy), American crocodile (elite, lurks until you are within 6 m) and the Tierra Firme jaguar (elite, Lab only, a mainland species). Handlers speed their dogs and drummers speed every ally within 20 m while they live. Creatures dash at the end of their tell: dodge, sidestep or parry the lunge; a missed hog charge skids into a stun. Every 0.17 drop and AL rule holds.
+- **Where to meet them**: Lab **05 Bestiary** (The Dog Pack, The Escuadra, The Sounder, Tierra Firme Jaguar, The Shore Crocodile), and free-roam patrols on Atlas expeditions to the eight islands (one inland squad per island: dog pack, sounder or escuadra, the escuadra mayor from the Rising tier; a crocodile where the shore allows) that start a fight when you come within 14 m, once per run. They never appear in story missions, camps or watches.
+- **Assets**: four skinned, Meshopt-compressed creature models in `public/creatures/` (each with a `-lod` file for compact mode and a `creatures.json` sidecar), loaded on first use and never at boot; the troop kit is `public/models/troop-kit.glb`. Forges in `tools/forge/`, packer `tools/pack-creatures.mjs`.
+- **Creature sources (CC0 1.0)**: Grab3D wild boar and jaguar, Mint crocodile; see `assets/creature-source/CREDITS.md`. The alano and the troop kit are original Blender builds.
+
 ## Checks
 
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
@@ -50,6 +57,7 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 - `node tools/progression-check.cjs`: XP curve, mission budget, day-one strike, AL and Tide tiers, TTK bands, item rules, drop tables, pity, layering greps, and two mutants that must fail.
 - `node tools/combat-check.cjs` (gear section), `node tools/storage.cjs`, `node tools/persistence-check.cjs` and `node tools/item-models-check.cjs`: every gear stat and unique hook at its call site, v3 to v4 migration and quarantine, kill pays once on v4, item models.
 - `node tools/progression-sim.cjs [--tables=<tables.json>] [--out=<report.json>]`: seeded headless fights at AL 26/41/56/70 (strikes-to-kill, seconds, hits-to-die against the bands), drops per 100 kills and per combat hour by rarity, pity frequency, and the campaign end level. It exits 1 on out-of-band values; `--report` only prints them.
+- `node tools/bestiary-check.cjs`, `node tools/creature-assets-check.cjs [--only <id>]`, `node tools/creature-pose-check.cjs` and `node tools/spawn-check.cjs` (0.18): enemy stats, dash, lurk, aura and squad rules on the real simulation; creature and kit budgets, clips and sidecar; animation rules and the caught kit load; trial and patrol spawns.
 - `npx next typegen`, `npm exec tsc -- --noEmit --pretty false`, and `npm run build`: production checks.
 
 Tideborn depicts an invented archipelago inspired by early Caribbean and Mesoamerican maritime environments. It is not a depiction of sacred practices or a historical reconstruction; cultural review and human playtesting remain important before a public release.
