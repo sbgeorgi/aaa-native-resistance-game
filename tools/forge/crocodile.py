@@ -839,6 +839,42 @@ def measure(arm, ob, C):
     return h, st, attack
 
 
+def detail_sheet(out_png, arm, ob, attack, w=640, h=480):
+    """Close review panels lib.contact_sheet cannot frame: the jaw and teeth through the bite, and the legs from the front."""
+    cam, lab = lib._studio(w, h)
+    panels = [('jaw rest (idle)', 'idle', 0.0, 'head', (1.1, -1.3, 0.5)), ('jaw widest (attack)', 'attack', 0.74, 'head', (1.1, -1.3, 0.5)),
+              ('bite (attack land)', 'attack', attack['land'], 'head', (1.1, -1.3, 0.5)), ('hit peak', 'hit', 0.22, 'head', (-1.2, -1.2, 0.6)),
+              ('walk front-low', 'walk', 0.0, 'body', (0.0, -3.4, 0.5)), ('run front-low', 'run', 0.5, 'body', (0.0, -3.4, 0.5))]
+    files = []
+    tmp = os.path.join(os.path.dirname(out_png), '_detail_tmp')
+    os.makedirs(tmp, exist_ok=True)
+    for name, clip, frac, at, offs in panels:
+        lib.pose_at(arm, clip, frac)
+        bpy.context.view_layer.update()
+        tgt = arm.matrix_world @ (arm.pose.bones['Head'].head if at == 'head' else arm.pose.bones['Chest'].head)
+        if at == 'head':
+            tgt = tgt + (arm.matrix_world @ arm.pose.bones['Head'].tail - tgt) * 0.5
+        cam.location = tgt + Vector(offs)
+        cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
+        lab.data.body = f'{name}  ({clip} {frac:.2f})'
+        f = os.path.join(tmp, f'{len(files)}.png')
+        bpy.context.scene.render.filepath = f
+        bpy.ops.render.render(write_still=True)
+        files.append(f)
+    sheet = np.zeros((2 * h, 3 * w, 4), np.float32)
+    for i, f in enumerate(files):
+        img = bpy.data.images.load(f)
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        r, c = divmod(i, 3)
+        sheet[(1 - r) * h:(2 - r) * h, c * w:(c + 1) * w] = px.reshape(h, w, 4)
+    img = bpy.data.images.new('_detail', 3 * w, 2 * h, alpha=False)
+    img.pixels.foreach_set(sheet.ravel())
+    img.filepath_raw = out_png
+    img.file_format = 'PNG'
+    img.save()
+
+
 def main():
     a = argv()
     if a['trim']:
@@ -862,6 +898,8 @@ def main():
             lib.contact_sheet(a['sheet'], arm, ob, panels=[('attack crouch', 'attack', attack['crouch'], 60), ('attack mid', 'attack', 0.62, 60),
                                                            ('hit peak', 'hit', 0.22, 40), ('death mid', 'death', 0.45, 35),
                                                            ('idle front', 'idle', 0.0, 0), ('walk top-ish', 'walk', 0.5, 150)])
+        elif part == 'detail':
+            detail_sheet(a['sheet'], arm, ob, attack)
         else:
             raise SystemExit(f'unknown --part {part}')
         print('SHEET', a['sheet'])
