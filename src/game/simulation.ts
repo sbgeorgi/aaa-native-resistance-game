@@ -58,7 +58,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { aggregateStats, applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -1146,8 +1146,7 @@ export class Simulation {
     if (i.hit('camera')) this.first = !this.first
     if (this.sailing) {
       const sh = vessels[j.aboard],
-        { stats, hooks } = aggregateStats(j),
-        cap = applyHook('sail_speed_plus', { stats, activeHooks: hooks }, sh.speed + j.ship.tiers[1])
+        cap = applyHook('sail_speed_plus', c.gear(), sh.speed + j.ship.tiers[1])
       const ship = j.aboard >= 4
       const target = this.marine.update(j, dt, t, this.swell > 2, this.boatYaw, this.sailSpeed, ship,
         forward, i.x, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
@@ -1198,7 +1197,8 @@ export class Simulation {
       j.stamina = Math.max(0, j.stamina - cost)
       this.staminaTime = t
     }
-    const gear = aggregateStats(j).stats,
+    // 0.19: Combat.gear() is aggregateStats resolved for this tick (conditional modifiers and proc buffs), so moveSpeed and regen follow them
+    const gear = c.gear().stats,
       dodgeCost = 18 * (1 - gear.staminaCostRed / 100) // the gate and the charge use the same reduced cost
     this.crouch = i.holding('crouch') && !this.swimming
     if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
@@ -1207,6 +1207,7 @@ export class Simulation {
       c.safe = Math.max(0.3, c.safe)
       this.dodgeAngle = norm ? dir : j.yaw
       c.stormGain(6)
+      c.onDodge()
       if (j.settings.difficulty !== 'Story') spend(dodgeCost)
       this.pulse('wave', 2)
       sound.play('water')
@@ -1434,8 +1435,10 @@ export class Simulation {
       this.setWeapon(n)
     }
     if (i.hit('eat')) {
-      const id = FOODS.find((k) => j.inventory[k])
+      const id = FOODS.find((k) => j.inventory[k]),
+        hp = j.hp
       if (id && consume(j, id)) {
+        j.hp = Math.min(maxHp(j), j.hp + ((j.hp - hp) * this.combat.gear().stats.healInc) / 100) // healInc: food heals more
         this.brief('Ate · ' + items[id].name)
         this.pulse('spark', 1.5)
       } else this.brief(j.hp >= maxHp(j) ? 'Full vitality' : 'No food in pack')

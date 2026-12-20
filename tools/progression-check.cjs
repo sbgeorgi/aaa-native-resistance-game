@@ -163,8 +163,8 @@ const STAT_CONSUMERS = {
   lifeOnHit: ['combat.ts', 'hit'], lifeRegen: ['combat.ts', 'update'], goldFind: ['combat.ts', 'hit'],
   magicFind: ['combat.ts', 'hit'], xpGain: ['journey.ts', 'xp'], stormGain: ['combat.ts', 'stormGain'],
   // 0.19 Armory. Attributes and armorInc are converted in stats.ts; offeringGain in procs.ts; the rest are read in combat.ts
-  might: ['items/stats.ts', 'computeStats'], grace: ['items/stats.ts', 'computeStats'], lore: ['items/stats.ts', 'computeStats'],
-  resolve: ['items/stats.ts', 'computeStats'], armor: ['combat.ts', 'damage'], armorInc: ['items/stats.ts', 'computeStats'],
+  might: ['items/stats.ts', 'computeStats', 'ATTR_RULES'], grace: ['items/stats.ts', 'computeStats', 'ATTR_RULES'], lore: ['items/stats.ts', 'computeStats', 'ATTR_RULES'],
+  resolve: ['items/stats.ts', 'computeStats', 'ATTR_RULES'], armor: ['combat.ts', 'damage'], armorInc: ['items/stats.ts', 'computeStats'],
   skillDmg: ['combat.ts', 'power'], poiseDmg: ['combat.ts', 'hit'], lifeOnKill: ['combat.ts', 'hit'], spiritOnKill: ['combat.ts', 'hit'],
   staminaOnKill: ['combat.ts', 'hit'], healInc: ['combat.ts', 'heal'], thorns: ['combat.ts', 'damage'], shieldDur: ['combat.ts', 'power'],
   offeringGain: ['items/procs.ts', 'fireEvent'], cooldownRed: ['combat.ts', 'power'],
@@ -188,9 +188,13 @@ const CONSUMER_FILES = ['combat.ts', 'simulation.ts', 'journey.ts']
 const consumersLanded = CONSUMER_FILES.every((f) => srcOf(`src/game/${f}`).includes('aggregateStats'))
 checkWhenLanded('each stat is read inside its §4 consumer function', consumersLanded, 'T2 journey.ts and T3 combat/simulation aggregateStats wiring', () => {
   const bad = []
-  for (const [key, [file, fn]] of Object.entries(STAT_CONSUMERS)) {
-    const body = bodyOf(srcOf(`src/game/${file}`), fn)
-    if (!new RegExp(`\\.${key}\\b|['"]${key}['"]`).test(body)) bad.push(`${key} not read in ${file}:${fn}`)
+  for (const [key, [file, fn, table]] of Object.entries(STAT_CONSUMERS)) {
+    const src = srcOf(`src/game/${file}`), body = bodyOf(src, fn)
+    // an attribute is read by key through its rules table: the function must index the table, and the table must hold a rule for it
+    const read = table
+      ? body.includes(`${table}[`) && new RegExp(`^\\s*${key}: \\[\\{ stat: '`, 'm').test(src)
+      : new RegExp(`\\.${key}\\b|['"]${key}['"]`).test(body)
+    if (!read) bad.push(`${key} not read in ${file}:${fn}`)
   }
   assert.deepEqual(bad, [])
 })
