@@ -108,6 +108,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   matron.figure.getObjectByName('Braid')!.scale.setScalar(0.0001)
   const loadout = Array.from({ length: 7 }, (_, i) => {
     const o = gear(a, i)
+    o.name = 'Weapon' + i // gear-visual.ts mounts a forged weapon model inside it, so it draws and stows with the loadout
     hero.figure.getObjectByName(i === 3 ? 'HandL' : 'HandR')!.add(o)
     return o
   })
@@ -628,12 +629,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     me = j
     // Re-mount the body gear only when an equipped item changed (gear-visual.ts attachGear is idempotent per slot)
     const equipped = (j as { equipped?: Partial<Record<Slot, ItemInstance>> }).equipped ?? {}
-    const key = Object.entries(equipped)
-      .map(([slot, item]) => `${slot}:${item?.uid ?? ''}`)
-      .join()
+    // j.weapon is in the key: the offhand moves to the back while the bow (HandL) is drawn
+    const key = `${j.weapon}|` + Object.entries(equipped).map(([slot, item]) => `${slot}:${item?.uid ?? ''}`).join()
     if (key !== wornKey) {
       wornKey = key
-      attachGear(hero, equipped)
+      attachGear(hero, equipped, j.weapon)
     }
     if (s.paused) clock += dt // only while paused, so t + clock never jumps
     shipUse.clear()

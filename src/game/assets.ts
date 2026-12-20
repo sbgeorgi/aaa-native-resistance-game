@@ -64,10 +64,34 @@ export type Assets = {
   house: T.Group
   compact: boolean
 }
-// Optional forged item models, loaded on first equip by gear-visual.ts. Kept out of the eager loader above so a missing file cannot fail loadAssets.
-// None ship in 0.17: every item draws procedurally.
-export const ITEM_MODEL_NAMES: readonly string[] = []
-export const itemModelUrl = (name: string) => `/models/${name}.glb`
+// Forged item models (tools/forge-items.py -> public/items/models/), keyed by base, unique or orb id (data.ts). gear-visual.ts loads one on
+// first equip, outside the eager loader above, so a missing file cannot fail loadAssets; an unmapped base keeps its procedural piece.
+// tools/item-models-check.cjs checks every file named here ships and every shipped file is named here.
+export const ITEM_MODEL_NAMES: Readonly<Record<string, string>> = {
+  w_tidecall: 'tidecall-staff',
+  w_macana: 'macana-obsidian',
+  w_azagaya: 'azagaya-harpoon',
+  w_guayacan: 'guayacan-bow',
+  w_pedernal: 'pedernal-dagger',
+  w_atlatl: 'sunfire-atlatl',
+  w_toledo: 'toledo-sabre',
+  rearhook_azagaya: 'sovereign-glaive', // the one polearm unique (on the Azagaya)
+  o_targe: 'shield-chimalli',
+  h_helm: 'helm-ironclad-morion',
+  h_crown: 'helm-sun-crown',
+  c_mail: 'chest-jaguar-cuirass',
+  c_breaker: 'chest-reef-mantle',
+  g_gauntlet: 'gloves-coral-bracers',
+  b_sandal: 'boots-wind-sandals',
+  a_pearl: 'amulet-zemi-heart',
+  r_jade: 'ring-serpent-jade',
+  orb_transmute: 'orb-tide-transmute',
+  orb_chaos: 'orb-obsidian-chaos',
+  orb_exalt: 'orb-solar-exalt',
+  orb_ancestral: 'orb-ceniza-vaal', // the corrupting endgame orb: closest to B's Vaal ember (Vaal itself is cut, SPEC2 §13)
+}
+export const itemModelUrl = (id: string): string | undefined =>
+  Object.hasOwn(ITEM_MODEL_NAMES, id) ? `/items/models/${ITEM_MODEL_NAMES[id]}.glb` : undefined
 let assets: Assets | undefined
 let reduced = false
 
