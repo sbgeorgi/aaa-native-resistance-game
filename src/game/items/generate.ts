@@ -1,8 +1,8 @@
 // Item generation (SPEC2 §6.1-6.3, §6.5, §6.8). Pure: every random draw comes from the injected rng.
-// Drop chance (DROP_CHANCE) is NOT applied here: the kill block (T3) rolls it and calls rollItem only on a drop.
-// Count targets (rare 4-6 etc.) are generation targets, clamped to what the slot can hold (affixCapacity).
-// validateItem enforces only hard rules; it never enforces a count target, so crafted items cannot fail on reload.
-import { ANCESTRAL_MIN_ILVL, ILVL_CAP, rarityWeights } from '../progression'
+// rollItem applies the per-kill drop roll (DROP_CHANCE) and returns null on a miss. Count targets (rare 4-6 etc.) are
+// generation targets, clamped to what the slot can hold (affixCapacity). validateItem enforces the upper count bounds
+// (§6.1 maximums) and no lower bound, so a crafted item never fails on reload for having too few affixes.
+import { ANCESTRAL_MIN_ILVL, DROP_CHANCE, ILVL_CAP, rarityWeights } from '../progression'
 import {
   AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, AFFIX_TIER_RANGES, BASES, BASE_BY_ID,
   GREATER_DMG_RANGE, GREATER_TIER_GATE, SET_BY_ID, SETS, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
@@ -130,8 +130,10 @@ export function newUid(rng: () => number): string {
 }
 
 // Port of B generator.ts:147-159 shape (ilvl clamp, rng injection). Constants are §6.2 and progression.ts, not B's.
+// Per-kill drop roll (DROP_CHANCE, §6.2, §15.4): null = no drop. Callers must not roll the drop again. forceRarity does not bypass it.
 export function rollItem(opts: RollOpts): ItemInstance | null {
   const { slot, rng } = opts
+  if (rng() >= DROP_CHANCE[opts.kind]) return null
   const ilvl = clampIlvl(opts.ilvl)
   const rarity = rollRarity(opts.kind, opts.magicFind, ilvl, slot, rng, opts.forceRarity)
   const choices = candidatesFor(rarity, slot)
@@ -168,7 +170,9 @@ export function validateItem(item: ItemInstance): { ok: true } | { ok: false; re
     if (!s) return bad('set without a known setId')
     if (!s.allowedBases.includes(item.baseId)) return bad('set on a non-set base')
   } else if (item.setId !== undefined) return bad('setId on a non-set')
-  if (item.rarity === 'normal' && item.affixes.length > 0) return bad('normal with affixes')
+  // §6.1 maximums (type comment: normal 0, magic 1-2, rare 4-6, unique/set 0-2 rolled, ancestral 5-6). Lower bounds are not checked.
+  const max = { normal: 0, magic: 2, rare: 6, unique: 2, set: 2, ancestral: 6 }[item.rarity]
+  if (item.affixes.length > max) return bad(`${item.rarity} holds at most ${max} affixes`)
   const seen = new Set<string>()
   let pre = 0
   let suf = 0

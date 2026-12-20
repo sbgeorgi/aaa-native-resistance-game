@@ -64,8 +64,8 @@ function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number): { item: It
       return result('rare', fillAffixes([], slot, item.ilvl, rareLo, rng))
     case 'orb_regal':
       if (item.rarity !== 'magic') return { reason: 'regal needs a magic item' }
-      // Magic -> rare: one more affix, then topped up to the rare minimum the slot can hold (rare must be a valid rare).
-      return result('rare', fillAffixes(cur, slot, item.ilvl, Math.max(cur.length + 1, rareLo), rng))
+      // Magic -> rare: adds exactly one affix (§7.1). The row's "now 3-4" text does not match magic items of 1-2 affixes: flagged in the report.
+      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng))
     case 'orb_exalt':
       if (item.rarity !== 'rare') return { reason: 'exalt needs a rare item' }
       if (cur.length >= rareHi) return { reason: 'rare is full' }
