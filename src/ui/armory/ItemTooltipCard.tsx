@@ -17,7 +17,7 @@ import {
 
 // Flat stats read as points; every other stat is a percent (SPEC2 §4).
 const FLAT = new Set<StatKey>(['spirit', 'stamina', 'lifeOnHit'])
-export const STAT_LABEL: Record<StatKey, string> = {
+const STAT_LABEL: Record<StatKey, string> = {
   dmgInc: 'damage',
   critChance: 'critical chance',
   critDamage: 'critical damage',
@@ -59,7 +59,7 @@ const HOOK_TEXT: Record<HookId, string> = {
 }
 
 const num = (v: number) => String(Math.round(v * 10) / 10)
-export const statLine = (stat: StatKey, value: number) =>
+const statLine = (stat: StatKey, value: number) =>
   `${value < 0 ? '−' : '+'}${num(Math.abs(value))}${FLAT.has(stat) ? '' : '%'} ${STAT_LABEL[stat]}`
 
 export function itemName(it: ItemInstance) {

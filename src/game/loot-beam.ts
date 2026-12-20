@@ -3,7 +3,7 @@ import { RARITIES_ORDER, RARITY_COLORS, type ItemInstance, type Rarity } from '.
 import { ground } from './world'
 
 // A dropped item on the ground: T3's groundItems entity (simulation.ts, C4). Read-only here.
-export interface GroundItemLike {
+interface GroundItemLike {
   item: ItemInstance
   x: number
   z: number
@@ -31,7 +31,7 @@ function materialFor(rarity: Rarity): T.MeshBasicMaterial {
   return m
 }
 
-export const beamHeight = (rarity: Rarity) =>
+const beamHeight = (rarity: Rarity) =>
   BEAM_MIN_H + ((BEAM_MAX_H - BEAM_MIN_H) * RARITIES_ORDER.indexOf(rarity)) / (RARITIES_ORDER.length - 1)
 
 // One additive beam per ground item, keyed by item uid. sync() is cheap: a beam is built once per drop and removed when the drop leaves the list.

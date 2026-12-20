@@ -48,7 +48,7 @@ const EMPTY_ICON: Record<Slot, LucideIcon> = {
   ring1: CircleDot,
   ring2: CircleDot,
 }
-export const itemIconOf = (it: ItemInstance) => ICONS[BASE_BY_ID[it.baseId]?.icon] ?? Gem
+const itemIconOf = (it: ItemInstance) => ICONS[BASE_BY_ID[it.baseId]?.icon] ?? Gem
 
 // Paper doll (concept from attempt C ui/Gear.tsx): 9 slots in a 3x3 grid, read top to bottom like the figure.
 const DOLL: Slot[] = ['amulet', 'helm', 'ring1', 'weapon', 'chest', 'offhand', 'gloves', 'boots', 'ring2']

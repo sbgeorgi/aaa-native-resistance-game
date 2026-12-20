@@ -11,10 +11,10 @@ export const MAGIC_FIND_CAP = 60 as const
 export const PITY_UNIQUE_KILLS = 300 as const
 export const MISSION_XP_MULT = 4 as const
 export const REFERENCE_POWER = 42 as const // expected-strike base = Macana power (catalog weapons[1].power)
-export const STRIKE_LEVEL_PER = 0.075 as const // combat.ts:536 per-level strike term
-export const HP_BASE = 120 as const // journey.ts:40 naked maxHp at level 1
-export const HP_PER_LEVEL = 18 as const
-export const HP_PER_COURT = 20 as const // courts term: ×20 hp each (lead H5)
+const STRIKE_LEVEL_PER = 0.075 as const // combat.ts:536 per-level strike term
+const HP_BASE = 120 as const // journey.ts:40 naked maxHp at level 1
+const HP_PER_LEVEL = 18 as const
+const HP_PER_COURT = 20 as const // courts term: ×20 hp each (lead H5)
 
 type Act = 0 | 1 | 2 | 3 | 4
 type Kind = 'foot' | 'elite' | 'boss'

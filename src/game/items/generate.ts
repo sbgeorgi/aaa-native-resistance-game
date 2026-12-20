@@ -29,7 +29,7 @@ const clampIlvl = (x: number) => Math.max(1, Math.min(ILVL_CAP, Math.round(x)))
 const fits = (baseId: string, slot: Slot) => baseFitsSlot(BASE_BY_ID[baseId], slot)
 const pick = <T>(arr: readonly T[], rng: () => number): T => arr[Math.floor(rng() * arr.length)]
 
-export function familiesFor(slot: Slot): AffixFamilyDef[] {
+function familiesFor(slot: Slot): AffixFamilyDef[] {
   return AFFIX_FAMILIES.filter((f) => f.slots.includes(slot))
 }
 
@@ -46,12 +46,12 @@ export function affixBounds(rarity: Rarity, slot: Slot): [number, number] {
   return [Math.min(lo, cap), Math.min(hi, cap)]
 }
 
-export function tierGate(tier: number): number {
+function tierGate(tier: number): number {
   return tier === 8 ? GREATER_TIER_GATE : AFFIX_TIER_GATES[tier - 1]
 }
 
 // §6.3: eligible tiers are those whose gate <= ilvl (tier 1-7). Weight 2^t, so higher tiers are favoured.
-export function pickTier(ilvl: number, rng: () => number): number {
+function pickTier(ilvl: number, rng: () => number): number {
   const eligible: number[] = []
   for (let t = 1; t <= 7; t++) if (AFFIX_TIER_GATES[t - 1] <= ilvl) eligible.push(t)
   const total = eligible.reduce((s, t) => s + 2 ** t, 0)
@@ -124,7 +124,7 @@ export function rollRarity(kind: Kind, magicFind: number, ilvl: number, slot: Sl
 }
 
 let uidSeq = 0
-export function newUid(rng: () => number): string {
+function newUid(rng: () => number): string {
   uidSeq += 1
   return `${Date.now().toString(36)}${uidSeq.toString(36)}${Math.floor(rng() * 36 ** 4).toString(36)}`
 }
