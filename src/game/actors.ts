@@ -6,6 +6,8 @@ import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, ty
 import { has, maxStamina, target } from './journey'
 import { vessels } from './catalog'
 import { campaign } from './missions'
+import { attachGear } from './gear-visual'
+import type { ItemInstance, Slot } from './items'
 
 import { berth, type POI } from './places'
 import { rival } from './fleet'
@@ -615,6 +617,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }))
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
   let heroYaw = 0
+  let wornKey = ''
   return (s: Simulation, dt: number, keels: T.Vector4[]) => {
     const j = s.j,
       t = s.time,
@@ -623,6 +626,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       aboard = s.sailing
     citizens = foes = boats = 0
     me = j
+    // Re-mount the body gear only when an equipped item changed (gear-visual.ts attachGear is idempotent per slot)
+    const equipped = (j as { equipped?: Partial<Record<Slot, ItemInstance>> }).equipped ?? {}
+    const key = Object.entries(equipped)
+      .map(([slot, item]) => `${slot}:${item?.uid ?? ''}`)
+      .join()
+    if (key !== wornKey) {
+      wornKey = key
+      attachGear(hero, equipped)
+    }
     if (s.paused) clock += dt // only while paused, so t + clock never jumps
     shipUse.clear()
     used.clear()

@@ -64,6 +64,10 @@ export type Assets = {
   house: T.Group
   compact: boolean
 }
+// Optional forged item models, loaded on first equip by gear-visual.ts. Kept out of the eager loader above so a missing file cannot fail loadAssets.
+// None ship in 0.17: every item draws procedurally.
+export const ITEM_MODEL_NAMES: readonly string[] = []
+export const itemModelUrl = (name: string) => `/models/${name}.glb`
 let assets: Assets | undefined
 let reduced = false
 
