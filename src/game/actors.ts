@@ -12,7 +12,11 @@ import type { ItemInstance, Slot } from './items'
 import { berth, type POI } from './places'
 import { rival } from './fleet'
 import { DROP_TIME } from './marine'
-import { bodyHold, bodySink, fallOf, type Body } from './combat'
+import { bodyHold, bodySink, fallOf, type Body, type Mob } from './combat'
+import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
+import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
+import { CUES } from './creature-anim'
+import { sound } from './sound'
 import type { Zone } from './zones'
 
 function gear(a: Assets, id: number) {
@@ -64,6 +68,27 @@ const CARRY = [
 // -1 carries nothing (the Cage Shade)
 export const armOf = (name: string, index: number, boss: boolean, shade: boolean) =>
   shade ? -1 : name === 'Ironclad' ? 2 : name === 'Marksman' ? 1 : boss || name === 'Officer' ? 0 : index % 2
+// 0.18 kit.aim weapons (Crossbow, Arquebus): stock to the shoulder, the tiller level along the facing at the thrust wind-up (the grip
+// stays in the hand), blended from CARRY over the wind-up. Solved on the pose-check rig: the hand's wind-up rotation, inverted
+const AIM = { p: new T.Vector3(0.01, -0.36, -0.07), q: new T.Quaternion().setFromEuler(new T.Euler(2.875, 1.022, 0.12)) }
+// Troop kit mounts (T1's sheet mounts, assets/creature-source/troop-kit.meta.json): bone, position, Euler. Render only
+const KIT_MOUNT: Record<KitPiece, [string, [number, number, number], [number, number, number]]> = {
+  Crossbow: ['HandR', [0.01, -0.36, -0.07], [-0.557, -0.051, 0.397]],
+  Arquebus: ['HandR', [0.01, -0.36, -0.07], [-0.557, -0.051, 0.397]],
+  Montante: ['HandR', [0.01, -0.36, -0.07], [2.0, 0.08, 0]],
+  Rodela: ['HandL', [-0.051, -0.19, -0.155], [-0.66, 0.55, 0.26]],
+  Drum: ['Torso', [-0.42, 0.04, -0.04], [-1.5708, 0, 0]],
+  Quiver: ['Torso', [0.23, 0.03, 0.06], [-1.75, -0.15, 0]],
+  Flask: ['Torso', [-0.2, 0, -0.11], [-1.62, 0.1, 0]],
+  Leash: ['Torso', [0.25, 0, -0.07], [-1.5708, -0.12, 0]],
+}
+const KIT_Q = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, , e]]) => [k, new T.Quaternion().setFromEuler(new T.Euler(...e))])) as Record<KitPiece, T.Quaternion>
+const KIT_P = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, p]]) => [k, new T.Vector3(...p)])) as Record<KitPiece, T.Vector3>
+// Two-handed kit hides the procedural shield and brings the left hand over (SPEC-AMEND 11): [armX, armZ, elbow] for ArmL after the pose,
+// solved on the pose-check rig so the left grip lands within 3 cm of the fore-grip (tiller 0.3 m, stock 0.42 m ahead; drumhead at the hip).
+// The Montante's left hand follows the right on the grip instead
+const FORE_GRIP: Partial<Record<KitPiece, [number, number, number]>> = { Crossbow: [1.6, 1.05, 0.6], Arquebus: [1.55, 0.8, 0.6], Drum: [-0.55, -0.15, 0.7] }
+const TWO_HANDED: readonly KitPiece[] = ['Crossbow', 'Arquebus', 'Montante', 'Drum']
 const BACK = new T.Matrix4(),
   SLOT = new T.Vector3(),
   SLOTQ = new T.Quaternion(),
@@ -129,7 +154,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     shipUse = new Map<string, number>(),
     models = new Map<string, T.Object3D[]>(),
     used = new Map<string, number>(),
-    attachments = new WeakMap<Actor, { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[] }>(),
+    attachments = new WeakMap<
+      Actor,
+      { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[] }
+    >(),
     feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
     drawAt: Point = { x: 0, z: 0 }
   let citizens = 0,
@@ -168,6 +196,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       down?: number
       fade?: number
       talking?: boolean
+      // 0.18 troops: the species kit, how far a kit.aim weapon is raised (0..1), and the crest of a bestiary elite
+      kit?: Species['kit']
+      aim?: number
+      crest?: boolean
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -201,7 +233,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       const arms = hostile ? FOE_ARMS.map((n) => a.arms.getObjectByName(n)!.clone()) : []
       for (const w of arms) act.figure.getObjectByName('HandR')?.add(w)
-      attachments.set(act, { crest: cap, cape, guard, arms })
+      const limbs = ['ArmL', 'ElbowL', 'ArmR', 'ElbowR'].map((n) => act.figure.getObjectByName(n))
+      attachments.set(act, { crest: cap, cape, guard, arms, kit: new Map(), limbs })
     }
     const act = pool[idx],
       extra = attachments.get(act)!
@@ -212,7 +245,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1),
     )
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
-    const pick = options.weapon ?? (hostile ? 0 : -1)
+    const troop = a.kit ? options.kit : undefined,
+      pick = troop?.right ? -1 : (options.weapon ?? (hostile ? 0 : -1))
     extra.arms.forEach((w, i) => {
       w.visible = i === pick
       if (i !== pick) return
@@ -225,9 +259,33 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (Math.abs(hc - y) < 0.25) act.slope((ground({ x: p.x + 0.18, z: p.z }) - hc) / 0.18, (ground({ x: p.x, z: p.z + 0.18 }) - hc) / 0.18)
       else act.slope(0, 0)
     } else act.slope(0, 0)
-    extra.crest.visible = !!options.boss || (!!options.elite && index % 3 === 0)
+    // 0.18 kit: pieces cloned on first use per pooled actor and shown by this call's kit, as the pool is handed out by order every frame
+    extra.kit.forEach((o) => (o.visible = false))
+    let twoHands: KitPiece | undefined
+    if (troop && a.kit)
+      for (const name of [troop.right, troop.left, ...(troop.worn ?? [])]) {
+        if (!name) continue
+        let o: T.Object3D | undefined = extra.kit.get(name)
+        if (!o) {
+          const src: T.Object3D | undefined = a.kit.getObjectByName(name)
+          if (!src) continue
+          o = src.clone()
+          act.figure.getObjectByName(KIT_MOUNT[name][0])?.add(o)
+          extra.kit.set(name, o)
+        }
+        o.visible = true
+        if (TWO_HANDED.includes(name)) twoHands = name
+        if (name !== troop.right) o.position.copy(KIT_P[name]), o.quaternion.copy(KIT_Q[name])
+        else if (troop.aim) o.position.lerpVectors(KIT_P[name], AIM.p, options.aim ?? 0), o.quaternion.slerpQuaternions(KIT_Q[name], AIM.q, options.aim ?? 0)
+        else {
+          // a blade (the Montante): carried on its mount, at the foe-arm grip in the fight, along the slash ribbon in a swing
+          o.position.lerpVectors(KIT_P[name], GRIP, act.fight)
+          o.quaternion.slerpQuaternions(KIT_Q[name], SLOTQ.identity(), act.fight).slerp(FIGHT, act.slash)
+        }
+      }
+    extra.crest.visible = !!options.boss || (!!options.elite && (index % 3 === 0 || !!options.crest))
     extra.cape.visible = !!options.elite || !!options.boss
-    extra.guard.visible = !!hostile && !options.shade && (!!options.boss || index % 2 === 0)
+    extra.guard.visible = !!hostile && !options.shade && (!!options.boss || index % 2 === 0) && !twoHands && !troop?.left
     extra.guard.scale.setScalar(options.boss ? 1.24 : 1)
     extra.cape.scale.set(0.84, 0.93, 0.94)
     extra.cape.position.y = 0.04
@@ -258,6 +316,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       down: options.down,
       talking: options.talking,
     })
+    // The left hand comes over onto a two-handed piece (render only, after the procedural pose; not while falling or down)
+    const [armL, elbowL, armR, elbowR] = extra.limbs,
+      // a missile weapon is held two-handed as it comes up to aim; the drum and the Montante always
+      reach = !twoHands || options.death || options.down ? 0 : twoHands === troop?.right && troop.aim ? (options.aim ?? 0) : 1
+    if (reach > 0 && armL && twoHands) {
+      const g = FORE_GRIP[twoHands]
+      armL.rotation.set(
+        mix(armL.rotation.x, g ? g[0] : (armR?.rotation.x ?? 0), reach),
+        mix(armL.rotation.y, 0, reach),
+        mix(armL.rotation.z, g ? g[1] : 0.35 - (armR?.rotation.z ?? 0), reach),
+      )
+      if (elbowL) elbowL.rotation.x = mix(elbowL.rotation.x, g ? g[2] : (elbowR?.rotation.x ?? 0), reach)
+    }
     // Capes and crests swing with the body's inertia, as the hero's shawl does
     extra.cape.rotation.set(act.inertiaPitch * 0.62, act.inertiaRoll * 0.18, act.inertiaRoll * 0.48)
     extra.crest.rotation.set(act.inertiaPitch * 0.3, 0, act.inertiaRoll * 0.3)
@@ -299,6 +370,55 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       size,
     )
     return l
+  }
+  // 0.18 creatures (SPEC 5): one CreatureActor per live mob or body, bound by identity so its mixer keeps its phase, pooled per model
+  // file (at most 4 live plus the body cap); a dying mob hands its actor to its body so the death clip crossfades from the last pose
+  const beasts = new Map<Mob | Body, CreatureActor>(),
+    spare = new Map<string, CreatureActor[]>(),
+    made = new Map<string, number>(),
+    beastSeen = new Set<Mob | Body>(),
+    voice = new WeakMap<object, { wind: number; dash: number; action: number }>()
+  let beastIdle = 0,
+    drumNear = Infinity
+  const beast = (owner: Mob | Body, sp: Species, p: Point, y: number, yaw: number, dt: number, pose: CreaturePose, cap: number) => {
+    const model = requestCreature(sp.model!, a.compact)
+    if (typeof model === 'string') return false // not loaded: not drawn, and never drawn as a soldier
+    const file = model.meta.file
+    let c = beasts.get(owner)
+    if (!c && !('hp' in owner))
+      for (const [o, x] of beasts)
+        if ('hp' in o && o.hp <= 0 && o.name === owner.name && o.index === owner.index && !beastSeen.has(o)) {
+          beasts.delete(o)
+          c = x
+          break
+        }
+    if (!c) {
+      c = spare.get(file)?.pop()
+      if (c) c.reset()
+      else if ((made.get(file) ?? 0) >= 4 + cap) return false
+      else {
+        c = new CreatureActor(model)
+        scene.add(c.root)
+        made.set(file, (made.get(file) ?? 0) + 1)
+      }
+    }
+    beasts.set(owner, c)
+    beastSeen.add(owner)
+    c.root.visible = true
+    c.root.position.set(p.x, y, p.z)
+    c.root.rotation.y = -yaw
+    c.look(sp.scale ?? 1, sp.tint ?? 1)
+    c.pose(dt, pose, !fast && pose.dist < 25)
+    return true
+  }
+  // Ground slope along the heading and across it, near ones only (the npc() rule)
+  const lean = (p: Point, y: number, yaw: number): [number, number] => {
+    if (dist(p, me) >= (fast ? 12 : 25)) return [0, 0]
+    const hc = ground(p)
+    if (Math.abs(hc - y) > 0.25) return [0, 0]
+    const sx = (ground({ x: p.x + 0.18, z: p.z }) - hc) / 0.18,
+      sz = (ground({ x: p.x, z: p.z + 0.18 }) - hc) / 0.18
+    return [Math.atan(sx * Math.sin(yaw) - sz * Math.cos(yaw)), Math.atan(sx * Math.cos(yaw) + sz * Math.sin(yaw))]
   }
   const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number>; tear: T.IUniform<number>; furl: T.IUniform<number> }>()
   const ropeGeo = new T.BufferGeometry()
@@ -586,9 +706,23 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         continue
       }
+      const sp = SPECIES[b.name]
+      if (sp?.creature) {
+        const y = Math.max(s.floor(b), -0.72),
+          [pitch, roll] = lean(b, y, b.yaw),
+          d = dist(b, s.j)
+        if (beast(b, sp, b, y - 0.8 * out, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
+          voice.set(b, { wind: 0, dash: -1, action: 0 })
+          if (age < 0.5 && d < 45) sound.play(CUES[sp.model!].death)
+        }
+        continue
+      }
       const fall = fallOf(b),
         h = lieHeight(s, b, fall)
       npc(b, h - 0.8 * out, b.yaw, 0, 0, true, b.index, dt, t, {
+        elite: !!sp?.elite,
+        crest: !!sp?.elite,
+        kit: sp?.kit,
         boss: b.boss,
         shade: b.name === 'Cage Shade',
         weapon: armOf(b.name, b.index, b.boss, b.name === 'Cage Shade'),
@@ -935,6 +1069,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       if (task.kind === 'board') sail(s, goal, 0.81, 4)
     }
+    drumNear = Infinity
     for (const mob of c.mobs) {
       if (!mob.hp) continue // a kill moves to c.bodies, which draws it from the same frame
       if (mob.boat) {
@@ -956,33 +1091,75 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       f.sz *= decay
       drawAt.x = mob.x + f.sx
       drawAt.z = mob.z + f.sz
-      // Knockdown (a kd hit or a poise break): it topples, lies for the stun and gets up as the stun ends
-      const rem = Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
-      if (rem > 0.05) {
-        if (f.until <= t) f.fall = fallOf({ yaw: mob.yaw, knockDir: angle(j, mob), hitZone: mob.hitZone } as Body)
-        f.until = Math.max(f.until, t + rem)
+      const sp = SPECIES[mob.name],
+        near = dist(mob, j) < 45
+      let heard = voice.get(mob)
+      if (!heard) voice.set(mob, (heard = { wind: 0, dash: -1, action: 0 }))
+      if (sp?.kit?.worn?.includes('Drum')) drumNear = Math.min(drumNear, dist(mob, j))
+      let tellY = 1.24
+      if (sp?.creature) {
+        // 0.18 creature: drawn by its own skinned model, or not at all while that loads
+        const d01 = dash01(mob),
+          wind01 = mob.wind > 0 ? clamp(1 - mob.wind / (mob.windMax || 1)) : -1,
+          [pitch, roll] = lean(drawAt, h, mob.yaw)
+        const drawn = beast(mob, sp, drawAt, h, mob.yaw, dt, {
+          speed: mob.speed,
+          wind01,
+          dash01: d01,
+          heavy: mob.heavy,
+          hurt: mob.hurt / 0.26,
+          hitDir: delta(mob.yaw, angle(mob, j)),
+          stun: Math.max(0, mob.stun, mob.staggered),
+          dead01: -1,
+          deadAge: -1,
+          pitch,
+          roll,
+          dist: dist(mob, j),
+          leap: sp.leap ?? 0,
+        }, c.bodyCap)
+        // Voice: a tell as the wind-up starts, a cry as the lunge lands
+        if (drawn && near && mob.wind > 0 && heard.wind <= 0) sound.play(CUES[sp.model!].tell)
+        if (drawn && near && d01 < 0 && heard.dash >= 0) sound.play(CUES[sp.model!].impact)
+        heard.wind = mob.wind
+        heard.dash = d01
+        if (!drawn) continue
+        tellY = sp.tellY ?? 0.7
+      } else {
+        // Knockdown (a kd hit or a poise break): it topples, lies for the stun and gets up as the stun ends
+        const rem = Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
+        if (rem > 0.05) {
+          if (f.until <= t) f.fall = fallOf({ yaw: mob.yaw, knockDir: angle(j, mob), hitZone: mob.hitZone } as Body)
+          f.until = Math.max(f.until, t + rem)
+        }
+        const down = Math.max(0, f.until - t)
+        const body = npc(drawAt, down > 0 ? lieHeight(s, mob, f.fall) : h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
+          weapon: armOf(mob.name, mob.index, mob.boss, mob.name === 'Cage Shade'),
+          elite: !!sp?.elite,
+          crest: !!sp?.elite,
+          kit: sp?.kit,
+          aim: sp?.kit?.aim ? (mob.wind > 0 ? clamp(1 - mob.wind / (mob.windMax || 1)) : clamp(mob.action)) : 0,
+          down,
+          fall: f.fall,
+          boss: mob.boss,
+          hurt: mob.hurt,
+          wind: mob.wind,
+          shade: mob.name === 'Cage Shade',
+          stun: mob.staggered,
+          heavy: mob.heavy,
+          zone: sp?.kit?.aim ? 'thrust' : mob.zone, // a missile weapon comes up level on the thrust arc (render only)
+          // Close foes show the side they cover, so the HUD's guard arc has a body to match
+          guardZone: mob.guard ?? undefined,
+          guarding: !!mob.guard && mob.hp > 0 && mob.wind <= 0 && mob.stun <= 0 && mob.staggered <= 0 && dist(mob, s.j) < 4.5,
+          hitZone: mob.hitZone,
+          blockFx: mob.blockFx,
+        })
+        body.root.rotation.z = 0
+        // A missile weapon loosing: the crossbow's thunk or the matchlock's report
+        if (sp?.kit?.aim && near && mob.action > heard.action + 0.5) sound.play(sp.kit.muzzle ? 'report' : 'thunk')
+        heard.action = mob.action
       }
-      const down = Math.max(0, f.until - t)
-      const body = npc(drawAt, down > 0 ? lieHeight(s, mob, f.fall) : h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
-        weapon: armOf(mob.name, mob.index, mob.boss, mob.name === 'Cage Shade'),
-        down,
-        fall: f.fall,
-        boss: mob.boss,
-        hurt: mob.hurt,
-        wind: mob.wind,
-        shade: mob.name === 'Cage Shade',
-        stun: mob.staggered,
-        heavy: mob.heavy,
-        zone: mob.zone,
-        // Close foes show the side they cover, so the HUD's guard arc has a body to match
-        guardZone: mob.guard ?? undefined,
-        guarding: !!mob.guard && mob.hp > 0 && mob.wind <= 0 && mob.stun <= 0 && mob.staggered <= 0 && dist(mob, s.j) < 4.5,
-        hitZone: mob.hitZone,
-        blockFx: mob.blockFx,
-      })
-      body.root.rotation.z = 0
       if (mob.wind > 0) {
-        light(mob, h + 1.24, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
+        light(mob, h + tellY, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
         const danger = reuse(
           'warning',
           () =>
@@ -1000,13 +1177,30 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           mob,
           h + 0.059,
           0,
-          mob.heavy ? 4.56 : 1.14,
+          ringRadius(mob.name, mob.heavy),
         )
         danger.rotation.x = -Math.PI / 2
       }
     }
     c.bodyCap = fast ? 4 : 8
     lie(s, c, dt, t)
+    sound.drum(s.paused ? 0 : clamp((32 - drumNear) / 20))
+    // Creature actors nobody claimed this frame go back to their pool; with none drawn for 10 s the pools are disposed
+    for (const [o, x] of beasts)
+      if (!beastSeen.has(o)) {
+        x.root.visible = false
+        beasts.delete(o)
+        const list = spare.get(x.meta.file)
+        if (list) list.push(x)
+        else spare.set(x.meta.file, [x])
+      }
+    beastSeen.clear()
+    beastIdle = beasts.size ? 0 : beastIdle + dt
+    if (beastIdle > 10 && made.size) {
+      spare.forEach((list) => list.forEach((x) => x.dispose()))
+      spare.clear()
+      made.clear()
+    }
     if (c.shield > 0) {
       light(j, s.y + 1.2, 4, 0xffb537, 0.27)
     }

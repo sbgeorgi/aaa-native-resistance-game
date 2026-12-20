@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
 const models = [
   'sovereign',
@@ -60,6 +61,9 @@ export type Assets = {
   court: { brazier: T.Group; stele: T.Group }
   craft: T.Group
   arms: T.Group // FoeBlade, FoeSpear, FoeAxe: weapons for the expedition foes, each origin at the grip
+  // 0.18 troop kit (Crossbow, Arquebus, Rodela, Montante, Drum, Quiver, Flask, Leash, Pavise; grip at the origin, tip along -Z).
+  // Undefined when the file failed: troops then carry their foe-arm
+  kit?: T.Group
   legacy: T.Group
   house: T.Group
   compact: boolean
@@ -113,13 +117,14 @@ export async function loadAssets(
   compact = navigator.hardwareConcurrency <= 2,
 ): Promise<Assets> {
   if (assets && reduced === compact) return assets
-  const gltf = new GLTFLoader()
+  const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder) // troop-kit is Meshopt-packed
   const images = new T.TextureLoader()
   const meshes = {} as Assets['models'],
     textures = {} as Textures
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 7
+  const total = models.length + surfaces.length + cutouts.length + 8
   const done = () => progress(++count / total)
+  let kit: T.Group | undefined
   let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   let courtBrazier!: T.Group, courtStele!: T.Group
   await Promise.all([
@@ -138,6 +143,17 @@ export async function loadAssets(
       })
       done()
     }),
+    // Caught: a missing or broken kit file must never reject this Promise.all (the boot)
+    gltf
+      .loadAsync(`/models/troop-kit${compact ? '-lod' : ''}.glb`)
+      .then((f) => {
+        kit = f.scene
+        kit.traverse((m) => {
+          if (m instanceof T.Mesh) m.castShadow = m.receiveShadow = true
+        })
+      })
+      .catch((e) => console.warn('troop-kit not loaded; troops keep their foe-arms', e))
+      .finally(done),
     gltf.loadAsync('/models/araya.glb').then((f) => {
       legacy = f.scene
       done()
@@ -415,7 +431,7 @@ export async function loadAssets(
       }
     }
   })
-  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, legacy, house, compact })
+  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

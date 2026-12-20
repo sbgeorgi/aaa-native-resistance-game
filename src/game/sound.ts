@@ -1,6 +1,9 @@
+import type { Cue } from './creature-anim'
 type Settings = { volume: number; sound: boolean }
 
 type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step' | 'slash' | 'parry' | 'chop' | 'clink' | 'crash'
+  // 0.18 creatures and troops: voices (creature-anim.ts CUES) and the two missile weapons
+  | Cue | 'thunk' | 'report'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
 class Soundscape {
@@ -18,6 +21,9 @@ class Soundscape {
   private inGame = false
   private danger = false
   private mutedByTab = false
+  private drumLevel = 0
+  private drumBeat = 0
+  private drumOn = false
 
   configure({ volume, sound }: Settings) {
     this.level = volume / 100
@@ -200,6 +206,27 @@ class Soundscape {
       this.tone((loose ? 132 : 103) * pitch, 59, 0.14, pressure * 0.043)
     }
   }
+  // Drum roll while a living Atambor is near (0..1 by distance; 0 stops it): a ruff of light strokes and an accent every fourth beat,
+  // scheduled on its own short timer so the score's 220 ms tick is untouched
+  drum(level: number) {
+    this.drumLevel = level
+    if (level <= 0 || this.drumOn || !this.ctx) return
+    this.drumOn = true
+    const roll = () => {
+      if (!this.ctx || this.drumLevel <= 0) {
+        this.drumOn = false
+        return
+      }
+      if (this.enabled && !this.mutedByTab) {
+        const accent = this.drumBeat++ % 4 === 0,
+          v = this.drumLevel * (accent ? 1 : 0.55)
+        this.gust(1900, 650, accent ? 0.12 : 0.07, 0.16 * v)
+        this.tone(accent ? 190 : 230, 120, accent ? 0.14 : 0.08, 0.1 * v, 0.003)
+      }
+      window.setTimeout(roll, 105 + Math.random() * 20)
+    }
+    roll()
+  }
   play(effect: Effect) {
     if (!this.ctx || !this.enabled) return
     switch (effect) {
@@ -264,6 +291,55 @@ class Soundscape {
         break
       case 'water':
         this.gust(1663, 273, 0.72, 0.224)
+        break
+      // 0.18 creature voices: noise through a sweeping band for breath, falling or rising tones for the throat
+      case 'growl':
+        this.gust(260, 150, 0.75, 0.22)
+        this.tone(92, 74, 0.75, 0.13, 0.09)
+        this.tone(184, 150, 0.6, 0.04, 0.12)
+        break
+      case 'snort':
+        this.gust(1250, 380, 0.17, 0.34)
+        this.tone(150, 92, 0.13, 0.1, 0.008)
+        this.gust(900, 300, 0.12, 0.2)
+        break
+      case 'hiss':
+        this.gust(5400, 3600, 0.7, 0.2)
+        this.gust(2600, 2000, 0.5, 0.06)
+        break
+      case 'bark': {
+        const j = 0.92 + Math.random() * 0.16
+        this.tone(540 * j, 300 * j, 0.13, 0.22, 0.004)
+        this.tone(270 * j, 170 * j, 0.15, 0.16, 0.004)
+        this.gust(1500 * j, 620, 0.11, 0.24)
+        break
+      }
+      case 'squeal': {
+        const j = 0.9 + Math.random() * 0.2
+        this.tone(1250 * j, 1850 * j, 0.36, 0.1, 0.02)
+        this.tone(1900 * j, 2600 * j, 0.3, 0.04, 0.02)
+        this.gust(2700, 1700, 0.32, 0.12)
+        break
+      }
+      case 'snap': // jaws shutting
+        this.tone(310, 80, 0.09, 0.3, 0.002)
+        this.gust(2100, 400, 0.07, 0.3)
+        break
+      case 'snarl':
+        this.gust(900, 280, 0.42, 0.3)
+        this.tone(176, 108, 0.45, 0.18, 0.03)
+        break
+      case 'yelp':
+        this.tone(940, 420, 0.3, 0.15, 0.008)
+        this.tone(1860, 820, 0.24, 0.045, 0.008)
+        break
+      case 'thunk': // a crossbow prod letting go: string slap and a wooden knock
+        this.tone(220, 92, 0.12, 0.3, 0.003)
+        this.gust(2500, 520, 0.08, 0.26)
+        break
+      case 'report': // the matchlock's sharp crack over the burst's boom
+        this.gust(3900, 900, 0.2, 0.46)
+        this.tone(330, 58, 0.28, 0.3, 0.002)
         break
       case 'step': {
         const j = 0.86 + Math.random() * 0.28

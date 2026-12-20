@@ -1,0 +1,43 @@
+// 0.18 creature animation rules (SPEC 5): pure and three-free, so tools/creature-pose-check.cjs runs them in node. creatures.ts applies them.
+
+export type Loco = 'idle' | 'walk' | 'run'
+export type AttackTiming = { crouch: number; land: number } | null
+export type Cue = 'growl' | 'snort' | 'hiss' | 'bark' | 'squeal' | 'snap' | 'snarl' | 'yelp'
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+
+// Idle below 0.15 m/s; run enters at 2.8 m/s and leaves at 2.4 (no flicker at the threshold); else walk
+export const locoClip = (prev: Loco, speed: number): Loco =>
+  speed < 0.15 ? 'idle' : (prev === 'run' ? speed > 2.4 : speed >= 2.8) ? 'run' : 'walk'
+
+// Clip speed for a ground speed: stride is metres per second at clip speed 1 (creatures.json)
+export const timeScaleFor = (speed: number, stride: number) => (stride > 0 ? Math.min(1.6, Math.max(0.6, speed / stride)) : 1.6)
+
+// Attack clip time: the wind-up (wind01 rising 0 -> 1 as the strike nears) plays [0, crouch], the committed dash plays [crouch, land],
+// so the bite frame is the frame combat.ts lands the damage (dash end). dash01 < 0 = not dashing.
+export const scrubTime = (attack: AttackTiming, duration: number, wind01: number, dash01: number) => {
+  if (!attack) return 0
+  const f = dash01 >= 0 ? attack.crouch + (attack.land - attack.crouch) * clamp01(dash01) : attack.crouch * clamp01(wind01)
+  return f * duration
+}
+
+// Mixer rate by distance: full within 25 m, half to 60 m, frozen beyond or off screen
+export const animRate = (dist: number, onScreen: boolean) => (!onScreen || dist > 60 ? 0 : dist > 25 ? 0.5 : 1)
+
+// No death clip: the body rolls onto its side, 1.42 rad over the 0.6 s fall (dead01 = age / 0.6), eased
+export const topple = (dead01: number) => {
+  const k = clamp01(dead01)
+  return 1.42 * k * k * (3 - 2 * k)
+}
+
+// Jaw overlay (rad): opens with the wind-up, wide through the lunge, snaps shut on the bite (dash 0.75 -> 0.9)
+export const jawOpen = (wind01: number, dash01: number) =>
+  dash01 >= 0 ? 0.42 * (1 - clamp01((dash01 - 0.75) / 0.15)) : wind01 >= 0 ? 0.3 * clamp01(wind01) : 0
+
+// Voice per model (SPEC-AMEND 25): a tell while it winds up, a cry as the lunge lands, one on death
+export const CUES: Record<'hog' | 'alano' | 'crocodile' | 'jaguar', { tell: Cue; impact: Cue; death: Cue }> = {
+  hog: { tell: 'snort', impact: 'squeal', death: 'squeal' },
+  alano: { tell: 'growl', impact: 'bark', death: 'yelp' },
+  crocodile: { tell: 'hiss', impact: 'snap', death: 'hiss' },
+  jaguar: { tell: 'growl', impact: 'snarl', death: 'yelp' },
+}

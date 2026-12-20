@@ -10,6 +10,8 @@ import { Simulation, type Barrier, type Overlay, type Panel } from './simulation
 import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
+import { creatureGate, modelsOf, SPECIES } from './bestiary'
+import { CreatureActor, requestCreature } from './creatures'
 import { makeFX } from './particles'
 import { createLootBeams } from './loot-beam'
 import { maskKey } from './scars'
@@ -362,6 +364,32 @@ export class Engine {
     this.reef = createReef(this.sea, this.low)
     if (this.sim.field?.clearing) this.buildTrialCourt(this.sim.field.clearing)
     this.cast = createCast(this.scene, a, slow)
+    // 0.18: the three-free simulation asks through creatureGate whether a fight's creature models are loaded; 'ready' only once a
+    // hidden instance has compiled its shaders (compileAsync), so the first spawn does not hitch
+    const warm = new Map<string, 'loading' | 'ready'>()
+    creatureGate.check = (names) => {
+      let state: 'ready' | 'loading' = 'ready'
+      for (const id of modelsOf(names)) {
+        const m = requestCreature(id, a.compact)
+        if (m === 'failed') return 'failed'
+        if (m === 'loading') state = 'loading'
+        else if (warm.get(id) !== 'ready') {
+          state = 'loading'
+          if (!warm.has(id)) {
+            warm.set(id, 'loading')
+            const probe = new CreatureActor(m)
+            this.gl
+              .compileAsync(probe.root, this.eye, this.scene)
+              .catch(() => undefined)
+              .finally(() => {
+                warm.set(id, 'ready')
+                probe.dispose()
+              })
+          }
+        }
+      }
+      return state
+    }
     this.t = this.sim.time
     this.resize()
     this.updateScene(0)
@@ -817,7 +845,8 @@ export class Engine {
       )
     }
     for (const m of c.live) {
-      const q = this.project(m, Math.max(-0.14, s.floor(m)) + (m.boat ? 7 : m.boss ? 2.62 : 2.02))
+      const sp = SPECIES[m.name],
+        q = this.project(m, Math.max(-0.14, s.floor(m)) + (m.boat ? 7 : m.boss ? 2.62 : sp?.creature ? (sp.tellY ?? 0.7) + 0.55 : 2.02))
       if (q.visible)
         frame.labels.push({
           ...q,
