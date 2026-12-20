@@ -27,7 +27,8 @@ import { Pack } from './Pack'
 import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
-import { add, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
+import { add, areaLevel, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
+import { TIDE_TIERS } from '@/game/progression'
 import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
@@ -887,6 +888,32 @@ function PromptPanel(props: PanelProps) {
     </div>
   )
 }
+// Atlas Tide tier selector (SPEC2 §3.4, §9.1): only unlocked tiers are enabled. An expedition launched from the atlas copies this tier
+// (journey.ts expedition()); inside one it is that expedition's tier. AL = the expedition's area level, or the tier's base before one.
+function TideTier({ j, refresh }: { j: Journey; refresh: () => void }) {
+  return (
+    <span role="radiogroup" aria-label="Tide tier">
+      {TIDE_TIERS.map((t) => (
+        <button
+          key={t.id}
+          role="radio"
+          aria-checked={j.tide.tier === t.id}
+          disabled={!has(j, t.unlockFlag ?? '')}
+          title={t.unlockFlag && !has(j, t.unlockFlag) ? (t.id === 1 ? 'Finish the campaign' : `Defeat ${TIDE_TIERS[t.id - 1].trialBoss}`) : undefined}
+          style={{ color: j.tide.tier === t.id ? 'var(--gold)' : undefined }}
+          onClick={() => {
+            j.tide.tier = t.id
+            refresh()
+          }}
+        >
+          {t.name}
+        </button>
+      ))}
+      <b>AL {j.roam ? areaLevel(j) : TIDE_TIERS[j.tide.tier].base}</b>
+    </span>
+  )
+}
+
 export function Panels(props: PanelProps) {
   const { panel, j, close } = props,
     p = panel.type
@@ -911,6 +938,7 @@ export function Panels(props: PanelProps) {
                 <Compass /> {j ? j.discovered.length + ` / ${NAMED_ISLES} discovered` : `${NAMED_ISLES} islands · 4 seas`}
               </span>
             )}
+            {p === 'atlas' && j && <TideTier j={j} refresh={props.refresh} />}
             <Close onClick={close} />
           </div>
         </Heading>

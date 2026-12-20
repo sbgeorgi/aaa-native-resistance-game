@@ -16,10 +16,14 @@ import {
   Wheat,
 } from 'lucide-react'
 import { items, tidePath, weapons, recipes, skillGroups, type Stock } from '@/game/catalog'
-import { add, consume, has, maxHp, maxSpirit, xpTarget } from '@/game/journey'
+import { BASE_BY_ID, RARITY_COLORS, baseFitsSlot, salvageItem, type ItemInstance, type Slot } from '@/game/items'
+import { add, consume, equipGear, has, maxHp, maxSpirit, xpTarget } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
 import { GoldDiamond } from './Ornaments'
+import { GearSlots, SLOT_LABEL } from './armory/GearSlots'
+import { Item3DViewer } from './armory/Item3DViewer'
+import { ItemTooltipCard, itemName } from './armory/ItemTooltipCard'
 
 export const itemIcon = (id: string) => {
   const item = items[id]
@@ -47,7 +51,9 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
     storage = panel.type === 'storage'
   const [tab, setTab] = useState(market ? 'Buy' : storage ? 'Village vault' : 'Backpack'),
     [item, setItem] = useState('guava'),
-    [mode, setMode] = useState<'items' | 'inventory'>('items')
+    [mode, setMode] = useState<'items' | 'inventory'>('items'),
+    [slot, setSlot] = useState<Slot>('weapon'),
+    [focus, setFocus] = useState('')
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
     tabs = market
@@ -171,6 +177,110 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
       </p>
     )
   }
+  // Equipment tab (SPEC2 §9.1): the focus is the paper doll, which takes the tab height; the side column lists the selected slot's
+  // gear (worn first, then stash), previews and compares the picked item, and for the weapon slot keeps the school list.
+  const equipment = () => {
+    const worn = j.equipped[slot],
+      fits = j.stash.filter((it) => BASE_BY_ID[it.baseId] && baseFitsSlot(BASE_BY_ID[it.baseId], slot)),
+      shown = worn ? [worn, ...fits] : fits,
+      pick = shown.find((it) => it.uid === focus) ?? shown[0],
+      base = pick && BASE_BY_ID[pick.baseId],
+      // A weapon item follows its school's story lock as well as its level (equipGear checks the level only).
+      lock = (it: ItemInstance) => {
+        const school = BASE_BY_ID[it.baseId]?.weaponSchool
+        return school !== undefined && !has(j, weapons[school].requires) ? weapons[school].hint : ''
+      },
+      why = pick && pick !== worn ? (base && j.level < base.reqLevel ? `Needs level ${base.reqLevel}` : lock(pick)) : ''
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7em', flex: 1, minHeight: 0 }}>
+        <span className="eyebrow">
+          Level {j.level} · {j.xp} / {xpTarget(j)} XP · Stash {j.stash.length}
+        </span>
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)',
+            gap: '3%',
+          }}
+        >
+          <GearSlots
+            equipped={j.equipped}
+            selected={slot}
+            onSelect={(n) => {
+              setSlot(n)
+              setFocus('')
+            }}
+          />
+          <aside style={{ minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.7em' }}>
+            {pick && <Item3DViewer item={pick} />}
+            {pick && <ItemTooltipCard item={pick} j={j} equipped={pick === worn} />}
+            {pick && pick !== worn && (
+              <div style={{ display: 'flex', gap: '0.6em', alignItems: 'center' }}>
+                <button
+                  className="primary"
+                  disabled={!!why}
+                  title={why || undefined}
+                  onClick={() => {
+                    const r = equipGear(j, pick)
+                    if (!r.ok) return note(r.reason ?? 'Cannot equip')
+                    setFocus('')
+                    done(itemName(pick) + ' equipped')
+                  }}
+                >
+                  {why || 'Equip'}
+                </button>
+                <button
+                  disabled={!!pick.locked}
+                  onClick={() => {
+                    const r = salvageItem(j, pick.uid)
+                    if (r) done(`Salvaged · +${r.tidestones} tidestones`)
+                  }}
+                >
+                  Salvage
+                </button>
+              </div>
+            )}
+            <div className="equipment-list">
+              {shown.map((it) => (
+                <button key={it.uid} className={it === pick ? 'equipped-row' : ''} onClick={() => setFocus(it.uid)}>
+                  <span>
+                    <strong style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</strong>
+                    <em>iLvl {it.ilvl}</em>
+                  </span>
+                  {it === worn && <GoldDiamond />}
+                </button>
+              ))}
+              {!shown.length && <p>No {SLOT_LABEL[slot].toLowerCase()} yet. Foes drop gear.</p>}
+              {slot === 'weapon' &&
+                weapons.map((w, n) => {
+                  const locked = !has(j, w.requires)
+                  return (
+                    <button
+                      key={w.name}
+                      className={n === j.weapon ? 'equipped-row' : ''}
+                      disabled={locked}
+                      onClick={() => {
+                        s.setWeapon(n)
+                        done()
+                      }}
+                    >
+                      <span className="item-num">{n + 1}</span>
+                      <span>
+                        <strong>{w.name}</strong>
+                        <em>{locked ? w.hint : w.school + '  ·  ' + w.power + ' power'}</em>
+                      </span>
+                      {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>School</span>}
+                    </button>
+                  )
+                })}
+            </div>
+          </aside>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="pack-content">
       <div className="subnav">
@@ -198,42 +308,12 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
           </span>
         </div>
       </div>
-      <div className="pack-scroll">
+      <div
+        className="pack-scroll"
+        style={tab === 'Equipment' ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' } : undefined}
+      >
         {tab === 'Equipment' ? (
-          <div className="equipment-layout">
-            <div className="character-card">
-              <div>
-                <small className="eyebrow">Level {j.level}</small>
-                <h2>Amana</h2>
-                <p>
-                  {j.xp} / {xpTarget(j)} XP
-                </p>
-              </div>
-            </div>
-            <div className="equipment-list">
-              {weapons.map((w, n) => {
-                const locked = !has(j, w.requires)
-                return (
-                  <button
-                    key={w.name}
-                    className={n === j.weapon ? 'equipped-row' : ''}
-                    disabled={locked}
-                    onClick={() => {
-                      s.setWeapon(n)
-                      done()
-                    }}
-                  >
-                    <span className="item-num">{n + 1}</span>
-                    <span>
-                      <strong>{w.name}</strong>
-                      <em>{locked ? w.hint : w.school + '  ·  ' + w.power + ' power'}</em>
-                    </span>
-                    {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>Equip</span>}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          equipment()
         ) : tab === 'Tide Path' ? (
           <>
             <div className="stat-info">

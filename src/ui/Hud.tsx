@@ -28,6 +28,7 @@ import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { angle, clamp, delta, dist } from '@/game/world'
 import { acts, campaign } from '@/game/missions'
+import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
 import { FOODS, items, weapons } from '@/game/catalog'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
@@ -193,7 +194,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
-          {j.roam ? 'Expedition' : m ? acts[m.act] : 'Epilogue'}
+          {j.roam ? `Expedition · ${TIDE_TIERS[j.tide.tier].name} Tide` : m ? acts[m.act] : 'Epilogue'}
         </span>
         <h2>{j.roam ? 'Free roam' : (m?.name ?? 'Open Waters')}</h2>
         <p>
