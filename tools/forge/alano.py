@@ -50,7 +50,7 @@ J = dict(pelvis=(0, .66, .36), lumbar=(0, .655, .08), thorax=(0, .63, -.20), nec
          nose=(0, .82, -.905), jawh=(0, .80, -.66), chin=(0, .78, -.865),
          tail=[(0, .70, .55), (0, .655, .66), (0, .575, .755), (0, .495, .83), (0, .43, .89)],
          sh=(-.125, .60, -.30), el=(-.13, .385, -.21), wr=(-.125, .115, -.245), toe=(-.125, .022, -.31),
-         hip=(-.105, .62, .40), st=(-.125, .40, .29), hk=(-.118, .20, .515), pj=(-.118, .05, .465), ht=(-.118, .018, .39))
+         hip=(-.105, .62, .40), st=(-.125, .40, .31), hk=(-.118, .20, .505), pj=(-.118, .05, .468), ht=(-.118, .018, .39))
 R = dict(fu=(.11, .075), fl=(.066, .049), fp=(.045, .045), hu=(.13, .074), hl=(.066, .038), hm=(.033, .031), hp=(.034, .038),
          tail=[.046, .036, .027, .019, .012])
 DV = (0, -.085, .075)  # the head rides low and close on a short bull neck (X)
@@ -99,13 +99,13 @@ def hound_sculpt():
     S.ell('HUL', (-.105, .48, .43), (.06, .09, .09), k=.04, m=True)  # second thigh
     S.cone('Neck', (0, .69, -.38), (0, .755, -.535), .158, .132, k=.06)
     S.ell('Neck', (0, .625, -.44), (.085, .075, .085), k=.05)  # dewlap
-    S.ell('Head', (0, .872, -.68), (.10, .088, .10), k=.04)  # broad skull
+    S.ell('Head', (0, .868, -.68), (.106, .078, .102), k=.04)  # broad flat skull
     S.ell('Head', (-.058, .86, -.66), (.045, .05, .06), k=.03, m=True)  # cheek muscles
     S.ell('Head', (0, .838, -.825), (.07, .054, .08), k=.03)  # broad short muzzle
     S.ell('Head', (-.05, .822, -.745), (.048, .05, .06), k=.03, m=True)  # flews
-    S.ell('Head', (-.04, .908, -.735), (.03, .022, .03), k=.02, m=True)  # brow
+    S.ell('Head', (-.042, .902, -.738), (.034, .024, .028), k=.02, m=True)  # brow over a marked stop
     S.ell('Head', (0, .848, -.905), (.028, .022, .018), k=.012)  # nose
-    S.ell('Head', (-.078, .935, -.645), (.02, .045, .03), k=.015, rot=(20, 0, 28), m=True)  # cropped ears
+    S.cone('Head', (-.072, .925, -.648), (-.092, 1.0, -.632), .026, .012, k=.012, m=True)  # cropped ears, short upright points
     S.cone('Jaw', (0, .792, -.71), (0, .785, -.86), .038, .03, k=.02)
     # limbs (X limbs()): FU/FL/FP, HU/HL/HM/HP, four toes a foot, tail chain
     S.cone('FUL', J['sh'], J['el'], *R['fu'], m=True)
@@ -387,12 +387,13 @@ def paint_body(hp):
     Px, Nx = to_x(P) / SC, to_x(N.reshape(-1, 3))
     x, y, z = Px[:, 0], Px[:, 1], Px[:, 2]
     ny = Nx[:, 1]
-    fawn, deep, dark, mask, pale = srgb('#8c6239'), srgb('#5a3a21'), srgb('#1c130c'), srgb('#15100d'), srgb('#a88c68')
+    fawn, deep, dark, mask, pale = srgb('#7a5433'), srgb('#4a301b'), srgb('#170f09'), srgb('#15100d'), srgb('#9a8062')
     head = smoothstep(-.47, -.56, z) * smoothstep(.6, .68, y)
     C = mix(np.tile(fawn, (len(P), 1)), deep, smoothstep(.35, .75, fbm(Px, 5, 1)))
-    st = np.sin(z * 118 + fbm(Px, 7, 3) * 11 + y * 30 + fbm(Px, 23, 5) * 3.5)
-    broken = smoothstep(.3, .62, fbm(Px, 14, 9))
-    stripes = smoothstep(.25, .8, st) * broken * smoothstep(-.6, .0, ny) * (1 - head)
+    warp = fbm(Px, 5, 3) * 16 + fbm(Px, 21, 5) * 4
+    st = np.maximum(np.sin(z * 96 + y * 28 + warp), .8 * np.sin(z * 150 - y * 20 + warp * 1.3 + 2))
+    broken = smoothstep(.28, .6, fbm(Px, 12, 9))
+    stripes = smoothstep(.35, .85, st) * broken * smoothstep(-.6, .0, ny) * (1 - head)
     C = mix(C, deep, smoothstep(.0, .4, ny) * .35)  # darker saddle
     C = mix(C, dark, stripes * .8)
     C = mix(C, pale, smoothstep(-.4, -.85, ny) * .4)
@@ -1212,6 +1213,10 @@ def sheet(rnd, view, out, glb):
     elif view == 'front':
         panels = [('front idle', 'idle', 0.0, 0), ('attack 0.70 jaw', 'attack', 0.7, 25), ('hit 0.3', 'hit', 0.3, 45),
                   ('top 3/4 walk', 'walk', 0.3, 145), ('rear 3/4 run', 'run', 0.75, 150), ('death mid', 'death', 0.5, 60)]
+    elif view == 'close':  # the dog alone, framed tight, to judge anatomy and feet
+        lib.load_soldier = lambda: (bpy.data.objects.new('no_soldier', None), [])
+        panels = [('side idle', 'idle', 0.0, 90), ('3/4 idle', 'idle', 0.0, 35), ('front idle', 'idle', 0.0, 10),
+                  ('walk 0.25', 'walk', .25, 90), ('run 0.0', 'run', 0.0, 90), ('run 0.5', 'run', .5, 90)]
     else:
         dist = float(view[:-1])
         panels = [('3/4 idle', 'idle', 0.0, 35), ('run mid-stride', 'run', 0.5, 90), ('attack at land', 'attack', 0.8, 60)]
@@ -1224,7 +1229,7 @@ def args():
     p = argparse.ArgumentParser(prog='alano.py')
     p.add_argument('--only', choices=[ID], help='allow overwriting the shipped alano files')
     p.add_argument('--sheet', type=int, help='review round number')
-    p.add_argument('--view', choices=['main', 'gait', 'front', '8m', '20m'], default='main')
+    p.add_argument('--view', choices=['main', 'gait', 'front', 'close', '8m', '20m'], default='main')
     p.add_argument('--out', help='sheet folder')
     p.add_argument('--glb', default=f'{lib.PUBLIC}/{ID}.glb', help='model the sheet renders')
     return p.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
