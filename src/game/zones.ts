@@ -1,4 +1,5 @@
 // Directional melee rules (0.12.0). Pure data and maths: no '@/' imports, so tools/combat-check.cjs can load it.
+import { SPECIES } from './bestiary'
 export type Zone = 'top' | 'left' | 'right' | 'low' | 'thrust'
 export const ZONES: Zone[] = ['top', 'left', 'right', 'low', 'thrust']
 // Mirror: an attacker's left cut meets the defender's right guard.
@@ -67,7 +68,7 @@ export function matchCombo(prior: Zone[], zone: Zone): Combo | null {
 
 /** Mob attack zone roll. `roll` is in [0, 1); Halberdiers favour the thrust. */
 export function pickZone(name: string, roll: number): Zone {
-  const w = name === 'Halberdier' ? [0.25, 0.15, 0.15, 0.15, 0.3] : [0.3, 0.2, 0.2, 0.3, 0]
+  const w = name === 'Halberdier' ? [0.25, 0.15, 0.15, 0.15, 0.3] : (SPECIES[name]?.zones ?? [0.3, 0.2, 0.2, 0.3, 0])
   let r = roll
   for (let i = 0; i < ZONES.length; i++) {
     r -= w[i]
@@ -83,6 +84,6 @@ const BRAIN: Record<string, [number, number, number]> = {
   Corsair: [0.4, 0.5, 0.24],
 }
 export function brainOf(name: string, boss: boolean, story: boolean) {
-  const [react, guard, feint] = BRAIN[name] ?? [0.4, 0.3, 0.1]
+  const [react, guard, feint] = BRAIN[name] ?? SPECIES[name]?.brain ?? [0.4, 0.3, 0.1]
   return { react, guard: (guard + (boss ? 0.15 : 0)) * (story ? 0.5 : 1), feint }
 }

@@ -8,6 +8,7 @@ import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
 import { ZONE_CONTROL } from './input'
+import { BESTIARY_ELITES, isCreature, SPECIES, SQUADS, type Dash } from './bestiary'
 import {
   brainOf,
   CHAIN_WINDOW,
@@ -34,10 +35,10 @@ const fire = 0xffac57,
   sea = 0x36fff4,
   sun = 0xffde77
 // Ranged mobs and phase-2 bosses (they swing from 12 m) keep the pre-0.12 rules: no zones, no guard
-const isRanged = (m: Mob) => m.range > 5 || (m.phase === 2 && m.boss)
+const isRanged = (m: Mob) => (m.range > 5 && !isCreature(m.name)) || (m.phase === 2 && m.boss)
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
 // SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
-const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel']
+const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_ELITES]
 export const foeKind = (name: string, boss: boolean): Kind => (boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 export type Mob = Point & {
@@ -84,6 +85,10 @@ export type Mob = Point & {
   claimed?: boolean
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
   slot?: number
+  // A creature's committed lunge (0.18): it moves along dir and lands its bite through damage() when it ends
+  dash?: Dash
+  // Seconds an ambusher still lies still (0 = awake)
+  lurk: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
 export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean }
@@ -210,7 +215,7 @@ export class Combat {
     const naval = mode === 'naval' || mode === 'bounty',
       boss = !!bosses[name]
     for (let k = 0; k < n; k++) {
-      const id = name === 'Officer' && k > 0 ? (k === 1 ? 'Marksman' : 'Raider') : name
+      const id = SQUADS[name]?.[k % SQUADS[name].length] ?? (name === 'Officer' && k > 0 ? (k === 1 ? 'Marksman' : 'Raider') : name)
       const pos = step(
         p,
         (k / Math.max(1, n)) * Math.PI * 2 + (s.below ? 0.5 : 1.1),
@@ -264,6 +269,7 @@ export class Combat {
         brain,
         feinted: false,
         slot: k,
+        lurk: SPECIES[id]?.ambush ? 6 : 0,
       })
     }
     // A fight left half-won comes back with the survivors at the hp they had; the dead stay dead
@@ -283,6 +289,15 @@ export class Combat {
       3.8,
     )
     sound.play('hurt')
+  }
+  // Attack-timer rate from the strongest living aura that reaches m (a drummer's '*', a handler's dogs), never its own
+  aura(m: Mob) {
+    let r = 1
+    for (const o of this.mobs) {
+      const a = SPECIES[o.name]?.aura
+      if (a && o !== m && o.hp > 0 && (a.to === '*' || a.to === m.name) && dist(o, m) < a.radius) r = Math.max(r, a.rate)
+    }
+    return r
   }
   // the three camps of one beat share a stepId, so the foe name keeps their records apart
   get fightKey() {
@@ -948,7 +963,7 @@ export class Combat {
     }
     // Attack tokens held by mobs winding up now, counted once per frame; a stunned mob holds none
     let winding = 0
-    for (const o of this.mobs) if (o.hp > 0 && !o.boat && o.wind > 0 && o.stun <= 0) winding++
+    for (const o of this.mobs) if (o.hp > 0 && !o.boat && (o.wind > 0 || o.dash) && o.stun <= 0) winding++
     for (const m of this.mobs) {
       m.hurt = Math.max(0, m.hurt - dt)
       if (m.blockFx) m.blockFx = Math.max(0, m.blockFx - dt)
@@ -957,21 +972,51 @@ export class Combat {
       m.action = Math.max(0, m.action - dt * 2.8)
       m.dead = Math.max(0, m.dead - dt)
       m.speed = 0
-      if (m.hp <= 0 || m.stun > 0) continue
+      if (m.hp <= 0 || m.stun > 0) {
+        m.dash = undefined
+        continue
+      }
+      const sp = SPECIES[m.name]
       // Reaction delay: re-sample what you guard, then guard the mirror of your aim (skill may miss)
       m.reactT -= dt
       if (m.reactT <= 0) {
         m.reactT = m.brain.react
         m.seen = this.guard ? this.guardZone : null
-        m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' ? null
+        m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' || sp?.creature ? null
           : this.rng() < m.brain.guard ? MIRROR[this.aim] : ZONES[Math.floor(this.rng() * ZONES.length)]
       }
       const d = dist(m, j),
         turn = angle(m, j),
         approach = m.boat && j.aboard >= 4 ? turn + (d < 34 ? 1.34 : d < 58 ? .63 : .17) : turn,
-        speed = m.boat ? 6.1 : m.boss ? 3.92 : m.name === 'Corsair' ? 4.6 : 3.15
+        speed = sp?.speed ?? (m.boat ? 6.1 : m.boss ? 3.92 : m.name === 'Corsair' ? 4.6 : 3.15)
+      // An ambusher lies still until you come inside its ambush range, hurt it, or its patience runs out
+      if (m.lurk > 0) {
+        m.lurk = d < sp!.ambush! || m.hp < m.max ? 0 : m.lurk - dt
+        if (m.lurk > 0) continue
+      }
       if (m.wind <= 0) m.yaw += delta(m.yaw, approach) * clamp(dt * (m.boat ? 1.12 : 7))
-      m.timer -= dt * rate
+      m.timer -= dt * rate * this.aura(m)
+      if (m.dash) {
+        // The lunge lands at its end: a stun cancels it, a dodge avoids it, cover stops it; a skidding miss leaves it open
+        const D = m.dash
+        m.yaw = m.intent = D.dir
+        m.speed = D.v
+        const to = step(m, D.dir, D.v * dt)
+        if (s.shove(m, to)) Object.assign(m, to)
+        D.left -= dt
+        const near = dist(m, j)
+        if (D.left <= 0 || near < 1.15) {
+          m.dash = undefined
+          const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.5 || !!sp?.leap)
+          if (hits && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
+          else {
+            if (hits) this.slip()
+            if (sp?.skid) m.stun = 0.95
+          }
+          if (s.paused) return
+        }
+        continue
+      }
       if (m.wind > 0) {
         // Feint: once per swing, a non-heavy melee windup pulls back when you cover its zone
         if (!m.feinted) {
@@ -986,12 +1031,24 @@ export class Combat {
         if (m.wind <= 0) {
           m.action = 1
           m.timer = m.interval * (s.crouch ? 1.26 : 1)
+          if (sp?.creature) {
+            // No pulse and no damage yet: the bite lands at the end of the dash
+            const reach = Math.max(0.6, d - 0.9) + (sp.skid ? 2.2 : 0),
+              total = clamp(reach / sp.lunge!, 0.16, 0.7)
+            m.dash = { dir: m.intent + delta(m.intent, turn) * (sp.track ?? 1), left: total, total, v: reach / total }
+            continue
+          }
           const ranged = isRanged(m)
           if (m.heavy) {
             s.pulse('burst', 4.6, m, fire)
             sound.play('burst')
-          } else if (ranged) s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
-          else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
+          } else if (ranged) {
+            s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
+            if (sp?.kit?.muzzle) {
+              s.pulse('burst', 1.4, m, 0xb9b2a6) // matchlock smoke
+              sound.play('burst')
+            }
+          } else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
           const sidestep = Math.abs(delta(m.intent, turn))
           const connects = (m.boat || !s.blocked(m, j, !ranged)) && (m.heavy
             ? d < 4.6 && s.air < 0.22
@@ -1008,10 +1065,12 @@ export class Combat {
       if (!m.boat && m.hurt <= 0 && m.poise > 0) m.poise = Math.max(0, m.poise - dt * 2.4)
       // Tactical group AI: flanking strafe when another ally is already winding up
       const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81
-      if (d > desiredRange) {
-        m.speed = speed * rate
-        const flank = !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
-        const to = step(m, (m.boat ? m.yaw : turn) + flank, Math.min(d - 0.75, dt * m.speed))
+      // A circling creature strafes around you while its timer runs
+      const circling = !!sp?.circle && d <= desiredRange && m.timer > 0.25
+      if (d > desiredRange || circling) {
+        m.speed = speed * rate * (circling ? 0.4 : 1)
+        const flank = circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
+        const to = step(m, (m.boat ? m.yaw : turn) + flank, circling ? dt * m.speed : Math.min(d - 0.75, dt * m.speed))
         for (const a of this.mobs)
           if (m !== a && a.hp > 0) {
             const sep = dist(a, to)
@@ -1028,8 +1087,10 @@ export class Combat {
       const canSwing = m.boat || m.boss || winding < 1
       if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
         m.swings++
-        m.heavy = d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad') && m.swings % 3 === 0)
-        m.wind = m.windMax = m.heavy ? 1.05 : m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52
+        m.heavy = sp?.creature
+          ? !!sp.heavyEvery && m.swings % sp.heavyEvery === 0
+          : d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad' || !!sp?.heavyEvery) && m.swings % (sp?.heavyEvery ?? 3) === 0)
+        m.wind = m.windMax = m.heavy ? Math.max(1.05, sp?.wind ?? 0) : sp?.wind ?? (m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52)
         m.intent = turn
         m.feinted = false
         // Heavies are always high; others reroll once away from your covered zone half the time
