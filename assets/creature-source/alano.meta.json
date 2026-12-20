@@ -1,7 +1,7 @@
 {
   "file": "alano.glb",
   "lod": "alano-lod.glb",
-  "height": 0.693,
+  "height": 0.683,
   "stride": {
     "walk": 0.833,
     "run": 4.815
@@ -23,7 +23,7 @@
     "jaw": "Jaw"
   },
   "tris": [
-    13882,
+    13884,
     3498
   ],
   "source": "Tideborn metaball sculpt (no third-party input) from the X hound joint and radius list, ported by hand"

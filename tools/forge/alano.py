@@ -44,7 +44,7 @@ def log(*a):
 # ---------------------------------------------------------------- data, in X's frame: Y up, -Z forward, left side at -x
 # Ported by hand from X forge-bestiary.py hound() (joints J, radii R, sculpt list). Changes for an alano (molosser):
 # thicker limbs and neck, broader skull and chest, a shorter broad muzzle (nose -.905 not -.93), cheek muscles, no eye sockets.
-SC = 0.745  # X units -> metres; withers land at 0.62 m (printed as a self-check)
+SC = 0.732  # X units -> metres; withers land at 0.62 m (printed as a self-check)
 TH = 0.6    # metaball threshold
 J = dict(pelvis=(0, .66, .36), lumbar=(0, .655, .08), thorax=(0, .63, -.20), neckb=(0, .70, -.40), headb=(0, .83, -.60),
          nose=(0, .82, -.905), jawh=(0, .80, -.66), chin=(0, .78, -.865),
