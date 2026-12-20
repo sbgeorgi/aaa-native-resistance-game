@@ -42,6 +42,8 @@ export const weapons = [
     requires: 'itana_free',
   },
 ]
+// Weapon-slot base id per live school index above (SPEC2 §8.3); items/data.ts defines these bases
+export const WEAPON_BASE_BY_INDEX = ['w_tidecall', 'w_macana', 'w_azagaya', 'w_guayacan', 'w_pedernal', 'w_atlatl', 'w_toledo'] as const
 export const powers = [
   ['F', 'Tidecall', 'p_drowned', 'Hold to send out a surge of sea light.'],
   ['Q', 'Sunburst', 'court_aroa', 'Drive back nearby enemies and shield yourself.'],
@@ -74,6 +76,19 @@ export const items: Record<
   charm: { name: 'Heron plume', sell: 0, buy: 0, kind: 'Relic', icon: 'charm' },
   knot: { name: 'Sun knot', sell: 0, buy: 0, kind: 'Relic', icon: 'sunstone' },
   sunbird: { name: 'Sunbird charm', sell: 0, buy: 0, kind: 'Relic', icon: 'charm' },
+  // Crafting materials and orbs (SPEC2 §7.4, H1): known ids so validJourney accepts them. Not traded (sell/buy 0).
+  tidestone: { name: 'Tidestone', sell: 0, buy: 0, kind: 'Material' },
+  sigil_shard: { name: 'Sigil shard', sell: 0, buy: 0, kind: 'Material' },
+  ember_shard: { name: 'Ember shard', sell: 0, buy: 0, kind: 'Material' },
+  orb_transmute: { name: 'Orb of Transmutation', sell: 0, buy: 0, kind: 'Material' },
+  orb_augment: { name: 'Orb of Augmentation', sell: 0, buy: 0, kind: 'Material' },
+  orb_alchemy: { name: 'Orb of Alchemy', sell: 0, buy: 0, kind: 'Material' },
+  orb_regal: { name: 'Regal Orb', sell: 0, buy: 0, kind: 'Material' },
+  orb_exalt: { name: 'Exalted Orb', sell: 0, buy: 0, kind: 'Material' },
+  orb_chaos: { name: 'Chaos Orb', sell: 0, buy: 0, kind: 'Material' },
+  orb_annul: { name: 'Orb of Annulment', sell: 0, buy: 0, kind: 'Material' },
+  orb_scour: { name: 'Orb of Scouring', sell: 0, buy: 0, kind: 'Material' },
+  orb_ancestral: { name: 'Ancestral Orb', sell: 0, buy: 0, kind: 'Material' },
 }
 export const recipes: { result: string; cost: Stock }[] = [
   { result: 'bread', cost: { yuca: 2 } },

@@ -82,7 +82,10 @@ const { place, bare, angle } = require('../src/game/world.ts')
   const s = new Simulation(fieldJourney('gauntlet', 'Balanced'), new (class { x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1; keys = new Set(); press = new Set(); release = new Set(); holding() { return false } hit() { return false } lifted() { return false } up() {} reset() {} clean() {} })(), () => {}, 'gauntlet')
   s.paused = false
   const c = s.combat, j = s.j, name = c.mobs[0].name, n = c.mobs.length
+  assert.equal(j.schemaVersion, 4, 'kill-pays-once runs on a v4 journey')
+  const x0 = j.xp, l0 = j.level, g0 = j.gold
   c.hit(c.mobs[0], 1e6, 2, 0); const xp = j.xp, gold = j.gold
+  assert((xp > x0 || j.level > l0) && gold > g0, 'the first kill pays XP and gold')
   c.hit(c.mobs[1], c.mobs[1].max * 0.5, 0, 0)
   j.x += 90; s.update(0.1)
   assert.equal(c.mobs.length, 0, 'walking away ends the encounter')

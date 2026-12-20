@@ -13,7 +13,7 @@ require.extensions['.ts'] = (module, path) =>
     }).outputText,
     path,
   )
-const { campaign } = require('../src/game/missions.ts'),
+const { campaign, options } = require('../src/game/missions.ts'),
   {
     fresh,
     flag,
@@ -24,16 +24,26 @@ const { campaign } = require('../src/game/missions.ts'),
     unity,
     ending,
     waypoint,
+    xp,
+    areaLevel,
   } = require('../src/game/journey.ts')
+const { killXp, cumXp, MISSION_TABLE, LEVEL_CAP } = require('../src/game/progression.ts')
+const { bosses } = require('../src/game/catalog.ts')
 const { ground, nearSite, dist, islands, place } = require('../src/game/world.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { markers } = require('../src/game/places.ts')
 console.log(campaign.length, 'missions,', campaign.flatMap((t) => t.steps).length, 'objectives')
 assert.equal(campaign.length, 35)
 const endings = new Set()
+// 0.17 pacing report (SPEC2 §3, §14 item 2): first playthrough pays story kill XP (fight/fleet beats, count × killXp(AL)) through xp()
+const report = []
+let killTotal = 0,
+  missionTotal = 0
+const earned = (j) => cumXp(j.level) + j.xp
 for (let i = 0; i < 8; i++) {
   const j = fresh()
-  let n = 0
+  let n = 0,
+    kills = 0
   const invalid = { ...j, flags: ['unknown_flag'] }
   assert(!validJourney(invalid))
   if (i & 1) for (let a = 0; a < 8; a++) flag(j, 'quest_' + a + '_done')
@@ -42,7 +52,14 @@ for (let i = 0; i < 8; i++) {
       beat = current(j),
       p = waypoint(j),
       id = mission.id
-    let choice = beat.choice?.[(id === '3-4' && i & 2) || (id === '3-5' && i & 4) ? 3 : 2]
+    // choices by option (3-4 has three options; a raw index into the label/flag array picked a label there)
+    const choice = beat.choice && options(beat.choice)[(id === '3-4' && i & 2) || (id === '3-5' && i & 4) ? 1 : 0].flag
+    if (!i && (beat.kind === 'fight' || beat.kind === 'fleet')) {
+      const kind = beat.kind === 'fleet' ? 'boat' : bosses[beat.enemy] ? 'boss' : 'foot',
+        before = earned(j)
+      for (let k = 0; k < beat.count; k++) xp(j, killXp(areaLevel(j), kind))
+      kills += earned(j) - before
+    }
     j.playtimeMs += 10000
     if (!i && !beat.inside) {
       for (const at of beat.points) {
@@ -57,13 +74,29 @@ for (let i = 0; i < 8; i++) {
       }
     }
     assert(Number.isFinite(p.x) && Number.isFinite(p.z), id)
-    const a = advance(j, choice)
+    const before = earned(j),
+      a = advance(j, choice)
     if (a) mission.flags.forEach((f) => assert(has(j, f), id + ': ' + f))
+    if (!i && a) {
+      const paid = earned(j) - before,
+        al = MISSION_TABLE.find((r) => r.id === id).al
+      report.push(`${id.padEnd(4)} AL ${String(al).padStart(2)} mission +${String(paid).padStart(4)} kills +${String(kills).padStart(4)}  L${j.level}  total ${earned(j)}`)
+      missionTotal += paid
+      killTotal += kills
+      kills = 0
+    }
     assert(validJourney(JSON.parse(JSON.stringify(j))), id + ' save after ' + beat.label)
     n++
     assert(n < 150)
   }
   assert.equal(j.mission, campaign.length)
+  assert(has(j, 'campaign_complete') && j.tide.unlocked, 'mission 4-6 opens the Tide ladder')
+  assert(j.level <= LEVEL_CAP)
+  if (!i) {
+    console.log(report.join('\n'))
+    console.log(`Campaign XP: missions ${missionTotal}, story kills ${killTotal} (estimate), total ${earned(j)}, level ${j.level} after ${report.length} missions`)
+    assert.equal(report.length, 35)
+  }
   assert.equal(unity(j), i & 1 ? 76 : 52)
   endings.add(JSON.stringify(ending(j)))
 }

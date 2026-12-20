@@ -339,7 +339,7 @@ function Campaign() {
           fullscreen={full}
           fs={fs}
           note={note}
-          explore={(id, cave) => start(expedition(options, id, cave))}
+          explore={(id, cave) => start(expedition(options, id, cave, game && !game.sim.j.roam ? game.sim.j : (slot ?? undefined)))}
           version={repaint}
         />
       )}

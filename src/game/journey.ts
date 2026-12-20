@@ -1,8 +1,21 @@
 import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
+import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
+import {
+  itemOk,
+  migrate,
+  sanitizeGear,
+  starterWeapon,
+  STASH_MAX,
+  syncWeapon,
+  WEAPON_BASE_BY_INDEX,
+  type Quarantined,
+} from './items/migrate'
+import { LEVEL_CAP, MISSION_TABLE, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
 
-export const key = 'tideborn:sovereign:journey:3'
+export const key = 'tideborn:sovereign:journey:4'
+export const keyV3 = 'tideborn:sovereign:journey:3'
 export const settingsKey = 'tideborn:sovereign:settings:3'
 export const freeFlags = ['aroa_free', 'cayama_free', 'maruva_free', 'itabo_free', 'guani_free', 'itana_free']
 export const courtFlags = [
@@ -36,22 +49,63 @@ export const unity = (j: Journey) =>
     0,
     100,
   )
+// Gear stats (SPEC2 §4): lifeInc is a percent of the base, spirit and stamina are flat additions.
 export const maxHp = (j: Journey) =>
-  120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0)
+  (120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0)) *
+  (1 + aggregateStats(j).stats.lifeInc / 100)
 export const maxSpirit = (j: Journey) =>
   100 +
   (j.level - 1) * 12 +
   15 * (count(j, 'spirit_') + Number(has(j, 'echoes_heard'))) +
-  count(j, 'echo_') * 5
-export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(5))
-export const xpTarget = (j: Journey) => 120 + (j.level - 1) * 95
+  count(j, 'echo_') * 5 +
+  aggregateStats(j).stats.spirit
+export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(5)) + aggregateStats(j).stats.stamina
+export const xpTarget = (j: Journey) => xpToNext(j.level)
+// Every XP source goes through here (SPEC2 §3.5, H17): callers pass raw kill or mission XP; xpGain and the overlevel factor apply once.
 export const xp = (j: Journey, n: number) => {
-  j.xp += n
-  while (j.xp >= xpTarget(j) && j.level < 30) {
+  const { stats, hooks } = aggregateStats(j)
+  const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + stats.xpGain / 100)
+  j.xp += Math.round(n * gain * overlevelMult(j.level, areaLevel(j)))
+  while (j.xp >= xpTarget(j) && j.level < LEVEL_CAP) {
     j.xp -= xpTarget(j)
     j.level++
     restore(j)
   }
+}
+// Area level (SPEC2 C3, H7): story = the current mission's AL; after the campaign = the highest story AL (the table never
+// decreases); an expedition = its Tide tier, site (cave or home isle) and depth.
+export function areaLevel(j: Journey) {
+  if (j.roam) return expeditionAl(j.tide.tier, j.cave >= 0 ? j.cave : j.home, j.tide.depth)
+  return missionAl(campaign[Math.min(j.mission, campaign.length - 1)].id)
+}
+const plainStarter = (it?: ItemInstance) => !!it && it.rarity === 'normal' && !it.affixes.length
+// T5 equips through here, not items' equipItem: the §9.2 reqLevel gate and stash swap, then the weapon school follows (H8)
+export function equipGear(j: Journey, item: ItemInstance) {
+  const r = equipItem(j, item)
+  if (r.ok) {
+    syncWeapon(j)
+    j.hp = Math.min(j.hp, maxHp(j))
+    j.spirit = Math.min(j.spirit, maxSpirit(j))
+    j.stamina = Math.min(j.stamina, maxStamina(j))
+  }
+  return r
+}
+// A school change (story beat or the Pack school list). The weapon slot follows (H8): a stashed weapon of that school, else a
+// plain starter. A plain starter is not stashed; any other weapon goes to the stash, and a full stash refuses the change.
+export function selectSchool(j: Journey, n: number) {
+  const base = WEAPON_BASE_BY_INDEX[n]
+  if (!base) return false
+  const cur = j.equipped.weapon
+  if (cur?.baseId !== base) {
+    const i = j.stash.findIndex((it) => it.baseId === base)
+    if (i < 0 && cur && !plainStarter(cur) && j.stash.length >= STASH_MAX) return false
+    const next = i >= 0 ? j.stash.splice(i, 1)[0] : starterWeapon(n, `start-w${n}`)
+    if (cur && !plainStarter(cur)) j.stash.push(cur)
+    j.equipped = { ...j.equipped, weapon: next }
+    j.gearVersion++
+  }
+  j.weapon = n
+  return true
 }
 export const restore = (j: Journey) => {
   j.hp = maxHp(j)
@@ -75,7 +129,7 @@ type Times = Record<string, { startedAt: number; finishedAt: number; deaths: num
 export function fresh(settings: Settings = defaults) {
   return {
     roam: false,
-    schemaVersion: 3,
+    schemaVersion: 4,
     ...spawn,
     yaw: 0,
     cave: -1,
@@ -90,7 +144,13 @@ export function fresh(settings: Settings = defaults) {
     spirit: 100,
     stamina: 100,
     storm: 0,
-    weapon: 1,
+    weapon: 1, // school selector; syncWeapon keeps it equal to the equipped weapon's school
+    equipped: { weapon: starterWeapon(1, 'start-w') } as Partial<Record<Slot, ItemInstance>>,
+    stash: [] as ItemInstance[],
+    pity: { elite: 0 },
+    tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
+    gearVersion: 0,
+    quarantinedItems: [] as Quarantined[],
     gold: 12,
     stones: 0,
     settings,
@@ -123,15 +183,18 @@ export function fresh(settings: Settings = defaults) {
 }
 export type Journey = ReturnType<typeof fresh>
 // Atlas expeditions are deliberately volatile. Do not touch the campaign slot.
-export function expedition(settings: Settings, site: number, cave: boolean) {
+// `from` is the campaign journey: an expedition copies its level, gear and tide state (SPEC2 H7). Without it the old level-7 start remains.
+export function expedition(settings: Settings, site: number, cave: boolean, from?: Journey) {
   const j = fresh(settings)
   const start = cave ? { x: 0, z: 2.5 } : place(site, 0, site < 8 ? 40 : Math.round(islands[site].rz * 0.32))
   Object.assign(j, start, {
     roam: true,
     cave: cave ? site : -1,
     mission: campaign.length,
-    weapon: 0,
-    level: 7,
+    weapon: from ? from.weapon : 0,
+    level: from ? from.level : 7,
+    equipped: from ? (JSON.parse(JSON.stringify(from.equipped)) as Journey['equipped']) : { weapon: starterWeapon(0, 'start-w') },
+    tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
     seen: islands.map((a) => a.id),
@@ -161,6 +224,7 @@ export function expedition(settings: Settings, site: number, cave: boolean) {
     'vision_chests',
   ]
   j.inventory = { guava: 5, salve: 3, cord: 10, leaf: 4, wood: 9, pearl: 3, tonic: 4, bread: 2, yuca: 3 }
+  syncWeapon(j)
   restore(j)
   return j
 }
@@ -338,7 +402,9 @@ export function advance(j: Journey, choice = '') {
   j.missionTimes[m.id] = time
   m.flags.forEach((f) => flag(j, f))
   j.stones += m.stones
-  xp(j, m.xp)
+  // Lead C2: the mission pays its budget XP (live XP × MISSION_XP_MULT), raw; xp() applies xpGain and the overlevel factor
+  const gain = MISSION_TABLE.find((r) => r.id === m.id)?.budgetXp ?? m.xp
+  xp(j, gain)
   j.beat = 0
   j.mission++
   if (campaign[j.mission])
@@ -349,7 +415,7 @@ export function advance(j: Journey, choice = '') {
       add(j.inventory, 'guava', 2)
       break
     case 'P-2':
-      j.weapon = 0
+      selectSchool(j, 0)
       break
     case '1-3':
       j.gold += 25
@@ -387,11 +453,14 @@ export function advance(j: Journey, choice = '') {
     case '4-6':
       j.hour = 7.5
       if (unity(j) >= 70) flag(j, 'araya_lives')
+      // The Tide ladder opens (SPEC2 §3.4, H7): Rising unlocks on campaign_complete
+      flag(j, 'campaign_complete')
+      j.tide.unlocked = true
       break
   }
   restore(j)
   const hint = weapons.find((w) => w.requires && m.flags.includes(w.requires))?.name
-  return `${m.name} complete${hint ? ` · ${hint} unlocked` : m.xp ? ' · +' + m.xp + ' XP' : ''}`
+  return `${m.name} complete${hint ? ` · ${hint} unlocked` : gain ? ' · +' + gain + ' XP' : ''}`
 }
 const legalFlags = new Set([
   ...campaign.flatMap((m) => m.flags),
@@ -412,6 +481,7 @@ const legalFlags = new Set([
   'surveyed',
   'legacy',
   'ghost_sails',
+  ...['campaign_complete', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss'], // SPEC2 §8.5
 ])
 export function validSettings(t: unknown): t is Settings {
   if (typeof t !== 'object' || !t) return false
@@ -431,13 +501,49 @@ export function validSettings(t: unknown): t is Settings {
     )
   )
 }
+// A parsed v3 slot becomes v4 in place (SPEC2 §8.4, M7: migrate() runs only on 3). In place so a caller that validates a
+// v3 backup or export (Panels restore, the voyage route) then holds a real v4 journey.
+function upgrade<T extends object>(v: T): T {
+  const o = v as Record<string, unknown>
+  if (o.schemaVersion !== 3) return v
+  const done = Number(o.mission) >= campaign.length
+  Object.assign(o, migrate(o, done))
+  if (done && Array.isArray(o.flags) && !o.flags.includes('campaign_complete')) o.flags.push('campaign_complete')
+  return v
+}
+// Accepts schema 3 (upgraded to 4 first) and 4 (SPEC2 §8.6, M7). Stock ids stay strict (storage.cjs:43).
 export function validJourney(value: unknown): value is Journey {
   if (!value || typeof value !== 'object') return false
-  const j = value as Journey,
+  const j = upgrade(value) as Journey,
     integer = (n: number, m = 100000) => Number.isInteger(n) && n >= 0 && n <= m
+  // Gear first: maxHp and friends below read aggregateStats(j.equipped)
+  const gear = j.equipped as unknown,
+    tide = j.tide as unknown as Record<string, unknown> | null,
+    pity = j.pity as unknown as Record<string, unknown> | null
+  if (
+    !gear ||
+    typeof gear !== 'object' ||
+    Array.isArray(gear) ||
+    !Object.entries(gear).every(([slot, it]) => itemOk(it, slot)) ||
+    !Array.isArray(j.stash) ||
+    j.stash.length > STASH_MAX ||
+    !j.stash.every((it) => itemOk(it)) ||
+    !pity ||
+    typeof pity !== 'object' ||
+    !integer(pity.elite as number) ||
+    !tide ||
+    typeof tide !== 'object' ||
+    typeof tide.unlocked !== 'boolean' ||
+    !integer(tide.tier as number, 3) ||
+    !integer(tide.depth as number, 9) ||
+    !Number.isSafeInteger(j.gearVersion) ||
+    j.gearVersion < 0 ||
+    !Array.isArray(j.quarantinedItems)
+  )
+    return false
   if (
     j.roam ||
-    j.schemaVersion !== 3 ||
+    j.schemaVersion !== 4 ||
     !validSettings(j.settings) ||
     !integer(j.mission, campaign.length) ||
     !integer(j.beat, (campaign[j.mission]?.steps.length ?? 1) - 1) ||
@@ -469,7 +575,7 @@ export function validJourney(value: unknown): value is Journey {
       j.xp,
       j.stones,
     ].every((n) => Number.isFinite(n) && n >= 0) ||
-    !integer(j.level, 30) ||
+    !integer(j.level, LEVEL_CAP) ||
     !j.level ||
     j.hour >= 24 ||
     j.storm > 100 ||
@@ -591,10 +697,20 @@ export function save(j: Journey) {
   try {
     j.savedAt = Date.now()
     localStorage.setItem(key, JSON.stringify(j))
+    retireV3()
     return true
   } catch {
     return false
   }
+}
+// SPEC2 §8.1: the v3 slot stays until a v4 write succeeds, then it moves to :backup (removed only after the copy is written)
+function retireV3() {
+  try {
+    const old = localStorage.getItem(keyV3)
+    if (old === null) return
+    localStorage.setItem(keyV3 + ':backup', old)
+    localStorage.removeItem(keyV3)
+  } catch {}
 }
 export const SAVE_WARNING = 'Progress is not being saved. Export your journey'
 // Autosave with a once-per-session warning when storage refuses the write (roam journeys never save, so they stay silent)
@@ -663,21 +779,81 @@ export function legacy(settings: Settings) {
   restore(j)
   return validJourney(j) ? j : null
 }
-export function readSlot(settings: Settings) {
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return { journey: legacy(settings), error: '' }
-    try {
-      const slot: unknown = JSON.parse(raw)
-      clampVitals(slot)
-      if (validJourney(slot)) return { journey: slot, error: '' }
-    } catch {}
-    localStorage.setItem(key + ':corrupt:' + Date.now(), raw)
-    pruneCorrupt()
-    return {
-      journey: null,
-      error: 'The previous save failed its integrity check. A copy was preserved on this device.',
+// An unreadable slot is copied, never deleted (SPEC2 §8.4 step 5); pruneCorrupt never matches these keys.
+// The same text is stored once, so repeated failed loads cannot fill the quota.
+function quarantine(slotKey: string, raw: string) {
+  const prefix = slotKey + ':quarantine:'
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    if (k?.startsWith(prefix) && localStorage.getItem(k) === raw) return
+  }
+  localStorage.setItem(prefix + Date.now(), raw)
+}
+// Load-side normalisation shared with the voyage route (server parity): v3 -> v4, sanitizeGear (quarantines, never drops),
+// vitals clamped. validJourney runs after it and stays strict.
+export function normalizeSlot(parsed: object): Record<string, unknown> {
+  const slot = sanitizeGear(upgrade(parsed as Record<string, unknown>))
+  clampVitals(slot)
+  return slot
+}
+// Greedy field-by-field rebuild of a parseable slot that still fails validation: start from a fresh journey and keep every
+// saved field that leaves it valid. Dependencies go first (vital maxima read level, flags, stock and gear; beat reads mission).
+function repair(slot: Record<string, unknown>, settings: Settings): Journey {
+  const j = fresh(validSettings(slot.settings) ? slot.settings : settings) as unknown as Record<string, unknown>
+  const first = ['level', 'flags', 'inventory', 'tidePath', 'equipped', 'stash', 'mission', 'beat', 'done', 'playtimeMs', 'checkpoint']
+  const last = ['hp', 'spirit', 'stamina']
+  const keys = [...first, ...Object.keys(slot).filter((k) => !first.includes(k) && !last.includes(k)), ...last]
+  for (let pass = 0; pass < 2; pass++)
+    for (const k of keys) {
+      if (!Object.hasOwn(slot, k) || j[k] === slot[k]) continue
+      const was = j[k],
+        v = slot[k]
+      j[k] = v
+      if (validJourney(j)) continue
+      j[k] = was
+      // An array is then kept element by element, so one bad flag does not cost every flag
+      if (!Array.isArray(v)) continue
+      const kept: unknown[] = []
+      for (const e of v) {
+        j[k] = [...kept, e]
+        if (validJourney(j)) kept.push(e)
+      }
+      j[k] = kept.length ? kept : was
     }
+  return j as unknown as Journey
+}
+// Parse, upgrade v3, sanitize gear and stock, clamp vitals, validate. A slot that parses to an object always loads (C1): if it
+// still fails, the raw text is kept under :corrupt: and the journey is repaired. Unparseable text is quarantined; null = try the next slot.
+function loadRaw(raw: string, settings: Settings, slotKey: string) {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {}
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    quarantine(slotKey, raw)
+    return null
+  }
+  const slot = normalizeSlot(parsed)
+  if (validJourney(slot)) return { journey: slot, error: '' }
+  localStorage.setItem(key + ':corrupt:' + Date.now(), raw)
+  pruneCorrupt()
+  return {
+    journey: repair(slot, settings),
+    error: 'The previous save failed its integrity check. It was repaired, and a copy was preserved on this device.',
+  }
+}
+// v4 first, then the v3 slot (or its :backup once a v4 save retired it), then the pre-0.10 imports (SPEC2 §8.4)
+export function readSlot(settings: Settings): { journey: Journey | null; error: string } {
+  try {
+    let error = ''
+    for (const k of [key, keyV3, keyV3 + ':backup']) {
+      const raw = localStorage.getItem(k)
+      if (!raw) continue
+      const got = loadRaw(raw, settings, k)
+      if (got) return { journey: got.journey, error: got.error || error }
+      error = 'The previous save could not be read. A copy was preserved on this device.'
+    }
+    return { journey: legacy(settings), error }
   } catch {
     return { journey: null, error: 'Local storage is unavailable. Export your journey before leaving.' }
   }

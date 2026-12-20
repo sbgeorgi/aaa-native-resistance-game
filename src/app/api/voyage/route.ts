@@ -1,6 +1,6 @@
 import { db } from '@/db'
 import { voyages } from '@/db/schema'
-import { validJourney } from '@/game/journey'
+import { normalizeSlot, validJourney } from '@/game/journey'
 import { eq } from 'drizzle-orm'
 
 export const dynamic = 'force-dynamic'
@@ -26,10 +26,13 @@ export async function POST(request: Request) {
         .limit(1)
       return backup ? result(backup) : result({ error: 'No journey matches that code.' }, 404)
     }
-    if (!validJourney(data?.snapshot)) return result({ error: 'Not a valid journey.' }, 422)
+    // Same path as a local load (SPEC2 §8.4): v3 -> v4 and gear sanitised first, then the strict check; the v4 form is stored
+    const body = data?.snapshot
+    const snapshot = body && typeof body === 'object' && !Array.isArray(body) ? normalizeSlot(body) : null
+    if (!validJourney(snapshot)) return result({ error: 'Not a valid journey.' }, 422)
     const [stored] = await db
       .insert(voyages)
-      .values({ snapshot: data.snapshot })
+      .values({ snapshot })
       .returning({ code: voyages.id })
     return result(stored, 201)
   } catch (error) {
