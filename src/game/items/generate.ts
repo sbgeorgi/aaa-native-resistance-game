@@ -1,0 +1,192 @@
+// Item generation (SPEC2 §6.1-6.3, §6.5, §6.8). Pure: every random draw comes from the injected rng.
+// Drop chance (DROP_CHANCE) is NOT applied here: the kill block (T3) rolls it and calls rollItem only on a drop.
+// Count targets (rare 4-6 etc.) are generation targets, clamped to what the slot can hold (affixCapacity).
+// validateItem enforces only hard rules; it never enforces a count target, so crafted items cannot fail on reload.
+import { ANCESTRAL_MIN_ILVL, ILVL_CAP, rarityWeights } from '../progression'
+import {
+  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, AFFIX_TIER_RANGES, BASES, BASE_BY_ID,
+  GREATER_DMG_RANGE, GREATER_TIER_GATE, SET_BY_ID, SETS, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
+} from './data'
+import {
+  RARITIES_ORDER, type AffixFamilyDef, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance, type Rarity, type Slot,
+} from './types'
+
+export type Kind = 'foot' | 'elite' | 'boss'
+export interface RollOpts {
+  ilvl: number; slot: Slot; kind: Kind; magicFind: number; rng: () => number; forceRarity?: Rarity
+}
+type Choice = { base: BaseDef; uniqueId?: string; setId?: string }
+
+const SIDE_MAX = 3
+// Slots whose family set can hold dmgInc (the Greater affix) and 5 affixes (§6.8). Ancestral is rolled only here.
+export const ANCESTRAL_SLOTS: readonly Slot[] = ['gloves', 'amulet', 'ring1', 'ring2']
+// Generation targets per rarity: [min, max]. Clamped by affixCapacity(slot).
+const TARGET: Record<Rarity, readonly [number, number]> = {
+  normal: [0, 0], magic: [1, 2], rare: [4, 6], unique: [0, 2], set: [0, 2], ancestral: [5, 6],
+}
+
+const clampIlvl = (x: number) => Math.max(1, Math.min(ILVL_CAP, Math.round(x)))
+const fits = (baseId: string, slot: Slot) => baseFitsSlot(BASE_BY_ID[baseId], slot)
+const pick = <T>(arr: readonly T[], rng: () => number): T => arr[Math.floor(rng() * arr.length)]
+
+export function familiesFor(slot: Slot): AffixFamilyDef[] {
+  return AFFIX_FAMILIES.filter((f) => f.slots.includes(slot))
+}
+
+// Most affixes a slot can hold: at most 3 per side, and only as many families as that side has on the slot.
+export function affixCapacity(slot: Slot): number {
+  const fams = familiesFor(slot)
+  const side = (s: AffixSide) => Math.min(SIDE_MAX, fams.filter((f) => f.side === s).length)
+  return side('prefix') + side('suffix')
+}
+
+export function affixBounds(rarity: Rarity, slot: Slot): [number, number] {
+  const cap = affixCapacity(slot)
+  const [lo, hi] = TARGET[rarity]
+  return [Math.min(lo, cap), Math.min(hi, cap)]
+}
+
+export function tierGate(tier: number): number {
+  return tier === 8 ? GREATER_TIER_GATE : AFFIX_TIER_GATES[tier - 1]
+}
+
+// §6.3: eligible tiers are those whose gate <= ilvl (tier 1-7). Weight 2^t, so higher tiers are favoured.
+export function pickTier(ilvl: number, rng: () => number): number {
+  const eligible: number[] = []
+  for (let t = 1; t <= 7; t++) if (AFFIX_TIER_GATES[t - 1] <= ilvl) eligible.push(t)
+  const total = eligible.reduce((s, t) => s + 2 ** t, 0)
+  let x = rng() * total
+  for (const t of eligible) {
+    x -= 2 ** t
+    if (x < 0) return t
+  }
+  return eligible[eligible.length - 1]
+}
+
+// Value = uniform in the tier range x family scale, rounded to 2 decimals. Tier 8 is dmgInc only.
+export function rollValue(fam: AffixFamilyDef, tier: number, rng: () => number): number {
+  const [lo, hi] = tier === 8 ? GREATER_DMG_RANGE : AFFIX_TIER_RANGES[fam.kind][tier - 1]
+  return Math.round((lo + rng() * (hi - lo)) * fam.scale * 100) / 100
+}
+
+// Adds affixes until the item holds targetLen. Each draw is taken without replacement from the families
+// still legal (unused, side below 3), so the loop cannot spin. greaterDmg puts a tier-8 dmgInc first (ancestral).
+export function fillAffixes(
+  current: readonly AffixRoll[], slot: Slot, ilvl: number, targetLen: number, rng: () => number, greaterDmg = false,
+): AffixRoll[] {
+  const out = [...current]
+  const fams = familiesFor(slot)
+  const used = new Set(out.map((a) => a.family))
+  const sideCount = (s: AffixSide) => out.filter((a) => a.side === s).length
+  const place = (fam: AffixFamilyDef, tier: number) => {
+    out.push({ family: fam.id, side: fam.side, tier, value: rollValue(fam, tier, rng) })
+    used.add(fam.id)
+  }
+  const dmg = fams.find((f) => f.id === 'dmgInc')
+  if (greaterDmg && dmg && !used.has(dmg.id) && sideCount(dmg.side) < SIDE_MAX) place(dmg, 8)
+  while (out.length < targetLen) {
+    const pool = fams.filter((f) => !used.has(f.id) && sideCount(f.side) < SIDE_MAX)
+    if (pool.length === 0) break
+    const fam = pick(pool, rng)
+    place(fam, pickTier(ilvl, rng))
+  }
+  return out
+}
+
+// Candidate bases for a rarity in a slot. Empty means the rarity cannot be used there.
+function candidatesFor(rarity: Rarity, slot: Slot): Choice[] {
+  if (rarity === 'unique') {
+    return UNIQUES.filter((u) => fits(u.baseId, slot)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
+  }
+  if (rarity === 'set') {
+    return SETS.flatMap((s) => s.allowedBases.filter((b) => fits(b, slot)).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
+  }
+  if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
+  return BASES.filter((b) => baseFitsSlot(b, slot)).map((base) => ({ base }))
+}
+
+// Weighted rarity from progression.rarityWeights (§6.2). A rarity with no legal base in the slot becomes rare, so the roll never returns null.
+export function rollRarity(kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: Rarity): Rarity {
+  // Ancestral needs ilvl >= ANCESTRAL_MIN_ILVL (its tier-8 roll is gated at 60) and a slot that can hold dmgInc.
+  const legal = (r: Rarity) => candidatesFor(r, slot).length > 0 && (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
+  if (forced) return legal(forced) ? forced : 'rare'
+  const w = rarityWeights(kind, magicFind, ilvl)
+  const total = RARITIES_ORDER.reduce((s, r) => s + w[r], 0)
+  let x = rng() * total
+  let picked: Rarity = 'rare'
+  for (const r of RARITIES_ORDER) {
+    if (w[r] <= 0) continue
+    picked = r
+    if (x < w[r]) break
+    x -= w[r]
+  }
+  return legal(picked) ? picked : 'rare'
+}
+
+let uidSeq = 0
+export function newUid(rng: () => number): string {
+  uidSeq += 1
+  return `${Date.now().toString(36)}${uidSeq.toString(36)}${Math.floor(rng() * 36 ** 4).toString(36)}`
+}
+
+// Port of B generator.ts:147-159 shape (ilvl clamp, rng injection). Constants are §6.2 and progression.ts, not B's.
+export function rollItem(opts: RollOpts): ItemInstance | null {
+  const { slot, rng } = opts
+  const ilvl = clampIlvl(opts.ilvl)
+  const rarity = rollRarity(opts.kind, opts.magicFind, ilvl, slot, rng, opts.forceRarity)
+  const choices = candidatesFor(rarity, slot)
+  if (choices.length === 0) return null // only reachable for a slot with no bases (unknown slot)
+  const c = pick(choices, rng)
+  const [lo, hi] = affixBounds(rarity, slot)
+  const count = lo + Math.floor(rng() * (hi - lo + 1))
+  const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral')
+  return {
+    uid: newUid(rng),
+    baseId: c.base.id,
+    ilvl,
+    rarity,
+    affixes,
+    ...(c.uniqueId ? { uniqueId: c.uniqueId } : {}),
+    ...(c.setId ? { setId: c.setId } : {}),
+  }
+}
+
+// Hard rules only (§6.1, §6.3). Count targets are not checked here (see the header comment).
+export function validateItem(item: ItemInstance): { ok: true } | { ok: false; reason: string } {
+  const bad = (reason: string) => ({ ok: false as const, reason })
+  const base = BASE_BY_ID[item.baseId]
+  if (!base) return bad(`unknown base ${item.baseId}`)
+  if (!RARITIES_ORDER.includes(item.rarity)) return bad(`unknown rarity ${item.rarity}`)
+  if (!Number.isInteger(item.ilvl) || item.ilvl < 1 || item.ilvl > ILVL_CAP) return bad('ilvl out of range')
+  if (item.rarity === 'unique') {
+    const u = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined
+    if (!u) return bad('unique without a known uniqueId')
+    if (u.baseId !== item.baseId) return bad('unique on the wrong base')
+  } else if (item.uniqueId !== undefined) return bad('uniqueId on a non-unique')
+  if (item.rarity === 'set') {
+    const s = item.setId ? SET_BY_ID[item.setId] : undefined
+    if (!s) return bad('set without a known setId')
+    if (!s.allowedBases.includes(item.baseId)) return bad('set on a non-set base')
+  } else if (item.setId !== undefined) return bad('setId on a non-set')
+  if (item.rarity === 'normal' && item.affixes.length > 0) return bad('normal with affixes')
+  const seen = new Set<string>()
+  let pre = 0
+  let suf = 0
+  for (const a of item.affixes) {
+    const fam = AFFIX_FAMILY_BY_ID[a.family]
+    if (!fam) return bad(`unknown family ${a.family}`)
+    if (!fam.slots.includes(base.slot)) return bad(`${a.family} not allowed on ${base.slot}`)
+    if (a.side !== fam.side) return bad(`${a.family} on the wrong side`)
+    if (seen.has(a.family)) return bad(`duplicate family ${a.family}`)
+    seen.add(a.family)
+    if (a.side === 'prefix') pre++
+    else suf++
+    if (!Number.isInteger(a.tier) || a.tier < 1 || a.tier > 8) return bad('tier out of range')
+    if (a.tier === 8 && !(a.family === 'dmgInc' && item.rarity === 'ancestral')) return bad('tier 8 is dmgInc on ancestral only')
+    if (tierGate(a.tier) > item.ilvl) return bad('tier above the item level gate')
+    if (!Number.isFinite(a.value)) return bad('non-finite value')
+  }
+  if (pre > SIDE_MAX || suf > SIDE_MAX) return bad('more than 3 affixes on one side')
+  if (item.rarity === 'ancestral' && !item.affixes.some((a) => a.tier === 8)) return bad('ancestral without a tier-8 roll')
+  return { ok: true }
+}

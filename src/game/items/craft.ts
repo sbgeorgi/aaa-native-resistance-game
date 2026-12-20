@@ -1,0 +1,175 @@
+// Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
+// Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
+import { ANCESTRAL_MIN_ILVL, PITY_UNIQUE_KILLS } from '../progression'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES } from './data'
+import { ANCESTRAL_SLOTS, affixBounds, fillAffixes, rollValue, validateItem } from './generate'
+import { targetSlot } from './stats'
+import {
+  SLOTS, type AffixFamilyId, type AffixRoll, type ItemInstance, type JourneyLike, type OrbId, type Rarity, type Slot,
+} from './types'
+
+type Kind = 'foot' | 'elite' | 'boss'
+type Loc = { where: 'equipped'; slot: Slot } | { where: 'stash'; index: number }
+type Ok = { ok: true } | { ok: false; reason: string }
+type Mutable = JourneyLike & { gearVersion?: number }
+
+const fail = (reason: string): Ok => ({ ok: false, reason })
+
+function bump(j: JourneyLike) {
+  const g = j as Mutable
+  if (typeof g.gearVersion === 'number') g.gearVersion += 1
+}
+
+function locate(j: JourneyLike, uid: string): { loc: Loc; item: ItemInstance } | null {
+  for (const slot of SLOTS) {
+    const it = j.equipped[slot]
+    if (it && it.uid === uid) return { loc: { where: 'equipped', slot }, item: it }
+  }
+  const index = j.stash.findIndex((i) => i.uid === uid)
+  return index >= 0 ? { loc: { where: 'stash', index }, item: j.stash[index] } : null
+}
+
+function commit(j: JourneyLike, loc: Loc, next: ItemInstance) {
+  if (loc.where === 'equipped') j.equipped = { ...j.equipped, [loc.slot]: next }
+  else j.stash[loc.index] = next
+}
+
+function take(j: JourneyLike, id: string, n = 1): boolean {
+  if ((j.inventory[id] ?? 0) < n) return false
+  j.inventory[id] -= n
+  return true
+}
+
+// Pure orb transform. Returns the crafted item, or the reason it cannot be applied.
+function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number): { item: ItemInstance } | { reason: string } {
+  const slot = BASE_BY_ID[item.baseId].slot
+  const cur = item.affixes
+  const [rareLo, rareHi] = affixBounds('rare', slot)
+  const result = (rarity: Rarity, affixes: AffixRoll[]) => {
+    // Scour/annul can leave a magic with 0 affixes: a 0-affix item is normal (§6.1).
+    const r = affixes.length === 0 ? 'normal' : rarity
+    const next: ItemInstance = { ...item, rarity: r, affixes }
+    const v = validateItem(next)
+    return v.ok ? { item: next } : { reason: `result invalid: ${v.reason}` }
+  }
+  switch (orb) {
+    case 'orb_transmute':
+      if (item.rarity !== 'normal') return { reason: 'transmute needs a normal item' }
+      return result('magic', fillAffixes([], slot, item.ilvl, 1, rng))
+    case 'orb_augment':
+      if (item.rarity !== 'magic' || cur.length !== 1) return { reason: 'augment needs a magic item with 1 affix' }
+      return result('magic', fillAffixes(cur, slot, item.ilvl, 2, rng))
+    case 'orb_alchemy':
+      if (item.rarity !== 'normal') return { reason: 'alchemy needs a normal item' }
+      return result('rare', fillAffixes([], slot, item.ilvl, rareLo, rng))
+    case 'orb_regal':
+      if (item.rarity !== 'magic') return { reason: 'regal needs a magic item' }
+      // Magic -> rare: one more affix, then topped up to the rare minimum the slot can hold (rare must be a valid rare).
+      return result('rare', fillAffixes(cur, slot, item.ilvl, Math.max(cur.length + 1, rareLo), rng))
+    case 'orb_exalt':
+      if (item.rarity !== 'rare') return { reason: 'exalt needs a rare item' }
+      if (cur.length >= rareHi) return { reason: 'rare is full' }
+      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng))
+    case 'orb_chaos': {
+      if (item.rarity !== 'rare' || cur.length === 0) return { reason: 'chaos needs a rare item' }
+      // Never-worse (§7.2): reroll one value inside its current tier and keep the better of old and new.
+      const i = Math.floor(rng() * cur.length)
+      const a = cur[i]
+      const keep = Math.max(a.value, rollValue(AFFIX_FAMILY_BY_ID[a.family], a.tier, rng))
+      return result('rare', cur.map((x, k) => (k === i ? { ...x, value: keep } : x)))
+    }
+    case 'orb_annul': {
+      if (item.rarity !== 'rare' && item.rarity !== 'magic') return { reason: 'annul needs a rare or magic item' }
+      if (cur.length === 0) return { reason: 'nothing to annul' }
+      const i = Math.floor(rng() * cur.length)
+      return result(item.rarity, cur.filter((_, k) => k !== i))
+    }
+    case 'orb_scour':
+      if (item.rarity !== 'magic' && item.rarity !== 'rare') return { reason: 'scour needs a magic or rare item' }
+      return result('normal', [])
+    case 'orb_ancestral': {
+      if (item.rarity !== 'rare') return { reason: 'ancestral orb needs a rare item' }
+      if (item.ilvl < ANCESTRAL_MIN_ILVL) return { reason: `ancestral orb needs ilvl ${ANCESTRAL_MIN_ILVL}` }
+      if (!ANCESTRAL_SLOTS.includes(slot)) return { reason: 'this slot cannot hold an ancestral' }
+      // Rebuilt: an ancestral carries a guaranteed tier-8 dmgInc (§6.8), so it cannot keep the old rolls.
+      return result('ancestral', fillAffixes([], slot, item.ilvl, affixBounds('ancestral', slot)[0], rng, true))
+    }
+    default:
+      return { reason: `unknown orb ${orb as string}` }
+  }
+}
+
+// §15.4. Locked items refuse annul (brief); other orbs are not blocked by the lock, which is open (see the T1 report).
+export function applyOrb(j: JourneyLike, uid: string, orb: OrbId, rng: () => number): Ok {
+  const hit = locate(j, uid)
+  if (!hit) return fail('item not found')
+  if (orb === 'orb_annul' && hit.item.locked) return fail('locked items cannot be annulled')
+  if ((j.inventory[orb] ?? 0) < 1) return fail(`no ${orb} in inventory`)
+  const crafted = craftOrb(hit.item, orb, rng)
+  if (!('item' in crafted)) return fail(crafted.reason)
+  take(j, orb)
+  commit(j, hit.loc, crafted.item)
+  bump(j)
+  return { ok: true }
+}
+
+// §7.2 sigil: reroll one affix value at its own tier. The new value is kept only if it is >= the old one. Cost: 1 sigil_shard + 1 tidestone.
+export function applySigil(j: JourneyLike, uid: string, family: AffixFamilyId, rng: () => number): Ok {
+  const hit = locate(j, uid)
+  if (!hit) return fail('item not found')
+  const item = hit.item
+  if (item.rarity !== 'rare') return fail('sigil needs a rare item')
+  const idx = item.affixes.findIndex((a) => a.family === family)
+  if (idx < 0) return fail(`no ${family} affix on this item`)
+  if ((j.inventory.sigil_shard ?? 0) < 1 || (j.inventory.tidestone ?? 0) < 1) return fail('sigil needs 1 sigil_shard and 1 tidestone')
+  const a = item.affixes[idx]
+  const reroll = rollValue(AFFIX_FAMILY_BY_ID[family], a.tier, rng)
+  const next: ItemInstance = { ...item, affixes: item.affixes.map((x, k) => (k === idx && reroll >= x.value ? { ...x, value: reroll } : x)) }
+  take(j, 'sigil_shard')
+  take(j, 'tidestone')
+  commit(j, hit.loc, next)
+  bump(j)
+  return { ok: true }
+}
+
+// §7.2 pity: the next elite drop is forced to unique once `count` elite-or-better kills have passed without one.
+export function pityForce(count: number): boolean {
+  return count >= PITY_UNIQUE_KILLS
+}
+
+// Call once per kill. Foot kills do not count. A unique on an elite-or-better kill resets the counter.
+export function recordKill(j: Pick<JourneyLike, 'pity'>, kind: Kind, dropped: ItemInstance | null): void {
+  if (kind === 'foot') return
+  if (dropped && dropped.rarity === 'unique') j.pity.elite = 0
+  else j.pity.elite += 1
+}
+
+// §6.5 equip gate: journey level >= base.reqLevel. The item must be in the stash. Items/* never sets journey.weapon: the caller syncs the school (H8).
+export function equipItem(j: JourneyLike, item: ItemInstance): Ok {
+  const stashIdx = j.stash.findIndex((i) => i.uid === item.uid)
+  if (stashIdx < 0) return fail('item is not in the stash')
+  const it = j.stash[stashIdx]
+  const v = validateItem(it)
+  if (!v.ok) return fail(v.reason)
+  const base = BASE_BY_ID[it.baseId]
+  if (j.level < base.reqLevel) return fail(`needs level ${base.reqLevel}`)
+  const slot = targetSlot(j.equipped, it)
+  const prev = j.equipped[slot]
+  j.stash.splice(stashIdx, 1)
+  if (prev) j.stash.push(prev)
+  j.equipped = { ...j.equipped, [slot]: it }
+  bump(j)
+  return { ok: true }
+}
+
+// §7.3: stash items only (equipped items are unequipped first). Locked items refuse salvage.
+export function salvageItem(j: JourneyLike, uid: string): { tidestones: number } | null {
+  const idx = j.stash.findIndex((i) => i.uid === uid)
+  if (idx < 0) return null
+  const item = j.stash[idx]
+  if (item.locked) return null
+  j.stash.splice(idx, 1)
+  const tidestones = SALVAGE_TIDESTONES[item.rarity]
+  j.inventory.tidestone = (j.inventory.tidestone ?? 0) + tidestones
+  return { tidestones }
+}
