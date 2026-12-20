@@ -1,0 +1,34 @@
+{
+  "file": "jaguar.glb",
+  "lod": "jaguar-lod.glb",
+  "height": 1.206,
+  "stride": {
+    "walk": 1.642,
+    "run": 8.316
+  },
+  "attack": {
+    "crouch": 0.848,
+    "land": 0.97,
+    "travel": 2.089,
+    "peak": 0.338
+  },
+  "bones": {
+    "root": "root",
+    "head": "head",
+    "neck": "neck_01",
+    "spine": [
+      "spine_02",
+      "spine2",
+      "spine_04",
+      "spine_05",
+      "spine_06",
+      "chest"
+    ],
+    "jaw": "Jaw"
+  },
+  "tris": [
+    18924,
+    4781
+  ],
+  "source": "Z sunfang (Grab3D jaguar, CC0 1.0), brow horns and hair strands removed, Jaw bone added"
+}
