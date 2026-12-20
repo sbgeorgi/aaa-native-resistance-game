@@ -3,11 +3,11 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Keyboard, Leaf, MapPin, Menu, Play, Sailboat, Sparkles, Swords, Wind, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Keyboard, Leaf, MapPin, Menu, PawPrint, Play, Sailboat, Sparkles, Swords, Wind, X } from 'lucide-react'
 import { bindings, locations, qualities, trials, type LabQuality, type ScenarioId, type Trial, type TrialId } from '@/lib/trials'
 import { FloraExplorer } from './FloraExplorer'
 
-const icons = { sailing: Sailboat, combat: Swords, traversal: Sparkles, world: Leaf }
+const icons = { sailing: Sailboat, combat: Swords, traversal: Sparkles, world: Leaf, bestiary: PawPrint }
 const slides = [
   { image: '/images/windward-passage.jpg', name: 'Windward Passage', context: 'CENIZA COAST', position: 'center 56%', trial: null },
   { image: '/images/combat-trial.jpg', name: 'The Sparring Court', context: 'AROA HIGHLANDS', position: 'center 48%', trial: 'combat' },
@@ -192,11 +192,11 @@ export function Landing() {
         <div className="lab-width">
           <div className="lab-section-head lab-systems-head">
             <div><Ornament>01 / THE PLAYTEST LAB</Ornament><h2 id="systems-title">Gameplay Systems</h2></div>
-            <span className="lab-live"><i />4 LIVE PLAYTESTS</span>
+            <span className="lab-live"><i />{trials.length} LIVE PLAYTESTS</span>
           </div>
           <div className="lab-trial-grid">
             {trials.map((trial) => { const Icon = icons[trial.id]; return <button className="lab-trial-card" key={trial.id} onClick={() => setDialog(trial.id)}>
-              <div className="lab-card-image"><Image src={trial.image} alt="" fill sizes="(max-width: 630px) 92vw, (max-width: 980px) 45vw, 25vw" unoptimized /><span className="lab-card-number">{trial.number}</span><span className="lab-card-icon"><Icon size={21} /></span><div className="lab-card-title"><h3>{trial.name}</h3><ArrowUpRight size={16} className="lab-card-arrow" /></div></div>
+              <div className="lab-card-image"><Image src={trial.image} alt="" fill sizes="(max-width: 630px) 92vw, (max-width: 980px) 45vw, 20vw" unoptimized /><span className="lab-card-number">{trial.number}</span><span className="lab-card-icon"><Icon size={21} /></span><div className="lab-card-title"><h3>{trial.name}</h3><ArrowUpRight size={16} className="lab-card-arrow" /></div></div>
               <div className="lab-card-info"><p>{trial.subtitle}</p><span className="lab-card-tag">{trial.tag}</span></div>
             </button> })}
           </div>

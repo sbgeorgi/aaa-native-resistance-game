@@ -88,7 +88,8 @@ button:not(:disabled) { cursor: pointer; }
 .lab-section-head p { max-width: 310px; margin: 0 0 2px; color: var(--lab-muted); font-size: 13px; line-height: 1.65; text-wrap: pretty; }
 .lab-live { margin-bottom: 2px; display: inline-flex; align-items: center; gap: 8px; color: #a0cdb9; font: 700 9px/1 var(--lab-ui); letter-spacing: .15em; padding: 9px 11px; border: 1px solid #76b49b35; border-radius: 4px; background: #182c2870; white-space: nowrap; }
 .lab-live i { width: 6px; height: 6px; border-radius: 100%; background: #81c6a7; box-shadow: 0 0 9px #81c6a77a; }
-.lab-trial-grid, .lab-plate-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
+.lab-trial-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 16px; }
+.lab-plate-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
 .lab-trial-card, .lab-plate { display: block; position: relative; min-width: 0; text-align: left; border: 1px solid var(--lab-border); border-radius: 6px; background: #111a1d; color: inherit; overflow: hidden; padding: 0; transition: border-color .25s, transform .25s, background .25s, box-shadow .25s; }
 .lab-trial-card:hover, .lab-plate:hover { transform: translateY(-3px); background: #152024; border-color: #a58853; box-shadow: 0 9px 30px #05080a65; }
 .lab-card-image { height: clamp(110px, 10.4vw, 164px); position: relative; line-height: 0; isolation: isolate; }

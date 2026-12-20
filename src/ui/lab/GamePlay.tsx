@@ -25,6 +25,9 @@ const gameTips: Record<ScenarioId, string> = {
   glide: 'Hold Space during descent. Move and steer for at least three seconds in the air.', magic: 'Cast three different gifts. Press F, Q, and T to try tide, sun, and spirit vision.',
   wilds: 'Walk toward the survey marks and look for native canopy and understory plants.', falls: 'Follow the watercourse from the lower pool to the falls overlook.',
   volcano: 'Hike from the basalt shelf to the caldera rim. Keep clear of the steep gullies.',
+  pack: 'Kill the perrero first: while he lives his alanos bite faster. Guard low against the dogs.', muster: 'Silence the drummer, then rush the crossbow and espingarda while they reload.',
+  sounder: 'Sidestep a hog’s charge late and it skids, stunned. Dodge the tusker’s heavy charge.', tierra: 'Ignore the feint; parry or dodge as the jaguar lands. A jump will not clear its pounce.',
+  shore: 'The crocodile wakes at 6 m. Step aside from its snap, then strike its flank.',
 }
 
 type Readout = {

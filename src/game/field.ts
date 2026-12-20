@@ -3,8 +3,10 @@ import { defaults, vessels } from './catalog'
 import { expedition, type Journey } from './journey'
 import { angle, bare, dist, ground, islands, place, step, type Point } from './world'
 import type { Simulation } from './simulation'
+import { creatureGate, SQUADS } from './bestiary'
+import { shoreSpot } from './patrols'
 
-const sites: Record<ScenarioId, number> = { sail: 0, broadside: 1, fishing: 4, duel: 0, gauntlet: 0, swim: 4, glide: 5, magic: 5, wilds: 2, falls: 1, volcano: 6 }
+const sites: Record<ScenarioId, number> = { sail: 0, broadside: 1, fishing: 4, duel: 0, gauntlet: 0, swim: 4, glide: 5, magic: 5, wilds: 2, falls: 1, volcano: 6, pack: 0, muster: 0, sounder: 2, tierra: 2, shore: 4 }
 const isBoat = (mode: ScenarioId) => mode === 'sail' || mode === 'broadside' || mode === 'fishing'
 function water(reference: Point, min: number, max: number) {
   for (let radius = 0; radius <= 105; radius += 7) for (let a = 0; a < (radius ? 12 : 1); a++) {
@@ -24,11 +26,12 @@ function cliff() {
   return { p: found, toward }
 }
 
-function court(site: number) {
+// fits (0.18 patrols): only ground that passes it; with none, the default spot is returned for the caller to reject
+export function court(site: number, fits?: (p: Point) => boolean) {
   let result = place(site,-38,97), best = Infinity
   for (let x = -73; x <= 79; x += 8) for (let z = 90; z <= 142; z += 6) {
     const p = place(site,x,z), h = ground(p)
-    if (h < 4 || h > 32) continue
+    if (h < 4 || h > 32 || (fits && !fits(p))) continue
     const range = Math.max(...[0,1.57,3.14,4.71].map(q => Math.abs(ground(step(p,q,9)) - h)))
     const score = range * 5 + Math.abs(Math.abs(x)-47)*.065 + (z-90)*.036
     if (score < best) { result = p; best = score }
@@ -37,6 +40,9 @@ function court(site: number) {
 }
 
 const GOLDEN_HOUR = 17.66
+// 05 Bestiary (0.18): the foe or squad each trial meets
+const BESTIARY: Partial<Record<ScenarioId, string>> = { pack: 'Dog pack', muster: 'Escuadra mayor', sounder: 'Sounder', tierra: 'Jaguar', shore: 'American crocodile' }
+const courtly = (mode: ScenarioId) => mode === 'duel' || mode === 'gauntlet' || mode === 'magic' || mode === 'pack' || mode === 'muster'
 
 export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   const site = sites[mode], j = expedition({ ...defaults, quality, binds: { ...defaults.binds } }, site, false)
@@ -44,14 +50,17 @@ export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   if (mode === 'sail' || mode === 'broadside') { p = water({ x: 272, z: mode === 'sail' ? 18 : 84 }, 6, 35); yaw = 1.98 }
   if (mode === 'fishing') { p = water(place(4, -14, -10), 2.2, 12); yaw = angle(p, islands[4]) }
   if (mode === 'swim') { p = water(place(4, 44, -10), 5, 14); yaw = angle(islands[4], p) + .12 }
-  if (mode === 'duel' || mode === 'gauntlet') { p = court(0); yaw = 0; j.weapon = 1; j.level = 2 }
+  if (mode === 'duel' || mode === 'gauntlet' || mode === 'pack' || mode === 'muster') { p = court(0); yaw = 0 }
+  if (mode === 'sounder' || mode === 'tierra') { p = place(2, 34, 75); yaw = 2.18 }
+  if (mode === 'shore') { const bank = shoreSpot(4) ?? place(4, -36, 58); p = step(bank, angle(bank, islands[4]), 9); yaw = angle(p, bank) }
+  if (mode === 'duel' || mode === 'gauntlet' || BESTIARY[mode]) { j.weapon = 1; j.level = 2 }
   if (mode === 'magic') { p = court(5); yaw = 0; j.weapon = 0 }
   if (mode === 'glide') { const view = cliff(); p = view.p; yaw = view.toward }
   if (mode === 'wilds') { p = place(2, 34, 75); yaw = 2.18 }
   if (mode === 'falls') { p = step(step(islands[1], .28, 91), 1.78, 18); yaw = -1.25 }
   if (mode === 'volcano') { p = step(islands[6], 3.02, 99); yaw = angle(p, islands[6]) }
   // Sanctum Gold (0.13): the duelling courts are lit at golden hour instead of flat noon
-  const golden = mode === 'duel' || mode === 'gauntlet' || mode === 'magic'
+  const golden = courtly(mode)
   Object.assign(j, p, { yaw, hour: golden ? GOLDEN_HOUR : mode === 'volcano' ? 17.3 : mode === 'broadside' ? 16.8 : mode === 'sail' ? 15.26 : 10.5 })
   if (isBoat(mode)) { j.aboard = 4; j.hull = vessels[4].hull + 100 }
   return j
@@ -77,6 +86,8 @@ export class FieldTrial {
   startX: number
   startZ: number
   usedGifts = new Set<string>()
+  foes = '' // a bestiary fight waiting on creatureGate
+  foesAt?: Point
   constructor(readonly mode: ScenarioId, s: Simulation) {
     const j = s.j
     this.last = { x: j.x, z: j.z }
@@ -95,6 +106,9 @@ export class FieldTrial {
     } else if (mode === 'duel' || mode === 'gauntlet' || mode === 'magic') {
       s.combat.start(mode === 'magic' ? 'Cage Shade' : 'Officer', mode === 'duel' ? 1 : 3, step(j, j.yaw, mode === 'magic' ? 7 : 5.4), 'optional', '', 1) // field trials fight at AL1 (their expedition site would give AL 11)
       for (const enemy of s.combat.mobs) { enemy.timer += .85; if (mode === 'duel') enemy.hp = enemy.max = 194 }
+    } else if (BESTIARY[mode]) {
+      this.foes = BESTIARY[mode]!
+      this.foesAt = mode === 'shore' ? shoreSpot(4) ?? step(j, j.yaw, 9) : step(j, j.yaw, 8.5)
     } else if (mode === 'glide') {
       s.y += 4.1; s.vy = -.26; s.air = .44; s.pitch = .21
     } else if (mode === 'wilds') {
@@ -108,7 +122,7 @@ export class FieldTrial {
   }
   get goal() { return this.gates[this.reached] }
   get clearing() {
-    return this.mode === 'duel' || this.mode === 'gauntlet' || this.mode === 'magic' ? { x: this.startX, z: this.startZ - 3.5 } : undefined
+    return courtly(this.mode) ? { x: this.startX, z: this.startZ - 3.5 } : undefined
   }
   pin(s: Simulation) { const gate = this.goal; s.j.pin = gate ? { x: gate.x, z: gate.z, label: gate.label } : null }
   update(s: Simulation, dt: number) {
@@ -116,6 +130,16 @@ export class FieldTrial {
     // The sim clock runs an hour a minute: hold the sparring courts at golden hour (and never into Cage Shade's night rule)
     if (this.clearing) j.hour = GOLDEN_HOUR
     if (this.done) return
+    if (this.foes && this.foesAt) {
+      // Creature models load lazily: the fight starts once the renderer has them, and never as a stand-in
+      const gate = creatureGate.check([this.foes])
+      if (gate === 'failed') { s.brief('The creature models could not load · trial not started', 4); this.foes = '' }
+      else if (gate === 'ready') {
+        s.combat.start(this.foes, SQUADS[this.foes]?.length ?? 1, this.foesAt, 'optional', '', 1)
+        for (const enemy of s.combat.mobs) enemy.timer += 1.1
+        this.foes = ''
+      }
+    }
     this.elapsed += dt
     const moved = dist(j, this.last)
     if (moved < 10) this.traveled += moved

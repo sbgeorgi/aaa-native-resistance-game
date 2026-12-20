@@ -64,6 +64,8 @@ import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
+import { creatureGate } from './bestiary'
+import { patrolsOf } from './patrols'
 import type { ScenarioId } from '@/lib/trials'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
@@ -128,6 +130,7 @@ export class Simulation {
   traffic = new Traffic()
   readonly marine = new Marine()
   readonly field?: FieldTrial
+  readonly patrolled = new Set<string>() // free-roam patrol spots already fired this run (never j.flags)
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
@@ -1472,6 +1475,22 @@ export class Simulation {
       flag(j, 'found_77')
       this.combat.start('Sentinel', 4, place(7, 0, 14), 'optional')
     }
+    // 0.18 patrols (SPEC section 8): expedition land only, out of any fight; each spot fires once a run. The renderer answers
+    // through creatureGate (models loaded and warmed); a 'failed' spot is dropped
+    if (j.roam && !this.field && !this.below && !this.inBattle && !this.combat.mobs.length && !this.sailing && !this.swimming && this.location < 8)
+      for (const p of patrolsOf(this.location, j.tide.tier)) {
+        const d = dist(j, p)
+        if (d > 60 || this.patrolled.has(p.key)) continue
+        const gate = creatureGate.check([p.squad])
+        if (gate === 'failed') {
+          this.patrolled.add(p.key)
+          console.warn(`Patrol ${p.key} dropped: its creature models failed to load`)
+        } else if (gate === 'ready' && d < 14) {
+          this.combat.start(p.squad, p.n, p, 'optional', p.key)
+          if (this.combat.mobs.length) this.patrolled.add(p.key) // mark it only when the squad is on the field
+          break
+        }
+      }
     this.seek(dt)
     if (this.paused) return
     if (this.groundItems.length) this.pickUp(dt)

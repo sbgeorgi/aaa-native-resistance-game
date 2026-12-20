@@ -38,6 +38,18 @@ export const trials = [
       { id: 'volcano', name: 'Ceniza Caldera', detail: 'Explore the exposed volcanic shelf, lava flows, and drifting ash above the isles.' },
     ],
   },
+  {
+    id: 'bestiary', number: '05', name: 'Bestiary', title: 'Know what hunts you',
+    subtitle: 'Face the dogs, hogs, beasts, and soldiers the invaders brought ashore.',
+    image: '/images/combat-trial.jpg', tag: 'BEASTS & SOLDIERS',
+    scenarios: [
+      { id: 'pack', name: 'The Dog Pack', detail: 'Alanos, the Spanish war mastiffs, were set on the people of Hispaniola from 1495, each pack led by its perrero. While the handler lives his dogs strike faster; they circle and bite low. Guard low, step aside from the lunge, and cut down the handler first.' },
+      { id: 'muster', name: 'The Escuadra', detail: 'A Castilian squad of the 1490s: montante two-hander, rodela sword-and-buckler, crossbowman, espingarda gunner, and a drummer whose beat quickens every attack within 20 m. Reloads are compressed for play; a real crossbow span or matchlock load took far longer. Silence the drum, rush the shooters while they reload, and wait out the buckler.' },
+      { id: 'sounder', name: 'The Sounder', detail: 'Feral hogs, gone wild from the swine landed in 1493, led by an old tusker. A hog lowers its head and charges in a straight line: sidestep late and a miss leaves it skidding and stunned. Every second charge of the tusker is heavy and cannot be parried; dodge it.' },
+      { id: 'tierra', name: 'Tierra Firme Jaguar', detail: 'The jaguar is a mainland animal of Tierra Firme, not of the islands: this trial imagines one met across the water. It circles, feints, then pounces from 5 m with a leap that a jump will not clear. Watch the body, not the feint, and parry or dodge as it lands.' },
+      { id: 'shore', name: 'The Shore Crocodile', detail: 'The American crocodile, Crocodylus acutus, is native to the coasts and river mouths of the Greater Antilles. It lies still on the bank until you come within 6 m, strike it, or linger. Its snapping lunge turns poorly: step aside, then strike its flank.' },
+    ],
+  },
 ] as const
 
 export type Trial = typeof trials[number]
@@ -88,5 +100,12 @@ export const bindings: Record<TrialId, { key: string; label: string; text: strin
     {key: 'Drag', label: 'Look around', text: 'Drag the scene, or use the arrow keys.'},
     {key: 'Shift', label: 'Sprint', text: 'Sprint for short bursts; stamina returns when you ease off.'},
     {key: 'E', label: 'Interact', text: 'Use the contextual prompt when a point of interest is near.'},
+  ],
+  bestiary: [
+    {key: 'WASD', label: 'Move', text: 'Keep the pack or squad in front of you and step aside from a committed lunge.'},
+    {key: 'LMB', label: 'Strike', text: 'Tap for a light strike; hold then release for a committed heavy.'},
+    {key: 'RMB', label: 'Guard / parry', text: 'Parry as the bite or charge lands; a heavy charge cannot be parried.'},
+    {key: 'C', label: 'Dodge', text: 'Spend stamina to slip a charge or a pounce.'},
+    {key: 'Space', label: 'Jump', text: 'A jump clears a hog or crocodile lunge, but not the jaguar.'},
   ],
 }
