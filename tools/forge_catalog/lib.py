@@ -73,9 +73,10 @@ class Model:
         self.power = {'gem': gem_glow * 0.6, 'glow': 0.5 + glow_power * 0.3}
         self.part('body')
 
-    def part(self, name, off=(0, 0, 0)):
+    def part(self, name, off=None):
         self.cur = self.parts.setdefault(name, ([], [], [], []))  # verts, faces, colours, classes
-        self.off[name] = off
+        if off is not None or name not in self.off:  # coming back to a part keeps its place
+            self.off[name] = off or (0, 0, 0)
         return self
 
     def at(self, *a, **k):
@@ -362,8 +363,10 @@ class Model:
             return (math.sin(a) * q, math.cos(a) * q - r * 0.45, d * r * math.sin(PI * min(1, v * 0.55 + 0.1)) * (1 - 1.6 * (u - 0.5) ** 2) + bump)
 
         with self.at(p, rot, s):
-            self.sheet(f, n, 4, lambda u, v: mix(col, col2, abs(math.sin(v * 7)) * 0.6 + 0.2 * v), 'gloss')
-            self.box(r * 0.42, r * 0.16, r * 0.12, col, 'gloss', (0, -r * 0.44, 0.04 * r))
+            small = ribs <= 5  # a scale among many: no hinge block
+            self.sheet(f, n, 3 if small else 4, lambda u, v: mix(col, col2, abs(math.sin(v * 7)) * 0.6 + 0.2 * v), 'gloss')
+            if not small:
+                self.box(r * 0.42, r * 0.16, r * 0.12, col, 'gloss', (0, -r * 0.44, 0.04 * r))
         return self
 
     def conch(self, L, p, rot=(0, 0, 0), col='#f1e0c8', inner='#e79a86', s=1):

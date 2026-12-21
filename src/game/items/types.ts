@@ -114,8 +114,7 @@ export interface BaseDef {
   maxSockets?: number              // default: SOCKET_MAX[slot]
 }
 export type ArmorWeight = 'cloth' | 'hide' | 'plate'
-// model: the gear-visual model key the family draws with (worn and as its inventory icon)
-export interface BaseFamilyDef { id: string; slot: Slot; name: string; weight?: ArmorWeight; attr?: AttrKey; model?: string }
+export interface BaseFamilyDef { id: string; slot: Slot; name: string; weight?: ArmorWeight; attr?: AttrKey }
 
 export type AffixSide = 'prefix' | 'suffix'
 export type AffixKind =

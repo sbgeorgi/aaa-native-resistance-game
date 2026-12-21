@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Object3D } from 'three'
 import { BASE_BY_ID, RARITY_COLORS, type ItemInstance } from '@/game/items'
 
 // Turntable preview of one item (canvas, lights and orbit ported from attempt B ui/armory/Item3DViewer.tsx). The mesh comes from
@@ -55,9 +54,8 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
       const pivot = new T.Group()
       pivot.rotation.y = 0.45
       scene.add(pivot)
-      // Only the procedural piece is ours to dispose; a forged clone shares geometry and materials with the gear-visual cache.
-      let owned: Object3D | undefined,
-        placed = false,
+      // The piece shares geometry and materials with the gear-visual caches: nothing here is ours to dispose.
+      let placed = false,
         frame = 0,
         dragging = false,
         px = 0,
@@ -66,10 +64,9 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
       const modelKey = gv.itemModelKey({ baseId, uniqueId })
       // Called each frame until it places a mesh; while the model is 'loading' this is a cache lookup, not a new request.
       const place = () => {
-        const got = modelKey ? gv.requestForged(modelKey) : 'failed'
-        if (got === 'loading') return
+        const obj = gv.itemDisplay({ baseId, uniqueId, rarity })
+        if (obj === 'loading') return
         placed = true
-        const obj = got instanceof T.Group ? got.clone(true) : (owned = gv.procedural(base.slot, base, rarity))
         const box = new T.Box3().setFromObject(obj)
         if (box.isEmpty()) return setStatus('none') // weapons have no procedural piece here (actors.ts gear() draws them)
         const size = box.getSize(new T.Vector3()),
@@ -77,7 +74,7 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
         obj.scale.multiplyScalar(span)
         obj.position.sub(box.getCenter(new T.Vector3()).multiplyScalar(span))
         pivot.add(obj)
-        setStatus(got instanceof T.Group ? 'forged' : 'procedural')
+        setStatus(modelKey && gv.requestForged(modelKey) instanceof T.Group ? 'forged' : 'procedural')
       }
       let cw = Math.max(1, container.clientWidth || 180),
         ch = Math.max(1, container.clientHeight || height)
@@ -124,12 +121,6 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
         cancelAnimationFrame(frame)
         ro.disconnect()
         abort.abort()
-        owned?.traverse((o) => {
-          if (o instanceof T.Mesh) {
-            o.geometry.dispose()
-            for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose()
-          }
-        })
         ui.releaseUiRenderer()
         canvas.remove()
       }

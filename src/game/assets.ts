@@ -85,10 +85,40 @@ export type Assets = {
   house: T.Group
   compact: boolean
 }
-// Forged item models (tools/forge-items.py -> public/items/models/), keyed by base, unique or orb id (data.ts). gear-visual.ts loads one on
-// first equip, outside the eager loader above, so a missing file cannot fail loadAssets; an unmapped base keeps its procedural piece.
-// tools/item-models-check.cjs checks every file named here ships and every shipped file is named here.
+// Forged item models in public/items/models/, keyed by base, unique or orb id (data.ts): every base and unique has one. gear-visual.ts loads
+// one on first equip, outside the eager loader above, so a missing file cannot fail loadAssets; until it is there the procedural piece shows.
+// CATALOG_MODELS (tools/forge_catalog, Blender) are named after their item and built in the space of the bone they ride; the others
+// (tools/forge-items.py) are listed below with their file. tools/item-models-check.cjs checks files, names and catalogue against each other.
+export const CATALOG_MODELS: ReadonlySet<string> = new Set(
+  `
+  o_buckler o_tideshield o_coralguard h_cap h_hood c_jerkin c_coat g_hand_wrap g_grip g_lodestone b_hide b_sea_leather b_surf a_shell
+  a_tooth r_brass r_coral r_ember w_tidecall_2 w_tidecall_3 w_tidecall_4 w_tidecall_5 w_macana_2 w_macana_3 w_macana_4 w_macana_5
+  w_azagaya_2 w_azagaya_3 w_azagaya_4 w_azagaya_5 w_guayacan_2 w_guayacan_3 w_guayacan_4 w_guayacan_5 w_pedernal_2 w_pedernal_3 w_pedernal_4
+  w_pedernal_5 w_atlatl_2 w_atlatl_3 w_atlatl_4 w_atlatl_5 w_toledo_2 w_toledo_3 w_toledo_4 w_toledo_5 off_shield_3 off_shield_4
+  off_shield_5 off_buckler_2 off_buckler_3 off_buckler_4 off_buckler_5 off_totem_1 off_totem_3 off_totem_4 off_totem_5 helm_cloth_2
+  helm_cloth_4 helm_cloth_5 helm_hide_2 helm_hide_3 helm_hide_4 helm_hide_5 helm_plate_1 helm_plate_3 helm_plate_4 helm_plate_5
+  chest_cloth_1 chest_cloth_2 chest_cloth_3 chest_cloth_4 chest_cloth_5 chest_hide_3 chest_hide_4 chest_hide_5 chest_plate_2 chest_plate_4
+  chest_plate_5 gloves_cloth_2 gloves_cloth_4 gloves_cloth_5 gloves_hide_2 gloves_hide_3 gloves_hide_4 gloves_hide_5 gloves_plate_1
+  gloves_plate_3 gloves_plate_4 gloves_plate_5 legs_cloth_1 legs_cloth_2 legs_cloth_3 legs_cloth_4 legs_cloth_5 legs_hide_1 legs_hide_2
+  legs_hide_3 legs_hide_4 legs_hide_5 legs_plate_1 legs_plate_2 legs_plate_3 legs_plate_4 legs_plate_5 boots_cloth_2 boots_cloth_3
+  boots_cloth_4 boots_cloth_5 boots_hide_4 boots_hide_5 boots_plate_1 boots_plate_2 boots_plate_3 boots_plate_4 boots_plate_5 a_feather
+  a_guanin_disc a_jaguar_fang a_cemi a_sunstone a_storm_eye a_ancestor r_shell r_bone r_obsidian r_pearl r_guanin r_serpent r_sun r_ancestor
+  tidewarden_gauntlets undertow_blade sunfire_crown stormwake_cloak ironclad_bulwark pedernal_stealth_gloves tide_pilot_compass
+  ledger_of_the_drowned gavel_solar_shockwave salt_baron_oar fray_toribio_mask feintmaster_sabre tidepath_shell reefcaller_staff
+  hurakan_spindle jawbreaker_macana ceiba_heartmaul hutia_fang_azagaya wavepiercer_azagaya windstring_bow obsidian_veilblade areito_sting
+  sunthrower_atlatl noonday_serpent hidalgos_bane last_word_sabre thornback_aegis bulwark_cemi waspsting_buckler whispering_zemi
+  jaguar_skull_mask rite_keepers_crown conquistador_morion last_breath_cuirass ceiba_shade_coat behique_mending_robe snakehandler_grips
+  tidebreaker_fists tide_scribe_gloves reed_dancer_leggings immovable_greaves rising_tide_wraps last_stand_chausses wavewalker_boots
+  ironfoot_stompers chain_runner_sandals stalker_quietstep eye_of_hurakan jaguar_fang_talisman far_sky_feather guanin_sun_disc
+  cemi_of_whispers slipknot_ring unbroken_ring tidepool_pearl_ring ancestor_bones_ring u2_heartwood u2_longshadow u2_stormguaya u2_sevencuts
+  u2_noonmaker u2_drownedchoir u2_tidecutter u2_firstbatey u2_eldermantle u2_longcrossing u2_stormhands u2_gildedvisor m_conchheart
+  m_sunbreaker m_stormcrown m_unbroken m_tidemaker m_firstcanoe
+`
+    .trim()
+    .split(/\s+/),
+)
 export const ITEM_MODEL_NAMES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries([...CATALOG_MODELS].map((id) => [id, id])),
   w_tidecall: 'tidecall-staff',
   w_macana: 'macana-obsidian',
   w_azagaya: 'azagaya-harpoon',
