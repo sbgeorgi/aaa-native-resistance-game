@@ -120,6 +120,13 @@ export const AFFIX_TIER_RANGES: Record<AffixKind, readonly (readonly [number, nu
   flatKill: [[1, 2], [2, 3], [3, 4], [4, 6], [6, 8], [8, 10], [10, 13]],
   flatAttr: [[2, 4], [4, 7], [7, 10], [10, 14], [14, 19], [19, 25], [25, 32]],
   flatArmor: [[3, 6], [6, 10], [10, 16], [16, 24], [24, 34], [34, 46], [46, 60]],
+  flatLife: [[6, 10], [10, 16], [16, 24], [24, 36], [36, 52], [52, 72], [72, 100]],
+  // tenet kinds (spec 3.5)
+  chance: [[4, 6], [6, 9], [9, 12], [12, 16], [16, 20], [20, 25], [25, 30]],
+  tenths: [[1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8], [8, 10]],
+  smallPct: [[0.4, 0.7], [0.7, 1.0], [1.0, 1.4], [1.4, 1.9], [1.9, 2.5], [2.5, 3.2], [3.2, 4.0]],
+  bridge: [[0.5, 0.8], [0.8, 1.2], [1.2, 1.7], [1.7, 2.3], [2.3, 3.0], [3.0, 3.8], [3.8, 4.8]],
+  exec: [[2, 3], [3, 4], [4, 5], [5, 6.5], [6.5, 8], [8, 10], [10, 12]],
 }
 // 0.19: any family can roll Greater (tier 8) at the Ancestral gate: its tier-7 range x GREATER_MULT. dmgInc keeps GREATER_DMG_RANGE.
 export const GREATER_MULT = 1.25
@@ -181,6 +188,7 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'orb_annul', name: 'Obsidian Shard' },
   { id: 'orb_scour', name: 'Salt Scour' },
   { id: 'orb_ancestral', name: 'Forebears’ Pearl' },
+  { id: 'orb_divine', name: 'Pearl of Returning' },
   { id: 'prism', name: 'Tide Prism' },
   { id: 'essence', name: 'Reef Essence' },
   { id: 'whetstone', name: 'Reef Whetstone' },
@@ -189,6 +197,20 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'mw_sunstone', name: 'Sunstone Core' },
 ]
 export const ORBS: readonly { id: OrbId; name: string }[] = MATERIALS.filter((m) => m.id.startsWith('orb_')) as { id: OrbId; name: string }[]
+
+// Ember Brand lines (spec 5.2): one gain with one cost, or a plain gain. dmgMore is the only place a more entry is authored on an item.
+export interface EmberLine { id: string; name: string; mods: readonly StatMod[] }
+export const EMBER_LINES: readonly EmberLine[] = [
+  { id: 'hunger_reef', name: 'Hunger of the Reef', mods: [{ stat: 'dmgMore', value: 12, more: true }, { stat: 'healInc', value: -25 }] },
+  { id: 'thin_veil', name: 'Thin Veil', mods: [{ stat: 'critDamage', value: 35 }, { stat: 'dmgRed', value: -8 }] },
+  { id: 'heavy_tide', name: 'Heavy Tide', mods: [{ stat: 'armorInc', value: 40 }, { stat: 'moveSpeed', value: -8 }] },
+  { id: 'stormbound', name: 'Stormbound', mods: [{ stat: 'stormGain', value: 35 }, { stat: 'staminaRegen', value: -25 }] },
+  { id: 'hollow_calm', name: 'Hollow Calm', mods: [{ stat: 'cooldownRed', value: 10 }, { stat: 'spiritCostRed', value: -30 }] },
+  { id: 'deep_root', name: 'Deep Root', mods: [{ stat: 'life', value: 60 }] },
+  { id: 'kindled', name: 'Kindled', mods: [{ stat: 'skillCrit', value: 8 }] },
+  { id: 'long_wake', name: 'Long Wake', mods: [{ stat: 'might', value: 3 }, { stat: 'grace', value: 3 }, { stat: 'lore', value: 3 }, { stat: 'resolve', value: 3 }] },
+]
+export const EMBER_LINE_BY_ID: Readonly<Record<string, EmberLine>> = byId(EMBER_LINES)
 
 // Tidestones returned per salvaged item (§7.3, C salvage column).
 export const SALVAGE_TIDESTONES: Readonly<Record<Rarity, number>> = { normal: 1, magic: 2, rare: 5, legendary: 9, set: 12, unique: 14, ancestral: 30 }

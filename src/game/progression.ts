@@ -161,15 +161,14 @@ export const BAND_MULT: Readonly<Record<Band, RarityRow>> = {
 }
 
 // ---------- currency (0.24): the currency roll (CURRENCY_CHANCE) picks its id by weight, gated by area level ----------
-// orb_divine (weight 1.5, AL 20+) joins with the Divine craft. sigil_shard stays in the pool at CURRENCY_SIGIL_WEIGHT until the
-// salvage bonus pays shards out (the Polish craft needs them and nothing else drops them).
+// 0.24 wave 2: orb_divine (weight 1.5, AL 20+) joins with the Divine craft. sigil_shard left the pool: the salvage bonus of sets and uniques
+// pays the shards the Polish craft spends (spec 4.4).
 export const CURRENCY_WEIGHT = {
-  orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_ancestral: 0.5,
+  orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_divine: 1.5, orb_ancestral: 0.5,
 } as const
-export const CURRENCY_SIGIL_WEIGHT = 3 as const
-export const CURRENCY_MIN_AL: Readonly<Record<string, number>> = { orb_exalt: 12, orb_annul: 12, orb_chaos: 16 }
+export const CURRENCY_MIN_AL: Readonly<Record<string, number>> = { orb_exalt: 12, orb_annul: 12, orb_chaos: 16, orb_divine: 20 }
 export function pickCurrency(al: number, ilvl: number, rng: () => number): string {
-  const rows: [string, number][] = [...Object.entries(CURRENCY_WEIGHT), ['sigil_shard', CURRENCY_SIGIL_WEIGHT]]
+  const rows: [string, number][] = Object.entries(CURRENCY_WEIGHT)
   const open = rows.filter(([id]) => al >= (CURRENCY_MIN_AL[id] ?? 0) && (id !== 'orb_ancestral' || ilvl >= ANCESTRAL_MIN_ILVL))
   let x = rng() * open.reduce((s, [, w]) => s + w, 0)
   for (const [id, w] of open) { x -= w; if (x < 0) return id }

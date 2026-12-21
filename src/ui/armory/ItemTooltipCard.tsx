@@ -22,6 +22,7 @@ import {
   glyphWord,
   itemArmor,
   itemPower,
+  familyText,
   modText,
   mwMult,
   procText,
@@ -217,7 +218,7 @@ export function ItemTooltipCard({
                   mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
                   tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
                 >
-                  {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
+                  {f ? familyText(f, value) : a.family}
                 </Line>
               )
             })}

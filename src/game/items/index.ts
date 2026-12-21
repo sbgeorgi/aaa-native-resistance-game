@@ -3,7 +3,12 @@ export { aggregateStats, compareItemWithEquipped, targetSlot } from './stats'
 export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'
-export { applyOrb, applySigil, equipItem, pityForce, recordDrop, salvageItem, unequipItem } from './craft'
+export {
+  applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, mulberry32,
+  pityForce, polishAffix, recordDrop, salvageItem, sealAffix, unequipItem, BRAND_ODDS, RARITY_FEE,
+} from './craft'
+export { BRAND_OUTCOMES, CRAFT_LIMIT, OVERFLOW_MULT } from './generate'
+export { itemOk } from './migrate'
 export { applyHook, hookActive } from './uniques'
 export type { HookCtx } from './uniques'
 export {
@@ -11,18 +16,18 @@ export {
 } from './types'
 export type {
   StatKey, Slot, Rarity, BaseId, AffixFamilyId, AffixRoll, AffixSide, AffixKind, ItemInstance, JourneyLike,
-  HookId, OrbId, MaterialId, BaseDef, UniqueDef, SetDef, Implicit, StatMod,
+  HookId, OrbId, MaterialId, BaseDef, UniqueDef, SetDef, Implicit, StatMod, BrandOutcome, CraftHeat, MoreClass, MoreEntry, SkillId,
 } from './types'
 export {
   BASES, BASE_BY_ID, baseFitsSlot, AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, UNIQUES, UNIQUE_BY_ID, SETS, SET_BY_ID,
-  MATERIALS, ORBS, RARITY_COLORS, SALVAGE_TIDESTONES,
+  MATERIALS, ORBS, RARITY_COLORS, SALVAGE_TIDESTONES, EMBER_LINES, EMBER_LINE_BY_ID,
 } from './data'
 // ---- 0.19 Armory ----
 export {
   aspectValues, attrPointsLeft, attrPointsTotal, armorReduction, computeStats, glyphWord, headline, itemArmor, itemMods, itemPower, weaponPower, rollQuality, affixLevel, itemPerfection, isSovereign,
-  mwMult, resolveStats, ATTR_LABEL, ATTR_RULES, CAPS, GLYPH_WORD_MAX, MAIN_ATTR_DMG, MW_MAX_RANK, SCHOOL_ATTR,
+  mwMult, resolveStats, ATTR_LABEL, ATTR_RULES, AWAKENINGS, CAPS, MORE_CAP, MORE_CLASS_CAP, moreBreakdown, moreMult, GLYPH_WORD_MAX, MAIN_ATTR_DMG, MW_MAX_RANK, SCHOOL_ATTR,
 } from './stats'
-export type { CondMod, GlyphWord, ProcSource, StatSource } from './stats'
+export type { Awakening, CondMod, GlyphWord, ProcSource, StatSource, TenetUse } from './stats'
 export { activeBuffs, addBuff, fireEvent, isBuff, newProcState, BUFF_SECONDS } from './procs'
 export type { Fired, ProcState } from './procs'
 export * from './forge'

@@ -41,6 +41,15 @@ export const STAT_KEYS = {
   shieldDur: 'shieldDur',         // % longer tide shield (combat.shield timer)
   offeringGain: 'offeringGain',   // % more Offering from rite glyphs
   cooldownRed: 'cooldownRed',     // % shorter tide skill cooldowns (combat.cool)
+  // 0.24 (spec 2.1). dmgMore is never an affix: it comes from Ember lines, Awakenings, set and board entries, through the more layer (stats.ts moreMult).
+  dmgMore: 'dmgMore',             // % multiplicative damage, in classes (MoreClass); this stat holds the unconditional product for display
+  skillCrit: 'skillCrit',         // crit chance of Sunburst and Storm hits
+  areaInc: 'areaInc',             // % radius and reach of tide skills
+  dodgeWindow: 'dodgeWindow',     // % longer dodge invulnerability
+  life: 'life',                   // flat life before lifeInc
+  spiritRegen: 'spiritRegen',     // % faster spirit regeneration
+  execute: 'execute',             // foot foes below this % life die to a strike; elites at half; bosses never
+  riposteCrit: 'riposteCrit',     // added crit chance on ripostes
 } as const
 export type StatKey = keyof typeof STAT_KEYS
 
@@ -53,13 +62,14 @@ export type AttrKey = (typeof ATTR_KEYS)[number]
 export const COND_IDS = [
   'healthy', 'wounded', 'guarding', 'fullStamina', 'stormReady', 'shielded', 'sailing',
   'afterParry', 'afterDodge', 'afterKill', 'afterSkill', 'afterHurt',
-  'vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far',
+  'vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far', 'vsMarked',
   'school0', 'school1', 'school2', 'school3', 'school4', 'school5', 'school6',
 ] as const
 export type CondId = (typeof COND_IDS)[number]
-export const TARGET_CONDS: readonly CondId[] = ['vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far']
+export const TARGET_CONDS: readonly CondId[] = ['vsStaggered', 'vsElite', 'vsBoss', 'vsBeast', 'vsInvader', 'vsHealthy', 'vsWounded', 'rear', 'near', 'far', 'vsMarked']
 
-export interface StatMod { stat: StatKey; value: number; when?: CondId }
+// more: only with stat 'dmgMore'. The entry joins the more layer (stats.ts moreMult) instead of the additive sum.
+export interface StatMod { stat: StatKey; value: number; when?: CondId; more?: true }
 
 // ---------- procs (0.19): an event fires an effect. Used by aspects, new uniques, set capstones and glyph words ----------
 export const EVENT_IDS = [
@@ -108,7 +118,9 @@ export type ArmorWeight = 'cloth' | 'hide' | 'plate'
 export interface BaseFamilyDef { id: string; slot: Slot; name: string; weight?: ArmorWeight; attr?: AttrKey; model?: string }
 
 export type AffixSide = 'prefix' | 'suffix'
-export type AffixKind = 'pct' | 'flatSpirit' | 'flatStamina' | 'flatKill' | 'flatAttr' | 'flatArmor'
+export type AffixKind =
+  | 'pct' | 'flatSpirit' | 'flatStamina' | 'flatKill' | 'flatAttr' | 'flatArmor' | 'flatLife'
+  | 'chance' | 'tenths' | 'smallPct' | 'bridge' | 'exec' // the last five are the tenet kinds (spec 3.5)
 
 export interface AffixFamilyDef {
   id: AffixFamilyId
@@ -116,7 +128,7 @@ export interface AffixFamilyDef {
   kind: AffixKind
   scale: number
   slots: readonly Slot[]
-  stat: StatKey
+  stat?: StatKey                   // absent on a tenet that is a proc template or a bridge (it has no stat of its own)
   when?: CondId                    // 0.19: a conditional affix (e.g. dmgInc vsElite); its id differs from its stat
   label?: string                   // 0.19: tooltip text when the stat label alone is not enough
   // 0.24 generator rules (the validator ignores them, so an old item always loads). weight defaults to 100 (55 when conditional)
@@ -125,7 +137,15 @@ export interface AffixFamilyDef {
   tags?: readonly AffixTag[]       // what the craft Focus can ask for and the loot filter can read
   group?: AffixGroup               // at most GROUP_LIMIT[group] of a group on one generated item
   retired?: true                   // never drops or rolls any more; the id stays valid and keeps working
+  firstTier?: number               // tenets: floor on the rolled tier; the family is legal only from that tier's gate
+  proc?: AffixProcTemplate         // a tenet that fires an effect on an event
+  bridge?: AffixBridge             // a tenet that turns one stat into another
 }
+// Proc tenet: `on` fires `effect`. roll 'chance': the rolled N is the chance in % and `fixed` is the effect value;
+// roll 'value': the rolled N is the effect value (kind tenths: N is in 0.1 s, so the effect value is N / 10) and the proc always fires.
+export interface AffixProcTemplate { on: EventId; effect: EffectId; roll: 'value' | 'chance'; fixed: number; cooldown?: number }
+// Bridge tenet: roll N adds N to `to` for every `per` of `from` (topAttr: the highest attribute total)
+export interface AffixBridge { from: StatKey | 'topAttr'; per: number; to: StatKey }
 export type AffixTag = 'off' | 'def' | 'spd' | 'res' | 'atr' | 'utl' | 'eco' | 'ten'
 export type AffixGroup = 'cond_dmg' | 'cond_crit' | 'cond_def' | 'attr' | 'tenet'
 
@@ -154,7 +174,15 @@ export interface ItemInstance {
   mw?: { rank: number; crits: number[] } // masterwork: rank 0..12; crits = affix indexes boosted at ranks 4, 8, 12
   // 0.24
   bq?: number                      // base quality 0..1 of the weapon power or armour roll; absent reads 0.5 (x1.00)
+  uRolls?: number[]                // 0..1 per ranged unique mod (UniqueMod lo/hi); absent reads 0.5
+  cx?: CraftHeat                   // crafts so far (absent = all zeros: an item that was found)
+  sealed?: AffixFamilyId           // one affix family Chaos, Annul, Focus, Divine and the Ancestral rebuild skip
+  brand?: { o: BrandOutcome; line?: string } // Ember Brand: set once, never undone; the item refuses every craft afterwards
+  fav?: true                       // favourite: the loot filter and auto-salvage never take it
 }
+// pol, foc, enc: polishes, focuses, enchants; n: random crafts (the seed of craftRng); pend: the family an open Enchant offer would replace
+export interface CraftHeat { pol: number; foc: number; enc: number; n: number; pend?: AffixFamilyId }
+export type BrandOutcome = 'line' | 'socket' | 'overflow' | 'scar' | 'ash'
 // 0.24: kills since the last hit of each kind. elite is the unique counter (kept from 0.23); a missing counter reads 0.
 export interface PityState { elite: number; legendary?: number; set?: number; ancestral?: number; mythic?: number }
 export interface TemperRoll { manual: string; index: number; value: number } // index into the manual's pool
@@ -168,6 +196,7 @@ export interface JourneyLike {
   pity: PityState
   foundUniques?: string[]          // 0.24: every unique id ever found (the spec calls it `seen`, but journey.seen already lists islands)
   weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
+  gold?: number                    // guanín: the 0.24 crafts charge a fee (forge.ts ForgeJourney carries it as a number)
   // 0.19 (sanitizeGear fills these on a 0.18 save)
   attrs?: Record<AttrKey, number>  // allocated attribute points; unspent = level - 1 - sum
   gearVault?: ItemInstance[]       // village vault for gear (GEAR_VAULT_MAX)
@@ -183,11 +212,13 @@ export const HOOK_IDS = [
 ] as const
 export type HookId = (typeof HOOK_IDS)[number]
 
+// lo and hi make a mod ranged: its value is lerp(lo, hi, item.uRolls[k]) for the k-th ranged mod; `value` then stays the centre
+export interface UniqueMod extends StatMod { lo?: number; hi?: number }
 export interface UniqueDef {
   id: string
   name: string
   baseId: BaseId                   // must exist in BASES; the item's base must match
-  mods: readonly StatMod[]         // fixed modifiers (may be empty when the hook carries the effect)
+  mods: readonly UniqueMod[]       // fixed modifiers (may be empty when the hook carries the effect)
   hook?: HookId                    // the 14 bespoke 0.17 hooks
   procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
   text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
@@ -208,7 +239,7 @@ export interface SetDef {
 // Crafting materials and orbs. An orb is a material: OrbId is the orb_* material id (SPEC2 §7.4).
 export const ORB_IDS = [
   'orb_transmute', 'orb_augment', 'orb_alchemy', 'orb_regal', 'orb_exalt',
-  'orb_chaos', 'orb_annul', 'orb_scour', 'orb_ancestral',
+  'orb_chaos', 'orb_annul', 'orb_scour', 'orb_ancestral', 'orb_divine',
 ] as const
 export type OrbId = (typeof ORB_IDS)[number]
 export const MATERIAL_IDS = [
@@ -217,6 +248,12 @@ export const MATERIAL_IDS = [
   'prism', 'essence', 'whetstone', 'mw_coral', 'mw_guanin', 'mw_sunstone',
 ] as const
 export type MaterialId = (typeof MATERIAL_IDS)[number]
+
+// ---------- the more layer (0.24, spec 2.3) ----------
+// Every dmgMore source carries a class. Only the highest active positive entry of each class counts; negative entries always count.
+export type MoreClass = 'weapon' | 'gear' | 'set' | 'board' | 'skill' | 'attr'
+export type SkillId = 'surge' | 'sunburst' | 'call' | 'storm' | 'vision'
+export interface MoreEntry { cls: MoreClass; source: string; value: number; when?: CondId; skill?: SkillId }
 
 // ---------- 0.19 Armory definitions ----------
 export type SocketKind = 'weapon' | 'armor' | 'jewelry' // which gem effect a slot uses

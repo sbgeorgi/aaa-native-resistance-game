@@ -1,10 +1,11 @@
 // 0.19 affix families, added to the 20 of data.ts.
 // A conditional family has the id `${stat}_${when}` and a scale 1.5x to 2x that of its stat's unconditional family.
-import type { AffixFamilyDef, AffixGroup, AffixKind, AffixSide, AffixTag, CondId, Slot, StatKey } from '../types'
+import type { AffixBridge, AffixFamilyDef, AffixGroup, AffixKind, AffixProcTemplate, AffixSide, AffixTag, CondId, Slot, StatKey } from '../types'
 
 const P: AffixSide = 'prefix'
 const S: AffixSide = 'suffix'
 const JEW: readonly Slot[] = ['amulet', 'ring1', 'ring2']
+const RINGS: readonly Slot[] = ['ring1', 'ring2']
 const WPN: readonly Slot[] = ['weapon', 'gloves', ...JEW]
 const WPN_OFF: readonly Slot[] = ['weapon', 'offhand', 'gloves', ...JEW]
 const SCHOOL: readonly Slot[] = ['weapon', 'gloves', 'ring1', 'ring2']
@@ -14,6 +15,22 @@ const ARMOUR: readonly Slot[] = ['offhand', 'helm', 'chest', 'gloves', 'legs', '
 const u = (stat: StatKey, side: AffixSide, kind: AffixKind, scale: number, slots: readonly Slot[]): AffixFamilyDef => ({ id: stat, side, kind, scale, slots, stat })
 const c = (stat: StatKey, when: CondId, side: AffixSide, scale: number, slots: readonly Slot[]): AffixFamilyDef =>
   ({ id: `${stat}_${when}`, side, kind: 'pct', scale, slots, stat, when })
+
+// Tenet builders: weight, first tier and the item level of that tier's gate (AFFIX_TIER_GATES[firstTier - 1]) are explicit; withMeta leaves them alone.
+const TIER_GATE = [1, 6, 12]
+const TENET_NAME: Readonly<Record<string, string>> = {
+  t_killBurst: 'Breaking Wave', t_critSurge: 'Surge Tide', t_parryStun: 'Jarring Parry', t_parryHeal: 'Steadying Breath', t_stormCrit: 'Charged Edge',
+  t_lastStand: 'Last Stand', t_thornsArmor: 'Barbed Plate', t_armorSkill: 'Shell Resonance', t_spiritSkill: 'Spirit Channel', t_critSpeed: 'Keen Tempo',
+  t_stalkMove: 'Stalker’s Stride', t_attrFocus: 'Mastery', t_execute: 'Finishing Tide', t_riposteCrit: 'Riposte Edge',
+}
+const tenet = (id: string, side: AffixSide, kind: AffixKind, scale: number, slots: readonly Slot[], firstTier: number, weight: number): AffixFamilyDef =>
+  ({ id, side, kind, scale, slots, firstTier, weight, minIlvl: TIER_GATE[firstTier - 1], tags: ['ten'], group: 'tenet', label: TENET_NAME[id] })
+const tp = (id: string, side: AffixSide, kind: AffixKind, scale: number, slots: readonly Slot[], firstTier: number, weight: number, proc: AffixProcTemplate): AffixFamilyDef =>
+  ({ ...tenet(id, side, kind, scale, slots, firstTier, weight), proc })
+const tb = (id: string, side: AffixSide, scale: number, slots: readonly Slot[], firstTier: number, weight: number, bridge: AffixBridge): AffixFamilyDef =>
+  ({ ...tenet(id, side, 'bridge', scale, slots, firstTier, weight), bridge })
+const ts = (id: string, side: AffixSide, kind: AffixKind, scale: number, slots: readonly Slot[], firstTier: number, weight: number, stat: StatKey): AffixFamilyDef =>
+  ({ ...tenet(id, side, kind, scale, slots, firstTier, weight), stat })
 
 export const NEW_AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   // one unconditional family per new stat (and lifeRegen, which had none)
@@ -82,6 +99,34 @@ export const NEW_AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   c('moveSpeed', 'afterKill', S, 1.05, ['boots']),
   c('moveSpeed', 'sailing', P, 1.05, ['boots', 'legs']),
   c('staminaRegen', 'afterDodge', S, 1.75, ['boots', 'legs', 'chest']),
+
+  // 0.24 (spec 3.4): ten new families. dmgMore is never one of them: it comes only from Ember lines, Awakenings, sets and the board.
+  u('life', P, 'flatLife', 1.0, ['helm', 'chest', 'legs', 'boots', 'gloves', 'offhand']),
+  u('skillCrit', S, 'pct', 0.6, WPN_OFF),
+  u('areaInc', P, 'pct', 1.0, WPN_OFF),
+  u('dodgeWindow', S, 'pct', 0.7, ['gloves', 'legs', 'boots']),
+  u('spiritRegen', S, 'pct', 1.0, ['helm', 'chest', 'offhand', ...JEW]),
+  c('dmgInc', 'vsMarked', P, 1.6, WPN_OFF),
+  c('critDamage', 'vsMarked', S, 2.6, ['weapon', 'amulet']),
+  c('skillDmg', 'vsBoss', S, 1.8, ['weapon', 'offhand', 'amulet']),
+  { id: 'armor_guarding', side: P, kind: 'flatArmor', scale: 1.5, slots: ['offhand', 'chest', 'legs'], stat: 'armor', when: 'guarding' },
+  { id: 'thorns_afterHurt', side: S, kind: 'flatKill', scale: 2.0, slots: ['chest', 'legs', 'boots'], stat: 'thorns', when: 'afterHurt' },
+
+  // 0.24 (spec 3.5): fourteen tenets, behaviour affixes. The proc and bridge templates are read by stats.ts.
+  tp('t_killBurst', S, 'chance', 1.0, ['weapon', 'gloves', 'boots', ...RINGS], 2, 50, { on: 'kill', effect: 'nova', roll: 'chance', fixed: 60 }),
+  tp('t_critSurge', S, 'chance', 0.9, ['weapon', 'gloves', 'amulet'], 2, 50, { on: 'crit', effect: 'haste', roll: 'chance', fixed: 10, cooldown: 4 }),
+  tp('t_parryStun', S, 'tenths', 0.7, ['offhand', 'gloves', 'helm'], 2, 50, { on: 'parry', effect: 'stun', roll: 'value', fixed: 0, cooldown: 2 }),
+  tp('t_parryHeal', P, 'smallPct', 1.0, ['offhand', 'weapon', 'helm', 'chest'], 2, 60, { on: 'parry', effect: 'heal', roll: 'value', fixed: 0, cooldown: 1 }),
+  tp('t_stormCrit', S, 'flatKill', 0.6, ['weapon', 'gloves', ...RINGS, 'amulet'], 1, 60, { on: 'crit', effect: 'storm', roll: 'value', fixed: 0, cooldown: 0.5 }),
+  tp('t_lastStand', S, 'smallPct', 2.0, ['helm', 'chest'], 3, 40, { on: 'lowLife', effect: 'heal', roll: 'value', fixed: 0, cooldown: 20 }),
+  tb('t_thornsArmor', P, 1.0, ['offhand', 'chest', 'helm'], 1, 60, { from: 'armor', per: 100, to: 'thorns' }),
+  tb('t_armorSkill', P, 1.5, ['chest', 'offhand', 'helm'], 2, 50, { from: 'armor', per: 400, to: 'skillDmg' }),
+  tb('t_spiritSkill', P, 2.0, ['helm', 'amulet', ...RINGS], 1, 60, { from: 'spirit', per: 50, to: 'skillDmg' }),
+  tb('t_critSpeed', S, 0.6, ['gloves', 'boots'], 2, 50, { from: 'critChance', per: 10, to: 'attackSpeed' }),
+  tb('t_stalkMove', P, 1.0, ['boots', 'legs'], 1, 60, { from: 'moveSpeed', per: 10, to: 'dmgInc' }),
+  tb('t_attrFocus', P, 0.35, ['helm', 'chest', 'amulet', ...RINGS], 1, 60, { from: 'topAttr', per: 10, to: 'dmgInc' }),
+  ts('t_execute', P, 'exec', 1.0, ['weapon', 'gloves', ...RINGS], 2, 40, 'execute'),
+  ts('t_riposteCrit', P, 'chance', 2.0, ['weapon', 'gloves', ...RINGS], 2, 50, 'riposteCrit'),
 ]
 
 // ---------- 0.24 generator rules: weight, minIlvl, tags, group, retired (ITEMIZATION_SPEC 3.3). Slots, sides and scales are untouched. ----------
@@ -98,22 +143,25 @@ const CORE_META: Readonly<Record<string, Meta>> = {
   lifeOnKill: [90, 1, ['res']], spiritOnKill: [80, 1, ['res']], staminaOnKill: [80, 1, ['res']], healInc: [80, 1, ['def']],
   thorns: [50, 12, ['def']], shieldDur: [70, 6, ['utl']], offeringGain: [70, 12, ['res']], cooldownRed: [70, 20, ['utl']],
   lifeRegen: [70, 1, ['def']],
+  life: [110, 1, ['def']], skillCrit: [70, 6, ['off', 'spd']], areaInc: [70, 6, ['off']], dodgeWindow: [60, 12, ['def', 'spd']], spiritRegen: [80, 1, ['res']],
 }
 // Conditional families: weight 55, tags by what the stat does. Item level gates by family id.
 const COND_TAG: Readonly<Partial<Record<StatKey, readonly AffixTag[]>>> = {
   dmgInc: ['off'], critChance: ['off'], critDamage: ['off'], skillDmg: ['off'], poiseDmg: ['off'],
   dmgRed: ['def'], blockMit: ['def'], armorInc: ['def'], healInc: ['def'],
-  moveSpeed: ['spd'], staminaRegen: ['spd'], attackSpeed: ['spd'], cooldownRed: ['spd'],
+  moveSpeed: ['spd'], staminaRegen: ['spd'], attackSpeed: ['spd'], cooldownRed: ['spd'], armor: ['def'], thorns: ['def'],
 }
 const COND_MIN_ILVL: Readonly<Record<string, number>> = {
   dmgInc_vsElite: 6, skillDmg_vsElite: 6, dmgInc_vsBoss: 12, critDamage_vsBoss: 12,
   dmgInc_stormReady: 20, skillDmg_stormReady: 20, attackSpeed_afterParry: 20, cooldownRed_afterSkill: 20,
+  dmgInc_vsMarked: 12, critDamage_vsMarked: 20, skillDmg_vsBoss: 20, armor_guarding: 12, thorns_afterHurt: 20,
 }
 // A foe's faction is not something the player causes in a fight: one of these is nearly always on and the other nearly dead
 export const RETIRED_FAMILIES: readonly string[] = ['dmgInc_vsBeast', 'dmgInc_vsInvader']
 // A conditional is `${stat}_${when}`.
 function groupOf(f: AffixFamilyDef): AffixGroup | undefined {
   if (['might', 'grace', 'lore', 'resolve'].includes(f.id)) return 'attr'
+  if (f.group) return f.group
   if (!f.when) return undefined
   if (f.stat === 'dmgInc') return 'cond_dmg'
   if (f.stat === 'critChance' || f.stat === 'critDamage') return 'cond_crit'
@@ -130,6 +178,6 @@ export function withMeta(f: AffixFamilyDef): AffixFamilyDef {
   const school = f.when.startsWith('school')
   const weight = school ? 40 : f.id === 'moveSpeed_sailing' ? 20 : 55
   const minIlvl = COND_MIN_ILVL[f.id]
-  const tags = COND_TAG[f.stat]
+  const tags = f.stat ? COND_TAG[f.stat] : undefined
   return { ...f, weight, ...(minIlvl ? { minIlvl } : {}), ...(tags ? { tags } : {}), ...(group ? { group } : {}), ...(retired ? { retired: true as const } : {}) }
 }

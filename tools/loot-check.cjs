@@ -267,10 +267,10 @@ check('weapon power scales 0.8% an item level and 0.90..1.10 with bq; a missing 
   assert.ok(Math.abs(w(1, 0) / flat - 0.9) < 1e-9 && Math.abs(w(1, 1) / flat - 1.1) < 1e-9)
   assert.equal(w(1, undefined), flat); assert.equal(S.weaponPower(undefined, 0), flat)
 })
-const known24 = new Set(['orb_transmute', 'orb_augment', 'orb_alchemy', 'orb_regal', 'orb_exalt', 'orb_chaos', 'orb_annul', 'orb_scour', 'orb_ancestral', 'sigil_shard'])
-check('currency draws follow CURRENCY_WEIGHT plus sigil_shard 3, and every gate holds', () => {
+const known24 = new Set(['orb_transmute', 'orb_augment', 'orb_alchemy', 'orb_regal', 'orb_exalt', 'orb_chaos', 'orb_annul', 'orb_scour', 'orb_divine', 'orb_ancestral'])
+check('currency draws follow CURRENCY_WEIGHT (the Divine orb at AL 20+, no sigil_shard: salvage pays those), and every gate holds', () => {
   const draw = (al, ilvl, seed, n = N) => { const rng = mulberry32(seed), c = {}; for (let i = 0; i < n; i++) { const id = P.pickCurrency(al, ilvl, rng); c[id] = (c[id] ?? 0) + 1 } return c }
-  const w = { ...P.CURRENCY_WEIGHT, sigil_shard: 3 }
+  const w = { ...P.CURRENCY_WEIGHT }
   const open = (al, ilvl) => Object.entries(w).filter(([id]) => al >= (P.CURRENCY_MIN_AL[id] ?? 0) && (id !== 'orb_ancestral' || ilvl >= 60))
   for (const [al, ilvl] of [[1, 1], [12, 12], [16, 30], [26, 59], [60, 60], [70, 73]]) {
     const c = draw(al, ilvl, al * 7 + ilvl), rows = open(al, ilvl), tot = rows.reduce((s, [, x]) => s + x, 0)
@@ -282,6 +282,7 @@ check('currency draws follow CURRENCY_WEIGHT plus sigil_shard 3, and every gate 
   assert.equal((early.orb_exalt ?? 0) + (early.orb_annul ?? 0) + (early.orb_chaos ?? 0), 0)
   assert.equal(draw(15, 70, 5, 50000).orb_chaos ?? 0, 0)
   assert.equal(draw(70, 59, 6, 50000).orb_ancestral ?? 0, 0)
+  assert.equal(draw(19, 70, 7, 50000).orb_divine ?? 0, 0, 'no divine below AL 20'); assert.ok((draw(20, 70, 8, 50000).orb_divine ?? 0) > 0)
 })
 check('legendary pity: a held counter makes every rare legendary; a forced unique prefers an unseen id', () => {
   assert.equal(C.pityForce({ elite: 0, legendary: 13 }, 'elite', 'A1', 10), undefined)

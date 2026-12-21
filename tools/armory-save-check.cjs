@@ -91,7 +91,7 @@ check('attrs: invalid entries become 0, valid ones stay; exactly the points of t
   assert.deepEqual(load(s).journey.attrs, { might: 3, grace: 0, lore: 0, resolve: 0 })
   s.level = 5; s.attrs = { might: 2, grace: 2, lore: 0, resolve: 0 }
   assert.deepEqual(load(s).journey.attrs, { might: 2, grace: 2, lore: 0, resolve: 0 })
-  s.attrs = { might: 2, grace: 2, lore: 1, resolve: 0 }
+  s.attrs = { might: 2, grace: 2, lore: 2, resolve: 0 }
   assert.deepEqual(load(s).journey.attrs, { might: 0, grace: 0, lore: 0, resolve: 0 })
   s.attrs = 'many'; assert.deepEqual(load(s).journey.attrs, { might: 0, grace: 0, lore: 0, resolve: 0 })
 })
@@ -153,7 +153,7 @@ check('an item that fails the old rules is still quarantined, not repaired by th
 })
 check('validJourney refuses a present but bad attrs, gearVault, codex or manuals', () => {
   const base = () => { const j = J.fresh(); j.level = 5; return j }
-  const bad = [['attrs', { might: 5, grace: 0, lore: 0, resolve: 0 }], ['attrs', { might: 1, grace: 0, lore: 0 }], ['gearVault', Array.from({ length: F.GEAR_VAULT_MAX + 1 }, () => mk('h_cap', { ilvl: 3 }))],
+  const bad = [['attrs', { might: 6, grace: 0, lore: 0, resolve: 0 }], ['attrs', { might: 1, grace: 0, lore: 0 }], ['gearVault', Array.from({ length: F.GEAR_VAULT_MAX + 1 }, () => mk('h_cap', { ilvl: 3 }))],
     ['gearVault', [{ x: 1 }]], ['codex', { nope: 0.5 }], ['codex', { [asp3[0]]: 2 }], ['manuals', [man2[0], man2[0]]], ['manuals', ['nope']]]
   for (const [k, v] of bad) { const j = base(); j[k] = v; assert.equal(J.validJourney(j), false, `${k} ${JSON.stringify(v).slice(0, 40)}`) }
   const j = base(); j.attrs = { might: 4, grace: 0, lore: 0, resolve: 0 }; j.codex = { [asp3[0]]: 1 }; j.manuals = [man2[0]]; j.gearVault = [mk('h_cap', { ilvl: 3 })]

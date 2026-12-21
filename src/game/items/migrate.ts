@@ -3,7 +3,7 @@
 import { items, WEAPON_BASE_BY_INDEX } from '../catalog'
 import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, MANUAL_BY_ID, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
 import { GEAR_VAULT_MAX } from './forge'
-import { EXTRA_FIELDS, extraProblem, validateItem, valueRange } from './generate'
+import { EXTRA_FIELDS, OVERFLOW_MULT, extraProblem, validateItem, valueRange } from './generate'
 import { MISSION_TABLE, xpToNext } from '../progression'
 import { attrPointsTotal } from './stats'
 import { ATTR_KEYS, SLOTS, type AffixRoll, type AttrKey, type ItemInstance, type Slot } from './types'
@@ -28,9 +28,11 @@ export function syncWeapon(j: { equipped: Partial<Record<Slot, ItemInstance>>; w
 }
 
 // An affix value's legal range: its tier range times the family scale (§6.3). Null for an unknown family or tier.
-function affixRange(a: AffixRoll): readonly [number, number] | null {
+// A branded Overflow item may pass its tier maximum by OVERFLOW_MULT (the only way a value leaves its range).
+function affixRange(a: AffixRoll, item?: ItemInstance): readonly [number, number] | null {
   const fam = AFFIX_FAMILY_BY_ID[a.family]
-  return fam ? valueRange(fam, a.tier) : null
+  const r = fam ? valueRange(fam, a.tier) : null
+  return r && item?.brand?.o === 'overflow' ? [r[0], r[1] * OVERFLOW_MULT] : r
 }
 
 // ---- 0.19 journey fields: attrs, gearVault, codex, manuals. A 0.18 save has none; the clean* helpers give the safe default. ----
@@ -69,7 +71,7 @@ export function itemOk(raw: unknown, slot?: string): raw is ItemInstance {
     return false
   }
   // 0.01: values are stored rounded to 2 decimals
-  if (!it.affixes.every((a) => { const r = affixRange(a); return !!r && a.value >= r[0] - 0.01 && a.value <= r[1] + 0.01 })) return false
+  if (!it.affixes.every((a) => { const r = affixRange(a, it); return !!r && a.value >= r[0] - 0.01 && a.value <= r[1] + 0.01 })) return false
   return slot === undefined || ((SLOTS as readonly string[]).includes(slot) && baseFitsSlot(BASE_BY_ID[it.baseId], slot as Slot))
 }
 
@@ -94,7 +96,7 @@ function repairItem(raw: unknown, q: Quarantined[], where: string): ItemInstance
   }
   const kept = []
   for (const a of fixed.affixes) {
-    const r = Number.isFinite(a.value) ? affixRange(a) : null
+    const r = Number.isFinite(a.value) ? affixRange(a, fixed) : null
     if (!r) {
       touched = true
       continue

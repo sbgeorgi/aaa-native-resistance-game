@@ -7,7 +7,7 @@ import {
   rarityWeights, type Band,
 } from '../progression'
 import {
-  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID,
+  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID, EMBER_LINE_BY_ID,
   GEM_BY_ID, GREATER_CHANCE, GREATER_TIER_GATE, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SET_BY_ID,
   SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, baseFitsSlot, valueRange,
 } from './data'
@@ -143,7 +143,7 @@ export function fillAffixes(
     const pool = legalFamilies(out, slot, ilvl, extra.school)
     if (pool.length === 0) break
     const fam = pickFamily(pool, rng)
-    place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < GREATER_CHANCE ? 8 : pickTier(ilvl, rng))
+    place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < GREATER_CHANCE ? 8 : pickTier(ilvl, rng, fam.firstTier))
   }
   return out
 }
@@ -272,7 +272,11 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
 }
 
 // ---- the 0.19 optional fields. extraProblem is shared with migrate.ts, which drops a bad field and keeps the item. ----
-export const EXTRA_FIELDS = ['sockets', 'aspect', 'tempers', 'temperLeft', 'mw', 'junk', 'bq'] as const
+export const EXTRA_FIELDS = ['sockets', 'aspect', 'tempers', 'temperLeft', 'mw', 'junk', 'bq', 'uRolls', 'cx', 'sealed', 'brand', 'fav'] as const
+export const BRAND_OUTCOMES = ['line', 'socket', 'overflow', 'scar', 'ash'] as const
+// Ember Brand Overflow: every value may pass its tier maximum by this much
+export const OVERFLOW_MULT = 1.1
+export const CRAFT_LIMIT = { pol: 8, foc: 3, enc: 3 } as const
 export type ExtraField = (typeof EXTRA_FIELDS)[number]
 const RING_SLOTS: readonly Slot[] = ['ring1', 'ring2']
 const slotAllowed = (list: readonly Slot[], base: BaseDef) =>
@@ -290,7 +294,7 @@ export function extraProblem(item: ItemInstance, field: ExtraField): string | nu
     case 'bq':
       return typeof v === 'number' && v >= 0 && v <= 1 ? null : 'bq outside 0..1'
     case 'sockets': {
-      if (!Array.isArray(v) || v.length > socketCap(base)) return 'more sockets than the base holds'
+      if (!Array.isArray(v) || v.length > socketCap(base) + (item.brand?.o === 'socket' ? 1 : 0)) return 'more sockets than the base holds'
       let rites = 0
       let invocations = 0
       for (const id of v) {
@@ -324,6 +328,25 @@ export function extraProblem(item: ItemInstance, field: ExtraField): string | nu
       }
       return null
     }
+    case 'uRolls': {
+      const ranged = (item.uniqueId ? UNIQUE_BY_ID[item.uniqueId]?.mods ?? [] : []).filter((m) => m.lo !== undefined && m.hi !== undefined).length
+      return Array.isArray(v) && v.length === ranged && v.every((x) => typeof x === 'number' && x >= 0 && x <= 1) ? null : 'uRolls do not match the ranged unique mods'
+    }
+    case 'cx': {
+      if (!isRec(v)) return 'cx is not an object'
+      for (const k of ['pol', 'foc', 'enc', 'n'] as const) if (!Number.isInteger(v[k]) || (v[k] as number) < 0) return `cx.${k} is not a count`
+      for (const k of ['pol', 'foc', 'enc'] as const) if ((v[k] as number) > CRAFT_LIMIT[k]) return `cx.${k} over its limit`
+      return v.pend === undefined || (typeof v.pend === 'string' && item.affixes.some((a) => a.family === v.pend)) ? null : 'cx.pend is not an affix on the item'
+    }
+    case 'sealed':
+      return typeof v === 'string' && item.affixes.some((a) => a.family === v) ? null : 'sealed is not an affix on the item'
+    case 'brand': {
+      if (!isRec(v) || !(BRAND_OUTCOMES as readonly unknown[]).includes(v.o)) return 'unknown brand outcome'
+      if (v.o === 'line') return typeof v.line === 'string' && EMBER_LINE_BY_ID[v.line] ? null : 'unknown ember line'
+      return v.line === undefined ? null : 'ember line on a brand that gave none'
+    }
+    case 'fav':
+      return v === true ? null : 'fav is not true'
     case 'temperLeft':
       return Number.isInteger(v) && (v as number) >= 0 && (v as number) <= TEMPER_CHARGES ? null : 'temperLeft out of range'
     case 'mw': {

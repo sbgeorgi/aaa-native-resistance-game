@@ -167,7 +167,7 @@ check('affix tier ranges: 7 tiers per kind, lo <= hi', () => {
     for (const [lo, hi] of rows) assert.ok(lo <= hi, `${kind} ${lo}-${hi}`)
   }
 })
-check('STAT_KEYS: 37 keys (the 21 of 0.18 plus the 16 of the 0.19 Armory spec)', () => assert.equal(Object.keys(T.STAT_KEYS).length, 37))
+check('STAT_KEYS: 45 keys (the 21 of 0.18, the 16 of the 0.19 Armory spec and the 8 of 0.24 itemization), each with a named consumer below', () => assert.equal(Object.keys(T.STAT_KEYS).length, 45))
 // SPEC2 §4 consumer table: stat -> the function that must read it. Checked once T3 and T2 have landed.
 const STAT_CONSUMERS = {
   dmgInc: ['combat.ts', 'action'], critChance: ['combat.ts', 'action'], critDamage: ['combat.ts', 'action'],
@@ -183,6 +183,9 @@ const STAT_CONSUMERS = {
   skillDmg: ['combat.ts', 'power'], poiseDmg: ['combat.ts', 'hit'], lifeOnKill: ['combat.ts', 'hit'], spiritOnKill: ['combat.ts', 'hit'],
   staminaOnKill: ['combat.ts', 'hit'], healInc: ['combat.ts', 'heal'], thorns: ['combat.ts', 'damage'], shieldDur: ['combat.ts', 'power'],
   offeringGain: ['items/procs.ts', 'fireEvent'], cooldownRed: ['combat.ts', 'power'],
+  // 0.24 itemization (spec 2.2): the strike line reads the more layer; skillCrit and areaInc are skill sites; execute and riposteCrit sit in hit()
+  dmgMore: ['combat.ts', 'action'], skillCrit: ['combat.ts', 'power'], areaInc: ['combat.ts', 'power'], dodgeWindow: ['simulation.ts', 'move'],
+  life: ['journey.ts', 'maxHp'], spiritRegen: ['combat.ts', 'update'], execute: ['combat.ts', 'hit'], riposteCrit: ['combat.ts', 'hit'],
 }
 check('every STAT_KEYS entry has a §4 consumer entry, and no consumer names an unknown key', () => {
   assert.deepEqual(Object.keys(STAT_CONSUMERS).sort(), Object.keys(T.STAT_KEYS).sort())
@@ -276,8 +279,8 @@ check('PITY thresholds are the 4.3 table; pathPointsTotal(60) is 59', () => {
   assert.equal(P.pathPointsTotal(1), 0); assert.equal(P.pathPointsTotal(60), 59)
 })
 check('CURRENCY_WEIGHT is the 4.4 table and each gated currency has its area-level gate', () => {
-  assert.deepEqual({ ...P.CURRENCY_WEIGHT }, { orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_ancestral: 0.5 })
-  assert.deepEqual({ ...P.CURRENCY_MIN_AL }, { orb_exalt: 12, orb_annul: 12, orb_chaos: 16 })
+  assert.deepEqual({ ...P.CURRENCY_WEIGHT }, { orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_divine: 1.5, orb_ancestral: 0.5 })
+  assert.deepEqual({ ...P.CURRENCY_MIN_AL }, { orb_exalt: 12, orb_annul: 12, orb_chaos: 16, orb_divine: 20 })
 })
 check('pityForce and recordDrop (craft.ts): each counter forces at its threshold per band group and resets on its target', () => {
   const craft = require(abs('src/game/items/craft.ts'))
@@ -347,7 +350,7 @@ check('AFFIX_FAMILIES: the 20 of 0.18 first and unchanged, at least 60 in all, s
   assert.ok(D.AFFIX_FAMILIES.length >= 60, `${D.AFFIX_FAMILIES.length} families`)
   assert.deepEqual(D.AFFIX_FAMILIES.slice(0, 20).map((f) => f.id), ['dmgInc', 'lifeInc', 'critChance', 'critDamage', 'attackSpeed', 'blockMit', 'parryWindow', 'riposteDmg', 'spirit', 'stamina', 'moveSpeed', 'dmgRed', 'lifeOnHit', 'goldFind', 'magicFind', 'xpGain', 'spiritCostRed', 'staminaCostRed', 'staminaRegen', 'stormGain'])
   for (const f of D.AFFIX_FAMILIES) {
-    assert.ok(Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
+    assert.ok(f.group === 'tenet' ? (!f.stat || Object.hasOwn(T.STAT_KEYS, f.stat)) : Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
     assert.ok(f.slots.every((s) => T.SLOTS.includes(s)), f.id)
     assert.ok(Object.hasOwn(D.AFFIX_TIER_RANGES, f.kind), f.id)
   }
@@ -374,11 +377,39 @@ check('SETS: 10 sets (the 4 of 0.18 with 3 allowed bases, 6 new with 5), all bas
     for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
   }
 })
-check('MATERIALS: 18 unique ids (12 of 0.18 plus 6 Armory materials); ORBS: 9, all orb_* materials', () => {
-  assert.equal(D.MATERIALS.length, 18)
-  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 18)
-  assert.equal(D.ORBS.length, 9)
+check('MATERIALS: 19 unique ids (12 of 0.18, 6 Armory materials and the Divine orb); ORBS: 10, all orb_* materials', () => {
+  assert.equal(D.MATERIALS.length, 19)
+  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 19)
+  assert.equal(D.ORBS.length, 10)
   for (const o of D.ORBS) assert.ok(D.MATERIALS.some((m) => m.id === o.id), o.id)
+})
+// ---------- 0.24 itemization wave 2 (spec 12: items 5 and 7) ----------
+const S24 = require(abs('src/game/items/stats.ts'))
+check('attrPointsTotal is 0, 20, 30, 71 at levels 1, 18, 26, 60 and never decreases; pathPointsTotal(60) is 59', () => {
+  assert.deepEqual([1, 18, 26, 60].map(S24.attrPointsTotal), [0, 20, 30, 71])
+  let last = -1
+  for (let l = 0; l <= 80; l++) { const t = S24.attrPointsTotal(l); assert.ok(t >= last, `level ${l}`); last = t }
+  assert.equal(P.pathPointsTotal(60), 59)
+})
+check('more layer: no affix family has stat dmgMore, every authored entry is inside its class cap, the product stops at 3.0 and the best authored strike stays at or under 2.0', () => {
+  assert.equal(D.AFFIX_FAMILIES.some((f) => f.stat === 'dmgMore'), false)
+  const authored = [] // [class, value]: Ember lines are weapon (a weapon) or gear (any other slot); an Awakening is attr; sets and uniques use their own more flags
+  for (const l of D.EMBER_LINES) for (const m of l.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
+  for (const k of Object.keys(S24.AWAKENINGS)) for (const a of S24.AWAKENINGS[k]) for (const m of a.mods) if (m.more) authored.push(['attr', m.value])
+  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
+  for (const s of D.SETS) for (const m of [...s.twoPiece, ...s.threePiece, ...(s.fivePiece ?? [])]) if (m.more) authored.push(['set', m.value])
+  assert.ok(authored.length >= 4, 'Ember lines and Awakenings author more entries')
+  for (const [cls, v] of authored) assert.ok(v <= S24.MORE_CLASS_CAP[cls], `${cls} ${v}`)
+  const all = Object.entries(S24.MORE_CLASS_CAP).map(([cls, value]) => ({ cls, source: 'x', value }))
+  assert.ok(S24.moreMult(all, new Set()) <= S24.MORE_CAP + 1e-9 && S24.moreMult(all, new Set()) > 2.9, 'every class at its cap meets the 3.0 ceiling')
+  // only the highest entry of a class counts; a negative entry always does
+  const two = [{ cls: 'gear', source: 'a', value: 10 }, { cls: 'gear', source: 'b', value: 20 }]
+  assert.ok(Math.abs(S24.moreMult(two, new Set()) - 1.2) < 1e-9)
+  assert.ok(Math.abs(S24.moreMult([...two, { cls: 'gear', source: 'c', value: -20 }], new Set()) - 0.96) < 1e-9)
+  const best = {}
+  for (const [cls, v] of authored) best[cls] = Math.max(best[cls] ?? 0, v)
+  const prod = Object.values(best).reduce((p, v) => p * (1 + v / 100), 1)
+  assert.ok(prod <= 2.0, `best authored strike product ${prod.toFixed(3)}`)
 })
 check('RARITY_COLORS covers every rarity; SALVAGE_TIDESTONES normal/magic/rare/legendary/unique/set/ancestral = 1/2/5/9/14/12/30', () => {
   for (const r of T.RARITIES_ORDER) assert.ok(D.RARITY_COLORS[r], r)

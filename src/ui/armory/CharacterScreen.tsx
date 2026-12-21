@@ -412,7 +412,10 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     </div>
   )
 
-  const affixName = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
+  const affixName = (family: string) => {
+    const f = AFFIX_FAMILY_BY_ID[family]
+    return f ? (f.stat ? STAT_LABEL[f.stat] : f.label ?? family) : family
+  }
   const detail = () => {
     if (selGear) {
       const it = selGear,
