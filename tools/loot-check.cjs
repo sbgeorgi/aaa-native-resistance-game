@@ -303,5 +303,194 @@ check('legendary pity: a held counter makes every rare legendary; a forced uniqu
   }
 })
 
+// ---------- 0.24 wave 2: tenets, crafting, brand, salvage (ITEMIZATION_SPEC section 12, items 3, 4, 6, 7, 11) ----------
+const M = req('src/game/items/migrate.ts')
+const round2 = (x) => Math.round(x * 100) / 100
+const jour = (items, inv = {}, extra = {}) => ({ equipped: {}, stash: [...items], inventory: { orb_chaos: 400, orb_divine: 400, orb_exalt: 400, orb_annul: 400, orb_scour: 400, essence: 400, sigil_shard: 400, tidestone: 400, ember_shard: 400, ...inv }, level: 30, pity: { elite: 0, legendary: 0 }, gold: 1e9, gearVersion: 1, weapon: 0, ...extra })
+const stashOf = (j, uid) => j.stash.find((i) => i.uid === uid)
+let uidN = 0
+const freshRare = (ilvl = 40, slot = 'weapon') => { const it = rare(slot, ilvl, 1000 + ++uidN, 0, 1)[0]; return { ...it, uid: `cr${uidN}` } }
+const changed = (a, b) => a.affixes.map((x, k) => (JSON.stringify(x) !== JSON.stringify(b.affixes[k]) ? k : -1)).filter((k) => k >= 0)
+
+check('tenets: at most 2 on an item (1 below ilvl 12), never below their first tier or minIlvl, and they do roll', () => {
+  const TEN = AF.filter((f) => f.group === 'tenet')
+  assert.equal(TEN.length, 14); assert.ok(TEN.every((f) => f.tags.includes('ten') && f.firstTier >= 1 && f.minIlvl >= 1))
+  let seen = 0
+  const bad = []
+  for (const ilvl of [6, 11, 12, 30, 56, 73]) for (const slot of ['weapon', 'gloves', 'helm', 'chest', 'ring1', 'amulet', 'offhand', 'boots', 'legs']) {
+    for (const it of rare(slot, ilvl, ilvl * 17 + slot.length, 2, 3000)) {
+      const ten = it.affixes.filter((a) => AFBY[a.family].group === 'tenet')
+      if (ten.length > (ilvl < 12 ? 1 : 2)) bad.push(`${ten.length} tenets on ${slot}@${ilvl}`)
+      for (const a of ten) { seen++; if (a.tier < AFBY[a.family].firstTier) bad.push(`${a.family} tier ${a.tier} < ${AFBY[a.family].firstTier}`); if (AFBY[a.family].minIlvl > ilvl) bad.push(`${a.family}@${ilvl}`) }
+    }
+  }
+  assert.deepEqual(bad.slice(0, 5), []); assert.ok(seen > 200, `${seen} tenets rolled`)
+})
+check('validateItem and itemOk: each new field passes when sound and is refused (and dropped by sanitizeGear) when bad', () => {
+  const it = freshRare(40), fam = it.affixes[0].family
+  const good = { cx: { pol: 1, foc: 0, enc: 0, n: 2 }, sealed: fam, brand: { o: 'line', line: 'hunger_reef' }, fav: true }
+  for (const [k, v] of Object.entries(good)) assert.equal(G.validateItem({ ...it, [k]: v }).ok, true, `${k} ok`)
+  assert.equal(G.validateItem({ ...it, cx: { pol: 0, foc: 0, enc: 0, n: 0, pend: fam } }).ok, true)
+  assert.equal(G.validateItem({ ...it, brand: { o: 'overflow' } }).ok, true)
+  const bad = { cx: { pol: 9, foc: 0, enc: 0, n: 1 }, sealed: 'no_such_family', brand: { o: 'line', line: 'nope' }, fav: false, uRolls: [0.5] }
+  for (const [k, v] of Object.entries(bad)) {
+    assert.equal(G.validateItem({ ...it, [k]: v }).ok, false, `${k} bad`)
+    const out = M.sanitizeGear({ equipped: { weapon: { ...it, [k]: v } }, gear: [], vault: [] }).equipped.weapon
+    assert.ok(out && out.baseId === it.baseId && out[k] === undefined, `${k} dropped, item kept`)
+  }
+  assert.equal(G.validateItem({ ...it, cx: { pol: 0, foc: 0, enc: 0, n: 0, pend: 'no_such_family' } }).ok, false)
+})
+check('overflow: a value passes itemOk up to hi x1.10 on an overflowed item, and fails above it or on any other item', () => {
+  const it = freshRare(40), a = it.affixes[0], hi = G.valueRange(AFBY[a.family], a.tier)[1]
+  const top = Math.floor(hi * 1.1 * 100) / 100, over = round2(hi * 1.1 + 0.05)
+  const mk = (value, brand) => ({ ...it, ...(brand ? { brand } : {}), affixes: [{ ...a, value }, ...it.affixes.slice(1)] })
+  assert.equal(M.itemOk(mk(top, { o: 'overflow' })), true); assert.equal(M.itemOk(mk(over, { o: 'overflow' })), false)
+  assert.equal(M.itemOk(mk(round2(hi + 0.5))), false, 'not branded: the plain maximum holds'); assert.equal(M.itemOk(mk(hi)), true)
+})
+check('Chaos replaces exactly one unsealed affix with another family and can be worse; the sealed one never changes', () => {
+  let worse = 0
+  for (let n = 0; n < 300; n++) {
+    const it = freshRare(40, n % 2 ? 'weapon' : 'chest'), j = jour([it])
+    const sealedFam = it.affixes[n % it.affixes.length].family
+    assert.ok(C.sealAffix(j, it.uid, sealedFam).ok)
+    const before = stashOf(j, it.uid)
+    const r = C.applyOrb(j, it.uid, 'orb_chaos'); assert.ok(r.ok, r.reason)
+    const after = stashOf(j, it.uid), diff = changed(before, after)
+    assert.equal(diff.length, 1, 'exactly one affix changed'); assert.notEqual(before.affixes[diff[0]].family, sealedFam)
+    assert.notEqual(after.affixes[diff[0]].family, before.affixes[diff[0]].family, 'a new family')
+    assert.equal(after.sealed, sealedFam); assert.equal(after.affixes.length, before.affixes.length); assert.equal(after.cx.n, (before.cx?.n ?? 0) + 1)
+    if (S.affixLevel(after.affixes[diff[0]]) < S.affixLevel(before.affixes[diff[0]])) worse++
+  }
+  assert.ok(worse > 30, `chaos came out worse ${worse} times in 300`)
+})
+check('Divine rerolls every unsealed affix value inside its tier and the quality; the sealed value stays', () => {
+  const it = freshRare(40), j = jour([it]); C.sealAffix(j, it.uid, it.affixes[0].family)
+  const before = stashOf(j, it.uid)
+  assert.ok(C.applyOrb(j, it.uid, 'orb_divine').ok)
+  const after = stashOf(j, it.uid)
+  assert.equal(after.affixes[0].value, before.affixes[0].value, 'sealed')
+  after.affixes.forEach((a, k) => { assert.equal(a.tier, before.affixes[k].tier); const [lo, hi] = G.valueRange(AFBY[a.family], a.tier); assert.ok(a.value >= lo - 0.01 && a.value <= hi + 0.01) })
+  assert.ok(after.bq >= 0 && after.bq <= 1)
+  assert.equal(C.applyOrb(jour([{ ...it, uid: 'nm', rarity: 'normal', affixes: [] }]), 'nm', 'orb_divine').ok, false, 'a normal item refuses')
+})
+check('Polish never lowers a value and refuses the 9th; Focus and Enchant refuse the 4th', () => {
+  const it = freshRare(40), j = jour([it]), fam = it.affixes[0].family
+  let last = it.affixes[0].value
+  for (let k = 0; k < 8; k++) { assert.ok(C.polishAffix(j, it.uid, fam).ok); const v = stashOf(j, it.uid).affixes[0].value; assert.ok(v >= last, `polish ${k}`); last = v }
+  assert.equal(C.polishAffix(j, it.uid, fam).ok, false); assert.equal(stashOf(j, it.uid).cx.pol, 8)
+  const p = freshRare(40); assert.equal(C.polishAffix(jour([p], { sigil_shard: 0 }), p.uid, p.affixes[0].family).ok, false, 'no shard')
+  const f = freshRare(40), jf = jour([f])
+  for (let k = 0; k < 3; k++) assert.ok(C.focusAffix(jf, f.uid, 'off').ok, `focus ${k}`)
+  assert.equal(C.focusAffix(jf, f.uid, 'off').ok, false); assert.equal(stashOf(jf, f.uid).cx.foc, 3)
+  const e = freshRare(40), je = jour([e])
+  for (let k = 0; k < 3; k++) { const r = C.enchantReveal(je, e.uid, stashOf(je, e.uid).affixes[0].family); assert.ok(r.ok, r.reason); assert.ok(C.enchantPick(je, e.uid, 0).ok) }
+  assert.equal(C.enchantReveal(je, e.uid, stashOf(je, e.uid).affixes[0].family).ok, false)
+})
+check('Focus adds an affix of the asked tag; a full item loses an unsealed one of another tag', () => {
+  const full = { ...freshRare(40), uid: 'full' }
+  const jj = jour([full])
+  for (let k = 0; k < 8 && stashOf(jj, 'full').affixes.length < 6; k++) C.applyOrb(jj, 'full', 'orb_exalt')
+  const f6 = stashOf(jj, 'full'); assert.equal(f6.affixes.length, 6)
+  assert.ok(C.sealAffix(jj, 'full', f6.affixes[0].family).ok)
+  const r = C.focusAffix(jj, 'full', 'ten'); assert.ok(r.ok, r.reason)
+  const after = stashOf(jj, 'full'); assert.equal(after.affixes.length, 6); assert.equal(after.affixes[0].family, f6.affixes[0].family)
+  assert.ok(after.affixes.some((x) => AFBY[x.family].tags.includes('ten')))
+  const open = freshRare(40, 'weapon'), jo = jour([open]), n0 = open.affixes.length
+  if (n0 < 6) { assert.ok(C.focusAffix(jo, open.uid, 'off').ok); const a = stashOf(jo, open.uid); assert.equal(a.affixes.length, n0 + 1); assert.ok(AFBY[a.affixes[n0].family].tags.includes('off')) }
+})
+check('Enchant charges before the reveal, shows 3 distinct same-side candidates, and keep leaves the item unchanged', () => {
+  const it = freshRare(40), j = jour([it]), fam = it.affixes[0].family, side = it.affixes[0].side
+  const cost = Math.ceil((150 + 20 * 40) * 1.6 ** 0)
+  const r = C.enchantReveal(j, it.uid, fam); assert.ok(r.ok, r.reason)
+  assert.equal(j.inventory.essence, 399); assert.equal(j.gold, 1e9 - cost, 'charged at the reveal'); assert.equal(stashOf(j, it.uid).cx.pend, fam)
+  assert.equal(r.candidates.length, 3); assert.equal(new Set(r.candidates.map((c) => c.family)).size, 3)
+  for (const c of r.candidates) { assert.equal(c.side, side); assert.notEqual(c.family, fam) }
+  assert.equal(C.enchantReveal(j, it.uid, fam).ok, false, 'one offer at a time')
+  const before = stashOf(j, it.uid)
+  assert.ok(C.enchantPick(j, it.uid, 'keep').ok)
+  const after = stashOf(j, it.uid)
+  assert.deepEqual(after.affixes, before.affixes); assert.equal(after.cx.pend, undefined); assert.equal(after.cx.enc, 1)
+  const r2 = C.enchantReveal(j, it.uid, fam); assert.ok(r2.ok); assert.equal(j.gold, 1e9 - cost - Math.ceil(cost * 1.6))
+  assert.ok(C.enchantPick(j, it.uid, 2).ok); assert.deepEqual(stashOf(j, it.uid).affixes[0], r2.candidates[2])
+})
+check('a craft is a pure function of the item and its craft count; Annul, Scour and Chaos respect the seal; unsealing is free', () => {
+  const it = freshRare(40), a = jour([it]), b = jour([JSON.parse(JSON.stringify(it))])
+  assert.ok(C.applyOrb(a, it.uid, 'orb_chaos').ok && C.applyOrb(b, it.uid, 'orb_chaos').ok)
+  assert.deepEqual(stashOf(a, it.uid), stashOf(b, it.uid))
+  const one = { ...freshRare(40), uid: 'one' }; one.affixes = one.affixes.slice(0, 1)
+  const j = jour([one]); C.sealAffix(j, 'one', one.affixes[0].family)
+  assert.equal(C.applyOrb(j, 'one', 'orb_annul').ok, false, 'annul on the only (sealed) affix'); assert.equal(C.applyOrb(j, 'one', 'orb_scour').ok, false, 'scour a sealed item')
+  assert.equal(C.applyOrb(j, 'one', 'orb_chaos').ok, false, 'every affix sealed')
+  const gold = j.gold; assert.ok(C.sealAffix(j, 'one', null).ok); assert.equal(stashOf(j, 'one').sealed, undefined); assert.equal(j.gold, gold, 'free')
+  assert.ok(C.sealAffix(j, 'one', one.affixes[0].family).ok); assert.equal(C.sealAffix(j, 'one', one.affixes[0].family).ok, false, 'one sealed affix')
+})
+check('fees: ceil((20 + 6 ilvl) x rarity row), Mythic x4; crafts charge them and refuse without the gold', () => {
+  assert.equal(C.fee({ ilvl: 40, rarity: 'rare' }), Math.ceil(260 * 1.5)); assert.equal(C.fee({ ilvl: 10, rarity: 'normal' }), 40)
+  const it = freshRare(40), j = jour([it], {}, { gold: C.fee(it) - 1 })
+  assert.equal(C.applyOrb(j, it.uid, 'orb_chaos').ok, false); assert.equal(j.inventory.orb_chaos, 400, 'nothing taken on a refusal')
+  j.gold = C.fee(it); assert.ok(C.applyOrb(j, it.uid, 'orb_chaos').ok); assert.equal(j.gold, 0)
+})
+check('Ember Brand: outcomes over 100k rolls are 30/20/20/20/10; a branded item refuses every craft but keeps lock, junk and favourite; a Mythic refuses', () => {
+  const rng = mulberry32(99), c = {}
+  for (let i = 0; i < 100000; i++) { const o = C.brandOutcome(rng); c[o] = (c[o] ?? 0) + 1 }
+  for (const [o, p] of [['line', 0.3], ['socket', 0.2], ['overflow', 0.2], ['scar', 0.2], ['ash', 0.1]]) within(c[o] / 100000, p, 100000)
+  const seen = new Set()
+  for (let n = 0; n < 200 && seen.size < 5; n++) {
+    const it = freshRare(40), j = jour([it]), r = C.brandItem(j, it.uid)
+    assert.ok(r.ok, r.reason); const b = stashOf(j, it.uid); assert.equal(b.brand.o, r.outcome); assert.ok(G.validateItem(b).ok, r.outcome)
+    const first = !seen.has(r.outcome); seen.add(r.outcome)
+    if (r.outcome === 'scar') assert.equal(b.affixes.length, it.affixes.length - 1)
+    if (r.outcome === 'overflow') assert.ok(b.affixes.every((a, k) => Math.abs(a.value - round2(it.affixes[k].value * 1.1)) < 0.011))
+    if (r.outcome === 'line') assert.ok(D.EMBER_LINE_BY_ID[b.brand.line])
+    if (first) {
+      const fam = b.affixes[0]?.family ?? 'x'
+      for (const orb of ['orb_chaos', 'orb_divine', 'orb_exalt', 'orb_annul', 'orb_scour']) assert.equal(C.applyOrb(j, it.uid, orb).ok, false, orb)
+      assert.equal(C.polishAffix(j, it.uid, fam).ok, false); assert.equal(C.focusAffix(j, it.uid, 'off').ok, false)
+      assert.equal(C.enchantReveal(j, it.uid, fam).ok, false); assert.equal(C.sealAffix(j, it.uid, fam).ok, false)
+      assert.equal(C.brandItem(j, it.uid).ok, false, 'once'); assert.ok(C.toggleLock(j, it.uid).ok)
+    }
+  }
+  assert.equal(seen.size, 5, 'all five outcomes reached')
+  const my = D.UNIQUES.find((u) => u.mythic) ?? (() => { const u = { ...D.UNIQUES[0], id: 't_fixture_mythic', mythic: true }; D.UNIQUE_BY_ID[u.id] = u; return u })() // no Mythic is authored yet: a fixture stands in
+  const mj = jour([{ uid: 'my', baseId: my.baseId, ilvl: 60, rarity: 'unique', uniqueId: my.id, affixes: [] }])
+  assert.equal(C.brandItem(mj, 'my').ok, false); assert.equal(C.fee({ ilvl: 60, rarity: 'unique', uniqueId: my.id }), Math.ceil(380 * 4))
+})
+check('salvage: a found item pays a bonus (rare 20% an orb, legendary essence and 35% a whetstone, set or unique 2 shards, ancestral a Divine orb); a crafted one pays none', () => {
+  const mk = (rarity, i, cx) => ({ uid: `s${rarity}${i}`, baseId: 'w_macana', ilvl: 30, rarity, affixes: [], ...(cx ? { cx } : {}) })
+  let orb = 0, wh = 0, crafted = 0
+  const R = 6000, j = jour([])
+  for (let i = 0; i < R; i++) j.stash.push(mk('rare', i), mk('legendary', i), mk('rare', i + R, { pol: 0, foc: 0, enc: 0, n: 1 }))
+  for (let i = 0; i < R; i++) {
+    const r = C.salvageItem(j, `srare${i}`); assert.equal(r.tidestones, D.SALVAGE_TIDESTONES.rare)
+    if (Object.keys(r.bonus).length) { orb++; assert.equal(Object.values(r.bonus)[0], 1); assert.ok(D.ORBS.some((o) => o.id === Object.keys(r.bonus)[0])) }
+    const l = C.salvageItem(j, `slegendary${i}`); assert.equal(l.bonus.essence, 1); if (l.bonus.whetstone) wh++
+    const c = C.salvageItem(j, `srare${i + R}`); if (Object.keys(c.bonus).length) crafted++
+  }
+  within(orb / R, 0.2, R); within(wh / R, 0.35, R); assert.equal(crafted, 0, 'cx.n > 0 pays no bonus')
+  const j2 = jour([mk('set', 0), mk('unique', 0), mk('ancestral', 0), mk('magic', 0)], { sigil_shard: 0, orb_divine: 0, tidestone: 0 })
+  C.salvageItem(j2, 'sset0'); C.salvageItem(j2, 'sunique0'); assert.equal(j2.inventory.sigil_shard, 4)
+  C.salvageItem(j2, 'sancestral0'); assert.equal(j2.inventory.orb_divine, 1); assert.deepEqual(C.salvageItem(j2, 'smagic0').bonus, {})
+  assert.equal(C.salvageItem(j2, 'smagic0'), null, 'gone')
+  const first = C.salvageItem(jour([mk('rare', 7)]), 'srare7')
+  assert.deepEqual(C.salvageItem(jour([mk('rare', 7)]), 'srare7'), first, 'the default roll is seeded by the item')
+})
+check('tenets: two copies give the higher roll only; bridges never read another bridge\'s output and add up independently', () => {
+  const TEN = AF.filter((f) => f.group === 'tenet'), bridges = TEN.filter((f) => f.bridge)
+  for (const b of bridges) assert.ok(!bridges.some((o) => o.bridge.to === b.bridge.from), `${b.id} reads another bridge's output`)
+  const ti = (base, fam, value, uid) => ({ uid, baseId: base, ilvl: 60, rarity: 'rare', affixes: [{ family: fam, side: AFBY[fam].side, tier: 7, value }] })
+  const calc = (eq) => S.computeStats(eq, { might: 200, grace: 0, lore: 200, resolve: 0 }, 1)
+  const bare = { uid: 'e', baseId: 'h_cap', ilvl: 60, rarity: 'normal', affixes: [] }
+  const one = calc({ chest: ti('c_jerkin', 't_thornsArmor', 5, 'a'), helm: bare }), two = calc({ chest: ti('c_jerkin', 't_thornsArmor', 5, 'a'), helm: ti('h_cap', 't_thornsArmor', 3, 'b') })
+  assert.ok(one.stats.thorns > 0); assert.ok(Math.abs(two.stats.thorns - one.stats.thorns) < 1e-6, 'the lower copy adds nothing')
+  assert.equal(two.tenets.filter((t) => t.active).length, 1); assert.equal(two.tenets.filter((t) => !t.active).length, 1)
+  const swapped = calc({ chest: ti('c_jerkin', 't_thornsArmor', 3, 'a'), helm: ti('h_cap', 't_thornsArmor', 5, 'b') })
+  assert.ok(Math.abs(swapped.stats.thorns - one.stats.thorns) < 1e-6, 'the higher roll wins in either slot')
+  const sk = calc({ helm: ti('h_cap', 't_spiritSkill', 4, 'c'), chest: ti('c_jerkin', 't_armorSkill', 4, 'd') })
+  const bareChest = { uid: 'f', baseId: 'c_jerkin', ilvl: 60, rarity: 'normal', affixes: [] }
+  const alone1 = calc({ helm: ti('h_cap', 't_spiritSkill', 4, 'c'), chest: bareChest }), alone2 = calc({ chest: ti('c_jerkin', 't_armorSkill', 4, 'd'), helm: bare }), plain = calc({ chest: bareChest, helm: bare })
+  const d = (x) => x.stats.skillDmg - plain.stats.skillDmg
+  assert.ok(d(alone1) > 0 && d(alone2) > 0 && Math.abs(d(sk) - d(alone1) - d(alone2)) < 0.02, 'two bridges into one stat add what each makes alone')
+})
+
 console.log(`loot-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

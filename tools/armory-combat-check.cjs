@@ -324,5 +324,55 @@ check('stun proc: foes within 4 m are staggered; a skill proc raises a shield', 
   assert.ok(e.c.shield >= 3, `storm event shield (${e.c.shield})`)
 })
 
+// ---------- 0.24 itemization wave 2: the eight new stats (spec 2.2) ----------
+const ring = (...mods) => ({ rings: [[mods]] })
+check('dmgMore: the highest entry of a class counts, a lower one beside it adds nothing, and two classes multiply', () => {
+  const plain = swing(make())
+  near(swing(make(ring({ stat: 'dmgMore', value: 20, more: true }))) / plain, 1.2, 'one gear entry')
+  near(swing(make({ rings: [[[{ stat: 'dmgMore', value: 20, more: true }]], [[{ stat: 'dmgMore', value: 10, more: true }]]] })) / plain, 1.2, 'two gear entries: the best only')
+  const d = make(ring({ stat: 'dmgMore', value: 20, more: true }))
+  d.j.equipped.weapon = { ...d.j.equipped.weapon, brand: { o: 'line', line: 'hunger_reef' } }
+  d.j.gearVersion++
+  near(swing(d) / plain, 1.2 * 1.12 * (1 - 0.0), 'a weapon line of 12% and a gear entry of 20% multiply')
+})
+check('execute: a foot foe at or under the share dies; at 20% it lives', () => {
+  const d = make(ring({ stat: 'execute', value: 10 }))
+  d.foe.hp = d.foe.max * 0.09; d.c.hit(d.foe, 1, 0, 0, false); assert.equal(d.foe.hp, 0, 'foot foe at 9%')
+  const e = make(ring({ stat: 'execute', value: 10 }))
+  e.foe.hp = e.foe.max * 0.2; e.c.hit(e.foe, 1, 0, 0, false); assert.ok(e.foe.hp > 0, 'foot foe at 20% lives')
+})
+check('execute: an elite dies at half the share only', () => {
+  const mk = (frac) => { const d = make(ring({ stat: 'execute', value: 10 })); d.foe.name = 'Halberdier'; d.foe.hp = d.foe.max * frac; d.c.hit(d.foe, 1, 0, 0, false); return d.foe.hp }
+  assert.equal(mk(0.04), 0); assert.ok(mk(0.07) > 0)
+  const b = make(ring({ stat: 'execute', value: 10 })); b.foe.boss = true; b.foe.hp = b.foe.max * 0.01; b.c.hit(b.foe, 1, 0, 0, false); assert.ok(b.foe.hp > 0, 'a boss never')
+})
+check('riposteCrit: a riposte crits at once with 100 added chance and not with none', () => {
+  const blow = (spec) => { const d = make(spec); d.c.counter = 1; const hp = d.foe.hp; d.c.hit(d.foe, 100, 0, 0, false); return hp - d.foe.hp }
+  near(blow(ring({ stat: 'riposteCrit', value: 100 })) / blow({}), 1.5, 'x1.5 with no crit damage')
+})
+check('areaInc: Sunburst reaches a foe at 14 m only with +20% area; spiritRegen speeds the regeneration', () => {
+  const reach = (spec) => { const d = make(spec); Object.assign(d.foe, step(d.j, d.s.facing, 14)); d.c.cool.sunburst = 0; const hp = d.foe.hp; d.c.power('sunburst', true); return hp - d.foe.hp }
+  assert.equal(reach({}), 0); assert.ok(reach(ring({ stat: 'areaInc', value: 20 })) > 0)
+  const regen = (spec) => { const d = make(spec); d.c.mobs.length = 0; d.c.outOfDanger = 5; d.j.spirit = 0; d.c.update(1); return d.j.spirit }
+  assert.ok(regen(ring({ stat: 'spiritRegen', value: 100 })) > regen({}) * 1.5)
+})
+check('skillCrit: Sunburst crits on a low roll with skillCrit, not without; half the strike crit counts too', () => {
+  const burst = (spec, roll) => { const d = make(spec); d.c.rng = () => roll; d.c.cool.sunburst = 0; const hp = d.foe.hp; d.c.power('sunburst', true); return hp - d.foe.hp }
+  const plain = burst({}, 0.3)
+  near(burst(ring({ stat: 'skillCrit', value: 40 }), 0.3) / plain, 1.5, 'crit at a roll of 30 under 40')
+  near(burst(ring({ stat: 'skillCrit', value: 20 }), 0.3) / plain, 1, 'a roll of 30 over 20')
+  near(burst(ring({ stat: 'skillCrit', value: 20 }, { stat: 'critChance', value: 20 }), 0.29) / plain, 1.5, '20 + half of 20 = 30')
+})
+check('life is flat and lifeInc counts half past 150%', () => {
+  const base = maxHp(make().j)
+  near(maxHp(make(ring({ stat: 'life', value: 60 })).j), base + 60, 'flat life')
+  near(maxHp(make(ring({ stat: 'lifeInc', value: 200 })).j) / maxHp(make().j), (1 + 1.75) , 'softLife(200) is 175')
+})
+check('dodgeWindow stretches the roll: 0.36 s at none, 0.54 s at +50%', () => {
+  const roll = (spec) => { const d = make(spec); d.i.press.add('dodge'); d.j.stamina = 100; d.c.dodge = 0; d.s.update(0.001); return d.c.dodge }
+  const a = roll({}), b = roll(ring({ stat: 'dodgeWindow', value: 50 }))
+  assert.ok(a > 0.3 && b > a * 1.4, `${a} vs ${b}`)
+})
+
 console.log(`armory-combat-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

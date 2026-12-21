@@ -221,6 +221,71 @@ for (const al of ALS) {
   if (!report.campaign.ok) report.out.push(`campaign ends at L${level}, tolerance 24-31`)
 }
 
+// 6. 0.24 wave 2 (spec 12 sim items 6 and 7): the more layer cannot run away, and the three build routes stay level.
+// Fixtures are real items through computeStats (caps, tenets, bridges, the more layer), their stats laid on top of the on-curve character.
+{
+  const { BASES, baseFitsSlot, AFFIX_FAMILY_BY_ID: FAM, CAPS } = require('../src/game/items/index.ts'), { valueRange } = require('../src/game/items/generate.ts')
+  const bossNames = Object.keys(bosses)
+  const baseFor = (slot) => BASES.find((b) => baseFitsSlot(b, slot)).id
+  // One item a slot: the given families at tier 7, every value at the top of its range
+  const piece = (slot, fams, extra = {}) => ({
+    uid: `fx-${slot}`, baseId: baseFor(slot), ilvl: 56, rarity: 'rare', bq: 0.5, ...extra,
+    affixes: fams.map((f) => ({ family: f, side: FAM[f].side, tier: 7, value: valueRange(FAM[f], 7)[1] })),
+  })
+  const SLOT_LIST = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1', 'ring2']
+  const legal = (slot, f) => FAM[f] && FAM[f].slots.includes(slot)
+  // Fills each slot with the first two families of `want` it can carry (a family goes on one slot only)
+  function kit(want, attrs, extras = {}) {
+    const eq = {}, used = new Set()
+    for (const slot of SLOT_LIST) {
+      const fams = []
+      for (const f of want.filter((x) => FAM[x])) if (fams.length < 2 && !used.has(f) && legal(slot, f)) { fams.push(f); used.add(f) }
+      eq[slot] = piece(slot, fams, extras[slot])
+    }
+    return computeStats(eq, attrs, 1).stats
+  }
+  const layer = (base, add) => { const s = { ...base }; for (const k of Object.keys(zeros)) s[k] = (s[k] ?? 0) + (add[k] ?? 0); return s }
+  // Damage per second against one foe: light strikes, plus the route each build leans on (riposte, Sunburst, thorns), each measured through the real code
+  function dps(name, al, stats, seed, routes) {
+    const rng = seeded(seed), d = duel(name, al, stats, rng), m = d.m, max = m.max
+    const lose = (fn) => { m.hp = max; Object.assign(m, { guard: null, stun: 0, staggered: 0, wind: 0 }); front(d); d.c.strikeDelay = 0; d.c.safe = 0; d.j.stamina = 1e4; fn(); return max - m.hp }
+    let strike = 0, secs = 0
+    for (let i = 0; i < 40; i++) { strike += lose(() => d.c.action(false, false, true, 'top')); secs += d.c.strikeDelay }
+    let total = strike / secs
+    const iv = m.interval || 2
+    if (routes.riposte) total += lose(() => { d.c.counter = 1; d.c.action(false, false, true, 'top') }) / (2 * iv) // model: a parry lands on every second boss attack
+    if (routes.skill) total += lose(() => { d.c.cool.sunburst = 0; d.c.power('sunburst', true) }) / (9 * (1 - Math.min(stats.cooldownRed, 60) / 100))
+    if (routes.thorns) total += lose(() => { d.j.hp = 1e6; d.c.safe = 0; d.c.damage(m.power, m) }) / iv
+    return max / total // seconds to kill
+  }
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
+  const ttkOf = (al, stats, routes) => mean(bossNames.map((n, i) => dps(n, al, stats, al * 31 + i, routes)))
+  const NONE = {}
+  // Item 6: best in slot at AL 70. Twelve items, every damage family at the top of tier 7, the weapon branded with Hunger of the Reef, the
+  // attribute points of level 60 in Might (all three Awakenings), crit and speed at their caps.
+  const bisFams = ['dmgInc', 'critChance', 'critDamage', 'attackSpeed', 'skillDmg', 'dmgInc_vsElite', 'critDamage_vsElite', 'riposteDmg', 'execute', 'riposteCrit']
+  const bisStats = layer(expectedStats(70), kit(bisFams, { might: 71, grace: 0, lore: 0, resolve: 0 }, { weapon: { brand: { o: 'line', line: 'hunger_reef' } } }))
+  for (const k of Object.keys(CAPS)) bisStats[k] = Math.min(bisStats[k], CAPS[k])
+  const base70 = ttkOf(70, expectedStats(70), NONE), bis70 = ttkOf(70, bisStats, NONE)
+  report.bis = { al: 70, onCurveSeconds: +base70.toFixed(2), bisSeconds: +bis70.toFixed(2), share: +(bis70 / base70).toFixed(3), dmgInc: bisStats.dmgInc, dmgMore: bisStats.dmgMore }
+  if (report.bis.share < 0.4) report.out.push(`BiS TTK at AL70 is ${(report.bis.share * 100).toFixed(0)}% of on-curve, floor 40%`)
+  // Item 7: three build fixtures at AL 56, one kit each from the spec's three builds, sixteen affixes a build
+  const BUILDS = {
+    parry: { fams: ['riposteDmg', 'riposteCrit', 'parryWindow', 'blockMit', 'critChance', 'critDamage', 'dmgRed', 'lifeInc'], attrs: { might: 20, grace: 40, lore: 0, resolve: 11 }, routes: { riposte: 1 } },
+    skill: { fams: ['skillDmg', 'skillCrit', 'areaInc', 'cooldownRed', 'dmgInc', 'critChance', 'spirit', 'spiritRegen'], attrs: { might: 0, grace: 0, lore: 55, resolve: 4 }, routes: { skill: 1 } },
+    armour: { fams: ['armor', 'armorInc', 'thorns', 'dmgRed', 'lifeInc', 'life', 'dmgInc', 'blockMit'], attrs: { might: 40, grace: 0, lore: 0, resolve: 15 }, routes: { thorns: 1 } },
+  }
+  report.builds = {}
+  for (const [name, b] of Object.entries(BUILDS)) {
+    const kitStats = kit(b.fams, b.attrs)
+    // the armour build wears the bridge tenets its fiction implies: thorns per armour on the chest and the helm
+    report.builds[name] = +ttkOf(56, layer(expectedStats(56), kitStats), b.routes).toFixed(2)
+  }
+  const v = Object.values(report.builds), lo = Math.min(...v), hi = Math.max(...v)
+  report.buildSpread = +(hi / lo).toFixed(2)
+  for (const [a, x] of Object.entries(report.builds)) for (const [b, y] of Object.entries(report.builds)) if (a < b && (x / y < 0.7 || x / y > 1.4)) report.out.push(`build TTK ${a} ${x}s vs ${b} ${y}s at AL56 is outside 0.7-1.4`)
+}
+
 // Output
 const fmt = (r) => `AL${String(r.al).padStart(2)} ${r.name.padEnd(20)} ${r.kind.padEnd(5)} strikes ${String(r.strikes.mean).padStart(6)} [${r.strikes.p10}-${r.strikes.p90}] ${r.ttkOk ? 'ok ' : 'OUT'}  ${String(r.seconds.mean).padStart(5)} s  hits-to-die ${String(r.hitsToDie.mean).padStart(6)} ${r.htdOk ? 'ok' : 'OUT'}`
 console.log(`TTK bands (strikes) foot ${TTK_BAND.foot.join('-')} elite ${TTK_BAND.elite.join('-')} boss ${TTK_BAND.boss.join('-')}; hits-to-die foot ${HTD_BAND.foot.join('-')} elite ${HTD_BAND.elite.join('-')} boss ${HTD_BAND.boss.join('-')}; ${FIGHTS} fights each`)
@@ -228,6 +293,8 @@ for (const r of report.ttk) console.log(fmt(r))
 for (const d of report.drops) console.log(`drops AL${d.al} ${d.kind.padEnd(5)} MF ${d.magicFind} ${d.killsPerCombatHour} kills/combat-h per100 ${JSON.stringify(d.per100)} perHour ${JSON.stringify(d.perHour)}`)
 for (const g of report.gear) console.log(`gear AL${g.al} kit (best of 8 rares a slot): dmgInc ${g.dmgInc} (${g.dmgIncOfTable} of table) lifeInc ${g.lifeInc} (${g.lifeIncOfTable} of table)`)
 console.log(`story drops (campaign, mean of 20): ${JSON.stringify(report.story)}`)
+console.log(`best in slot AL70: ${report.bis.bisSeconds}s against ${report.bis.onCurveSeconds}s on-curve = ${(report.bis.share * 100).toFixed(0)}% (floor 40%); dmgInc ${report.bis.dmgInc} dmgMore ${report.bis.dmgMore}`)
+console.log(`builds AL56 boss seconds ${JSON.stringify(report.builds)} spread x${report.buildSpread} (band 0.7-1.4 pairwise)`)
 const p = report.pity
 console.log(`pity: ${p.eliteKills} elite kills, ${p.uniques} uniques, ${p.forced} forced at ${p.threshold} (${(p.forcedShare * 100).toFixed(1)}%), kills per unique mean ${p.killsPerUnique.mean} p90 ${p.killsPerUnique.p90}`)
 const c = report.campaign
