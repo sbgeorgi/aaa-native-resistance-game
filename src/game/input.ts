@@ -33,7 +33,8 @@ export class Input {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (!this.enabled() || e.ctrlKey || e.metaKey || e.altKey) return
+        // Alt is held to see filtered drops (LootToast.tsx), so bound keys keep working with it down
+        if (!this.enabled() || e.ctrlKey || e.metaKey) return
         if (e.key === 'Escape') {
           e.preventDefault()
           menu('pause')
