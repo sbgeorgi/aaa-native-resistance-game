@@ -1,14 +1,16 @@
 'use client'
-// The Character tab of the inventory panel (0.19 Armory): the hero wearing the gear in the middle, slots around, headline stats
-// and attributes on the left; category tabs, tools, the item grid and a detail strip on the right.
+// The Character tab of the inventory panel (0.19 Armory), Mockup A "Cacique's Vault": the hero in an arched niche ringed by the slots, the plaque,
+// vitals and stat tabs on the left; the backpack footprint grid with its tools in the middle; the pinned inspect card on the right.
+// 023 pieces keep their classes; vault-a.css (scoped by data-ui-*) is the Mockup A layer.
 import './character.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
+import './vault-a.css'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
-  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
+  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, CircleDollarSign, Search, Sparkles, Trash2, Waves, Wheat, X,
 } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
-  AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
+  AFFIX_FAMILY_BY_ID, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS,
   aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
@@ -17,14 +19,18 @@ import { toggleLock } from '@/game/items/craft'
 import { STASH_MAX } from '@/game/items/migrate'
 import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type Journey } from '@/game/journey'
 import type { PanelProps } from '../Panels'
-import { GoldDiamond } from '../Ornaments'
+import { GoldDiamond, HintBar } from '../Ornaments'
+import { uiAttr } from '../direction'
 import { SLOT_ICON, SLOT_LABEL } from './GearSlots'
 import { HeroDoll } from './HeroDoll'
 import { Item3DViewer } from './Item3DViewer'
 import { ItemTile, stackKind, stackName } from './ItemTile'
+import { CompareCard } from './CompareCard'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
+import { StatTabs } from './vault-stats'
+import { VAULT_TABS, cells, emptyCells, footprint, matchQuery, tabCap, tabSlice } from './vault-grid'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
 type Sort = 'rarity' | 'power' | 'slot' | 'newest'
@@ -56,6 +62,49 @@ const describe = (id: string) => {
   if (k === 'Material') return 'Used to craft and improve gear.'
   return 'Take this to the harbor market or keep it for island stories and crafting.'
 }
+
+// Search matches the name, base, rarity and affix names of a piece (highlight, never filter: the grid keeps its shape).
+const affixLabel = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
+const itemHay = (it: ItemInstance) =>
+  [itemName(it), BASE_BY_ID[it.baseId]?.name, RARITY_COLORS[it.rarity].label, ...it.affixes.map((a) => affixLabel(a.family))].join(' ')
+// "/" jumps to the search box from anywhere on the screen except a text field or an open overlay.
+function useSlashSearch(input: RefObject<HTMLInputElement | null>, off: boolean) {
+  useEffect(() => {
+    if (off) return
+    const on = (e: KeyboardEvent) => {
+      const t = e.target
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      e.preventDefault()
+      input.current?.focus()
+    }
+    document.addEventListener('keydown', on)
+    return () => document.removeEventListener('keydown', on)
+  }, [input, off])
+}
+function SearchBox({ value, onChange, input }: { value: string; onChange: (v: string) => void; input: RefObject<HTMLInputElement | null> }) {
+  return (
+    <label className="chr-search">
+      <Search aria-hidden />
+      <input
+        ref={input}
+        type="search"
+        value={value}
+        placeholder="Search"
+        aria-label="Search items"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || !value) return
+          e.nativeEvent.stopPropagation() // clears the search; a second Escape closes the panel
+          onChange('')
+        }}
+      />
+    </label>
+  )
+}
+const HINTS = [['Click', 'Select'], ['Dbl-click', 'Equip'], ['F', 'Favorite'], ['/', 'Search'], ['Alt', 'Tiers']] as const
+const VAULT_HINTS = [['Click', 'Select'], ['Dbl-click', 'Move'], ['Shift', 'Quick move'], ['/', 'Search']] as const
+type Pane = 'bag' | 'gear' | 'detail' // <= 560 px only: one section at a time
+const PANES: [Pane, string][] = [['bag', 'Bag'], ['gear', 'Gear'], ['detail', 'Detail']]
 
 type Hover = { key: string; el: HTMLElement }
 type Drag = { item: ItemInstance; from: Slot | null }
@@ -131,8 +180,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [drag, setDrag] = useState<Drag | null>(null),
     [inspect, setInspect] = useState(false),
     [forge, setForge] = useState(''),
-    [sheet, setSheet] = useState(false)
+    [sheet, setSheet] = useState(false),
+    [query, setQuery] = useState(''),
+    [pane, setPane] = useState<Pane>('gear')
   const root = useRef<HTMLDivElement>(null),
+    search = useRef<HTMLInputElement>(null),
     s = game.sim
   // Stable closers: the overlays refocus themselves whenever their onClose changes.
   const closeForge = useCallback(() => setForge(''), []),
@@ -239,6 +291,12 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     setSlotSel(slotSel === slot && slot === 'weapon' ? null : slot)
     setCat('gear')
     setFilter(isRing(slot) ? 'ring1' : slot)
+    setPane('bag')
+  }
+  function favorite(uid: string) {
+    toggleLock(j, uid)
+    setConfirm('')
+    done()
   }
   const junk = (it: ItemInstance) => {
     const r = toggleJunk(j, it.uid)
@@ -266,6 +324,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   })
 
   // ---- pieces of the screen ----
+  const q = query.trim(),
+    found = (text: string) => (q ? (matchQuery(text, q) ? { hit: true } : { dim: true }) : {})
   const gearTile = (it: ItemInstance, slot: Slot | null) => (
     <ItemTile
       key={it.uid}
@@ -273,6 +333,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       j={j}
       worn={!!slot}
       selected={sel === it.uid}
+      grid={!slot}
+      {...found(itemHay(it))}
       onClick={() => (junkMode && !slot ? junk(it) : slot ? pickSlot(slot, it) : pickGear(it, null))}
       onDoubleClick={() => !junkMode && primary(it, slot)}
       onContextMenu={(e) => {
@@ -314,7 +376,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         ) : (
           <button
             type="button"
-            className={'chr-tile chr-slotempty' + (slotSel === slot ? ' on' : '')}
+            className={'chr-tile chr-slotempty a-well' + (slotSel === slot ? ' on' : '')}
             aria-label={`${slotName(slot)}: empty`}
             onClick={() => pickSlot(slot)}
           >
@@ -329,7 +391,6 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 
   const w = weapons[j.weapon],
     head = headline(aggregateStats(j).stats, w.power, maxHp(j)),
-    attrs = aggregateStats(j).attrs,
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
     xpPct = Math.min(100, Math.round((j.xp / Math.max(1, xpTarget(j))) * 100))
@@ -353,9 +414,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }
 
   const gridCells = () => {
-    const list = cat === 'gear' ? gearList : stackList,
-      total = cat === 'gear' && filter === 'all' ? Math.max(STASH_MAX, Math.ceil(list.length / 30) * 30) : Math.max(30, Math.ceil(list.length / 30) * 30)
-    const cells: ReactNode[] =
+    // wells used by the pieces (a chest takes 2x3); the empty wells after them fill whole rows
+    const area = cat === 'gear' ? gearList.reduce((n, it) => n + cells(footprint(baseSlot(it), BASE_BY_ID[it.baseId]?.family)), 0) : stackList.length
+    const out: ReactNode[] =
       cat === 'gear'
         ? gearList.map((it) => gearTile(it, null))
         : stackList.map((id) => (
@@ -363,6 +424,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               key={id}
               stack={{ id, count: j.inventory[id] }}
               selected={sel === id}
+              {...found(stackName(id) + ' ' + stackKind(id))}
               onClick={() => {
                 setSel(id)
                 setSlotSel(null)
@@ -381,8 +443,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {...hoverProps(id)}
             />
           ))
-    for (let i = list.length; i < total; i++) cells.push(<div key={'e' + i} className="chr-tile chr-empty" aria-hidden />)
-    return cells
+    for (let i = 0, n = emptyCells(area, 10, 6); i < n; i++) out.push(<div key={'e' + i} className="chr-tile chr-empty a-well" aria-hidden />)
+    return out
   }
 
   const schools = (
@@ -412,7 +474,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     </div>
   )
 
-  const affixName = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
+  const affixName = affixLabel
   const detail = () => {
     if (selGear) {
       const it = selGear,
@@ -429,6 +491,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {selSlot ? ' · worn' : ''}
             </span>
           </div>
+          <div className="chr-pincard">
+            <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} hints={[]} />
+          </div>
           <div className="chr-d-actions">
             {selSlot ? (
               <button type="button" className="chr-btn" disabled={selSlot === 'weapon'} title={selSlot === 'weapon' ? 'Equip another weapon to swap' : undefined} onClick={() => unequip(selSlot)}>
@@ -443,12 +508,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               type="button"
               className="chr-btn"
               aria-pressed={!!it.locked}
-              title="A locked item cannot be salvaged or annulled"
-              onClick={() => {
-                toggleLock(j, it.uid)
-                setConfirm('')
-                done()
-              }}
+              title="Favorite (F): a locked item cannot be salvaged or annulled"
+              onClick={() => favorite(it.uid)}
             >
               <Lock />
               {it.locked ? 'Locked' : 'Lock'}
@@ -555,13 +616,38 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }
 
   const modal = inspect || sheet || (!!forge && !!gearOf(forge))
+  useSlashSearch(search, modal)
+  // F favorites (locks) the piece under the pointer, else the selected one: the same toggle as the Lock button
+  const favUid = (hover ? gearOf(hover.key)?.uid : undefined) ?? selGear?.uid
+  useEffect(() => {
+    if (modal || !favUid) return
+    const on = (e: KeyboardEvent) => {
+      const t = e.target
+      if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      e.preventDefault()
+      toggleLock(j, favUid)
+      done()
+    }
+    document.addEventListener('keydown', on)
+    return () => document.removeEventListener('keydown', on)
+  }, [modal, favUid, j, done])
   useEffect(() => {
     if (modal) return
     opener.current?.focus()
     opener.current = null
   }, [modal])
-  const detailCard = <div className="chr-detail">{detail()}</div>
-  const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
+  const detailCard = (
+    <div className={'chr-detail' + (selGear || selStack ? '' : ' empty')}>
+      {(selGear || selStack) && (
+        <button type="button" className="chr-x" aria-label="Close details" onClick={() => setSel('')}>
+          <X />
+        </button>
+      )}
+      {detail()}
+    </div>
+  )
+  // the pinned card already shows the selected piece: the floating card is for the others
+  const card = hover && hover.key !== sel && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
 
@@ -569,9 +655,18 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     <div
       className="chr"
       ref={root}
+      data-pane={pane}
+      {...uiAttr('inventory')}
       onDragEnd={() => setDrag(null)}
     >
-      <div className="chr-left" inert={modal}>
+      <div className="chr-panes" role="group" aria-label="Screen section" inert={modal}>
+        {PANES.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={pane === id} onClick={() => setPane(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="chr-left" inert={modal} {...uiAttr('character')}>
         {short && detailCard}
         <div className="chr-id">
           <span className="chr-badge" aria-label={`Level ${j.level}`}>
@@ -588,12 +683,27 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             </em>
           </span>
         </div>
+        <div className="chr-vitals" role="group" aria-label="Vitals">
+          {(
+            [
+              ['life', 'Life', j.hp, maxHp(j)],
+              ['spirit', 'Spirit', j.spirit, maxSpirit(j)],
+              ['stamina', 'Stamina', j.stamina, maxStamina(j)],
+            ] as const
+          ).map(([k, label, v, max]) => (
+            <span key={k} className={'chr-vit ' + k} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(v)}>
+              <i style={{ width: Math.min(100, (v / Math.max(1, max)) * 100) + '%' }} />
+              <em>
+                {label} {Math.round(v)} / {Math.round(max)}
+              </em>
+            </span>
+          ))}
+        </div>
         <div className="chr-head">
           {(
             [
-              ['Attack power', head.attack],
+              ['Offence', head.attack],
               ['Armor', head.armor],
-              ['Life', head.life],
             ] as const
           ).map(([label, v]) => (
             <div key={label}>
@@ -610,40 +720,24 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           </div>
           <div className="chr-col">{RIGHT.map((sl, i) => (sl ? slotCell(sl) : spacer('g' + i)))}</div>
         </div>
-        <div className="chr-attrs">
-          {ATTR_KEYS.map((k) => (
-            <span key={k} className={'chr-attr' + (main === k ? ' main' : '')} title={STAT_HELP[k]}>
-              {ATTR_LABEL[k]}
-              <b>{Math.round(attrs[k])}</b>
-              {points > 0 && (
-                <button
-                  type="button"
-                  className="chr-plus"
-                  aria-label={`Add a point to ${ATTR_LABEL[k]}`}
-                  onClick={() => {
-                    const r = allocateAttr(j, k)
-                    if (!r.ok) return note(r.reason ?? 'Cannot allocate')
-                    done()
-                  }}
-                >
-                  <Plus />
-                </button>
-              )}
-            </span>
-          ))}
-          {points > 0 && (
-            <span className="chr-points">
-              {points} point{points > 1 ? 's' : ''}
-            </span>
-          )}
-          <button type="button" className="chr-btn chr-sheet" onClick={(e) => openFrom(e, () => setSheet(true))}>
-            <Sparkles />
-            Stats &amp; Materials
-          </button>
-        </div>
+        <StatTabs
+          j={j}
+          main={main}
+          points={points}
+          onAdd={(k) => {
+            const r = allocateAttr(j, k)
+            if (!r.ok) return note(r.reason ?? 'Cannot allocate')
+            done()
+          }}
+        />
+        <button type="button" className="chr-btn chr-sheet" onClick={(e) => openFrom(e, () => setSheet(true))}>
+          <Sparkles />
+          Stats &amp; Materials
+        </button>
       </div>
 
       <div className="chr-right" inert={modal}>
+        <div className="chr-mid">
         <div className="chr-cats" role="group" aria-label="Item categories">
           {CATS.map(({ id, label, Icon }) => (
             <button
@@ -670,6 +764,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {chip('all')}
               {CHIPS.map(chip)}
             </div>
+            <SearchBox value={query} onChange={setQuery} input={search} />
             <button type="button" className="chr-btn" onClick={() => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length])}>
               <ArrowDownWideNarrow />
               {SORT_LABEL[sort]}
@@ -711,8 +806,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         >
           {slotSel === 'weapon' ? schools : <div className="chr-grid">{gridCells()}</div>}
         </div>
-        {!short && detailCard}
-        <div className="chr-foot">
+        <div className="chr-foot" role="group" aria-label="Pouch">
           <span title="Guanín" aria-label={`${j.gold} guanín`}>
             <CircleDollarSign />
             {j.gold}
@@ -730,11 +824,17 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             {j.inventory.prism || 0}
           </span>
         </div>
+        </div>
+        {!short && <div className="chr-pin">{detailCard}</div>}
       </div>
 
       {card && cardGear && (
         <Floating anchor={card.el} root={root} k={card.key}>
-          <ItemTooltipCard item={cardGear} j={j} equipped={!!wornSlotOf(cardGear.uid)} slot={cardSlot} />
+          {wornSlotOf(cardGear.uid) ? (
+            <ItemTooltipCard item={cardGear} j={j} equipped slot={cardSlot} />
+          ) : (
+            <CompareCard item={cardGear} j={j} slot={cardSlot} />
+          )}
         </Floating>
       )}
       {card && !cardGear && (j.inventory[card.key] || 0) > 0 && (
@@ -753,64 +853,97 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       )}
       {forge && gearOf(forge) && <ForgeBench j={j} uid={forge} onChange={() => done()} onClose={closeForge} />}
       {sheet && <StatSheet j={j} onChange={() => done()} onClose={closeSheet} />}
+      <HintBar hints={HINTS} />
     </div>
   )
 }
 
-// The gear vault of the storage panel: two bags side by side; a piece moves with its button or a double-click.
+// The gear vault of the storage panel (Mockup A "stash"): four named vault tabs, the backpack beside them, the pinned card on the right.
+// A piece moves with its button, a double-click, a right-click or a Shift-click. The vault is one list shown in four slices of GEAR_VAULT_MAX / 4.
 export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>) {
-  const [sel, setSel] = useState('')
+  const [sel, setSel] = useState(''),
+    [tab, setTab] = useState(0),
+    [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  useSlashSearch(search, false)
   const fj = j as ForgeJourney,
     vault = fj.gearVault ?? [],
+    cap = tabCap(GEAR_VAULT_MAX),
     order = (list: ItemInstance[]) =>
       [...list].sort((a, b) => RARITIES_ORDER.indexOf(b.rarity) - RARITIES_ORDER.indexOf(a.rarity) || itemPower(b) - itemPower(a))
   const inVault = vault.find((it) => it.uid === sel),
-    it = inVault ?? j.stash.find((x) => x.uid === sel)
+    it = inVault ?? j.stash.find((x) => x.uid === sel),
+    q = query.trim()
   function move(item: ItemInstance, toVault: boolean) {
     const r = toVault ? moveToVault(fj, item.uid) : moveFromVault(fj, item.uid)
     if (!r.ok) return note(r.reason ?? 'Cannot move')
     setSel('')
     done(`${itemName(item)} ${toVault ? 'stored' : 'taken back'}`)
   }
-  const bag = (title: string, list: ItemInstance[], cap: number, toVault: boolean) => (
-    <section>
-      <h3>
-        <span>{title}</span>
-        <span>
-          {list.length} / {cap}
-        </span>
-      </h3>
-      <div className="chr-gridbox">
-        <div className="chr-grid">
-          {order(list).map((x) => (
-            <ItemTile
-              key={x.uid}
-              item={x}
-              j={j}
-              selected={sel === x.uid}
-              onClick={() => setSel(x.uid)}
-              onDoubleClick={() => move(x, toVault)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                move(x, toVault)
-              }}
-            />
-          ))}
-          {Array.from({ length: Math.max(0, Math.min(cap, 48) - list.length) }, (_, i) => (
-            <div key={'e' + i} className="chr-tile chr-empty" aria-hidden />
+  const tile = (x: ItemInstance, toVault: boolean) => (
+    <ItemTile
+      key={x.uid}
+      item={x}
+      j={j}
+      selected={sel === x.uid}
+      {...(q ? (matchQuery(itemHay(x), q) ? { hit: true } : { dim: true }) : {})}
+      onClick={(e) => (e.shiftKey ? move(x, toVault) : setSel(x.uid))}
+      onDoubleClick={() => move(x, toVault)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        move(x, toVault)
+      }}
+    />
+  )
+  const empties = (n: number) => Array.from({ length: Math.max(0, n) }, (_, i) => <div key={'e' + i} className="chr-tile chr-empty a-well" aria-hidden />)
+  const shown = tabSlice(vault, tab, GEAR_VAULT_MAX),
+    bag = order(j.stash)
+  return (
+    <div className="vlt" {...uiAttr('stash')}>
+      <div className="vlt-tools">
+        <SearchBox value={query} onChange={setQuery} input={search} />
+      </div>
+      <section className="vlt-vault">
+        <div className="vlt-tabs" role="group" aria-label="Gear vault tabs">
+          {VAULT_TABS.map((name, n) => (
+            <button key={name} type="button" aria-pressed={tab === n} aria-label={`${name}, ${tabSlice(vault, n, GEAR_VAULT_MAX).length} of ${cap}`} onClick={() => setTab(n)}>
+              <span>{name}</span>
+              <em>
+                {tabSlice(vault, n, GEAR_VAULT_MAX).length} / {cap}
+              </em>
+            </button>
           ))}
         </div>
-      </div>
-    </section>
-  )
-  return (
-    <div className="vlt">
-      {bag('Gear vault', vault, GEAR_VAULT_MAX, false)}
-      {bag('Stash', j.stash, STASH_MAX, true)}
-      <aside className="vlt-side">
+        <div className="chr-gridbox">
+          <div className="chr-grid" style={{ '--cols': cap > 30 ? 10 : 6 } as CSSProperties}>
+            {shown.map((x) => tile(x, false))}
+            {empties(cap - shown.length)}
+          </div>
+        </div>
+      </section>
+      <section className="vlt-bag">
+        <h3>
+          <span>Stash</span>
+          <span>
+            {j.stash.length} / {STASH_MAX}
+          </span>
+        </h3>
+        <div className="chr-gridbox">
+          <div className="chr-grid" style={{ '--cols': 8 } as CSSProperties}>
+            {bag.map((x) => tile(x, true))}
+            {empties(Math.min(STASH_MAX, 64) - bag.length)}
+          </div>
+        </div>
+      </section>
+      <aside className={'vlt-side' + (it ? '' : ' empty')}>
         {it ? (
           <>
-            <ItemTooltipCard item={it} j={j} equipped />
+            <button type="button" className="chr-x" aria-label="Close details" onClick={() => setSel('')}>
+              <X />
+            </button>
+            <div className="chr-pincard">
+              <ItemTooltipCard item={it} j={j} equipped hints={[]} />
+            </div>
             <button type="button" className="chr-btn pri" onClick={() => move(it, !inVault)}>
               {inVault ? 'Take to stash' : 'Store in vault'}
             </button>
@@ -819,6 +952,7 @@ export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>)
           <p className="chr-meta">Select a piece, then store it or take it back. Double-click moves it at once.</p>
         )}
       </aside>
+      <HintBar hints={VAULT_HINTS} />
     </div>
   )
 }

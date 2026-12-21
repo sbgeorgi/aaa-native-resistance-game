@@ -151,7 +151,9 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       fit()
 
       // Drag to turn (pointer events cover touch), double-click to face front again.
-      let yaw = 0,
+      // Idle turntable (Mockup A, 20 s a turn): off under reduced motion, while dragging, and once a double-click has pinned the doll facing front.
+      let spin = !matchMedia('(prefers-reduced-motion: reduce)').matches,
+        yaw = 0,
         target: number | undefined,
         dragging = false,
         px = 0,
@@ -183,7 +185,14 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       )
       canvas.addEventListener('pointerup', () => (dragging = false), sig)
       canvas.addEventListener('lostpointercapture', () => (dragging = false), sig)
-      canvas.addEventListener('dblclick', () => (target = Math.round(yaw / (Math.PI * 2)) * Math.PI * 2), sig)
+      canvas.addEventListener(
+        'dblclick',
+        () => {
+          spin = false
+          target = Math.round(yaw / (Math.PI * 2)) * Math.PI * 2
+        },
+        sig,
+      )
       const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting))
       io.observe(container)
 
@@ -201,6 +210,7 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
             target = undefined
           }
         }
+        if (spin && !dragging && target === undefined) yaw += (dt * Math.PI * 2) / 20
         hero.root.rotation.y = yaw
         hero.pose(dt, clock, 0, 0)
         ui.renderUiPreview(scene, camera, canvas, ctx2d, cw, ch, 1.12)

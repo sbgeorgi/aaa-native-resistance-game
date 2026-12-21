@@ -9,6 +9,8 @@ import {
 } from '@/game/items'
 import { ItemIcon, StackIcon, hasStackArt } from './ItemIcon'
 import { itemName } from './ItemTooltipCard'
+import { gearArt, stackArt } from './art'
+import { footprint } from './vault-grid'
 
 // The supply glyphs of the 0.18 backpack (kept for the Craft tab and for stacks without 0.19 art).
 export const itemIcon = (id: string) => {
@@ -45,6 +47,12 @@ export const socketColor = (id: string): string =>
   GEM_COLOR[GEM_BY_ID[id]?.kind ?? ''] ?? (id.startsWith('glyph_r') ? '#8fd6c9' : id.startsWith('glyph_i') ? '#c9a4ea' : '#eac079')
 
 type Journeyish = Pick<JourneyLike, 'equipped' | 'level'>
+// Painted art first (Armory 2, art.ts), then the 3D snapshot / glyph the tile always had.
+const Painted = ({ src }: { src: string }) => (
+  // eslint-disable-next-line @next/next/no-img-element -- a static matted webp from /public, nothing for next/image to optimise
+  <img className="chr-paint" src={src} alt="" draggable={false} decoding="async" />
+)
+
 export type ItemTileProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   item?: ItemInstance                     // a gear piece (needs j)
   j?: Journeyish
@@ -52,9 +60,12 @@ export type ItemTileProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'child
   stack?: { id: string; count: number }   // or a stackable
   selected?: boolean
   size?: number                           // art size in px; CSS scales it to the tile
+  grid?: boolean                          // backpack grid: the well takes its footprint (weapons tall, chest 2x3...)
+  hit?: boolean                           // search highlight
+  dim?: boolean                           // a search is on and this one does not match
 }
 
-export function ItemTile({ item, j, worn, stack, selected, size = 72, className, ...btn }: ItemTileProps) {
+export function ItemTile({ item, j, worn, stack, selected, size = 72, grid, hit, dim, className, style, ...btn }: ItemTileProps) {
   const cls = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ')
   if (item) {
     const base = BASE_BY_ID[item.baseId],
@@ -64,7 +75,9 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       better = !worn && !tooLow && !!j && !!base && (!cur || itemPower(item) > itemPower(cur)),
       greater = item.affixes.filter((a) => a.tier >= 8).length,
       mw = item.mw?.rank ?? 0,
-      sockets = item.sockets ?? []
+      sockets = item.sockets ?? [],
+      art = gearArt(item),
+      fp = grid && base ? footprint(base.slot, base.family) : undefined
     const label = [
       itemName(item),
       c.label,
@@ -82,13 +95,18 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
         type="button"
         {...btn}
         aria-label={label}
-        className={cls('chr-tile', 'chr-gear', selected && 'on', tooLow && 'low', item.junk && 'junk', className)}
-        style={{ '--rc': c.hex, '--rb': c.border, '--rbg': c.bg } as CSSProperties}
+        className={cls('chr-tile', 'chr-gear', 'a-well', selected && 'on', tooLow && 'low', item.junk && 'junk', hit && 'hit', dim && 'dim', fp && fp.w * fp.h > 1 && 'big', className)}
+        style={{
+          '--rc': c.hex,
+          '--rb': c.border,
+          '--rbg': c.bg,
+          ...(fp ? { gridColumn: `span ${fp.w}`, gridRow: `span ${fp.h}` } : null),
+          ...style,
+        } as CSSProperties}
+        data-rarity={item.rarity}
         data-tile={item.uid}
       >
-        <span className="chr-art">
-          <ItemIcon item={item} size={size} />
-        </span>
+        <span className="chr-art">{art ? <Painted src={art.src} /> : <ItemIcon item={item} size={size} />}</span>
         {greater > 0 && (
           <span className="chr-m chr-stars" aria-hidden>
             {Array.from({ length: Math.min(greater, 3) }, (_, i) => (
@@ -117,16 +135,18 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       </button>
     )
   }
-  const id = stack?.id ?? ''
+  const id = stack?.id ?? '',
+    sArt = stackArt(id)
   return (
     <button
       type="button"
       {...btn}
       aria-label={`${stackName(id)}, ${stack?.count ?? 0}`}
-      className={cls('chr-tile', 'chr-stack', selected && 'on', className)}
+      className={cls('chr-tile', 'chr-stack', 'a-well', selected && 'on', hit && 'hit', dim && 'dim', className)}
+      style={style}
       data-tile={id}
     >
-      <span className="chr-art">{hasStackArt(id) ? <StackIcon id={id} size={size} /> : itemIcon(id)}</span>
+      <span className="chr-art">{sArt ? <Painted src={sArt.src} /> : hasStackArt(id) ? <StackIcon id={id} size={size} /> : itemIcon(id)}</span>
       <span className="chr-m chr-count" aria-hidden>
         {stack?.count}
       </span>
