@@ -547,13 +547,10 @@
   background: var(--b-panel);
 }
 
-/* tooltip anchored to a tile; the compare card is wider (560, flipped to the roomier side by Floating) */
+/* tooltip anchored to a tile; the compare card is wider (560 by compare-b.css, flipped to the roomier side by Floating) */
 .campaign-theme[data-ui-inventory='b'] .chr-tip {
   background: var(--b-panel);
   box-shadow: 0 0 0 1px var(--b-border);
-}
-.campaign-theme[data-ui-inventory='b'] .chr-tip:has(.cmp-b) {
-  width: min(560px, 92%);
 }
 .campaign-theme[data-ui-inventory='b'] .chr-stacktip {
   border: 1px solid var(--b-border);
