@@ -211,18 +211,57 @@ export function grove(
     colors = obj.instanceColor!.array.slice()
   const sphere = new T.Sphere()
   const bounds = geometry.boundingSphere ?? (geometry.computeBoundingSphere(), geometry.boundingSphere!)
+  // Flat precomputed world-space bounding spheres [cx, cy, cz, r] (eliminates per-frame applyMatrix4)
+  const worldSpheres = new Float32Array(points.length * 4)
+  let bakedParent = false
+  let lastCx = 1e9, lastCy = 1e9, lastCz = 1e9, lastDx = 0, lastDy = 0, lastDz = 0, lastRange = -1, dirty = true
+  const camDir = new T.Vector3()
+  const bakeBounds = () => {
+    const mw = parent.matrixWorld
+    for (let j = 0; j < points.length; j++) {
+      const p = points[j]
+      sphere.center.set(p.x, p.y + bounds.center.y * p.scale, p.z).applyMatrix4(mw)
+      worldSpheres[j * 4] = sphere.center.x
+      worldSpheres[j * 4 + 1] = sphere.center.y
+      worldSpheres[j * 4 + 2] = sphere.center.z
+      worldSpheres[j * 4 + 3] = (bounds.radius + Math.abs(bounds.center.x)) * p.scale + 0.3
+    }
+    bakedParent = true
+  }
   obj.frustumCulled = false
   const cull = (frustum: T.Frustum, camera: T.Camera, range: number) => {
     if (!parent.visible) return
+    if (!bakedParent) bakeBounds()
+    const cp = camera.position
+    camera.getWorldDirection(camDir)
+    if (!dirty && range === lastRange) {
+      const dx = cp.x - lastCx, dy = cp.y - lastCy, dz = cp.z - lastCz
+      if (dx * dx + dy * dy + dz * dz < 0.04 && camDir.x * lastDx + camDir.y * lastDy + camDir.z * lastDz > 0.9995) {
+        return
+      }
+    }
+    lastCx = cp.x; lastCy = cp.y; lastCz = cp.z
+    lastDx = camDir.x; lastDy = camDir.y; lastDz = camDir.z
+    lastRange = range; dirty = false
+    const matDst = obj.instanceMatrix.array as Float32Array
+    const colDst = obj.instanceColor!.array as Float32Array
     let write = 0
     for (let j = 0; j < points.length; j++) {
-      const p = points[j]
-      sphere.center.set(p.x, p.y + bounds.center.y * p.scale, p.z).applyMatrix4(parent.matrixWorld)
-      sphere.radius = (bounds.radius + Math.abs(bounds.center.x)) * p.scale + 0.3
-      const d2 = camera.position.distanceToSquared(sphere.center), far = Math.min(range, p.reach ?? range)
-      if (d2 > far * far || (d2 > 121 && !frustum.intersectsSphere(sphere))) continue
-      for (let k = 0; k < 16; k++) obj.instanceMatrix.array[write * 16 + k] = transforms[j * 16 + k]
-      for (let k = 0; k < 3; k++) obj.instanceColor!.array[write * 3 + k] = colors[j * 3 + k]
+      const bi = j * 4
+      const sx = worldSpheres[bi], sy = worldSpheres[bi + 1], sz = worldSpheres[bi + 2], sr = worldSpheres[bi + 3]
+      const dx = sx - cp.x, dy = sy - cp.y, dz = sz - cp.z
+      const d2 = dx * dx + dy * dy + dz * dz
+      const far = Math.min(range, points[j].reach ?? range)
+      if (d2 > far * far) continue
+      if (d2 > 121) {
+        sphere.center.set(sx, sy, sz)
+        sphere.radius = sr
+        if (!frustum.intersectsSphere(sphere)) continue
+      }
+      const mSrc = j * 16, mDst = write * 16
+      for (let k = 0; k < 16; k++) matDst[mDst + k] = transforms[mSrc + k]
+      const cSrc = j * 3, cDst = write * 3
+      colDst[cDst] = colors[cSrc]; colDst[cDst + 1] = colors[cSrc + 1]; colDst[cDst + 2] = colors[cSrc + 2]
       write++
     }
     obj.count = write
@@ -236,7 +275,10 @@ export function grove(
   // Cut or felled: scale 0 in the snapshot the cull copies from (O(1), picked up by the next pass, nothing per frame)
   // i < 0 is a point dropped by a clearing and must not wrap to the last tree
   const hide = (i: number) => {
-    if (i >= 0) transforms.fill(0, i * 16, i * 16 + 3).fill(0, i * 16 + 4, i * 16 + 7).fill(0, i * 16 + 8, i * 16 + 11)
+    if (i >= 0) {
+      transforms.fill(0, i * 16, i * 16 + 3).fill(0, i * 16 + 4, i * 16 + 7).fill(0, i * 16 + 8, i * 16 + 11)
+      dirty = true
+    }
   }
   return Object.assign(cull, { hide })
 }

@@ -92,6 +92,7 @@ export function batch(group: T.Group, watch: Set<T.Object3D> = new Set()) {
   const inverse = group.matrixWorld.clone().invert()
   // Instances that belong to a watched object (a pot, a stall), so it can be hidden or tilted later
   const owned = new Map<T.Object3D, ((edit: (m: T.Matrix4) => void) => void)[]>()
+  const dirtyFlags: (() => void)[] = []
   for (const [g, { origin, all }] of bins) {
     if (all.length < 2) continue
     const mesh = new T.InstancedMesh(g, origin.material, all.length)
@@ -115,23 +116,62 @@ export function batch(group: T.Group, watch: Set<T.Object3D> = new Set()) {
       visible = all.map((_, i) => size.clone().applyMatrix4(box.fromArray(transforms, i * 16)))
     const tiny = size.radius < 1.6
     mesh.frustumCulled = false
+    const flatBounds = new Float32Array(visible.length * 4)
+    for (let k = 0; k < visible.length; k++) {
+      const b = visible[k]
+      flatBounds[k * 4] = b.center.x
+      flatBounds[k * 4 + 1] = b.center.y
+      flatBounds[k * 4 + 2] = b.center.z
+      flatBounds[k * 4 + 3] = b.radius
+    }
+    const tmpSphere = new T.Sphere()
+    const tmpDir = new T.Vector3()
+    let lastCx = 1e9, lastCy = 1e9, lastCz = 1e9, lastDx = 0, lastDy = 0, lastDz = 0, lastLow = lowInit(), dirty = true
+    function lowInit() { return false }
+    dirtyFlags.push(() => { dirty = true })
     cullers.push((cam, frustum, low) => {
+      const cp = cam.position
+      cam.getWorldDirection(tmpDir)
+      if (!dirty && low === lastLow) {
+        const dx = cp.x - lastCx, dy = cp.y - lastCy, dz = cp.z - lastCz
+        if (dx * dx + dy * dy + dz * dz < 0.04 && tmpDir.x * lastDx + tmpDir.y * lastDy + tmpDir.z * lastDz > 0.9995) {
+          return
+        }
+      }
+      lastCx = cp.x; lastCy = cp.y; lastCz = cp.z
+      lastDx = tmpDir.x; lastDy = tmpDir.y; lastDz = tmpDir.z
+      lastLow = low; dirty = false
       const maxDist = tiny ? (low ? 21 : 50) : low ? 61 : 115
+      const maxD2 = maxDist * maxDist
+      const dst = mesh.instanceMatrix.array as Float32Array
       let count = 0
       for (let k = 0; k < visible.length; k++) {
-        const b = visible[k],
-          d = cam.position.distanceToSquared(b.center)
-        if (d > maxDist * maxDist || (d > 90 && !frustum.intersectsSphere(b))) continue
-        for (let n = 0; n < 16; n++) mesh.instanceMatrix.array[count * 16 + n] = transforms[k * 16 + n]
+        const bi = k * 4
+        const bx = flatBounds[bi], by = flatBounds[bi + 1], bz = flatBounds[bi + 2], br = flatBounds[bi + 3]
+        const dx = bx - cp.x, dy = by - cp.y, dz = bz - cp.z
+        const d2 = dx * dx + dy * dy + dz * dz
+        if (d2 > maxD2) continue
+        if (d2 > 90) {
+          tmpSphere.center.set(bx, by, bz)
+          tmpSphere.radius = br
+          if (!frustum.intersectsSphere(tmpSphere)) continue
+        }
+        const srcOff = k * 16, dstOff = count * 16
+        for (let n = 0; n < 16; n++) dst[dstOff + n] = transforms[srcOff + n]
         count++
       }
       mesh.count = count
       mesh.visible = !!count
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0, count * 16)
       mesh.instanceMatrix.needsUpdate = true
     })
   }
   const cull = (cam: T.Camera, frustum: T.Frustum, low: boolean) => cullers.forEach((f) => f(cam, frustum, low))
-  const edit = (o: T.Object3D, change: (m: T.Matrix4) => void) => owned.get(o)?.forEach((f) => f(change))
+  const edit = (o: T.Object3D, change: (m: T.Matrix4) => void) => {
+    owned.get(o)?.forEach((f) => f(change))
+    dirtyFlags.forEach((markDirty) => markDirty())
+  }
   return Object.assign(cull, { edit })
 }
 export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point, scars?: { list: number[]; mask: number[] }, wild?: readonly WildSite[]) {

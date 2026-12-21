@@ -122,33 +122,47 @@ export function watercourses(scene: T.Scene, a: Assets, clock: T.IUniform<number
   scene.add(ash)
   ember.scale.setScalar(121)
   ash.add(ember)
+  const ashMatHot = new T.SpriteMaterial({
+    map: glow,
+    color: 0x984532,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.49,
+  })
+  const ashMatSmoke = new T.SpriteMaterial({
+    map: glow,
+    color: 0x443e3c,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.49,
+  })
   for (let k = 0; k < 24; k++) {
-    const material = new T.SpriteMaterial({
-      map: glow,
-      color: k < 4 ? 0x984532 : 0x443e3c,
-      depthWrite: false,
-      transparent: true,
-      opacity: 0.49,
-    })
-    ash.add(new T.Sprite(material))
+    ash.add(new T.Sprite(k < 4 ? ashMatHot : ashMatSmoke))
   }
-  const fish = new T.Group()
-  scene.add(fish)
+  const fishCount = 26
   const rng = rand(42112),
-    fishMats = [0xe4bb47, 0x43d0cf, 0xc6eddc, 0xe47749].map((color) => new T.MeshLambertMaterial({ color })),
+    fishPalette = [0xe4bb47, 0x43d0cf, 0xc6eddc, 0xe47749],
+    fishMat = new T.MeshLambertMaterial({ color: 0xffffff }),
     shape = new T.SphereGeometry(1, 7, 5),
     tail = new T.ConeGeometry(0.083, 0.19, 4).rotateZ(Math.PI * 0.5)
-  for (let n = 0; n < 26; n++) {
-    const m = fishMats[n % 4],
-      b = new T.Mesh(shape, m)
-    b.scale.set(0.18, 0.078, 0.041)
-    const fin = new T.Mesh(tail, m)
-    fin.position.x = -0.17
-    const f = new T.Group()
-    f.add(b, fin)
-    f.scale.setScalar(0.69 + rng() * 1.23)
-    fish.add(f)
+  const fishBodies = new T.InstancedMesh(shape, fishMat, fishCount),
+    fishTails = new T.InstancedMesh(tail, fishMat, fishCount)
+  fishBodies.frustumCulled = fishTails.frustumCulled = false
+  fishBodies.visible = fishTails.visible = false
+  fishBodies.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  fishTails.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const fishScales: number[] = []
+  const fishCol = new T.Color()
+  for (let n = 0; n < fishCount; n++) {
+    fishCol.setHex(fishPalette[n % 4])
+    fishBodies.setColorAt(n, fishCol)
+    fishTails.setColorAt(n, fishCol)
+    fishScales.push(0.69 + rng() * 1.23)
   }
+  if (fishBodies.instanceColor) fishBodies.instanceColor.needsUpdate = true
+  if (fishTails.instanceColor) fishTails.instanceColor.needsUpdate = true
+  scene.add(fishBodies, fishTails)
+  const fishObj = new T.Object3D()
   const anchor = new T.Vector3(-5000, 0, 0)
   return (s: Simulation) => {
     const t = s.time,
@@ -182,20 +196,28 @@ export function watercourses(scene: T.Scene, a: Assets, clock: T.IUniform<number
         p.material.opacity = 0.82 * (1 - f)
         p.scale.setScalar(57 + f * 104)
       }
-    fish.visible = s.diving && low
-    if (fish.visible) {
+    fishBodies.visible = fishTails.visible = s.diving && low
+    if (fishBodies.visible) {
       if (Math.hypot(j.x - anchor.x, j.z - anchor.z) > 20)
         anchor.set(j.x + Math.sin(j.yaw) * 6, -4, j.z - Math.cos(j.yaw) * 6)
-      fish.position.copy(anchor)
-      fish.children.forEach((f, k) => {
+      for (let k = 0; k < fishCount; k++) {
         const ph = t * 0.31 + Math.cos(k) * 0.48 + k * 0.09
-        f.position.set(
-          Math.sin(ph) * 4,
-          Math.cos(ph * 1.43 + k) * 1.12,
-          Math.cos(ph) * 2.16 + Math.sin(k * 3.11),
-        )
-        f.rotation.y = ph + Math.sin(k + t * 14) * 0.17
-      })
+        const sc = fishScales[k]
+        const fx = anchor.x + Math.sin(ph) * 4,
+          fy = anchor.y + Math.cos(ph * 1.43 + k) * 1.12,
+          fz = anchor.z + Math.cos(ph) * 2.16 + Math.sin(k * 3.11)
+        const ry = ph + Math.sin(k + t * 14) * 0.17
+        fishObj.position.set(fx, fy, fz)
+        fishObj.rotation.set(0, ry, 0)
+        fishObj.scale.set(0.18 * sc, 0.078 * sc, 0.041 * sc)
+        fishObj.updateMatrix()
+        fishBodies.setMatrixAt(k, fishObj.matrix)
+        fishObj.position.set(fx - Math.cos(ry) * 0.17 * sc, fy, fz + Math.sin(ry) * 0.17 * sc)
+        fishObj.scale.setScalar(sc)
+        fishObj.updateMatrix()
+        fishTails.setMatrixAt(k, fishObj.matrix)
+      }
+      fishBodies.instanceMatrix.needsUpdate = fishTails.instanceMatrix.needsUpdate = true
     }
   }
 }

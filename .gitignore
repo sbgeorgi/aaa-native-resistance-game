@@ -4,3 +4,5 @@ dist/
 next-env.d.ts
 __pycache__/
 *.tsbuildinfo
+.scratch/
+tools/tide/rust/target/

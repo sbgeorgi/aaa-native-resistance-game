@@ -3,14 +3,26 @@ import type { Simulation } from './simulation'
 import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, type Point } from './world'
 
 // Small-scale ambient fauna use the same terrain surface as Amana. Animation runs only nearby.
+// Moonshot: all ~800 body parts across 14 mammals + 20 crabs are batched into 6 InstancedMeshes (1 per material).
 export function createEcology(scene: T.Scene, compact: boolean) {
   const sphere = new T.SphereGeometry(1, compact ? 10 : 18, compact ? 7 : 12)
   const shade = (color: number) => new T.MeshStandardMaterial({ color, roughness: .82 })
-  const umber = shade(0x6b5037), chip = shade(0x9e805e), cream = shade(0xa9987f), shadow = shade(0x251e1c), ochre = shade(0x94634f), slate = shade(0x4f453c)
-  const egg = (parent: T.Group, mat: T.Material, x: number,y: number,z: number,sx: number,sy: number,sz: number) => {
-    const node=new T.Mesh(sphere,mat); node.position.set(x,y,z); node.scale.set(sx,sy,sz); parent.add(node);node.castShadow=!compact; return node
+  const mats = [shade(0x6b5037), shade(0x9e805e), shade(0xa9987f), shade(0x251e1c), shade(0x94634f), shade(0x4f453c)]
+  const [umber, chip, cream, shadow, ochre, slate] = [0, 1, 2, 3, 4, 5]
+  const matCounts = [0, 0, 0, 0, 0, 0]
+  type Part = { node: T.Object3D; mat: number }
+  let activeParts: Part[] = []
+  const egg = (parent: T.Group, mat: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const node = new T.Object3D()
+    node.position.set(x, y, z)
+    node.scale.set(sx, sy, sz)
+    parent.add(node)
+    matCounts[mat]++
+    activeParts.push({ node, mat })
+    return node
   }
   function mammal(tapir: boolean) {
+    activeParts = []
     const obj = new T.Group(), coat = tapir ? slate : umber, legs: T.Group[] = []
     egg(obj, coat,0,.60,.01,.27,.28,.63)
     egg(obj, tapir?coat:chip,0,.65,-.34,.224,.25,.30)
@@ -34,9 +46,10 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     else for (let n=0;n<10;n++) egg(tail,n%2 ? chip : umber,0,n*.067,.09+n*.064,.075-n*.003,.102,.095).rotation.x = -.62
     if (tapir) obj.scale.setScalar(1.54)
     else obj.scale.setScalar(.58)
-    return { obj, legs, head: neck, tail }
+    return { obj, legs, head: neck, tail, parts: activeParts }
   }
   function crab() {
+    activeParts = []
     const obj=new T.Group(), legs: T.Group[]=[]
     egg(obj,ochre,0,.10,0,.16,.075,.115)
     for(const a of [-1,1]) {
@@ -48,11 +61,23 @@ export function createEcology(scene: T.Scene, compact: boolean) {
         egg(leg,slate,a*.135,-.028,0,.06,.012,.014).rotation.z=-a*.52
       }
     }
-    return {obj,legs,head:undefined,tail:undefined}
+    return { obj, legs, head: undefined, tail: undefined, parts: activeParts }
   }
   const critters = [...Array.from({length:compact?6:14},(_,i)=>({ ...mammal(i%3===0), type:'forest' as const })), ...Array.from({length:compact?8:20},()=>({ ...crab(),type:'shore' as const }))]
     .map((c,i)=>({ ...c, anchor:{x:0,z:0}, p:{x:0,z:0}, seed:i*2.399, lastYaw:0, live:false, scare:0, base:c.obj.scale.x }))
-  for (const c of critters) { scene.add(c.obj); c.obj.visible=false }
+  for (const c of critters) c.obj.visible = false
+  // 6 InstancedMeshes replace ~800 individual Mesh draw calls (6 draw calls total, identical silhouette & animation)
+  const batches = mats.map((m, idx) => {
+    const im = new T.InstancedMesh(sphere, m, Math.max(1, matCounts[idx]))
+    im.count = 0
+    im.castShadow = !compact
+    im.receiveShadow = true
+    im.frustumCulled = false
+    im.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(im)
+    return im
+  })
+  const writeIdx = [0, 0, 0, 0, 0, 0]
   const fishGeo=new T.SphereGeometry(1,compact?8:12,7), fishMat=new T.MeshStandardMaterial({color:0x96c9c6,roughness:.32,metalness:.18}), finGeo=new T.ConeGeometry(.07,.19,4).rotateX(-Math.PI/2)
   const count = compact ? 28 : 80
   const school = new T.InstancedMesh(fishGeo,fishMat,count), fins = new T.InstancedMesh(finGeo,fishMat,count)
@@ -83,6 +108,7 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     const j=s.j,t=s.time,dt=Math.min(.05,Math.max(0,t-last));last=t
     const now=nearSite(j).id
     if(now!==island)reset(now)
+    writeIdx[0] = writeIdx[1] = writeIdx[2] = writeIdx[3] = writeIdx[4] = writeIdx[5] = 0
     for(const c of critters) {
       const proximity=dist(c.p,j), coast=c.type==='shore'
       // smoothstep over the last 12 m of range: they grow in and out of view instead of popping
@@ -106,6 +132,21 @@ export function createEcology(scene: T.Scene, compact: boolean) {
       c.legs.forEach((leg,i)=> { const phase=beat+(i%2)*Math.PI+(i>1?1.4:0); if(coast) leg.rotation.y=Math.sin(phase+i*.67)*.42;else leg.rotation.x=Math.sin(phase)*(.29+(flee?.32:0)) })
       if(c.head)c.head.rotation.x=.13*Math.sin(t*1.3+c.seed)
       if(c.tail)c.tail.rotation.y=Math.sin(beat*.44)*.23
+      c.obj.updateMatrixWorld(true)
+      for (let pi = 0; pi < c.parts.length; pi++) {
+        const part = c.parts[pi]
+        batches[part.mat].setMatrixAt(writeIdx[part.mat]++, part.node.matrixWorld)
+      }
+    }
+    for (let bi = 0; bi < 6; bi++) {
+      const im = batches[bi], n = writeIdx[bi]
+      im.count = n
+      im.visible = n > 0
+      if (n > 0) {
+        im.instanceMatrix.clearUpdateRanges()
+        im.instanceMatrix.addUpdateRange(0, n * 16)
+        im.instanceMatrix.needsUpdate = true
+      }
     }
     // one fish leaves the school per catch, until the school is gone from view and re-forms
     taken+=Math.max(0,s.marine.catchCount-seen); seen=s.marine.catchCount

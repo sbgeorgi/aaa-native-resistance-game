@@ -31,6 +31,7 @@ function pack(habitat: Habit) {
         if (geometry.attributes.normal) geometry.setAttribute('normal', asFloat(geometry.attributes.normal))
         geometry.applyMatrix4(m.matrixWorld)
         geometry.computeBoundingBox(); geometry.computeBoundingSphere()
+        geometry.userData.sharedAsset = true
         height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
         const bark = !Array.isArray(m.material) && m.material.name.includes('Bark')
         // the trunk's footprint (bark within a metre of the ground), so the collision circle can match the model

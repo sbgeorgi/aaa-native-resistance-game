@@ -260,9 +260,25 @@ export class Engine {
   private idle = true
   private underwaterBlend = 0
   private impactBlend = 0
+  private _cw = 0
+  private _ch = 0
+  private _ro: ResizeObserver | null = null
+  private _tmpCol = new T.Color()
+  private _tmpV1 = new T.Vector3()
+  private _tmpV2 = new T.Vector3()
+  private _wakeBoats: { x: number; z: number }[] = []
+  private _autoPause = true
+  private _lastFrameMs = 0
   readonly sim: Simulation
 
-  static async make(canvas: HTMLCanvasElement, j: Journey, fn: Callbacks, signal: AbortSignal, scenario?: ScenarioId) {
+  static async make(
+    canvas: HTMLCanvasElement,
+    j: Journey,
+    fn: Callbacks,
+    signal: AbortSignal,
+    scenario?: ScenarioId,
+    opts?: { autoPause?: boolean; preserveDrawingBuffer?: boolean },
+  ) {
     const test = document.createElement('canvas').getContext('webgl2'),
       info = test?.getExtension('WEBGL_debug_renderer_info')
     const slow =
@@ -276,6 +292,7 @@ export class Engine {
       antialias: compact && !slow && j.settings.quality !== 'Performance',
       powerPreference: 'high-performance',
       alpha: false,
+      preserveDrawingBuffer: opts?.preserveDrawingBuffer ?? false,
     })
     fn.progress(0.04)
     try {
@@ -290,7 +307,7 @@ export class Engine {
         return
       }
       await new Promise<void>((r) => requestAnimationFrame(() => r()))
-      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario)
+      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true)
       if (signal.aborted) {
         engine.dispose()
         return
@@ -311,7 +328,9 @@ export class Engine {
     cb: Callbacks,
     slow: boolean,
     scenario?: ScenarioId,
+    autoPause = true,
   ) {
+    this._autoPause = autoPause
     this.canvas = canvas
     this.data = a
     this.callback = cb
@@ -331,7 +350,7 @@ export class Engine {
     this.sun.shadow.bias = -0.00022
     this.sun.shadow.normalBias = 0.052
     this.sun.shadow.radius = 2.2
-    this.sun.shadow.mapSize.setScalar(slow || j.settings.quality !== 'Cinematic' ? 1024 : 4096)
+    this.sun.shadow.mapSize.setScalar(slow || j.settings.quality !== 'Cinematic' ? 1024 : 2048)
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, bottom: -34, top: 34, near: 1, far: 260 })
     this.sun.shadow.camera.updateProjectionMatrix()
     this.gl.shadowMap.type = T.PCFSoftShadowMap
@@ -390,6 +409,18 @@ export class Engine {
       }
       return state
     }
+    this._cw = this.canvas.clientWidth || innerWidth
+    this._ch = this.canvas.clientHeight || innerHeight
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver((entries) => {
+        const cr = entries[0]?.contentRect
+        if (cr) {
+          this._cw = Math.round(cr.width)
+          this._ch = Math.round(cr.height)
+        }
+      })
+      this._ro.observe(canvas)
+    }
     this.t = this.sim.time
     this.resize()
     this.updateScene(0)
@@ -398,11 +429,13 @@ export class Engine {
     this.display()
 
     const opts = { signal: this.cancel.signal }
-    window.addEventListener('blur', () => { if (!this.sim.paused) this.pause('pause') }, opts)
-    document.addEventListener('visibilitychange', () => {
-      sound.focus(document.hidden)
-      if (document.hidden && !this.sim.paused) this.pause('pause')
-    }, opts)
+    if (this._autoPause) {
+      window.addEventListener('blur', () => { if (!this.sim.paused) this.pause('pause') }, opts)
+      document.addEventListener('visibilitychange', () => {
+        sound.focus(document.hidden)
+        if (document.hidden && !this.sim.paused) this.pause('pause')
+      }, opts)
+    }
     window.addEventListener('pagehide', () => this.sim.store(), opts)
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault()
@@ -439,7 +472,12 @@ export class Engine {
       this.composer = new EffectComposer(this.gl, rt)
       this.composer.addPass(new RenderPass(this.scene, this.eye))
       this.composer.addPass(new ShaderPass(SanitizeShader))
-      this.bloomPass = new UnrealBloomPass(new T.Vector2(w, h), 0.24, 0.52, 0.96)
+      this.bloomPass = new UnrealBloomPass(
+        new T.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+        0.24,
+        0.52,
+        0.96,
+      )
       this.composer.addPass(this.bloomPass)
       this.atmoPass = new ShaderPass(AtmosphereShader)
       this.composer.addPass(this.atmoPass)
@@ -450,17 +488,34 @@ export class Engine {
     }
     this.composer.setPixelRatio(pr)
     this.composer.setSize(w, h)
-    this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
+    // Keep bloom render targets at half resolution (75% less GPU fillrate & VRAM bandwidth)
     if (this.bloomPass) {
+      this.bloomPass.setSize(Math.max(1, Math.floor(w * pr * 0.5)), Math.max(1, Math.floor(h * pr * 0.5)))
       this.bloomPass.strength = this.quality === 'Cinematic' ? 0.28 : 0.20
       this.bloomPass.radius = this.quality === 'Cinematic' ? 0.56 : 0.45
       this.bloomPass.threshold = 0.95
     }
+    this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
   }
 
   private renderFrame() {
+    const t0 = performance.now()
     if (this.composer) this.composer.render()
     else this.gl.render(this.scene, this.eye)
+    this._lastFrameMs = performance.now() - t0
+  }
+
+  stats() {
+    const info = this.gl.info
+    return {
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      fps: this.fps,
+      frameMs: +this._lastFrameMs.toFixed(2),
+    }
   }
 
   private updateIBL(light: number, early: boolean, storm: boolean, inside: boolean, water: boolean) {
@@ -488,10 +543,10 @@ export class Engine {
       u.uSunPow.value = 0.9
     } else {
       const dim = 1 - light
-      u.uTop.value.setHex(early ? 0x3b5f9e : 0x266dc2).lerp(new T.Color(0x09162b), dim)
-      u.uHorizon.value.setHex(early ? 0xf5be88 : 0xd3eaf4).lerp(new T.Color(0x1b324a), dim)
-      u.uGround.value.setHex(early ? 0x3a5c54 : 0x2c6e6e).lerp(new T.Color(0x0c1e26), dim)
-      u.uSunCol.value.setHex(early ? 0xffb366 : 0xffe8c4).lerp(new T.Color(0x7eb6ff), dim)
+      u.uTop.value.setHex(early ? 0x3b5f9e : 0x266dc2).lerp(this._tmpCol.setHex(0x09162b), dim)
+      u.uHorizon.value.setHex(early ? 0xf5be88 : 0xd3eaf4).lerp(this._tmpCol.setHex(0x1b324a), dim)
+      u.uGround.value.setHex(early ? 0x3a5c54 : 0x2c6e6e).lerp(this._tmpCol.setHex(0x0c1e26), dim)
+      u.uSunCol.value.setHex(early ? 0xffb366 : 0xffe8c4).lerp(this._tmpCol.setHex(0x7eb6ff), dim)
       u.uSunPow.value = mix(1.4, early ? 6.0 : 4.8, light)
     }
     u.uSunDir.value.set(this.sunDir.value.x, Math.max(0.15, this.sunDir.value.y), this.sunDir.value.z).normalize()
@@ -519,8 +574,8 @@ export class Engine {
     sound.situation(true)
   }
   resize() {
-    this.w = this.canvas.clientWidth || innerWidth
-    this.h = this.canvas.clientHeight || innerHeight
+    this.w = this._cw || this.canvas.clientWidth || innerWidth
+    this.h = this._ch || this.canvas.clientHeight || innerHeight
     this.quality = this.sim.settings.quality
     this.eye.aspect = this.w / this.h
     this.eye.updateProjectionMatrix()
@@ -573,7 +628,7 @@ export class Engine {
     this.tint.value.setHex(early ? 0xfbe0c0 : 0xc0dce9)
     if (storm) this.tint.value.setHex(0x7a8d98)
     const haze = this.scene.fog as T.FogExp2
-    haze.color.copy(this.tint.value).lerp(new T.Color(0x21394e), dim)
+    haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x21394e), dim)
     haze.density = inside
       ? 0.018
       : water
@@ -594,18 +649,18 @@ export class Engine {
 
     this.ambient.color
       .setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : early ? 0xffe6cc : 0xdcecff)
-      .lerp(new T.Color(0x649be6), dim * 0.76)
+      .lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
     this.ambient.intensity = inside ? 1.02 : water ? 2.4 : 0.95 * light + 0.52
     this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
 
     this.sun.color
       .setHex(inside ? 0x94fdea : water ? 0x88e9ff : early ? 0xffc678 : 0xffeed2)
-      .lerp(new T.Color(0x82baff), dim)
+      .lerp(this._tmpCol.setHex(0x82baff), dim)
     this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : storm ? 1.08 : (early ? 3.55 : 3.25) * light + 0.45
 
     // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
     this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
-    this.rim.color.setHex(inside ? 0x38b6b0 : early ? 0x7ecae8 : 0x92dff5).lerp(new T.Color(0x3b6ea5), dim)
+    this.rim.color.setHex(inside ? 0x38b6b0 : early ? 0x7ecae8 : 0x92dff5).lerp(this._tmpCol.setHex(0x3b6ea5), dim)
     this.rim.intensity = inside ? 0.45 : storm ? 0.25 : 0.62 * light + 0.18
 
     // Texel-snapped shadow frustum eliminates shimmering jagged shadow edges while walking!
@@ -677,7 +732,7 @@ export class Engine {
 
     // Velocity look-ahead & subtle combat target framing
     const aheadAmt = person || aboard ? 0 : clamp(s.speed * 0.085, 0, 0.65)
-    const targetAhead = new T.Vector3(Math.sin(s.facing) * aheadAmt, 0, -Math.cos(s.facing) * aheadAmt)
+    const targetAhead = this._tmpV1.set(Math.sin(s.facing) * aheadAmt, 0, -Math.cos(s.facing) * aheadAmt)
     if (s.inBattle && !aboard && !person) {
       const foe = s.combat.nearest
       if (foe && dist(j, foe) < 12) {
@@ -693,7 +748,7 @@ export class Engine {
         + Math.sin(this.t * 1.8) * 0.006
       : 0
 
-    const aim = new T.Vector3(j.x + this.lookAhead.x, s.y + viewHeight + bob, j.z + this.lookAhead.z)
+    const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + viewHeight + bob, j.z + this.lookAhead.z)
     if (!this.locked || this.anchor.distanceTo(aim) > 7) {
       this.anchor.copy(aim)
       this.locked = true
@@ -755,8 +810,11 @@ export class Engine {
       (s.combat.guard ? 5.5 : 0) -
       (s.combat.charge > 0.1 ? 3.5 * clamp(s.combat.charge * 2) : 0) -
       punch
-    eye.fov = mix(eye.fov, fov, this.lastUI < 0 ? 1 : clamp(dt * 8.5))
-    eye.updateProjectionMatrix()
+    const nextFov = mix(eye.fov, fov, this.lastUI < 0 ? 1 : clamp(dt * 8.5))
+    if (Math.abs(nextFov - eye.fov) > 1e-4) {
+      eye.fov = nextFov
+      eye.updateProjectionMatrix()
+    }
     eye.updateMatrixWorld()
   }
 
@@ -810,7 +868,12 @@ export class Engine {
         )
       })
     this.cast(s, dt, this.terrain.keels)
-    this.terrain.wake.sample(s.time, j.x, j.z, s.sailing ? s.speed : 0, () => s.combat.live.filter((m) => m.boat))
+    this.terrain.wake.sample(s.time, j.x, j.z, s.sailing ? s.speed : 0, () => {
+      this._wakeBoats.length = 0
+      const live = s.combat.live
+      for (let i = 0; i < live.length; i++) if (live[i].boat) this._wakeBoats.push(live[i])
+      return this._wakeBoats
+    })
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
     this.beams.sync(s.groundItems)
@@ -873,8 +936,8 @@ export class Engine {
     if (this.destroyed) return
     this.id = requestAnimationFrame(this.tick)
     if (
-      this.w !== this.canvas.clientWidth ||
-      this.h !== this.canvas.clientHeight ||
+      this.w !== (this._cw || this.canvas.clientWidth) ||
+      this.h !== (this._ch || this.canvas.clientHeight) ||
       this.sim.settings.quality !== this.quality
     ) {
       this.adaptive = 1
@@ -942,11 +1005,12 @@ export class Engine {
   dispose() {
     if (this.destroyed) return
     this.destroyed = true
+    this._ro?.disconnect()
+    this._ro = null
     this.cancel.abort()
     cancelAnimationFrame(this.id)
     this.sim.input.dispose()
     for (const biome of this.biomes.values()) biome.dispose()
-    this.terrain.depth.dispose()
     this.composer?.dispose()
     this.envRT?.dispose()
     this.pmrem.dispose()
@@ -954,14 +1018,15 @@ export class Engine {
     const baked = new Set<T.Material>()
     this.scene.traverse((o) => {
       if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Sprite || o instanceof T.Line) {
-        o.geometry?.dispose()
-        if (Array.isArray(o.material)) o.material.forEach((m) => baked.add(m))
-        else baked.add(o.material)
-        if (o instanceof T.InstancedMesh) o.dispose()
-        if (o instanceof T.SkinnedMesh) o.skeleton.dispose()
+        if (o.geometry && !o.geometry.userData?.sharedAsset) o.geometry.dispose()
+        if (Array.isArray(o.material)) o.material.forEach((m) => { if (!m.userData?.sharedAsset) baked.add(m) })
+        else if (o.material && !o.material.userData?.sharedAsset) baked.add(o.material)
+        if (o instanceof T.InstancedMesh && !o.userData?.sharedAsset) o.dispose()
+        if (o instanceof T.SkinnedMesh && !o.userData?.sharedAsset) o.skeleton.dispose()
       }
     })
     baked.forEach((m) => m.dispose())
+    if (!this.terrain.depth.userData?.sharedAsset) this.terrain.depth.dispose()
     this.sun.shadow.dispose()
     this.gl.dispose()
   }

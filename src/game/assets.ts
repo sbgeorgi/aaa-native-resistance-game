@@ -123,6 +123,21 @@ const isDataMap = (name: string) =>
 
 const isAtlasMap = (name: string) => name.startsWith('woven')
 
+export function markShared(root: T.Object3D | T.BufferGeometry | T.Material | T.Texture) {
+  if ('userData' in root && root.userData) {
+    root.userData.sharedAsset = true
+  }
+  if (root instanceof T.Object3D) {
+    root.traverse((o) => {
+      if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Line || o instanceof T.Sprite) {
+        if (o.geometry) o.geometry.userData.sharedAsset = true
+        if (Array.isArray(o.material)) o.material.forEach((m) => (m.userData.sharedAsset = true))
+        else if (o.material) o.material.userData.sharedAsset = true
+      }
+    })
+  }
+}
+
 export async function loadAssets(
   progress: (n: number) => void,
   compact = navigator.hardwareConcurrency <= 2,
@@ -461,6 +476,18 @@ export async function loadAssets(
     grain(mat, textures[d[0]], d[1], d[2])
     if (d[3]) mat.color.setHex(d[3])
   })
+  // Mark all cached geometries, materials, and textures as shared so Engine.dispose() never corrupts them.
+  for (const m of Object.values(meshes)) markShared(m)
+  for (const tx of Object.values(textures)) markShared(tx)
+  markShared(courtBrazier)
+  markShared(courtStele)
+  markShared(craft)
+  markShared(arms)
+  if (kit) markShared(kit)
+  if (frontier) markShared(frontier)
+  markShared(legacy)
+  markShared(house)
+  markShared(legacyTexture)
   return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, frontier, legacy, house, compact })
 }
 

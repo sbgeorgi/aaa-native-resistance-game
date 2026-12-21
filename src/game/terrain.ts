@@ -16,8 +16,10 @@ import {
 import { makeOcean, makeWake, seabirds } from './sea'
 import type { Textures } from './assets'
 
-// Coast data shared with shaders. Rasterize only the bounding rectangles of the islands.
+// Coast data shared with shaders. Cached across Engine resets / shared-world slots (avoids re-rasterizing 1.96M pixels).
+let cachedOceanDepth: T.DataTexture | null = null
 export function oceanDepth() {
+  if (cachedOceanDepth) return cachedOceanDepth
   const size = 1400,
     data = new Uint8Array(size * size)
   for (const a of islands) {
@@ -32,6 +34,8 @@ export function oceanDepth() {
   const texture = new T.DataTexture(data, size, size, T.RedFormat)
   texture.magFilter = texture.minFilter = T.LinearFilter
   texture.needsUpdate = true
+  texture.userData.sharedAsset = true
+  cachedOceanDepth = texture
   return texture
 }
 
@@ -112,22 +116,29 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
    float patchN = texture2D(cloudMap, gWorld.xz * 0.008).r;
    moss *= mix(vec3(0.84, 0.94, 0.80), vec3(1.16, 1.08, 0.86), patchN);
 
-   // Triplanar cliff rock blended with coastal limestone strata
-   float rs = 0.115;
-   vec3 rockX = texture2D(rockMap, gPos.zy * rs).rgb;
-   vec3 rockY = texture2D(rockMap, gPos.xz * rs).rgb;
-   vec3 rockZ = texture2D(rockMap, gPos.xy * rs).rgb;
-   vec3 rock = rockX * tTriW.x + rockY * tTriW.y + rockZ * tTriW.z;
-   vec3 lime = texture2D(limeMap, vec2(uvG.x + uvG.y, gPos.y * 1.6) * 0.08).rgb;
-   float strata = 0.5 + 0.5 * sin(gPos.y * 1.35 + patchN * 3.0);
-   rock = mix(rock, lime * vec3(0.96, 0.94, 0.88), strata * 0.32 * smoothstep(1.0, 14.0, gPos.y));
+   // Triplanar cliff rock blended with coastal limestone strata (early-out skips 4 fetches on flat sand/grass)
+   vec3 rock = vec3(0.45);
+   if (biome.y > 0.001 || biome.w > 0.001) {
+     float rs = 0.115;
+     vec3 rockX = texture2D(rockMap, gPos.zy * rs).rgb;
+     vec3 rockY = texture2D(rockMap, gPos.xz * rs).rgb;
+     vec3 rockZ = texture2D(rockMap, gPos.xy * rs).rgb;
+     rock = rockX * tTriW.x + rockY * tTriW.y + rockZ * tTriW.z;
+     float strata = 0.5 + 0.5 * sin(gPos.y * 1.35 + patchN * 3.0);
+     if (strata > 0.001 && gPos.y > 1.0) {
+       vec3 lime = texture2D(limeMap, vec2(uvG.x + uvG.y, gPos.y * 1.6) * 0.08).rgb;
+       rock = mix(rock, lime * vec3(0.96, 0.94, 0.88), strata * 0.32 * smoothstep(1.0, 14.0, gPos.y));
+     }
+   }
 
-   // Distant jungle canopy synthesis on steep ridges
+   // Distant jungle canopy synthesis on steep ridges (early-out skips fetch within 34 m)
    float farCliffs = smoothstep(34.0, 132.0, vDepth) * smoothstep(2.0, 6.5, gPos.y);
-   vec3 canopy = texture2D(forest, (gPos.xz + vec2(0.47, -0.06) * gPos.y) * 0.013, -1.0).rgb;
-   vec3 jungle = canopy * vec3(1.10, 1.24, 1.18) + vec3(0.006, 0.014, 0.008);
-   moss = mix(moss, jungle, farCliffs);
-   rock = mix(rock, rock * 0.48 + jungle * 0.62, farCliffs * smoothstep(0.32, 0.78, gNorm.y));
+   if (farCliffs > 0.001) {
+     vec3 canopy = texture2D(forest, (gPos.xz + vec2(0.47, -0.06) * gPos.y) * 0.013, -1.0).rgb;
+     vec3 jungle = canopy * vec3(1.10, 1.24, 1.18) + vec3(0.006, 0.014, 0.008);
+     moss = mix(moss, jungle, farCliffs);
+     rock = mix(rock, rock * 0.48 + jungle * 0.62, farCliffs * smoothstep(0.32, 0.78, gNorm.y));
+   }
    rock *= mix(vec3(0.84, 0.88, 0.78), vec3(0.72, 0.78, 0.74), smoothstep(0.5, 44.0, gPos.y));
 
    // Height-blended cliff transition (rock pokes crisply through grass!)
@@ -144,29 +155,42 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
    float cShadow = smoothstep(0.46, 0.76, texture2D(cloudMap, gWorld.xz * 0.0018 + vec2(currentClock * 0.0042, currentClock * 0.0019)).r);
    soil *= 1.0 - cShadow * 0.22 * smoothstep(-0.2, 1.5, gPos.y);
 
-   // Animated Voronoi optical caustics on submerged seabed
+   // Animated Voronoi optical caustics on submerged seabed (early-out skips 2 fetches on dry land)
    float t = currentClock;
    float submerged = (1.0 - smoothstep(-0.75, -0.04, gPos.y)) * smoothstep(-13.5, -0.9, gPos.y);
-   vec3 ca1 = texture2D(caustMap, gWorld.xz * 0.16 + vec2(t * 0.036, -t * 0.028)).rgb;
-   vec3 ca2 = texture2D(caustMap, gWorld.xz * 0.23 - vec2(t * 0.029, t * 0.041)).rgb;
-   float caust = (ca1.r * 0.6 + ca2.g * 0.55);
    vec3 aqua = vec3(0.22, 0.68, 0.74);
-   diffuseColor.rgb = soil * biome.z * (1.0 + submerged * 0.16)
-     + submerged * aqua * (0.045 + 0.34 * caust) * (1.0 - smoothstep(26.0, 68.0, vDepth));`,
+   vec3 caustTerm = vec3(0.0);
+   if (submerged > 0.001) {
+     float caFade = 1.0 - smoothstep(26.0, 68.0, vDepth);
+     if (caFade > 0.001) {
+       vec3 ca1 = texture2D(caustMap, gWorld.xz * 0.16 + vec2(t * 0.036, -t * 0.028)).rgb;
+       vec3 ca2 = texture2D(caustMap, gWorld.xz * 0.23 - vec2(t * 0.029, t * 0.041)).rgb;
+       float caust = (ca1.r * 0.6 + ca2.g * 0.55);
+       caustTerm = submerged * aqua * (0.045 + 0.34 * caust) * caFade;
+     }
+   }
+   diffuseColor.rgb = soil * biome.z * (1.0 + submerged * 0.16) + caustTerm;`,
       )
     if (!fast) {
       s.fragmentShader = s.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `
-   vec3 nSand = texture2D(sandN, gPos.xz * 0.19).xyz * 2.0 - 1.0;
-   vec3 nGrass = texture2D(grassN, gPos.xz * 0.28).xyz * 2.0 - 1.0;
-   float nrs = 0.115;
-   vec3 nRockX = texture2D(rockN, gPos.zy * nrs).xyz * 2.0 - 1.0;
-   vec3 nRockY = texture2D(rockN, gPos.xz * nrs).xyz * 2.0 - 1.0;
-   vec3 nRockZ = texture2D(rockN, gPos.xy * nrs).xyz * 2.0 - 1.0;
-   vec3 nRock = nRockX * tTriW.x + nRockY * tTriW.y + nRockZ * tTriW.z;
-   vec3 nrm = mix(mix(nSand, nGrass, tMixG), nRock, tMixR);
+   // Early-out normal sampling skips up to 4-5 unused texture fetches per pixel
    float nFade = 1.0 - smoothstep(55.0, 220.0, vDepth);
+   vec3 nrm = vec3(0.0, 0.0, 1.0);
+   if (nFade > 0.001) {
+     vec3 nSand = (tMixG < 0.999 && tMixR < 0.999) ? texture2D(sandN, gPos.xz * 0.19).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+     vec3 nGrass = (tMixG > 0.001 && tMixR < 0.999) ? texture2D(grassN, gPos.xz * 0.28).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+     vec3 nRock = vec3(0.0, 0.0, 1.0);
+     if (tMixR > 0.001) {
+       float nrs = 0.115;
+       vec3 nRockX = texture2D(rockN, gPos.zy * nrs).xyz * 2.0 - 1.0;
+       vec3 nRockY = texture2D(rockN, gPos.xz * nrs).xyz * 2.0 - 1.0;
+       vec3 nRockZ = texture2D(rockN, gPos.xy * nrs).xyz * 2.0 - 1.0;
+       nRock = nRockX * tTriW.x + nRockY * tTriW.y + nRockZ * tTriW.z;
+     }
+     nrm = mix(mix(nSand, nGrass, tMixG), nRock, tMixR);
+   }
    vec3 change = vec3(-nrm.x, nrm.z - 1.0, nrm.y) * mix(mix(0.48, 0.62, tMixG), 1.05, tMixR) * nFade;
    normal = normalize(normal + mat3(viewMatrix) * change);`,
       )
@@ -256,19 +280,34 @@ function tile(a: Site, skip: number, mat: T.Material) {
     }
     const chunks = Array.from(buckets.values()),
       front = new T.Frustum(),
-      mat4 = new T.Matrix4()
-    let signature = ''
+      mat4 = new T.Matrix4(),
+      tmpDir = new T.Vector3()
+    let h1 = 0, h2 = 0, lastCx = 1e9, lastCy = 1e9, lastCz = 1e9, lastDx = 0, lastDy = 0, lastDz = 0
     mesh.userData.clip = (cam: T.PerspectiveCamera) => {
+      const cp = cam.position
+      cam.getWorldDirection(tmpDir)
+      const dx = cp.x - lastCx, dy = cp.y - lastCy, dz = cp.z - lastCz
+      if (dx * dx + dy * dy + dz * dz < 0.09 && tmpDir.x * lastDx + tmpDir.y * lastDy + tmpDir.z * lastDz > 0.999) return
+      lastCx = cp.x; lastCy = cp.y; lastCz = cp.z
+      lastDx = tmpDir.x; lastDy = tmpDir.y; lastDz = tmpDir.z
       front.setFromProjectionMatrix(mat4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-      const shown = chunks.filter((k) => front.intersectsBox(k.bounds)),
-        hash = shown.map((k) => k.idx[0]).join('/')
-      if (hash === signature) return
-      signature = hash
+      let nh1 = 2166136261 | 0, nh2 = 0
+      for (let i = 0; i < chunks.length; i++) {
+        if (front.intersectsBox(chunks[i].bounds)) {
+          nh1 = Math.imul(nh1 ^ (i + 1), 16777619)
+          nh2 = (nh2 + 1) | 0
+        }
+      }
+      if (nh1 === h1 && nh2 === h2) return
+      h1 = nh1; h2 = nh2
       let n = 0
       const idx = geo.index!
-      for (const bin of shown) {
-        idx.array.set(bin.idx, n)
-        n += bin.idx.length
+      const arr = idx.array as Uint16Array | Uint32Array
+      for (let i = 0; i < chunks.length; i++) {
+        if (front.intersectsBox(chunks[i].bounds)) {
+          arr.set(chunks[i].idx, n)
+          n += chunks[i].idx.length
+        }
       }
       geo.setDrawRange(0, n)
       idx.clearUpdateRanges()
