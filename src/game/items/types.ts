@@ -202,13 +202,26 @@ export interface JourneyLike {
   gearVault?: ItemInstance[]       // village vault for gear (GEAR_VAULT_MAX)
   codex?: Record<string, number>   // aspect id -> best roll stored (0..1)
   manuals?: string[]               // temper manuals learned
+  // 0.24 wave 3 (rewards.ts; journey.ts fills them on load)
+  caches?: ItemInstance[][]        // War Caches won and not opened yet, each a choice of one item
+  vendor?: VendorState | null
+  lootFilter?: LootFilter
+  firstRun?: FirstRun
 }
+// The trader's rack is a pure function of (seed, gen, restocks, level). gen counts finished missions; both prices rise with use until the next one.
+export interface VendorState { seed: number; gen: number; restocks: number; level: number; caches: number; sold: number[] }
+export const LOOT_FILTERS = ['all', 'smart', 'chase'] as const
+export type LootFilter = (typeof LOOT_FILTERS)[number]
+// Once-per-save scripted drops: how many of the first three have dropped, whether the first elite paid, and whether a save from before
+// 0.24 is still owed a weapon for its school
+export interface FirstRun { drops: number; elite: boolean; owed: boolean }
 
 // Unique and set hook names (SPEC2 §15.3). Hook logic lives in items/uniques.ts (T1), which re-exports this type.
 export const HOOK_IDS = [
   'parry_window_plus', 'riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double',
   'block_full', 'slip_stamina', 'sail_speed_plus', 'xp_gold_split', 'shockwave_on_knock',
   'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'tide_grapple_pulse',
+  'skill_echo', 'fifth_nova', 'long_storm', 'last_breath', 'set_plus_one', // the Mythic signatures (0.24)
 ] as const
 export type HookId = (typeof HOOK_IDS)[number]
 
@@ -219,9 +232,10 @@ export interface UniqueDef {
   name: string
   baseId: BaseId                   // must exist in BASES; the item's base must match
   mods: readonly UniqueMod[]       // fixed modifiers (may be empty when the hook carries the effect)
-  hook?: HookId                    // the 14 bespoke 0.17 hooks
+  hook?: HookId                    // a bespoke 0.17 hook or a Mythic signature
   procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
   text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
+  minIlvl?: number                 // drops only from this item level (the base's reqLevel applies too)
   mythic?: true                    // 0.24: a Mythic is a unique of this kind (a display tier, not a rarity id)
 }
 
@@ -279,7 +293,8 @@ export interface AspectDef {
   id: string
   name: string                     // "Aspect of ..." or "...'s Aspect"
   category: AspectCategory         // decides the slots (ASPECT_SLOTS in data)
-  mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId }[]
+  slots?: readonly Slot[]          // narrower than the category's slots (aspectSlots in data)
+  mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId; more?: true }[]
   proc?: { on: EventId; effect: EffectId; lo: number; hi: number; chance?: number; cooldown?: number }
   text?: string                    // optional flavour line. The effect text is generated from mods and proc (labels.ts), never typed here
 }

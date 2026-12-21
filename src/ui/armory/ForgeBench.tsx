@@ -7,8 +7,10 @@ import {
   ASPECTS,
   ASPECT_BY_ID,
   ASPECT_CATEGORIES,
-  ASPECT_SLOTS,
   BASE_BY_ID,
+  BRAND_ODDS,
+  CRAFT_LIMIT,
+  EMBER_LINE_BY_ID,
   EXTRACT_ESSENCE,
   GEM_BY_ID,
   GEM_COMBINE_COUNT,
@@ -27,17 +29,28 @@ import {
   TEMPER_MAX,
   TEMPER_RARITIES,
   addSocket,
+  aspectSlots,
+  brandItem,
   combineGems,
+  enchantCandidates,
+  enchantPick,
+  enchantReveal,
   extractAspect,
+  familyText,
+  fee,
+  focusAffix,
   glyphWord,
   imprintAspect,
   imprintCost,
+  isMythic,
   learnManual,
   masterwork,
   modText,
   mwMult,
   mwResetCost,
+  polishAffix,
   resetMasterwork,
+  sealAffix,
   socketCap,
   socketInto,
   socketKind,
@@ -45,6 +58,8 @@ import {
   temperItem,
   unsocket,
   unsocketCost,
+  type AffixTag,
+  type BrandOutcome,
   type ForgeJourney,
   type GemKind,
   type ItemInstance,
@@ -56,10 +71,11 @@ import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
 import './forge.css'
 
-export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
+export type ForgeTab = 'refine' | 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
 const TABS: readonly { id: ForgeTab; label: string }[] = [
   { id: 'sockets', label: 'Sockets' },
   { id: 'gems', label: 'Gems' },
+  { id: 'refine', label: 'Refine' },
   { id: 'aspects', label: 'Aspects' },
   { id: 'temper', label: 'Temper' },
   { id: 'masterwork', label: 'Masterwork' },
@@ -302,11 +318,11 @@ function AspectsTab({ c }: { c: Ctx }) {
       {ASPECT_CATEGORIES.map((cat) => {
         const all = ASPECTS.filter((a) => a.category === cat)
         const got = all.filter((a) => codex[a.id] !== undefined)
-        const fits = ASPECT_SLOTS[cat].includes(at)
+        const slots = [...new Set(all.flatMap((a) => aspectSlots(a)))]
         return (
           <section key={cat} className="fg-cat">
             <h4>
-              {cap(cat)} <small>{got.length} / {all.length} · {ASPECT_SLOTS[cat].filter((s) => s !== 'ring2').map(slotName).join(', ')}</small>
+              {cap(cat)} <small>{got.length} / {all.length} · {slots.filter((s) => s !== 'ring2').map(slotName).join(', ')}</small>
             </h4>
             {all.map((a) => {
               const roll = codex[a.id]
@@ -317,7 +333,8 @@ function AspectsTab({ c }: { c: Ctx }) {
                     <span>{cap(cat)} aspect</span>
                   </div>
                 )
-              const fx = aspectEffect(a, roll, fits ? at : ASPECT_SLOTS[cat][0])
+              const fits = aspectSlots(a).includes(at)
+              const fx = aspectEffect(a, roll, fits ? at : aspectSlots(a)[0])
               const why = item.locked ? 'Locked' : !rarityOk ? 'Rare or legendary only' : !fits ? `Not for ${slotName(at).toLowerCase()}` : undefined
               return (
                 <div key={a.id} className={'fg-asp' + (item.aspect?.id === a.id ? ' on' : '')}>
@@ -334,6 +351,148 @@ function AspectsTab({ c }: { c: Ctx }) {
           </section>
         )
       })}
+    </div>
+  )
+}
+
+// ---------- refine: polish, enchant and seal one affix; focus and brand the whole item (0.24) ----------
+const FOCUS_TAGS: readonly { id: AffixTag; label: string }[] = [
+  { id: 'off', label: 'Offence' },
+  { id: 'def', label: 'Defence' },
+  { id: 'spd', label: 'Speed' },
+  { id: 'res', label: 'Resource' },
+  { id: 'atr', label: 'Attribute' },
+  { id: 'utl', label: 'Utility' },
+  { id: 'eco', label: 'Fortune' },
+  { id: 'ten', label: 'Tenet' },
+]
+const BRAND_TEXT: Record<BrandOutcome, string> = {
+  line: 'an Ember line',
+  socket: 'one socket beyond the maximum',
+  overflow: 'every affix 10% stronger',
+  scar: 'one affix burned away',
+  ash: 'no change',
+}
+function RefineTab({ c }: { c: Ctx }) {
+  const { j, item, run } = c
+  const [confirm, setConfirm] = useState(false)
+  const heat = item.cx ?? { pol: 0, foc: 0, enc: 0, n: 0 }
+  const rich = !['normal', 'magic'].includes(item.rarity)
+  const barred = item.brand ? 'Branded' : undefined
+  const line = (family: string, value: number) => {
+    const f = AFFIX_FAMILY_BY_ID[family]
+    return accent(f ? familyText(f, value) : family)
+  }
+  const polish: Cost = { gold: Math.ceil(fee(item) * 1.35 ** heat.pol), mats: { sigil_shard: 1, tidestone: 1 } }
+  const enchant: Cost = { gold: Math.ceil((150 + 20 * item.ilvl) * 1.6 ** heat.enc), mats: { essence: 1 } }
+  const focus: Cost = { gold: Math.ceil(fee(item) * 1.35 ** heat.foc), mats: { essence: 1 } }
+  const seal: Cost = { gold: fee(item), mats: { essence: 2 } }
+  const left = (k: keyof typeof CRAFT_LIMIT) => CRAFT_LIMIT[k] - heat[k]
+  const offer = heat.pend ? enchantCandidates(item, heat.pend, j.weapon) : []
+  const rare = rich ? undefined : 'Rare or better only'
+  if (heat.pend) {
+    const old = item.affixes.find((a) => a.family === heat.pend)
+    return (
+      <div className="fg-tab">
+        <p className="fg-hint">Take one of these in place of the old affix, or keep it. The price is paid.</p>
+        {offer.map((a, i) => (
+          <div key={a.family} className="fg-asp">
+            <div className="fg-asp-t">
+              {line(a.family, a.value)} <span className="fg-tag">T{a.tier}</span>
+            </div>
+            <button type="button" className="secondary fg-mini" onClick={() => run(enchantPick(j, item.uid, i as 0 | 1 | 2), 'Enchanted')}>
+              Take
+            </button>
+          </div>
+        ))}
+        {old && (
+          <div className="fg-asp on">
+            <div className="fg-asp-t">
+              {line(old.family, old.value)} <span className="fg-tag">T{old.tier} · now</span>
+            </div>
+            <button type="button" className="secondary fg-mini" onClick={() => run(enchantPick(j, item.uid, 'keep'), 'Kept as it was')}>
+              Keep
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="fg-tab">
+      <div className="fg-detail">
+        <div className="fg-dl">Polish raises a value inside its tier and never lowers it. {left('pol')} left. <CostLine j={j} cost={polish} /></div>
+        <div className="fg-dl">Enchant offers three affixes to replace one. {left('enc')} left. <CostLine j={j} cost={enchant} /></div>
+        <div className="fg-dl">Seal guards one affix from Chaos, Annul, Focus and Divine. <CostLine j={j} cost={seal} /></div>
+      </div>
+      {item.affixes.length === 0 && <p className="fg-hint">This item has no rolled affix.</p>}
+      {item.affixes.map((a) => {
+        const sealed = item.sealed === a.family
+        return (
+          <div key={a.family} className={'fg-asp' + (sealed ? ' on' : '')}>
+            <div className="fg-asp-t">
+              {line(a.family, a.value)} <span className="fg-tag">T{a.tier}{sealed ? ' · sealed' : ''}</span>
+            </div>
+            <button type="button" className="secondary fg-mini" disabled={!!barred || left('pol') < 1 || lacks(j, polish)} title={barred} onClick={() => run(polishAffix(j, item.uid, a.family), 'Polished: the better value stays')}>
+              Polish
+            </button>
+            <button type="button" className="secondary fg-mini" disabled={!!barred || !rich || sealed || left('enc') < 1 || lacks(j, enchant)} title={barred ?? rare ?? (sealed ? 'Sealed' : undefined)} onClick={() => run(enchantReveal(j, item.uid, a.family))}>
+              Enchant
+            </button>
+            <button
+              type="button"
+              className="secondary fg-mini"
+              aria-pressed={sealed}
+              disabled={!!barred || (!sealed && (!rich || !!item.sealed || lacks(j, seal)))}
+              title={barred ?? rare ?? (!sealed && item.sealed ? 'One affix is sealed already' : undefined)}
+              onClick={() => run(sealAffix(j, item.uid, sealed ? null : a.family), sealed ? 'Seal lifted' : 'Sealed')}
+            >
+              {sealed ? 'Unseal' : 'Seal'}
+            </button>
+          </div>
+        )
+      })}
+      <div className="fg-detail">
+        <div className="fg-dh">Focus <small>{left('foc')} left</small></div>
+        <div className="fg-dl">Adds one affix of the kind you pick; a full item trades a random one for it. <CostLine j={j} cost={focus} /></div>
+        <div className="fg-actions" role="group" aria-label="Kind of affix">
+          {FOCUS_TAGS.map((t) => (
+            <button key={t.id} type="button" className="secondary fg-mini" disabled={!!barred || !rich || left('foc') < 1 || lacks(j, focus)} title={barred ?? rare} onClick={() => run(focusAffix(j, item.uid, t.id), `Focused on ${t.label.toLowerCase()}`)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="fg-detail">
+        <div className="fg-dh">Ember Brand</div>
+        {item.brand ? (
+          <div className="fg-dl">Branded: {item.brand.line ? EMBER_LINE_BY_ID[item.brand.line]?.name : BRAND_TEXT[item.brand.o]}. It takes no more crafts.</div>
+        ) : (
+          <>
+            <div className="fg-dl">One roll, once, and no craft after it: {BRAND_ODDS.map(([o, p]) => `${BRAND_TEXT[o]} ${Math.round(p * 100)}%`).join(', ')}.</div>
+            <div className="fg-actions">
+              <Act
+                j={j}
+                label={confirm ? 'Confirm the brand' : 'Brand'}
+                quiet={!confirm}
+                cost={{ gold: 2 * fee(item), mats: { ember_shard: 1 } }}
+                why={isMythic(item) ? 'A Mythic cannot be branded' : !['rare', 'legendary', 'set', 'unique'].includes(item.rarity) ? 'Rare, legendary, set or unique only' : undefined}
+                onClick={() => {
+                  if (!confirm) return setConfirm(true)
+                  setConfirm(false)
+                  const r = brandItem(j, item.uid)
+                  run(r, r.ok && r.outcome ? `The brand gave ${BRAND_TEXT[r.outcome]}` : undefined)
+                }}
+              />
+              {confirm && (
+                <button type="button" className="secondary fg-mini" onClick={() => setConfirm(false)}>
+                  Not now
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -603,6 +762,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
                 )}
                 <div id="fg-panel" role="tabpanel" aria-labelledby={`fg-tab-${tab}`} className="fg-panel">
                   {tab === 'sockets' && <SocketsTab key={cur.uid} c={ctx} />}
+                  {tab === 'refine' && <RefineTab key={cur.uid} c={ctx} />}
                   {tab === 'gems' && <GemsTab key={cur.uid} c={ctx} />}
                   {tab === 'aspects' && <AspectsTab key={cur.uid} c={ctx} />}
                   {tab === 'temper' && <TemperTab key={cur.uid} c={ctx} />}

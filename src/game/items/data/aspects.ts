@@ -10,6 +10,8 @@ export const ASPECT_SLOTS: Readonly<Record<AspectCategory, readonly Slot[]>> = {
   mobility: ['boots', 'amulet'],
   utility: ['helm', 'chest', 'gloves', 'boots', 'offhand', 'amulet'],
 }
+// Where an aspect goes: its own slots when it names them, else its category's
+export const aspectSlots = (a: AspectDef): readonly Slot[] => a.slots ?? ASPECT_SLOTS[a.category]
 export const ASPECTS: readonly AspectDef[] = [
   // ---------- offensive ----------
   { id: 'asp_counterstrike', name: 'Aspect of the Counterstrike', category: 'offensive',
@@ -128,4 +130,17 @@ export const ASPECTS: readonly AspectDef[] = [
     mods: [{ stat: 'offeringGain', lo: 30, hi: 50 }, { stat: 'spirit', lo: 10, hi: 18 }] },
   { id: 'asp_full_measure', name: 'Aspect of the Full Measure', category: 'utility',
     mods: [{ stat: 'dmgInc', lo: 25, hi: 38, when: 'fullStamina' }, { stat: 'stamina', lo: 15, hi: 25 }] },
+  // ---------- 0.24 wave 3 (spec 7.3). Second Dawn, Black Reef and Restless Storm are left out: aspects above already hold their trigger and
+  // effect on the same slots ----------
+  { id: 'asp_undertow', name: 'Undertow Aspect', category: 'offensive', slots: ['weapon', 'offhand'],
+    proc: { on: 'parry', effect: 'nova', lo: 90, hi: 140 } },
+  { id: 'asp_forked_sky', name: 'Aspect of the Forked Sky', category: 'offensive', slots: ['gloves', 'amulet'],
+    proc: { on: 'crit', effect: 'chain', lo: 55, hi: 85, chance: 0.35 } },
+  { id: 'asp_hammered_sun', name: 'Aspect of the Hammered Sun', category: 'defensive', slots: ['offhand'],
+    mods: [{ stat: 'armorInc', lo: 30, hi: 50, when: 'guarding' }] },
+  // the two that multiply damage (the more layer) go only on a weapon
+  { id: 'asp_quiet_knife', name: 'Aspect of the Quiet Knife', category: 'offensive', slots: ['weapon'],
+    mods: [{ stat: 'dmgMore', lo: 20, hi: 30, when: 'rear', more: true }] },
+  { id: 'asp_long_reach', name: 'Aspect of the Long Reach', category: 'offensive', slots: ['weapon'],
+    mods: [{ stat: 'dmgMore', lo: 16, hi: 24, when: 'far', more: true }] },
 ]

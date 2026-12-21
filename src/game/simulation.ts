@@ -58,7 +58,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, filterHides, RARITIES_ORDER, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -70,7 +70,7 @@ import { Wilds } from './wilds'
 import type { ScenarioId } from '@/lib/trials'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
-export type GroundItem = Point & { item: ItemInstance; age: number }
+export type GroundItem = Point & { item: ItemInstance; age: number; al?: number } // al: the area level it fell at (the loot filter reads it)
 // The flag each Tide tier's trial sets when won (SPEC2 §3.4, §8.5)
 const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss']
 // SPEC2 §9.1: a drop's beam fades after 60 s unpicked (out of battle); the item expires with it. At most 16 lie on the ground.
@@ -1381,6 +1381,8 @@ export class Simulation {
     this.combat.start(tier.trialBoss, 1, j, 'optional', TRIAL_FLAGS[tier.id], tier.base + 6)
     return true
   }
+  // False for a drop the loot filter hides, unless Alt is held (spec 4.5)
+  lootShown = (g: { item: ItemInstance; al?: number }) => this.input.reveal || !filterHides(this.j, g.item, g.al ?? 1)
   // Ground items are picked up out of battle within the loot reach (4.3 m, seek()); a full stash leaves them lying
   pickUp(dt: number) {
     const j = this.j,
@@ -1397,7 +1399,7 @@ export class Simulation {
     // The clock runs only out of battle, where pickup is possible; the item leaves with its faded beam (loot-beam.ts)
     if (this.inBattle) return
     for (let i = ground.length - 1; i >= 0; i--) if ((ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
-    const near = ground.find((g) => dist(j, g) < 4.3)
+    const near = ground.find((g) => dist(j, g) < 4.3 && this.lootShown(g))
     if (!near) return
     if (j.stash.length >= STASH_MAX) {
       if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)

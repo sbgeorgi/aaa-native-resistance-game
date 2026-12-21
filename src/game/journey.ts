@@ -1,7 +1,8 @@
 import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
-import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
+import { aggregateStats, applyHook, equipItem, grantCache, newFirstRun, newStock, type FirstRun, type ItemInstance, type LootFilter, type Slot, type VendorState } from './items'
+import { cleanRewards } from './items/rewards'
 import {
   attrsOk,
   codexOk,
@@ -165,6 +166,11 @@ export function fresh(settings: Settings = defaults) {
     manuals: [] as string[],
     pity: { elite: Math.round(PITY.unique[0] * PITY_UNIQUE_HEAD_START) },
     foundUniques: [] as string[],
+    // 0.24 (items/rewards.ts): unopened War Caches, the trader's stock (made on first use), the loot filter and the once-per-save drops
+    caches: [] as ItemInstance[][],
+    vendor: null as VendorState | null,
+    lootFilter: 'all' as LootFilter,
+    firstRun: newFirstRun(false) as FirstRun,
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
     quarantinedItems: [] as Quarantined[],
@@ -218,6 +224,10 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
     foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
+    caches: from ? structuredClone(from.caches) : j.caches,
+    vendor: from?.vendor ? structuredClone(from.vendor) : null,
+    lootFilter: from ? from.lootFilter : j.lootFilter,
+    firstRun: from ? { ...from.firstRun } : { ...newFirstRun(true), owed: false }, // a sandbox starts at level 7
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -271,6 +281,11 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.manuals = [...run.manuals]
   camp.pity = { ...run.pity }
   camp.foundUniques = [...(run.foundUniques ?? [])]
+  camp.caches = structuredClone(run.caches)
+  camp.vendor = run.vendor ? structuredClone(run.vendor) : null
+  camp.lootFilter = run.lootFilter
+  camp.firstRun = { ...run.firstRun }
+  newStock(camp) // the trader restocks while you are away
   camp.tide = { ...run.tide }
   for (const id of MATERIALS) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
@@ -513,8 +528,11 @@ export function advance(j: Journey, choice = '') {
       break
   }
   restore(j)
+  newStock(j)
+  // The end of an act pays a War Cache (spec 4.4); the Prologue's holds three legendaries
+  const cache = campaign[j.mission]?.act !== m.act && grantCache(j, { al: missionAl(m.id), magicFind: aggregateStats(j).stats.magicFind, rng: Math.random, first: m.act === 0 })
   const hint = weapons.find((w) => w.requires && m.flags.includes(w.requires))?.name
-  return `${m.name} complete${hint ? ` · ${hint} unlocked` : gain ? ' · +' + gain + ' XP' : ''}`
+  return `${m.name} complete${hint ? ` · ${hint} unlocked` : gain ? ' · +' + gain + ' XP' : ''}${cache ? ' · War Cache won' : ''}`
 }
 const legalFlags = new Set([
   ...campaign.flatMap((m) => m.flags),
@@ -571,6 +589,7 @@ function upgrade<T extends object>(v: T): T {
   if (o.codex === undefined) o.codex = {}
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
+  cleanRewards(o)
   if (o.schemaVersion !== 3) return v
   const done = Number(o.mission) >= campaign.length
   Object.assign(o, migrate(o, done))

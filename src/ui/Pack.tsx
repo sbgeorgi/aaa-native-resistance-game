@@ -7,6 +7,7 @@ import type { PanelProps } from './Panels'
 import { GoldDiamond } from './Ornaments'
 import { CharacterScreen, GearVault } from './armory/CharacterScreen'
 import { itemIcon } from './armory/ItemTile'
+import { GearTrader } from './armory/Rewards'
 
 export { itemIcon }
 export function Pack({ panel, game, j, refresh, note }: PanelProps) {
@@ -18,7 +19,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
     tabs = market
-      ? ['Buy', 'Sell', 'Barter', 'Craft']
+      ? ['Buy', 'Gear', 'Sell', 'Barter', 'Craft']
       : storage
         ? ['Village vault', 'Gear vault', ...(unlocked ? ['Ship hold'] : []), 'Craft']
         : ['Character', 'Tide Path', 'Craft', ...(game.sim.sailing && unlocked ? ['Ship hold'] : [])]
@@ -141,11 +142,13 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
           </div>
         )}
       </div>
-      <div className={tab === 'Character' || tab === 'Gear vault' ? 'pack-scroll chr-host' : 'pack-scroll'}>
+      <div className={tab === 'Character' || tab === 'Gear vault' || tab === 'Gear' ? 'pack-scroll chr-host' : 'pack-scroll'}>
         {tab === 'Character' ? (
           <CharacterScreen j={j} game={game} done={done} note={note} />
         ) : tab === 'Gear vault' ? (
           <GearVault j={j} done={done} note={note} />
+        ) : tab === 'Gear' ? (
+          <GearTrader j={j} done={done} note={note} />
         ) : tab === 'Tide Path' ? (
           <>
             <div className="stat-info">

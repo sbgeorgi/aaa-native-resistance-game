@@ -46,10 +46,12 @@ export function createLootBeams(parent: T.Object3D) {
     beams.delete(uid)
   }
   return {
-    sync(drops: readonly GroundItemLike[]) {
+    // shown: false for a drop the loot filter hides (it keeps its place on the ground, without a beam)
+    sync(drops: readonly GroundItemLike[], shown?: (d: GroundItemLike) => boolean) {
       if (!drops.length && !beams.size) return
       live.clear()
       for (const d of drops) {
+        if (shown && !shown(d)) continue
         const uid = d.item.uid
         live.add(uid)
         let beam = beams.get(uid)

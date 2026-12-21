@@ -3,11 +3,12 @@ import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } fr
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
-  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, newProcState, pityForce, recordDrop, resolveStats, weaponPower,
-  rollItem, SLOTS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
+  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, newProcState, resolveStats, weaponPower,
+  ECHO_CHANCE, ECHO_POWER, FIFTH_NOVA, LAST_BREATH_CD, LAST_BREATH_HEAL, LONG_STORM_KILL, UNIQUE_BY_ID, grantCache, rollDrop,
+  type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
 } from './items'
 import { rollStackDrops } from './items/loot'
-import { bandOf, CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale } from './progression'
+import { CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale, TIDE_TIERS } from './progression'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
@@ -35,6 +36,7 @@ import {
 } from './zones'
 const AFTER = 4 // seconds an "after" condition (afterParry, afterKill, ...) holds
 const NO_BUFFS: readonly StatMod[] = []
+const VISION_RANGE = 40, MARK_S = 6 // Spirit Vision reveals this far and its mark holds this long
 
 const fire = 0xffac57,
   sea = 0x36fff4,
@@ -70,6 +72,7 @@ export type Mob = Point & {
   poise: number
   // Real stagger (poise break or parry) for the STAGGERED label and buckle pose; flinch is stun only
   staggered: number
+  marked?: number // Spirit Vision revealed it: the sim time its mark ends (vsMarked)
   // Attacks started, so every third swing of Officer/Ironclad is heavy
   swings: number
   // Attack zone of the current swing
@@ -179,6 +182,10 @@ export class Combat {
   inProc = 0 // above 0 while a proc deals damage: its hits fire no events, so procs never chain
   tickT = 0
   procBrief = -99
+  // Mythic signatures: strikes landed (every fifth bursts), when the running Storm ends, and when a killing blow can be survived again
+  strikes = 0
+  stormUntil = 0
+  breathAt = 0
   // A cairn's blessing (wilds.ts), free roam only. Kept apart from procState, which every reset() empties
   boon: { name: string; mods: readonly StatMod[]; until: number } | null = null
   // Gear stats right now (conditional modifiers and proc buffs resolved) and unique hooks, read only through here so tests can stub them.
@@ -187,7 +194,7 @@ export class Combat {
     const a = aggregateStats(this.sim.j),
       procs = this.procState.buffs.length ? activeBuffs(this.procState, this.sim.time) : NO_BUFFS,
       buffs = this.boon && this.boon.until > this.sim.time ? [...procs, ...this.boon.mods] : procs
-    if (!a.cond.length && !buffs.length) return { stats: a.stats, activeHooks: a.hooks }
+    if (!a.cond.length && !buffs.length && !a.more.some((e) => e.when)) return { stats: a.stats, activeHooks: a.hooks }
     return { stats: resolveStats(a, this.flags(m), buffs), activeHooks: a.hooks }
   }
   // Self conditions as labels.ts COND_LABEL words them, plus the target conditions when a foe is given
@@ -213,6 +220,7 @@ export class Combat {
     if (m) {
       const d = dist(m, j)
       if (m.staggered > 0) f.add('vsStaggered')
+      if ((m.marked ?? 0) > t) f.add('vsMarked')
       if (foeKind(m.name, m.boss) === 'elite') f.add('vsElite')
       if (m.boss) f.add('vsBoss')
       f.add(isCreature(m.name) ? 'vsBeast' : 'vsInvader')
@@ -312,6 +320,8 @@ export class Combat {
     this.lock = false
     this.slow = 0
     this.shield = 0
+    this.strikes = 0
+    this.stormUntil = 0 // breathAt stays: a new fight must not refill it
     this.procState = newProcState()
     this.last = { parry: -99, dodge: -99, kill: -99, skill: -99, hurt: -99 }
     this.inProc = 0
@@ -527,7 +537,15 @@ export class Combat {
         j.moored = null
         s.brief('Vessel lost · Call another from the water')
       }
-    } else j.hp = Math.max(0, j.hp - amount)
+    } else {
+      j.hp = Math.max(0, j.hp - amount)
+      if (!j.hp && hookActive('last_breath', g) && s.time >= this.breathAt) {
+        this.breathAt = s.time + LAST_BREATH_CD
+        j.hp = 1
+        this.heal((maxHp(j) * LAST_BREATH_HEAL) / 100, S)
+        s.brief('The shore holds', 2)
+      }
+    }
     this.safe = 0.41
     this.outOfDanger = 0
     this.flash = 0.31
@@ -647,6 +665,7 @@ export class Combat {
       if (byPlayer) {
         this.last.kill = s.time
         if (S.lifeOnKill) this.heal(S.lifeOnKill, S)
+        if (s.time < this.stormUntil && hookActive('long_storm', g)) j.storm = Math.min(100, j.storm + LONG_STORM_KILL)
         if (S.spiritOnKill) j.spirit = Math.min(maxSpirit(j), j.spirit + S.spiritOnKill)
         if (S.staminaOnKill) j.stamina = Math.min(maxStamina(j), j.stamina + S.staminaOnKill)
       }
@@ -682,21 +701,19 @@ export class Combat {
       if (master) this.event('riposte', amount, m)
       if (broke) this.event('stagger', amount, m)
     }
+    if (byPlayer && !energy && !this.inProc && hookActive('fifth_nova', g) && ++this.strikes % 5 === 0)
+      this.applyFired({ source: UNIQUE_BY_ID.m_sunbreaker.name, effect: 'nova', value: FIFTH_NOVA }, amount, m)
   }
   // SPEC2 C4, §6.2, §6.5: one item roll per kill on foot (a boat's would sink) at ilvl = AL (+2 elite, +3 boss), pity on elite
   // and up, and a currency roll. The item lies where the foe fell until it is picked up (simulation groundItems, session only)
   drop(m: Mob, kind: Kind, magicFind: number) {
     const s = this.sim,
       j = s.j
-    const slot = SLOTS[Math.floor(this.rng() * SLOTS.length)]
     const ilvl = this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0),
-      band = bandOf(this.al)
-    const forceRarity = pityForce(j.pity, kind, band, ilvl)
-    const item = rollItem({
-      ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al: this.al, level: j.level,
-    })
-    recordDrop(j, kind, item, band, ilvl)
-    if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
+      firstElite = j.firstRun?.elite === false
+    const item = rollDrop(j, kind, { al: this.al, magicFind, rng: this.rng, bossId: m.boss ? m.name : undefined })
+    if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0, al: this.al })
+    if (firstElite && j.firstRun?.elite) s.brief('Tideglass Etching found · it makes a plain item magic at the bench', 4)
     // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
     if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, pickCurrency(this.al, ilvl, this.rng))
     // 0.19: stackable drops (gems, glyphs, manuals, materials) at the player's level
@@ -907,6 +924,10 @@ export class Combat {
   condCrit() {
     return aggregateStats(this.sim.j).cond.some((m) => m.stat === 'critChance')
   }
+  // Conch-Heart of the Deep: whether this cast repeats
+  echoes() {
+    return hookActive('skill_echo', this.gear()) && this.rng() < ECHO_CHANCE
+  }
   power(key: Action, forced = false) {
     const s = this.sim,
       j = s.j
@@ -935,10 +956,11 @@ export class Combat {
     if (key === 'vision') {
       this.vision = 5
       this.cool.vision = cd(6)
-      s.pulse('vision', 40)
+      for (const m of this.live) if (dist(j, m) < VISION_RANGE) m.marked = s.time + MARK_S
+      s.pulse('vision', VISION_RANGE)
       sound.play('bell')
     } else if (key === 'call') {
-      this.heal(0.35 * maxHp(j), S)
+      this.heal(0.35 * maxHp(j) * (1 + (this.echoes() ? ECHO_POWER : 0)), S)
       j.stamina = maxStamina(j)
       j.spirit = Math.min(maxSpirit(j), j.spirit + 45)
       this.cool.call = cd(14)
@@ -958,24 +980,30 @@ export class Combat {
         this.second = !this.second
       }
       const r = (storm ? 42 : 12.5) * (1 + S.areaInc / 100) // areaInc: the burst and the storm reach further
-      this.shield = (4.5 + (j.tidePath.includes(8) ? 2 : 0)) * (1 + S.shieldDur / 100)
+      const held = (4.5 + (j.tidePath.includes(8) ? 2 : 0)) * (1 + S.shieldDur / 100)
+      this.shield = storm ? applyHook('long_storm', this.gear(), held) : held
+      if (storm) this.stormUntil = s.time + this.shield
       s.pulse(storm ? 'storm' : 'burst', r, j, storm ? sea : sun)
       sound.play('burst')
       s.shake = 0.48
       const g = this.gear()
-      for (const m of this.live)
-        if (dist(j, m) < r) {
+      const blast = (k: number) => {
+        for (const m of this.live) {
+          if (dist(j, m) >= r) continue
           const T = this.gear(m).stats // this foe's own conditions: dmgInc and skillDmg
           // skillCrit plus half the strike crit chance, rolled once a foe; crit damage as for a strike
           const crit = Math.min(60, T.skillCrit + 0.5 * T.critChance) > 0 && this.rng() * 100 < Math.min(60, T.skillCrit + 0.5 * T.critChance)
           this.hit(
             m,
-            (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * (1 + T.dmgInc / 100) * (1 + T.dmgMore / 100) * (1 + T.skillDmg / 100) * (crit ? 1.5 + T.critDamage / 100 : 1),
+            k * (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * (1 + T.dmgInc / 100) * (1 + T.dmgMore / 100) * (1 + T.skillDmg / 100) * (crit ? 1.5 + T.critDamage / 100 : 1),
             14,
             angle(j, m),
             true,
           )
         }
+      }
+      blast(1)
+      if (this.echoes()) blast(ECHO_POWER)
     }
     this.last.skill = s.time
     this.event('skill')
@@ -1148,7 +1176,8 @@ export class Combat {
         if (this.reward.startsWith('tide_trial_')) {
           flag(j, this.reward)
           j.tide.depth = Math.min(9, j.tide.depth + 1)
-          s.brief('Tide trial won')
+          const won = grantCache(j, { al: this.al, magicFind: this.gear().stats.magicFind, rng: this.rng, bossId: TIDE_TIERS[j.tide.tier].trialBoss })
+          s.brief(won ? 'Tide trial won · a War Cache waits in your pack' : 'Tide trial won')
         }
         if (mode === 'watch' || mode === 'bounty') {
           flag(j, this.reward)

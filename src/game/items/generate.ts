@@ -7,14 +7,14 @@ import {
   rarityWeights, type Band,
 } from '../progression'
 import {
-  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID, EMBER_LINE_BY_ID,
+  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, ASPECTS, ASPECT_BY_ID, BASES, BASE_BY_ID, BOSS_CHASE, CHASE_WEIGHT, EMBER_LINE_BY_ID,
   GEM_BY_ID, GREATER_CHANCE, GREATER_TIER_GATE, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SET_BY_ID,
-  SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, baseFitsSlot, valueRange,
+  SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, aspectSlots, baseFitsSlot, valueRange,
 } from './data'
 import { MW_MAX_RANK } from './stats'
 import {
   RARITIES_ORDER, SLOTS, type AffixFamilyDef, type AffixGroup, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance,
-  type PityState, type Rarity, type Slot,
+  type PityState, type Rarity, type Slot, type UniqueDef,
 } from './types'
 
 export { valueRange }
@@ -24,6 +24,7 @@ export type Kind = 'foot' | 'elite' | 'boss'
 export interface RollOpts {
   ilvl: number; slot: Slot; kind: Kind; magicFind: number; rng: () => number; forceRarity?: Rarity | 'mythic'
   band?: Band; school?: number; pity?: PityState; seen?: readonly string[]; al?: number; level?: number
+  bossId?: string // the Tide boss that fell: BOSS_CHASE lifts its own uniques, its weapons' quality or its Mythics
 }
 // What rollRarity can answer: a Mythic is a unique def with mythic: true, so it is never a stored rarity
 export type RolledRarity = Rarity | 'mythic'
@@ -33,6 +34,8 @@ const groupLimit = (g: AffixGroup, ilvl: number) => (g === 'attr' ? 2 : g === 't
 // A Sovereign: 4% of ancestral drops roll every affix in the top 15% of its range (isSovereign in stats.ts reads it back)
 export const SOVEREIGN_CHANCE = 0.04
 export const SOVEREIGN_MIN_QUALITY = 0.85
+// Share of a Mythic's rolled affixes that come out Greater
+export const MYTHIC_GREATER_CHANCE = 0.25
 
 const SIDE_MAX = 3
 // Rarities that may roll Greater (tier 8) affixes, at ilvl >= GREATER_TIER_GATE
@@ -128,7 +131,7 @@ export function pickFamily(pool: readonly AffixFamilyDef[], rng: () => number): 
 // each other affix roll Greater (tier 8) with GREATER_CHANCE when ilvl allows (rare or better items).
 export function fillAffixes(
   current: readonly AffixRoll[], slot: Slot, ilvl: number, targetLen: number, rng: () => number, greaterDmg = false, greaterAny = false,
-  extra: { school?: number; minQuality?: number } = {},
+  extra: { school?: number; minQuality?: number; greaterChance?: number } = {},
 ): AffixRoll[] {
   const out = [...current]
   const used = new Set(out.map((a) => a.family))
@@ -143,7 +146,7 @@ export function fillAffixes(
     const pool = legalFamilies(out, slot, ilvl, extra.school)
     if (pool.length === 0) break
     const fam = pickFamily(pool, rng)
-    place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < GREATER_CHANCE ? 8 : pickTier(ilvl, rng, fam.firstTier))
+    place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < (extra.greaterChance ?? GREATER_CHANCE) ? 8 : pickTier(ilvl, rng, fam.firstTier))
   }
   return out
 }
@@ -153,17 +156,18 @@ export function fillAffixes(
 function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number, mythic = false): Choice[] {
   const ok = (id: string) => fits(id, slot) && BASE_BY_ID[id].reqLevel <= ilvl
   // a Mythic comes only from the Mythic roll and a plain unique roll never hands one out
-  if (rarity === 'unique') return UNIQUES.filter((u) => !!u.mythic === mythic && ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
+  if (rarity === 'unique') return UNIQUES.filter((u) => !!u.mythic === mythic && (u.minIlvl ?? 1) <= ilvl && ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
   if (rarity === 'set') return SETS.flatMap((s) => s.allowedBases.filter(ok).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
   if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
   return BASES.filter((b) => ok(b.id)).map((base) => ({ base }))
 }
 
-// Bases weigh 3^tier (BaseDef.tier, default 1): the best tier in reach is the most common, lower tiers stay possible. Uniques and sets
-// are picked flat.
-function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => number): Choice {
-  if (rarity === 'unique' || rarity === 'set') return pick(choices, rng)
-  const w = choices.map((c) => 3 ** (c.base.tier ?? 1))
+// Bases weigh 3^tier (BaseDef.tier, default 1): the best tier in reach is the most common, lower tiers stay possible. Sets are picked
+// flat, and uniques too except the ones on the fallen boss's chase list.
+function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => number, bossId = ''): Choice {
+  const chase = BOSS_CHASE[bossId]?.ids
+  if (rarity === 'set' || (rarity === 'unique' && !chase)) return pick(choices, rng)
+  const w = choices.map((c) => (rarity === 'unique' ? (chase?.includes(c.uniqueId!) ? CHASE_WEIGHT : 1) : 3 ** (c.base.tier ?? 1)))
   let x = rng() * w.reduce((s, n) => s + n, 0)
   for (let i = 0; i < choices.length; i++) {
     x -= w[i]
@@ -172,15 +176,17 @@ function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => numbe
   return choices[choices.length - 1]
 }
 
-const aspectsFor = (slot: Slot) => ASPECTS.filter((a) => ASPECT_SLOTS[a.category].includes(slot))
+const aspectsFor = (slot: Slot) => ASPECTS.filter((a) => aspectSlots(a).includes(slot))
+// Ranged mods of a unique, in order: item.uRolls holds one 0..1 roll for each
+export const rangedMods = (u: UniqueDef | undefined) => (u?.mods ?? []).filter((m) => m.lo !== undefined && m.hi !== undefined)
+const roll01 = (rng: () => number, floor = 0) => Math.round((floor + rng() * (1 - floor)) * 1000) / 1000
 const socketCap = (base: BaseDef) => base.maxSockets ?? SOCKET_MAX[base.slot]
 
 // Weighted rarity from progression.rarityWeights (§6.2). A rarity legal in no slot at this ilvl becomes rare, so the roll never returns
 // null. A rarity with no base in the given slot stays (rollItem moves it to a slot that has one), so the §6.2 weights hold.
 export function rollRarity(
-  kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: RolledRarity, band?: Band,
+  kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: RolledRarity, band?: Band, bossId = '',
 ): RolledRarity {
-  const hasMythic = UNIQUES.some((u) => u.mythic)
   // Ancestral needs ilvl >= ANCESTRAL_MIN_ILVL (its tier-8 roll is gated at 60) and a slot that can hold dmgInc.
   const legal = (r: RolledRarity) => {
     const m = r === 'mythic'
@@ -192,7 +198,8 @@ export function rollRarity(
   }
   if (forced) return legal(forced) ? forced : forced === 'mythic' ? 'unique' : 'rare'
   const w: Partial<Record<RolledRarity, number>> = rarityWeights(kind, magicFind, ilvl, band) // legendary has no weight: a sub-roll of rare
-  if (!hasMythic) w.mythic = 0 // no Mythic def yet: its weight would only steal from the other rarities
+  // below the Mythic item level the weight would only steal from the other rarities
+  w.mythic = legal('mythic') ? (w.mythic ?? 0) * (BOSS_CHASE[bossId]?.mythic ?? 1) : 0
   const order: readonly RolledRarity[] = [...RARITIES_ORDER, 'mythic']
   const total = order.reduce((s, r) => s + (w[r] ?? 0), 0)
   let x = rng() * total
@@ -219,7 +226,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
   if (rng() >= (opts.al === undefined ? DROP_CHANCE[opts.kind] : dropChance(opts.kind, opts.al, opts.level ?? LEVEL_CAP))) return null
   const ilvl = clampIlvl(opts.ilvl)
   const forced = opts.forceRarity
-  const r = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, forced === 'legendary' ? 'rare' : forced, opts.band)
+  const r = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, forced === 'legendary' ? 'rare' : forced, opts.band, opts.bossId)
   const mythic = r === 'mythic'
   let rarity: Rarity = mythic ? 'unique' : r
   // Legendary is a sub-roll of a rolled rare (or forced): it needs an aspect that fits the slot. A forced rare stays rare.
@@ -231,7 +238,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     const chance = sure ? 1 : Math.min(0.75, LEGENDARY_CHANCE[opts.kind] * (1 + Math.max(0, opts.magicFind) / 100))
     if (fit.length && (forced === 'legendary' || (ilvl >= LEGENDARY_MIN_ILVL && rng() < chance))) {
       rarity = 'legendary'
-      aspect = { id: pick(fit, rng).id, roll: Math.round(rng() * 1000) / 1000 }
+      aspect = { id: pick(fit, rng).id, roll: roll01(rng) }
     }
   }
   // No unique fits boots and no set the weapon: such a roll moves to a slot that has a base for it instead of becoming rare
@@ -247,16 +254,17 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     const fresh = choices.filter((c) => c.uniqueId && !opts.seen?.includes(c.uniqueId))
     if (fresh.length) choices = fresh
   }
-  const c = pickChoice(rarity, choices, rng)
+  const c = pickChoice(rarity, choices, rng, opts.bossId)
   const [lo, hi] = affixBounds(rarity, slot)
   const count = lo + Math.floor(rng() * (hi - lo + 1))
   const sovereign = rarity === 'ancestral' && rng() < SOVEREIGN_CHANCE
   const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral', GREATER_RARITIES.includes(rarity), {
-    school: opts.school, minQuality: sovereign ? SOVEREIGN_MIN_QUALITY : 0,
+    school: opts.school, minQuality: sovereign ? SOVEREIGN_MIN_QUALITY : 0, ...(mythic ? { greaterChance: MYTHIC_GREATER_CHANCE } : {}),
   })
-  const bq = Math.round(rng() * 1000) / 1000
+  const bq = roll01(rng, slot === 'weapon' ? BOSS_CHASE[opts.bossId ?? '']?.weaponBq : 0)
   let sockets = 0
   for (let i = 0; i < socketCap(c.base); i++) if (rng() < SOCKET_CHANCE[opts.kind]) sockets++
+  const uRolls = rangedMods(c.uniqueId ? UNIQUE_BY_ID[c.uniqueId] : undefined).map(() => roll01(rng))
   return {
     uid: newUid(rng),
     baseId: c.base.id,
@@ -265,6 +273,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     affixes,
     bq,
     ...(c.uniqueId ? { uniqueId: c.uniqueId } : {}),
+    ...(uRolls.length ? { uRolls } : {}),
     ...(c.setId ? { setId: c.setId } : {}),
     ...(sockets ? { sockets: Array<string | null>(sockets).fill(null) } : {}),
     ...(aspect ? { aspect } : {}),
@@ -311,7 +320,7 @@ export function extraProblem(item: ItemInstance, field: ExtraField): string | nu
       const a = typeof v.id === 'string' ? ASPECT_BY_ID[v.id] : undefined
       if (!a) return 'unknown aspect'
       if (typeof v.roll !== 'number' || !(v.roll >= 0 && v.roll <= 1)) return 'aspect roll outside 0..1'
-      if (!slotAllowed(ASPECT_SLOTS[a.category], base)) return `${a.id} not allowed on ${base.slot}`
+      if (!slotAllowed(aspectSlots(a), base)) return `${a.id} not allowed on ${base.slot}`
       return item.rarity === 'legendary' ? null : 'aspect on a non-legendary'
     }
     case 'tempers': {
@@ -329,7 +338,7 @@ export function extraProblem(item: ItemInstance, field: ExtraField): string | nu
       return null
     }
     case 'uRolls': {
-      const ranged = (item.uniqueId ? UNIQUE_BY_ID[item.uniqueId]?.mods ?? [] : []).filter((m) => m.lo !== undefined && m.hi !== undefined).length
+      const ranged = rangedMods(item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined).length
       return Array.isArray(v) && v.length === ranged && v.every((x) => typeof x === 'number' && x >= 0 && x <= 1) ? null : 'uRolls do not match the ranged unique mods'
     }
     case 'cx': {

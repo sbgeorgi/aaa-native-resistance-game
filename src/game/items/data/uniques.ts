@@ -1,6 +1,6 @@
 // 0.19 uniques and sets, added to the 14 uniques and 4 sets of data.ts. They use conditional mods and procs, not bespoke hooks.
 // Effect sentences are generated from mods and procs (labels.ts); `text` is flavour only.
-import type { SetDef, UniqueDef } from '../types'
+import type { CondId, Proc, SetDef, Slot, StatKey, UniqueDef, UniqueMod } from '../types'
 
 export const NEW_UNIQUES: readonly UniqueDef[] = [
   // ---------- weapons: school 0 Tidecall Staff ----------
@@ -197,3 +197,83 @@ export const NEW_SETS: readonly SetDef[] = [
     fivePiece: [{ stat: 'shieldDur', value: 30 }, { stat: 'lifeInc', value: 15 }, { stat: 'dmgRed', value: 8, when: 'shielded' }],
     capstone: [{ on: 'hurt', effect: 'shield', value: 3, cooldown: 12 }, { on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
 ]
+
+// ---------- 0.24 wave 3 (spec 7.1): every plain 0.19 unique gets one rule by its slot; every unique's mods get a range ----------
+// Items store only the unique's id, so a copy a player already owns gains the rule in place, and a copy without uRolls reads the centre of
+// each range: exactly its old number.
+const SLOT_RULE: Partial<Record<Slot, Proc>> = {
+  offhand: { on: 'block', effect: 'ward', value: 8, cooldown: 6 },
+  helm: { on: 'skill', effect: 'spirit', value: 5, cooldown: 3 },
+  chest: { on: 'lowLife', effect: 'heal', value: 20, cooldown: 60 },
+  gloves: { on: 'crit', effect: 'fury', value: 6, cooldown: 6 },
+  legs: { on: 'hurt', effect: 'ward', value: 6, cooldown: 8 },
+  boots: { on: 'dodge', effect: 'haste', value: 8, cooldown: 4 },
+  amulet: { on: 'eliteKill', effect: 'offering', value: 3 },
+  ring1: { on: 'kill', effect: 'storm', value: 2, cooldown: 1 },
+}
+export const ranged = (u: UniqueDef): UniqueDef =>
+  ({ ...u, mods: u.mods.map((m) => (m.lo !== undefined ? m : { ...m, lo: m.value * 0.8, hi: m.value * 1.2 })) })
+export function withRule(u: UniqueDef, slot: Slot): UniqueDef {
+  const r = ranged(u)
+  if (slot === 'weapon') return { ...r, mods: [...r.mods, { stat: 'dmgMore', value: 10, more: true, when: u.mods.find((m) => m.when)?.when ?? 'vsElite' }] }
+  const rule = SLOT_RULE[slot]
+  // a unique that already fires that effect on that event keeps its own number
+  return !rule || u.procs?.some((p) => p.on === rule.on && p.effect === rule.effect) ? r : { ...r, procs: [...(u.procs ?? []), rule] }
+}
+
+const roll = (stat: StatKey, lo: number, hi: number): UniqueMod => ({ stat, value: (lo + hi) / 2, lo, hi })
+const more = (value: number, when: CondId): UniqueMod => ({ stat: 'dmgMore', value, more: true, when })
+const u2 = (id: string, name: string, baseId: string, mods: UniqueMod[], procs: Proc[], text: string): UniqueDef =>
+  ({ id: `u2_${id}`, name, baseId, minIlvl: 12, mods, ...(procs.length ? { procs } : {}), text })
+export const WAVE3_UNIQUES: readonly UniqueDef[] = [
+  u2('heartwood', 'Heartwood of Aroa', 'w_macana', [roll('dmgInc', 14, 22), roll('riposteDmg', 24, 36), more(20, 'afterParry')],
+    [{ on: 'parry', effect: 'stun', value: 0.8, cooldown: 4 }], 'Cut from the tree the storm could not lift.'),
+  u2('longshadow', 'Longshadow Azagaya', 'w_azagaya', [roll('critChance', 8, 12), roll('critDamage', 28, 42), more(25, 'vsStaggered')],
+    [{ on: 'crit', effect: 'chain', value: 45 }], 'At dusk its shadow arrives first.'),
+  u2('stormguaya', 'Stormcaller’s Guayacán', 'w_guayacan', [roll('skillDmg', 24, 36), roll('cooldownRed', 9, 14), more(15, 'afterSkill')],
+    [{ on: 'skill', effect: 'storm', value: 12, cooldown: 6 }], 'Strung with a line of weather.'),
+  u2('sevencuts', 'Pedernal of Seven Cuts', 'w_pedernal', [roll('attackSpeed', 9, 14), roll('dmgInc', 11, 17), more(18, 'fullStamina')],
+    [{ on: 'hit', effect: 'haste', value: 10, chance: 0.15, cooldown: 3 }], 'The seventh is the one they notice.'),
+  u2('noonmaker', 'Noon-Maker Atlatl', 'w_atlatl', [roll('dmgInc', 18, 26), more(30, 'far')],
+    [{ on: 'kill', effect: 'nova', value: 80 }], 'Where the dart lands, no shadow stands.'),
+  u2('drownedchoir', 'Choir of the Drowned', 'w_tidecall', [roll('lore', 14, 22), roll('skillDmg', 20, 30), roll('offeringGain', 16, 24)],
+    [{ on: 'skill', effect: 'offering', value: 6 }], 'Every note is a name.'),
+  u2('tidecutter', 'Tidecutter’s Oath', 'w_toledo', [roll('dmgInc', 18, 26), roll('critChance', 4, 7), more(40, 'afterParry')],
+    [], 'Sworn on the ebb, kept on the flood.'),
+  u2('firstbatey', 'Wall of the First Batey', 'o_targe', [roll('blockMit', 20, 30), roll('thorns', 11, 17), roll('resolve', 8, 12)],
+    [{ on: 'block', effect: 'ward', value: 12, cooldown: 5 }], 'A stone from the plaza where the island first stood together.'),
+  u2('eldermantle', 'Elder’s Mantle', 'c_breaker', [roll('lifeInc', 14, 22), roll('healInc', 20, 30)],
+    [{ on: 'lowLife', effect: 'heal', value: 35, cooldown: 45 }], 'It has outlived everyone who wore it well.'),
+  u2('longcrossing', 'Boots of the Long Crossing', 'b_surf', [roll('moveSpeed', 10, 14), roll('staminaRegen', 16, 24)],
+    [{ on: 'dodge', effect: 'haste', value: 14, cooldown: 2.5 }], 'Resoled on nine shores.'),
+  u2('stormhands', 'Hands that Hold the Storm', 'g_lodestone', [roll('spiritCostRed', 16, 24), roll('cooldownRed', 8, 12), roll('skillDmg', 16, 24)],
+    [{ on: 'storm', effect: 'nova', value: 100, cooldown: 8 }], 'They hum before rain.'),
+  u2('gildedvisor', 'Gilded Visor', 'h_crown', [roll('spirit', 30, 45), roll('offeringGain', 20, 35)],
+    [{ on: 'kill', effect: 'spirit', value: 6, cooldown: 1 }], 'Taken from a governor who never lowered it.'),
+]
+// Mythics (spec 7.2): Abyssal bosses only, item level 60+. The signature is a hook (uniques.ts, combat.ts, stats.ts) or procs.
+const my = (id: string, name: string, baseId: string, mods: UniqueMod[], rule: Pick<UniqueDef, 'hook' | 'procs'>, text: string): UniqueDef =>
+  ({ id: `m_${id}`, name, baseId, minIlvl: 60, mythic: true, mods, ...rule, text })
+export const MYTHICS: readonly UniqueDef[] = [
+  my('conchheart', 'Conch-Heart of the Deep', 'a_ancestor', [roll('skillDmg', 40, 55), roll('cooldownRed', 15, 22)],
+    { hook: 'skill_echo' }, 'Hold it to your ear and the sea answers twice.'),
+  my('sunbreaker', 'Sunbreaker Macana', 'w_macana_5', [roll('dmgInc', 40, 55), { ...roll('dmgMore', 30, 40), more: true, when: 'vsBoss' }],
+    { hook: 'fifth_nova' }, 'Four blows to ask. One to answer.'),
+  my('stormcrown', 'Crown of the Silent Storm', 'helm_cloth_5', [roll('spirit', 40, 55), roll('stormGain', 30, 45)],
+    { hook: 'long_storm' }, 'The thunder waits for the one who wears it.'),
+  my('unbroken', 'The Unbroken Shore', 'chest_plate_5', [roll('lifeInc', 30, 40), roll('armorInc', 25, 35), roll('dmgRed', 8, 12)],
+    { hook: 'last_breath' }, 'Every wave has tried.'),
+  my('tidemaker', 'Tidemaker’s Greaves', 'boots_plate_5', [roll('moveSpeed', 25, 30), roll('dodgeWindow', 25, 35)],
+    { procs: [{ on: 'dodge', effect: 'nova', value: 80 }, { on: 'dodge', effect: 'haste', value: 10 }] }, 'The sea steps where they step.'),
+  my('firstcanoe', 'Ring of the First Canoe', 'r_ancestor',
+    [roll('might', 12, 18), roll('grace', 12, 18), roll('lore', 12, 18), roll('resolve', 12, 18), roll('magicFind', 10, 15)],
+    { hook: 'set_plus_one' }, 'Carved from the hull that found the islands.'),
+]
+// The Tide bosses' chase lists (spec 4.3): a listed id weighs CHASE_WEIGHT times as much when that boss drops a unique
+export interface BossChase { ids: readonly string[]; extra: string; ember?: number; weaponBq?: number; mythic?: number }
+export const CHASE_WEIGHT = 3
+export const BOSS_CHASE: Readonly<Record<string, BossChase>> = {
+  'The Ash Warden': { ids: ['u2_heartwood', 'u2_firstbatey', 'u2_eldermantle'], extra: 'Ember shard 12%', ember: 0.12 },
+  'Captain Ibarra': { ids: ['u2_sevencuts', 'u2_longshadow', 'u2_tidecutter'], extra: 'Weapons roll at least 80% base quality', weaponBq: 0.8 },
+  'Governor Valderrama': { ids: MYTHICS.map((u) => u.id), extra: 'Mythics three times as likely', mythic: 3 },
+}

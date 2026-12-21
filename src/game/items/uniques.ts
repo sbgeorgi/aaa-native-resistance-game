@@ -15,7 +15,15 @@
 //   xp_gold_split        xp() and kill gold                        1+xpGain, 1+goldFind -> x1.25 (M5)
 // Identity here, the call site does the work: shockwave_on_knock (amount x0.35 splash), feint_refund_crit (hookActive),
 //   tide_grapple_pulse (18 per foe on the grapple heal)
+// The Mythic signatures (0.24):
+//   long_storm           Storm's shield time (combat.ts power())    seconds             -> x2; a kill inside it gives 6 storm
+//   skill_echo           power(): half the casts of Sunburst, Storm and Call repeat at ECHO_POWER
+//   fifth_nova           hit(): every fifth strike bursts for FIFTH_NOVA % around its target
+//   last_breath          damage(): a killing blow leaves 1 life and heals LAST_BREATH_HEAL %, once per LAST_BREATH_CD seconds
+//   set_plus_one         stats.ts computeStats: one more piece of every set worn
 import type { HookId, StatKey } from './types'
+
+export const ECHO_CHANCE = 0.5, ECHO_POWER = 0.5, FIFTH_NOVA = 150, LONG_STORM_KILL = 6, LAST_BREATH_HEAL = 20, LAST_BREATH_CD = 60
 
 export type { HookId }
 
@@ -42,9 +50,14 @@ export function applyHook<T extends number>(id: HookId, ctx: HookCtx, value: T):
     case 'block_full': return (value * 0.7) as T
     case 'parry_window_plus': return (value * 1.25) as T
     case 'xp_gold_split': return (value * 1.25) as T
+    case 'long_storm': return (value * 2) as T
     case 'shockwave_on_knock':
     case 'feint_refund_crit':
     case 'tide_grapple_pulse':
+    case 'skill_echo':
+    case 'fifth_nova':
+    case 'last_breath':
+    case 'set_plus_one':
       return value
   }
 }

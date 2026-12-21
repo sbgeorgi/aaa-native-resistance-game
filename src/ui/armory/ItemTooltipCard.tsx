@@ -5,6 +5,7 @@ import {
   AFFIX_FAMILY_BY_ID,
   ASPECT_BY_ID,
   BASE_BY_ID,
+  EMBER_LINE_BY_ID,
   EVENT_LABEL,
   GEM_BY_ID,
   INVOCATION_BY_ID,
@@ -35,6 +36,7 @@ import {
   type JourneyLike,
   type Slot,
   type StatKey,
+  type StatMod,
 } from '@/game/items'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
@@ -58,6 +60,11 @@ const HOOK_TEXT: Record<HookId, string> = {
   life_on_kill: 'Each kill restores 4 life.',
   feint_refund_crit: 'A successful feint refunds stamina and makes the next strike critical.',
   tide_grapple_pulse: 'Grapple heals also pulse damage around you.',
+  skill_echo: 'Half of your Sunburst, Storm and Call casts repeat at 50% power.',
+  fifth_nova: 'Every fifth strike bursts for 150% around its target.',
+  long_storm: 'Storm’s shield holds twice as long, and each kill inside it gives 6 storm.',
+  last_breath: 'A killing blow leaves you at 1 life and heals 20%. Once every 60 s.',
+  set_plus_one: 'Every set you wear counts one more piece.',
 }
 
 // ---------- shared helpers (the bench and the stat sheet read the same sentences) ----------
@@ -112,6 +119,15 @@ export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: Cond
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
 }
 
+// Each fixed modifier of a unique as this copy rolled it, with its range when it has one
+function uniqueLines(item: ItemInstance): { mod: StatMod; range?: string }[] {
+  let k = 0
+  return (item.uniqueId ? (UNIQUE_BY_ID[item.uniqueId]?.mods ?? []) : []).map(({ lo, hi, ...m }) => {
+    if (lo === undefined || hi === undefined) return { mod: m }
+    return { mod: { ...m, value: lo + (hi - lo) * (item.uRolls?.[k++] ?? 0.5) }, range: `${n2(lo)}–${n2(hi)}` }
+  })
+}
+
 function Line({ mark, tag, className, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={'fgt-line' + (className ? ' ' + className : '')}>
@@ -147,12 +163,15 @@ export function ItemTooltipCard({
     cmp = equipped || !base ? null : compareItemWithEquipped(j, item, slot),
     imp = base?.implicit,
     crits = item.mw?.crits ?? [],
+    ember = item.brand?.line ? EMBER_LINE_BY_ID[item.brand.line] : undefined,
+    rolls = uniqueLines(item),
+    pieces = wornIds.size + (wornIds.size && Object.values(j.equipped).some((e) => e?.uniqueId && UNIQUE_BY_ID[e.uniqueId]?.hook === 'set_plus_one') ? 1 : 0),
     tempers = item.tempers ?? [],
     sockets = item.sockets ?? [],
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
     fkey = (i: number) => `${i}-${flash?.id ?? 0}`
   const type = [
-    `${c.label} ${SLOT_NAME[at]}`,
+    `${unique?.mythic ? 'Mythic' : c.label} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
     `Item level ${item.ilvl}`,
@@ -202,9 +221,9 @@ export function ItemTooltipCard({
         )}
         {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
           <div className="fgt-g">
-            {unique?.mods.map((m, i) => (
-              <Line key={'u' + i} className="fgt-accent" tag="Fixed">
-                {modText(m)}
+            {rolls.map((r, i) => (
+              <Line key={'u' + i} className="fgt-accent" tag={r.range ?? 'Fixed'}>
+                {modText(r.mod)}
               </Line>
             ))}
             {item.affixes.map((a, i) => {
@@ -216,7 +235,7 @@ export function ItemTooltipCard({
                   key={fkey(i)}
                   className={(crit ? 'fgt-mwcrit' : '') + glow(i)}
                   mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
-                  tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
+                  tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}${item.sealed === a.family ? ' sealed' : ''}`}
                 >
                   {f ? familyText(f, value) : a.family}
                 </Line>
@@ -237,6 +256,12 @@ export function ItemTooltipCard({
                 </Line>
               )
             })}
+          </div>
+        )}
+        {item.brand && (
+          <div className="fgt-g fgt-accent">
+            <div className="fgt-gh">{ember ? ember.name : 'Branded'}</div>
+            {ember?.mods.map((m, i) => <div key={i}>{accent(modText(m))}</div>)}
           </div>
         )}
         {sockets.length > 0 && (
@@ -281,7 +306,7 @@ export function ItemTooltipCard({
         {set && (
           <div className="fgt-g">
             <div className="fgt-gh fgt-accent">
-              {set.name} ({wornIds.size}/{set.allowedBases.length})
+              {set.name} ({pieces}/{set.allowedBases.length})
             </div>
             <div className="fgt-pieces">
               {set.allowedBases.map((id) => (
@@ -291,12 +316,12 @@ export function ItemTooltipCard({
               ))}
             </div>
             {tiers.map(([n, mods]) => (
-              <div key={n} className={wornIds.size >= n ? 'fgt-accent' : 'fgt-dim'}>
+              <div key={n} className={pieces >= n ? 'fgt-accent' : 'fgt-dim'}>
                 ({n}) {mods.map(modText).join(', ')}
               </div>
             ))}
             {set.capstone?.length ? (
-              <div className={wornIds.size >= set.allowedBases.length ? 'fgt-accent' : 'fgt-dim'}>
+              <div className={pieces >= set.allowedBases.length ? 'fgt-accent' : 'fgt-dim'}>
                 (Full set) {set.capstone.map(procText).join(' ')}
               </div>
             ) : null}

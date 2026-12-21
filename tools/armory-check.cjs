@@ -20,7 +20,7 @@ const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.011, `${what ?? ''} $
 const uniq = (rows, what) => { const ids = rows.map((r) => r.id); assert.equal(new Set(ids).size, ids.length, `${what} ids repeat: ${ids.filter((x, i) => ids.indexOf(x) !== i)}`) }
 const statOk = (s) => s in T.STAT_KEYS
 // Stats that describe the player alone: a condition about the target makes no sense on them (SPEC "Numbers already fixed").
-const TARGET_OK = new Set(['dmgInc', 'critChance', 'critDamage', 'poiseDmg', 'skillDmg'])
+const TARGET_OK = new Set(['dmgInc', 'critChance', 'critDamage', 'poiseDmg', 'skillDmg', 'dmgMore'])
 function modOk(m, where) {
   assert.ok(statOk(m.stat), `${where}: unknown stat ${m.stat}`)
   if (m.when !== undefined) {
@@ -295,7 +295,7 @@ check('60,000 drop rolls: every item validates; legs, legendaries, sockets and e
     if (it.rarity === 'legendary') {
       const asp = D.ASPECT_BY_ID[it.aspect?.id]
       assert.ok(asp && ilvl >= 6 && it.aspect.roll >= 0 && it.aspect.roll <= 1, `legendary without a legal aspect at ilvl ${ilvl}`)
-      assert.ok(D.ASPECT_SLOTS[asp.category].includes(base.slot === 'ring1' ? 'ring1' : base.slot), `${asp.id} on ${base.slot}`)
+      assert.ok(D.aspectSlots(asp).includes(base.slot), `${asp.id} on ${base.slot}`)
     } else assert.equal(it.aspect, undefined, `${it.rarity} with an aspect`)
   }
   assert.ok(legs > made * 0.05, `legs ${legs} of ${made}`); assert.ok(socketed > made * 0.04, `socketed ${socketed} of ${made}`)

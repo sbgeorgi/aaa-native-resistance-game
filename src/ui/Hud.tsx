@@ -31,6 +31,7 @@ import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
 import { FOODS, items, weapons } from '@/game/catalog'
+import { FILTER_OFFER_LEVEL } from '@/game/items'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
@@ -154,6 +155,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       falling: !s.swimming && !s.glide && s.vy < -1.5 && s.y - s.floor(j) > 2.2,
       glideKnown: has(j, 'echoes_heard'),
       busy: s.inBattle || s.paused || s.dying > 0,
+      filter: j.level >= FILTER_OFFER_LEVEL && j.lootFilter === 'all',
     },
     j.settings.tips ?? [],
     (a) => s.key(a),

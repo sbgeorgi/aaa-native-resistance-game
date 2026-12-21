@@ -1,10 +1,11 @@
 // The Armory bench (0.19): attributes, sockets, gems, aspects, tempering, masterwork, junk and the gear vault.
 // Same rules as craft.ts: a mutator never edits an item in place. It replaces the item object (and the equipped map or the
-// stash array that holds it), bumps gearVersion, and returns Ok. A locked item refuses every change except toggleJunk.
+// stash array that holds it), bumps gearVersion, and returns Ok. A locked item refuses every change except
+// toggleJunk and toggleFav; a branded one (0.24) still takes gems and glyphs, junk, favourite and salvage, and nothing else.
 // Every mutator checks everything first and changes nothing when it refuses.
-import { salvageItem } from './craft'
+import { REFUSED, salvageItem } from './craft'
 import {
-  ASPECT_BY_ID, ASPECT_SLOTS, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX,
+  ASPECT_BY_ID, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, aspectSlots,
 } from './data'
 import { STASH_MAX } from './migrate'
 import { MW_MAX_RANK, attrPointsLeft } from './stats'
@@ -93,6 +94,7 @@ export function addSocket(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail(REFUSED)
   const sockets = hit.item.sockets ?? []
   if (sockets.length >= socketCap(hit.item)) return fail('the item has all the sockets it can hold')
   if (!have(j, 'prism')) return fail('a socket needs a tide prism')
@@ -149,6 +151,7 @@ export function extractAspect(j: ForgeJourney, uid: string): Ok {
   if (hit.loc.where === 'equipped') return fail('take the item off first')
   if (hit.item.rarity !== 'legendary' || !hit.item.aspect) return fail('only a legendary item holds an aspect')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail(REFUSED)
   const { id, roll } = hit.item.aspect
   j.stash.splice((hit.loc as { index: number }).index, 1)
   j.codex = { ...j.codex, [id]: Math.max(j.codex?.[id] ?? 0, roll) }
@@ -159,11 +162,12 @@ export function imprintAspect(j: ForgeJourney, uid: string, aspectId: string): O
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail(REFUSED)
   const def = ASPECT_BY_ID[aspectId]
   const roll = j.codex?.[aspectId]
   if (!def || roll === undefined) return fail('that aspect is not in your codex')
   if (hit.item.rarity !== 'rare' && hit.item.rarity !== 'legendary') return fail('only a rare or legendary item takes an aspect')
-  if (!ASPECT_SLOTS[def.category].includes(slotOf(hit))) return fail(`${def.name} does not fit this slot`)
+  if (!aspectSlots(def).includes(slotOf(hit))) return fail(`${def.name} does not fit this slot`)
   const cost = imprintCost(hit.item)
   if (!have(j, 'essence', cost.essence)) return fail(`an imprint needs ${cost.essence} essence`)
   if (j.gold < cost.gold) return fail(`an imprint costs ${cost.gold} guanín`)
@@ -187,6 +191,7 @@ export function temperItem(j: ForgeJourney, uid: string, manualId: string, rng: 
   if (!hit) return fail('item not found')
   const item = hit.item
   if (item.locked) return fail('the item is locked')
+  if (item.brand) return fail(REFUSED)
   if (!TEMPER_RARITIES.includes(item.rarity)) return fail('only a rare or better item can be tempered')
   const manual = MANUAL_BY_ID[manualId]
   if (!manual || !j.manuals?.includes(manualId)) return fail('you have not learned that manual')
@@ -214,6 +219,7 @@ export function masterwork(j: ForgeJourney, uid: string, rng: () => number): Ok 
   if (!hit) return fail('item not found')
   const item = hit.item
   if (item.locked) return fail('the item is locked')
+  if (item.brand) return fail(REFUSED)
   const rank = item.mw?.rank ?? 0
   if (rank >= MW_MAX_RANK) return fail('the item is at the top masterwork rank')
   const slots = item.affixes.length + (item.tempers?.length ?? 0)
@@ -232,6 +238,7 @@ export function resetMasterwork(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail(REFUSED)
   if (!hit.item.mw) return fail('the item has no masterwork')
   const cost = mwResetCost(hit.item)
   if (j.gold < cost) return fail(`clearing the masterwork costs ${cost} guanín`)
@@ -247,17 +254,30 @@ export function toggleJunk(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid, ['stash'])
   if (!hit) return fail('only a stashed item can be marked as junk')
   if (!hit.item.junk && hit.item.locked) return fail('a locked item cannot be junk')
+  if (!hit.item.junk && hit.item.fav) return fail('a favourite cannot be junk')
   commit(j, hit.loc, { ...hit.item, junk: !hit.item.junk })
   return OK
 }
-export function salvageJunk(j: ForgeJourney): { count: number; tidestones: number } {
+// A favourite is never marked as junk; marking a junk item takes the junk mark off
+export function toggleFav(j: ForgeJourney, uid: string): Ok {
+  const hit = locate(j, uid)
+  if (!hit) return fail('item not found')
+  const { fav, junk: _junk, ...rest } = hit.item
+  commit(j, hit.loc, fav ? { ...rest, ...(_junk ? { junk: _junk } : {}) } : { ...rest, fav: true })
+  return OK
+}
+export function salvageJunk(j: ForgeJourney): { count: number; tidestones: number; bonus: Record<string, number> } {
   let count = 0
   let tidestones = 0
+  const bonus: Record<string, number> = {}
   for (const uid of j.stash.filter((i) => i.junk).map((i) => i.uid)) {
     const r = salvageItem(j, uid)
-    if (r) { count += 1; tidestones += r.tidestones }
+    if (!r) continue
+    count += 1
+    tidestones += r.tidestones
+    for (const [id, n] of Object.entries(r.bonus)) bonus[id] = (bonus[id] ?? 0) + n
   }
-  return { count, tidestones }
+  return { count, tidestones, bonus }
 }
 export function moveToVault(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid, ['stash'])

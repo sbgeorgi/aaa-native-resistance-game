@@ -374,7 +374,19 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
       c.damage(22, foe)
       return s.field.parries - before
     },
-    sunburst: (g) => { const { c, foe } = duel(); c.gear = g; foe.hp = foe.max = 1000; c.cool.sunburst = 0; c.power('sunburst', true); return 1000 - foe.hp },
+    sunburst: (g) => { const { c, foe } = duel(); c.gear = g; c.rng = () => 0; foe.hp = foe.max = 1000; c.cool.sunburst = 0; c.power('sunburst', true); return 1000 - foe.hp },
+    stormShield: (g) => { const { c, j } = duel(); c.gear = g; c.rng = () => 0.99; j.storm = 100; c.cool.storm = 0; c.power('storm', true); return c.shield },
+    // the fifth strike bursts; the four before it do not
+    fifth: (g) => {
+      const { s, i } = create('gauntlet'), c = s.combat, [a, b, far] = c.mobs
+      i.reset()
+      c.gear = g
+      Object.assign(a, step(s.j, s.facing, 2)); Object.assign(b, step(a, s.facing, 1)); Object.assign(far, step(s.j, s.facing, 40))
+      for (const m of c.mobs) m.hp = m.max = 1000
+      return [1, 2, 3, 4, 5].map(() => { const was = b.hp; c.hit(a, 10, 0, 0); return was - b.hp }).join()
+    },
+    // two killing blows inside a minute
+    death: (g) => { const { c, j } = duel(); c.gear = g; c.guard = false; j.hp = 5; c.safe = 0; c.damage(500); const first = j.hp; c.safe = 0; c.damage(500); return `${first}/${j.hp}` },
     // a kill with no drop (rng 0.99): gold, hp, storm
     kill: (g) => {
       const { c, j, foe } = duel()
@@ -406,9 +418,11 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
     parry_window_plus: ['parry'], riposte_x3: ['riposte'], rear_bonus_1_5: ['rear'], sunburst_power_plus: ['sunburst'],
     storm_double: ['storm', 'kill'], block_full: ['block'], slip_stamina: ['slip'], sail_speed_plus: [], xp_gold_split: ['kill'],
     shockwave_on_knock: ['shock'], kill_pulse: ['kill'], life_on_kill: ['kill'], feint_refund_crit: ['feint'], tide_grapple_pulse: [],
+    // the Mythic signatures (0.24); set_plus_one acts in stats.ts and is checked in loot-check
+    skill_echo: ['sunburst', 'stormShield'], fifth_nova: ['fifth'], long_storm: ['stormShield'], last_breath: ['death'], set_plus_one: [],
   }
   // Hooks with a number (uniques.ts); parry_window_plus widens the window past the probe's 0.27 s, xp_gold_split lifts kill gold
-  const acting = ['parry_window_plus', 'xp_gold_split', 'riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double', 'block_full', 'slip_stamina', 'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'shockwave_on_knock']
+  const acting = ['skill_echo', 'fifth_nova', 'long_storm', 'last_breath', 'parry_window_plus', 'xp_gold_split', 'riposte_x3', 'rear_bonus_1_5', 'sunburst_power_plus', 'storm_double', 'block_full', 'slip_stamina', 'kill_pulse', 'life_on_kill', 'feint_refund_crit', 'shockwave_on_knock']
   assert.deepEqual(Object.keys(sites).sort(), [...HOOK_IDS].sort(), 'every hook has a call-site entry')
   const base = Object.fromEntries(Object.entries(probes).map(([k, f]) => [k, f(gearOf())]))
   for (const h of HOOK_IDS) {

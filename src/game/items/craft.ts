@@ -1,9 +1,9 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
 import { ANCESTRAL_MIN_ILVL, PITY, pickCurrency, pityGroup, type Band } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, EMBER_LINES, SALVAGE_TIDESTONES, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, EMBER_LINES, SALVAGE_TIDESTONES, SOCKET_MAX, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import {
-  ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rollValue, validateItem,
+  ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rangedMods, rollValue, validateItem,
 } from './generate'
 import { STASH_MAX } from './migrate'
 import { targetSlot } from './stats'
@@ -72,13 +72,13 @@ export const craftRng = (item: ItemInstance): (() => number) => mulberry32(hash3
 const heat = (item: ItemInstance): CraftHeat => item.cx ?? { pol: 0, foc: 0, enc: 0, n: 0 }
 const RICH = new Set<Rarity>(['rare', 'legendary', 'set', 'unique', 'ancestral']) // "rare and better" for Focus, Enchant, Seal
 const branded = (item: ItemInstance) => !!item.brand
-const REFUSED = 'a branded item cannot be crafted'
+export const REFUSED = 'a branded item cannot be crafted'
 const sealedOf = (item: ItemInstance) => item.affixes.findIndex((a) => a.family === item.sealed)
 // Most affixes this item can hold: its rarity's maximum (validateItem), clamped to what its slot can carry
 const maxAffixes = (item: ItemInstance) =>
   Math.min({ normal: 0, magic: 2, rare: 6, legendary: 6, unique: 2, set: 2, ancestral: 6 }[item.rarity], affixCapacity(BASE_BY_ID[item.baseId].slot))
 const round2 = (x: number) => Math.round(x * 100) / 100
-const rangedMods = (item: ItemInstance) => (item.uniqueId ? UNIQUE_BY_ID[item.uniqueId]?.mods ?? [] : []).filter((m) => m.lo !== undefined && m.hi !== undefined).length
+const rangedCount = (item: ItemInstance) => rangedMods(item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined).length
 
 function pay(j: JourneyLike, gold: number): boolean {
   const g = j as JourneyLike & { gold?: number }
@@ -166,7 +166,7 @@ function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number, school?: nu
         const fam = AFFIX_FAMILY_BY_ID[a.family]
         return k === sealedIdx || !fam ? a : { ...a, value: rollValue(fam, a.tier, rng) }
       })
-      const n = rangedMods(item)
+      const n = rangedCount(item)
       return result(item.rarity, affixes, { bq: round2(rng()), ...(n ? { uRolls: Array.from({ length: n }, () => round2(rng())) } : {}) })
     }
     default:
@@ -409,8 +409,7 @@ export function pityForce(pity: PityState, kind: Kind, band: Band, ilvl: number)
   if (kind === 'foot') return undefined
   const g = pityGroup(band)
   const boss60 = kind === 'boss' && ilvl >= ANCESTRAL_MIN_ILVL
-  // no Mythic def yet (wave 3): forcing one would roll a plain unique every boss kill, since only a Mythic drop resets the counter
-  if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic && UNIQUES.some((u) => u.mythic)) return 'mythic'
+  if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic) return 'mythic'
   if (boss60 && (pity.ancestral ?? 0) >= PITY.ancestral) return 'ancestral'
   if (pity.elite >= PITY.unique[g]) return 'unique'
   if ((pity.set ?? 0) >= PITY.set[g]) return 'set'

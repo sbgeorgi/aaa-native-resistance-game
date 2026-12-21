@@ -796,6 +796,52 @@
   background: #081514;
 }
 
+/* ---- War Cache: three cards side by side; the trader's rack: one bag and the picked piece ---- */
+.chr-pop > div.cache {
+  width: min(1060px, 96%);
+  max-height: 96%;
+  overflow-y: auto;
+}
+.cache header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 1em;
+}
+.cache header h3 {
+  margin: 0;
+  font: 600 1.15em var(--brand);
+  color: var(--gold);
+}
+.cache header .chr-btn {
+  margin-left: auto;
+}
+.cache-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.8em;
+}
+.cache-cards > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+}
+.cache-cards .fgt {
+  flex: 1;
+  max-width: none;
+}
+.vlt.trd {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+}
+.vlt.trd .chr-grid {
+  grid-template-columns: repeat(6, minmax(44px, 96px));
+}
+.trd-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em;
+}
+
 /* ---- narrow screens: one column, the whole screen scrolls ---- */
 @media (max-width: 899px) {
   .chr {

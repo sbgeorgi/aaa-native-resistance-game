@@ -23,6 +23,7 @@ export class Input {
   wheel = 0
   wheelTime = 0
   equip = -1
+  reveal = false // Alt held: drops the loot filter hides are shown and picked up
   zoom = 0
   private abort = new AbortController()
   private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number }
@@ -33,6 +34,7 @@ export class Input {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (e.key === 'Alt' && this.enabled()) { e.preventDefault(); this.reveal = true } // no browser menu focus
         if (!this.enabled() || e.ctrlKey || e.metaKey || e.altKey) return
         if (e.key === 'Escape') {
           e.preventDefault()
@@ -60,6 +62,7 @@ export class Input {
     window.addEventListener(
       'keyup',
       (e) => {
+        if (e.key === 'Alt') this.reveal = false
         const a = action(e)
         if (settings().toggle && (a === 'sprint' || a === 'crouch' || a === 'dive')) return
         if (a) this.up(a)

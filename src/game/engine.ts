@@ -876,7 +876,7 @@ export class Engine {
     }, s.traffic.vessels)
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
-    this.beams.sync(s.groundItems)
+    this.beams.sync(s.groundItems, s.lootShown)
   }
 
   project(p: Point, h: number): ScreenMarker {

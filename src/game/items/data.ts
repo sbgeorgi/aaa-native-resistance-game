@@ -9,11 +9,12 @@ import { ASPECTS } from './data/aspects'
 import { BASE_FAMILIES, BASE_PATCH, NEW_BASES } from './data/bases'
 import { GEMS, INVOCATIONS, RITES } from './data/socketables'
 import { TEMPER_MANUALS } from './data/tempers'
-import { NEW_SETS, NEW_UNIQUES } from './data/uniques'
+import { MYTHICS, NEW_SETS, NEW_UNIQUES, WAVE3_UNIQUES, ranged, withRule } from './data/uniques'
 
 // 0.19: the data/ files hold the Armory content. This file keeps the 0.17 tables (ids are save data: never rename or remove one)
 // and joins both, so every consumer still imports from './data'.
-export { ASPECTS, ASPECT_SLOTS } from './data/aspects'
+export { ASPECTS, ASPECT_SLOTS, aspectSlots } from './data/aspects'
+export { BOSS_CHASE, CHASE_WEIGHT, type BossChase } from './data/uniques'
 export { BASE_FAMILIES } from './data/bases'
 export { GEMS, INVOCATIONS, RITES, SOCKET_MAX, socketKind } from './data/socketables'
 export { MW_COST, TEMPER_CHARGES, TEMPER_MANUALS, TEMPER_MAX } from './data/tempers'
@@ -143,8 +144,8 @@ export function valueRange(fam: AffixFamilyDef, tier: number): readonly [number,
   return [lo * m * fam.scale, hi * m * fam.scale]
 }
 
-// ---------- uniques (§6.6, with lead H12/H15/H16 applied; 14 entries) ----------
-export const UNIQUES: readonly UniqueDef[] = [
+// ---------- uniques (§6.6, with lead H12/H15/H16 applied; 0.24 adds rolled ranges, a rule for every unique and the Mythics) ----------
+const FIRST_UNIQUES: readonly UniqueDef[] = [
   { id: 'tidewarden_gauntlets', name: 'Tidewarden Gauntlets', baseId: 'g_gauntlet', mods: [{ stat: 'parryWindow', value: 12 }, { stat: 'dmgRed', value: 4 }], hook: 'parry_window_plus' },
   { id: 'undertow_blade', name: 'Undertow Blade', baseId: 'w_macana', mods: [{ stat: 'dmgInc', value: 10 }], hook: 'riposte_x3' },
   { id: 'rearhook_azagaya', name: 'Rearhook Azagaya', baseId: 'w_azagaya', mods: [{ stat: 'dmgInc', value: 12 }, { stat: 'critChance', value: 8 }], hook: 'rear_bonus_1_5' },
@@ -157,11 +158,10 @@ export const UNIQUES: readonly UniqueDef[] = [
   { id: 'gavel_solar_shockwave', name: 'Gavel of the Solar Shockwave', baseId: 'w_guayacan', mods: [{ stat: 'dmgInc', value: 20 }], hook: 'shockwave_on_knock' },
   { id: 'salt_baron_oar', name: 'Salt Baron’s Oar', baseId: 'w_pedernal', mods: [{ stat: 'critDamage', value: 40 }, { stat: 'dmgInc', value: 8 }], hook: 'kill_pulse' },
   { id: 'fray_toribio_mask', name: 'Fray Toribio’s Mask', baseId: 'h_hood', mods: [{ stat: 'lifeOnHit', value: 6 }, { stat: 'dmgRed', value: 5 }], hook: 'life_on_kill' },
-  // H15 additions. No fixed numbers exist in the spec: modifiers are empty and the hook carries the effect (open item).
-  { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [], hook: 'feint_refund_crit' },
-  { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [], hook: 'tide_grapple_pulse' },
-  ...NEW_UNIQUES,
+  { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [{ stat: 'dmgInc', value: 14 }, { stat: 'critDamage', value: 18 }], hook: 'feint_refund_crit' },
+  { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [{ stat: 'staminaRegen', value: 12 }, { stat: 'moveSpeed', value: 4 }], hook: 'tide_grapple_pulse' },
 ]
+export const UNIQUES: readonly UniqueDef[] = [...FIRST_UNIQUES.map(ranged), ...NEW_UNIQUES.map((u) => withRule(u, BASE_BY_ID[u.baseId].slot)), ...WAVE3_UNIQUES, ...MYTHICS]
 export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
 
 // ---------- sets (§6.7; 4 sets, 3 pieces each; threePiece is cumulative with twoPiece) ----------

@@ -30,6 +30,7 @@ import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
 import { add, areaLevel, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
 import { TIDE_TIERS } from '@/game/progression'
+import { BOSS_CHASE, UNIQUE_BY_ID } from '@/game/items'
 import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
@@ -903,7 +904,9 @@ function PromptPanel(props: PanelProps) {
 // Atlas Tide tier selector (SPEC2 §3.4, §9.1): only unlocked tiers are enabled. An expedition launched from the atlas copies this tier
 // (journey.ts expedition()); inside one it is that expedition's tier. AL = the expedition's area level, or the tier's base before one.
 function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | 'refresh' | 'close' | 'note'> & { j: Journey }) {
-  const tier = TIDE_TIERS[j.tide.tier]
+  const tier = TIDE_TIERS[j.tide.tier],
+    chase = BOSS_CHASE[tier.trialBoss ?? ''],
+    holds = chase ? ` Holds ${chase.ids.map((id) => UNIQUE_BY_ID[id].name).join(', ')}. ${chase.extra}.` : ''
   return (
     <span role="group" aria-label="Tide tier">
       {TIDE_TIERS.map((t) => (
@@ -925,7 +928,7 @@ function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | '
       {/* The tier's trial (SPEC2 §3.4): only on an expedition; winning it unlocks the next tier */}
       {j.roam && tier.id >= 1 && (
         <button
-          title={`Face ${tier.trialBoss} at AL ${tier.base + 6}`}
+          title={`Face ${tier.trialBoss} at AL ${tier.base + 6}.${holds}`}
           onClick={() => {
             if (game?.sim.startTrial()) close()
             else note(game?.sim.sailing || game?.sim.swimming ? 'Land first' : 'Finish this fight first')

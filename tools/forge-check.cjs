@@ -309,14 +309,14 @@ check('toggleJunk flips stash items; refuses locked, worn and unknown; salvageJu
   ok(F.toggleJunk(j, a)); ok(F.toggleJunk(j, b)); ok(F.toggleJunk(j, keep)); ok(F.toggleJunk(j, keep)) // keep is flipped back
   assert.equal(inStash(j, a).junk, true); assert.equal(inStash(j, keep).junk, false)
   const r = F.salvageJunk(j)
-  assert.deepEqual(r, { count: 2, tidestones: D.SALVAGE_TIDESTONES.rare + D.SALVAGE_TIDESTONES.magic })
+  assert.deepEqual({ count: r.count, tidestones: r.tidestones }, { count: 2, tidestones: D.SALVAGE_TIDESTONES.rare + D.SALVAGE_TIDESTONES.magic })
   assert.equal(j.inventory.tidestone, r.tidestones); assert.deepEqual(j.stash.map((i) => i.uid), [keep, lk])
-  assert.deepEqual(F.salvageJunk(j), { count: 0, tidestones: 0 })
+  assert.deepEqual(F.salvageJunk(j), { count: 0, tidestones: 0, bonus: {} })
 })
 check('salvageJunk skips an item locked after it was marked', () => {
   const j = journey(); const a = stashed(j, item('w_macana', 'rare'))
   ok(F.toggleJunk(j, a)); j.stash[0] = { ...j.stash[0], locked: true }
-  assert.deepEqual(F.salvageJunk(j), { count: 0, tidestones: 0 }); assert.equal(j.stash.length, 1)
+  assert.deepEqual(F.salvageJunk(j), { count: 0, tidestones: 0, bonus: {} }); assert.equal(j.stash.length, 1)
 })
 check('vault: stash <-> gearVault, created on first use, honours GEAR_VAULT_MAX and STASH_MAX', () => {
   const j = journey(); const a = stashed(j, item('w_macana', 'rare')); const worn = wear(j, 'helm', item('h_cap', 'rare'))

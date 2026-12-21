@@ -16,7 +16,7 @@ import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, rand, step, type Point } from './world'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
 import type { Frame, ScreenMarker } from './engine'
-import { rollItem, SLOTS, type Rarity } from './items'
+import { grantCache, rollItem, SLOTS, type Rarity } from './items'
 import { uiRendererStats } from './ui-renderer'
 
 export type SlotSurface = 'landing' | 'title' | 'campaign' | 'play'
@@ -161,8 +161,9 @@ function seedJourneyArmory(j: Journey, slot: number) {
     const it = rollItem({ ilvl: 25, slot: sl, kind: 'elite', magicFind: 1, rng, forceRarity: rarities[(k + 1) % rarities.length] })
     if (it) j.stash.push(it)
   }
-  j.inventory.tide_stone = (j.inventory.tide_stone || 0) + 50
-  j.inventory.coral_shard = (j.inventory.coral_shard || 0) + 25
+  for (const id of ['tidestone', 'sigil_shard', 'ember_shard', 'orb_divine', 'whetstone', 'gem_jade_3']) j.inventory[id] = (j.inventory[id] || 0) + 50
+  j.gold += 5000
+  grantCache(j, { al: 25, magicFind: 1, rng })
 }
 
 const AUDIT_MEDIA_QUERIES = [
@@ -535,7 +536,7 @@ export class SlotRuntime {
     }
     this.cast?.(this.sim, dt * n, this.keels)
     this.courtFx?.update(this.sim.time)
-    this.beams?.sync(this.sim.groundItems)
+    this.beams?.sync(this.sim.groundItems, this.sim.lootShown)
     if (doRender) this.render()
     return this.snapshot()
   }

@@ -56,12 +56,13 @@ export function hullLabel(name: string, tier: number, wood: number, cord: number
 }
 export const vesselLock = ['', 'Free Cayama to unlock', 'Complete Arani’s story to unlock', 'Capture one at sea', 'Free Guaní to unlock']
 
-export type TipView = { hp: number; maxHp: number; food: boolean; shore: boolean; falling: boolean; glideKnown: boolean; busy: boolean }
+export type TipView = { hp: number; maxHp: number; food: boolean; shore: boolean; falling: boolean; glideKnown: boolean; busy: boolean; filter?: boolean }
 export function pickTip(v: TipView, seen: readonly string[], key: (a: Action) => string) {
   if (v.busy) return null
   const tips: [string, boolean, string][] = [
     ['eat', v.food && v.hp < v.maxHp * 0.5, `${key('eat')} to eat`],
     ['dive', v.shore, `Hold ${key('dive')} in the water to dive`],
+    ['filter', !!v.filter, 'Too much on the ground? Set the loot filter in your pack'],
     ['glide', v.glideKnown && v.falling, `Hold ${key('jump')} while falling to glide`],
   ]
   const t = tips.find(([id, on]) => on && !seen.includes(id))

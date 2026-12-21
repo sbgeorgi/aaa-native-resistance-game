@@ -187,7 +187,7 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
   const asp = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined
   if (asp && item.aspect) {
     const vals = aspectValues(asp, item.aspect.roll, slot)
-    ;(asp.mods ?? []).forEach((m, i) => out.push({ stat: m.stat, value: vals[i], ...(m.when ? { when: m.when } : {}), label: asp.name }))
+    ;(asp.mods ?? []).forEach((m, i) => out.push({ stat: m.stat, value: vals[i], ...(m.when ? { when: m.when } : {}), ...(m.more ? { more: true as const } : {}), label: asp.name }))
   }
   for (const id of item.sockets ?? []) {
     const gem = id ? GEM_BY_ID[id] : undefined // a glyph in a socket gives no modifier; it acts through its word
@@ -207,6 +207,7 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
   const words: GlyphWord[] = []
   const more: MoreEntry[] = []
   const worn: Record<string, Set<string>> = {}
+  const ruled = new Set<string>() // a unique's rule counts once, however many copies are worn
   const add = (m: StatMod, label: string, cls: MoreClass = 'gear') => {
     if (!m.value) return
     ;(sources[m.stat] ??= []).push({ label, value: m.value, ...(m.when ? { when: m.when } : {}) })
@@ -249,7 +250,8 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
     if (!item || !BASE_BY_ID[item.baseId]) continue
     for (const m of itemMods(item, slot)) add(m, m.label, slot === 'weapon' ? 'weapon' : 'gear')
     const uniq = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined
-    if (uniq) {
+    if (uniq && !ruled.has(uniq.id)) {
+      ruled.add(uniq.id)
       if (uniq.hook) hooks.add(uniq.hook)
       ;(uniq.procs ?? []).forEach((proc, i) => procs.push({ key: `${slot}:u${i}`, name: uniq.name, proc }))
     }
@@ -263,7 +265,8 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
     if (item.setId) (worn[item.setId] ??= new Set()).add(item.baseId)
   }
   for (const set of SETS) {
-    const n = worn[set.id]?.size ?? 0
+    const pieces = worn[set.id]?.size ?? 0
+    const n = pieces && hooks.has('set_plus_one') ? pieces + 1 : pieces
     if (n >= 2) for (const m of set.twoPiece) add(m, `${set.name} (2)`, 'set')
     if (n >= 3) for (const m of set.threePiece) add(m, `${set.name} (3)`, 'set') // cumulative with twoPiece (data.ts)
     if (n >= 5) for (const m of set.fivePiece ?? []) add(m, `${set.name} (5)`, 'set')
@@ -374,9 +377,9 @@ export function rollQuality(a: AffixRoll): number {
 }
 // Tier plus roll quality, 1.0 .. 9.0. Continuous across tiers because the tier ranges abut: a perfect tier 5 equals a bottom tier 6.
 export const affixLevel = (a: AffixRoll): number => a.tier + rollQuality(a)
-// Mean of every roll the item carries (affixes, aspect roll, base quality), 0..100
+// Mean of every roll the item carries (affixes, aspect roll, unique ranges, base quality), 0..100
 export function itemPerfection(item: ItemInstance): number {
-  const rolls = [...item.affixes.map(rollQuality), ...(item.aspect ? [item.aspect.roll] : []), item.bq ?? 0.5]
+  const rolls = [...item.affixes.map(rollQuality), ...(item.aspect ? [item.aspect.roll] : []), ...(item.uRolls ?? []), item.bq ?? 0.5]
   return Math.round((100 * rolls.reduce((s, x) => s + x, 0)) / rolls.length)
 }
 // An ancestral whose every affix rolled in the top 15% of its range. Derived, never stored.

@@ -4,13 +4,13 @@
 import './character.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
-  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
+  ArrowDownWideNarrow, Diamond, Eye, Feather, Filter, Gem, Gift, Hammer, Heart, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
 } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
   aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, weaponPower, salvageItem,
-  salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
+  FILTER_HELP, FILTER_LABEL, nextLootFilter, salvageJunk, targetSlot, toggleFav, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
 import { toggleLock } from '@/game/items/craft'
@@ -25,6 +25,7 @@ import { ItemTile, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
+import { CachePop } from './Rewards'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
 type Sort = 'rarity' | 'power' | 'slot' | 'newest'
@@ -46,6 +47,8 @@ const catOf = (id: string): Cat => {
   const k = stackKind(id)
   return k === 'Gem' || k === 'Glyph' ? 'socket' : k === 'Material' || k === 'Manual' ? 'material' : 'supply'
 }
+// What salvage gave besides tidestones: " · +1 Prism"
+const bonusText = (bonus: Record<string, number>) => Object.entries(bonus).map(([id, n]) => ` · +${n} ${stackName(id)}`).join('')
 const heal = (id: string) => items[id]?.heal
 const describe = (id: string) => {
   const k = stackKind(id),
@@ -131,13 +134,15 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [drag, setDrag] = useState<Drag | null>(null),
     [inspect, setInspect] = useState(false),
     [forge, setForge] = useState(''),
-    [sheet, setSheet] = useState(false)
+    [sheet, setSheet] = useState(false),
+    [cache, setCache] = useState(false)
   const root = useRef<HTMLDivElement>(null),
     s = game.sim
   // Stable closers: the overlays refocus themselves whenever their onClose changes.
   const closeForge = useCallback(() => setForge(''), []),
     closeSheet = useCallback(() => setSheet(false), []),
-    closeInspect = useCallback(() => setInspect(false), [])
+    closeInspect = useCallback(() => setInspect(false), []),
+    closeCache = useCallback(() => setCache(false), [])
   const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
@@ -176,6 +181,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const stackList = stackIds
     .filter((id) => catOf(id) === cat)
     .sort((a, b) => stackKind(a).localeCompare(stackKind(b)) || a.localeCompare(b, undefined, { numeric: true })) // ids carry kind and grade: a gem's grades sit together
+  const lootFilter = j.lootFilter ?? 'all',
+    cacheCount = j.caches?.length ?? 0
   const junkCount = j.stash.filter((it) => it.junk && !it.locked).length
 
   // ---- try-on: the hero previews the stash piece under the pointer, else the selected one ----
@@ -462,6 +469,20 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 Junk
               </button>
             )}
+            <button
+              type="button"
+              className="chr-btn"
+              aria-pressed={!!it.fav}
+              title="A favourite is never marked as junk"
+              onClick={() => {
+                const r = toggleFav(j, it.uid)
+                if (!r.ok) return note(r.reason ?? 'Cannot mark')
+                done()
+              }}
+            >
+              <Heart />
+              Favourite
+            </button>
             {!selSlot && (
               <button
                 type="button"
@@ -475,7 +496,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   const r = salvageItem(j, it.uid)
                   if (r) {
                     setSel('')
-                    done(`Salvaged · +${r.tidestones} tidestones`)
+                    done(`Salvaged · +${r.tidestones} tidestones${bonusText(r.bonus)}`)
                   }
                 }}
               >
@@ -557,14 +578,14 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     return <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
   }
 
-  const modal = inspect || sheet || (!!forge && !!gearOf(forge))
+  const modal = inspect || sheet || cache || (!!forge && !!gearOf(forge))
   useEffect(() => {
     if (modal) return
     opener.current?.focus()
     opener.current = null
   }, [modal])
   const detailCard = <div className="chr-detail">{detail()}</div>
-  const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
+  const card = hover && !drag && !inspect && !forge && !sheet && !cache ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
 
@@ -684,13 +705,31 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <button
               type="button"
               className="chr-btn"
+              title={`Ground loot. ${FILTER_HELP[lootFilter]} Hold Alt to see what is hidden.`}
+              onClick={() => {
+                const next = nextLootFilter(j)
+                done(`Loot filter: ${FILTER_LABEL[next]}. ${FILTER_HELP[next]}`)
+              }}
+            >
+              <Filter />
+              Loot: {FILTER_LABEL[lootFilter]}
+            </button>
+            {cacheCount > 0 && (
+              <button type="button" className="chr-btn pri" onClick={(e) => openFrom(e, () => setCache(true))}>
+                <Gift />
+                War Cache ({cacheCount})
+              </button>
+            )}
+            <button
+              type="button"
+              className="chr-btn"
               disabled={!junkCount}
               onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
               onClick={() => {
                 if (confirm !== 'junk') return setConfirm('junk')
                 setConfirm('')
                 const r = salvageJunk(j)
-                done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
+                done(`Salvaged ${r.count} · +${r.tidestones} tidestones${bonusText(r.bonus)}`)
               }}
             >
               {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
@@ -755,6 +794,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         <InspectPop item={selGear} height={short ? 190 : 300} onClose={closeInspect} />
       )}
       {forge && gearOf(forge) && <ForgeBench j={j} uid={forge} onChange={() => done()} onClose={closeForge} />}
+      {cache && cacheCount > 0 && <CachePop j={j} done={done} note={note} onClose={closeCache} />}
       {sheet && <StatSheet j={j} onChange={() => done()} onClose={closeSheet} />}
     </div>
   )

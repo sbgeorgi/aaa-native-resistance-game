@@ -355,18 +355,19 @@ check('AFFIX_FAMILIES: the 20 of 0.18 first and unchanged, at least 60 in all, s
     assert.ok(Object.hasOwn(D.AFFIX_TIER_RANGES, f.kind), f.id)
   }
 })
-check('UNIQUES: the 14 hooked uniques of 0.18 (each hook used once) plus at least 36 more, bases exist, mods use STAT_KEYS', () => {
+check('UNIQUES: the 14 hooked uniques of 0.18 and the 5 Mythic signatures of 0.24 (each hook used once by a non-Mythic) plus at least 36 more, bases exist, mods use STAT_KEYS', () => {
   assert.ok(D.UNIQUES.length >= 50, `${D.UNIQUES.length} uniques`)
-  const hooked = D.UNIQUES.filter((u) => u.hook)
+  const hooked = D.UNIQUES.filter((u) => u.hook && !u.mythic)
   assert.equal(hooked.length, 14)
   assert.equal(new Set(hooked.map((u) => u.hook)).size, 14)
-  assert.equal(new Set(T.HOOK_IDS).size, 14)
+  assert.equal(new Set(T.HOOK_IDS).size, 19)
+  assert.deepEqual([...new Set(D.UNIQUES.filter((u) => u.hook).map((u) => u.hook))].sort(), [...T.HOOK_IDS].sort(), 'every hook has a unique')
   for (const u of D.UNIQUES) {
     assert.ok(Object.hasOwn(D.BASE_BY_ID, u.baseId), `${u.id} base ${u.baseId}`)
     if (u.hook) assert.ok(T.HOOK_IDS.includes(u.hook), u.id)
     for (const m of u.mods) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${u.id} ${m.stat}`)
   }
-  assert.deepEqual(D.UNIQUE_BY_ID.undertow_blade.mods, [{ stat: 'dmgInc', value: 10 }]) // H12: no fixed riposte +80
+  const blade = D.UNIQUE_BY_ID.undertow_blade.mods; assert.deepEqual([blade[0].stat, blade[0].value], ["dmgInc", 10]); assert.ok(!blade.some((m) => m.stat === "riposteDmg")) // H12: no fixed riposte +80
 })
 check('SETS: 10 sets (the 4 of 0.18 with 3 allowed bases, 6 new with 5), all bases exist, no base in two sets, stats valid', () => {
   assert.equal(D.SETS.length, 10)
@@ -396,7 +397,8 @@ check('more layer: no affix family has stat dmgMore, every authored entry is ins
   const authored = [] // [class, value]: Ember lines are weapon (a weapon) or gear (any other slot); an Awakening is attr; sets and uniques use their own more flags
   for (const l of D.EMBER_LINES) for (const m of l.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
   for (const k of Object.keys(S24.AWAKENINGS)) for (const a of S24.AWAKENINGS[k]) for (const m of a.mods) if (m.more) authored.push(['attr', m.value])
-  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
+  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push([D.BASE_BY_ID[u.baseId].slot === 'weapon' ? 'weapon' : 'gear', m.hi ?? m.value])
+  for (const a of D.ASPECTS) for (const m of a.mods ?? []) if (m.more) for (const slot of D.aspectSlots(a)) authored.push([slot === 'weapon' ? 'weapon' : 'gear', m.hi])
   for (const s of D.SETS) for (const m of [...s.twoPiece, ...s.threePiece, ...(s.fivePiece ?? [])]) if (m.more) authored.push(['set', m.value])
   assert.ok(authored.length >= 4, 'Ember lines and Awakenings author more entries')
   for (const [cls, v] of authored) assert.ok(v <= S24.MORE_CLASS_CAP[cls], `${cls} ${v}`)
