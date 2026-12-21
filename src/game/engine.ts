@@ -711,6 +711,7 @@ export class Engine {
             s.barriers.some(
               (w) =>
                 w.h > y &&
+                !w.tree &&
                 Math.abs(p.x - w.x) < w.r + 0.07 &&
                 Math.abs(p.z - w.z) < w.r + 0.07 &&
                 dist(p, w) < w.r + 0.07,

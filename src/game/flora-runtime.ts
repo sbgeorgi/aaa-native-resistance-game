@@ -7,8 +7,10 @@ import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
-type Plant = { meshes: Primitive[]; height: number; trunk: number }
+type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number } // crown: where the leaves start above the ground
 type Twin = { x: number; z: number; crown: boolean; hide: () => void }
+// Forest sight lines (0.20): leaves start this high on an inland tree, and tree plates closer than PLATE_NEAR (view depth) fade over their last 10 m
+export const CROWN_BASE = 4.4, PLATE_NEAR = 30
 const packs = new Map<Habit, Promise<Plant[]>>()
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 function asFloat(attr: T.BufferAttribute | T.InterleavedBufferAttribute) {
@@ -20,7 +22,7 @@ function pack(habitat: Habit) {
   if (!packs.has(habitat)) packs.set(habitat, loader.loadAsync(`/flora/pack-${habitat}.glb`).then(({ scene }) => {
     scene.updateMatrixWorld(true)
     return scene.children.map((node) => {
-      let height = 0, trunk = 0
+      let height = 0, trunk = 0, crown = 99
       const meshes: Primitive[] = []
       node.traverse((m) => {
         if (!(m instanceof T.Mesh)) return
@@ -32,15 +34,18 @@ function pack(habitat: Habit) {
         height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
         const bark = !Array.isArray(m.material) && m.material.name.includes('Bark')
         // the trunk's footprint (bark within a metre of the ground), so the collision circle can match the model
-        if (bark) for (let v = 0, p = geometry.attributes.position; v < p.count; v++) if (p.getY(v) < 1) trunk = Math.max(trunk, Math.hypot(p.getX(v), p.getZ(v)))
+        if (bark) { for (let v = 0, p = geometry.attributes.position; v < p.count; v++) if (p.getY(v) < 1) trunk = Math.max(trunk, Math.hypot(p.getX(v), p.getZ(v))) }
+        else crown = Math.min(crown, geometry.boundingBox?.min.y ?? 0)
         meshes.push({ geometry, bark })
       })
-      return { meshes, height, trunk: Math.min(1.6, trunk * 0.8) }
+      return { meshes, height, trunk: Math.min(1.6, trunk * 0.8), crown }
     }).filter((p) => p.meshes.length)
   }).catch((error) => { packs.delete(habitat); throw error }))
   return packs.get(habitat)!
 }
-export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean) {
+// wood: the forest you walk under. spots: where its trees stand; plateNear: raised once they do, so the tree plates around the camera give way; bark: their trunk texture
+export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean,
+  wood?: { spots: Scatter[]; plateNear: T.IUniform<number>; bark: T.Texture }) {
   let alive = true, loaded = false
   const root = new T.Group(), draw: { far: number; show: ReturnType<typeof grove> }[] = []
   // Every drawn instance with its position, so a felled or cut original can take its twin with it (also before the pack has loaded)
@@ -55,12 +60,14 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
       if (!alive || !models.length) return
       const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .52, metalness: 0.0, envMapIntensity: 0.72, color: 0xe8f2c6 })
       const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0.0, envMapIntensity: 0.62, color: 0xf4e5cc, side: T.FrontSide })
-      const flutter = (material: T.MeshStandardMaterial, gain: number, bend = false) => {
+      const flutter = (material: T.MeshStandardMaterial, gain: number, bend = false, grain?: T.Texture) => {
         material.onBeforeCompile = (shader) => {
           shader.uniforms.floraclock = clock; shader.uniforms.florawind = wind
           if (bend) Object.assign(shader.uniforms, touchUniforms)
-          shader.vertexShader = `uniform float floraclock; uniform float florawind;\n${bend ? touchDecl : ''}${shader.vertexShader}`.replace('#include <begin_vertex>', `
+          const vary = grain ? 'varying vec3 barkPoint; varying vec3 barkAxis;\n' : ''
+          shader.vertexShader = `uniform float floraclock; uniform float florawind;\n${vary}${bend ? touchDecl : ''}${shader.vertexShader}`.replace('#include <begin_vertex>', `
             #include <begin_vertex>
+            ${grain ? 'barkPoint = (instanceMatrix * vec4(position, 1.0)).xyz; barkAxis = mat3(instanceMatrix) * normal;' : ''}
             float height=max(0.,position.y);
             vec3 offset=instanceMatrix[3].xyz;
             float gust=sin(floraclock*1.4+offset.x*.103+offset.z*.079)+.37*sin(floraclock*2.2+offset.z*.18);
@@ -69,16 +76,29 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           ${bend ? touchGlsl('smoothstep(.1,1.2,height)', 'floraclock', false) : ''}`)
           if (gain > 0.18) {
-            shader.fragmentShader = clearLens(shader.fragmentShader, 1.62).replace('#include <lights_fragment_end>', `
+            shader.fragmentShader = clearLens(shader.fragmentShader, 5.5).replace('#include <lights_fragment_end>', `
               #include <lights_fragment_end>
               float sss = pow(1.0 - max(0.0, abs(dot(normalize(normal), normalize(vViewPosition)))), 2.1);
               reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.30, 0.46) * (0.10 + 0.26 * sss);
             `)
+          } else if (grain) {
+            // The models carry no UVs: the bark texture is laid on from three sides, in the tree's own space so the wind does not slide it.
+            // A trunk between the lens and the hero thins out (the camera boom passes forest trunks).
+            shader.uniforms.barkMap = { value: grain }
+            // The models' own bark colour is near black (0.10, 0.06, 0.04): part of its hue stays, the brightness comes from the texture.
+            // Sides read the texture turned a quarter, so its ridges run up the trunk.
+            shader.fragmentShader = clearLens(`${vary}uniform sampler2D barkMap;\n${shader.fragmentShader}`, 4.2).replace('#include <color_fragment>', `
+              #include <color_fragment>
+              vec3 bw = pow(abs(normalize(barkAxis)), vec3(4.0)); bw /= max(.0001, bw.x + bw.y + bw.z);
+              vec3 bp = barkPoint * .8;
+              vec3 ridges = texture2D(barkMap, bp.yz).rgb * bw.x + texture2D(barkMap, bp.xz).rgb * bw.y + texture2D(barkMap, bp.yx).rgb * bw.z;
+              diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.333))), diffuseColor.rgb, .55) * ridges * 9.;
+            `)
           }
         }
-        material.customProgramCacheKey = () => `flora-${gain}-${bend}`
+        material.customProgramCacheKey = () => `flora-${gain}-${bend}-${grain ? 1 : 0}`
       }
-      flutter(leaf, .195, !compact); flutter(bark, .16) // understory leaves part for the hero (desktop)
+      flutter(leaf, .195, !compact); flutter(bark, .16, false, wood?.bark) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
       const offset = Math.floor(rng() * models.length)
       const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))
@@ -98,10 +118,22 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
         }
       }
+      // The forest (0.20): a trunk to walk around and a crown lifted clear of the camera boom. Picked last, so the picks above do not move
+      // trunk < .8 leaves out the buttressed giants and the mangroves: their roots reach 2-5 m out at head height, across the view and past the collision circle
+      const tall = list.filter((entry) => entry.model.height > 2.82 && entry.model.crown > 1.7 && entry.model.crown < 99 && entry.model.trunk < .8), rooted = new Set<Scatter>()
+      if (tall.length && wood) for (const p of wood.spots) {
+        const entry = tall[Math.floor(rng() * tall.length)]
+        const scale = Math.min(9, Math.max(.55, CROWN_BASE / entry.model.crown)) * (.95 + rng() * .3)
+        const tree: Scatter = { x: p.x, z: p.z, y: p.y - .055, yaw: p.yaw, scale, light: .79 + rng() * .27, reach: compact ? 60 : 90 }
+        entry.points.push(tree); rooted.add(tree)
+        if (p.bar) p.bar.r = Math.max(.34, entry.model.trunk * scale)
+      }
+      if (rooted.size && wood) wood.plateNear.value = PLATE_NEAR
       for (const { model, points } of list) if (points.length) for (const part of model.meshes) {
         const show = grove(root, part.geometry, part.bark ? bark : leaf, points, !compact && model.height > 3.3)
         draw.push({ show, far: model.height > 3 ? (compact ? 98 : 155) : (compact ? 45 : 72) })
-        points.forEach((pt, i) => twins.push({ x: pt.x, z: pt.z, crown: !part.bark && model.height > 2.82, hide: () => show.hide(i) }))
+        // a forest tree is no twin: a cut or a felled palm never takes it
+        points.forEach((pt, i) => { if (!rooted.has(pt)) twins.push({ x: pt.x, z: pt.z, crown: !part.bark && model.height > 2.82, hide: () => show.hide(i) }) })
       }
       for (const t of twins) if (gone.some((f) => f(t))) t.hide()
       if (!draw.length) { leaf.dispose(); bark.dispose() }

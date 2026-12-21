@@ -18,7 +18,7 @@ import {
 import { canopy, grove, palmGeometry, sprays, type Scatter } from './foliage'
 import { nativeGrove } from './flora-runtime'
 import { barrierId, cutKeys, states, subKey, type Kind, type ScarEvent } from './scars'
-import { campfire, market } from './places'
+import { campfire, market, markers } from './places'
 import type { Barrier } from './simulation'
 import { weatheredStone } from './materials'
 
@@ -425,6 +425,26 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     keep(palms); keep(boulders); leaves.forEach(keep)
     for (let k=barriers.length-1;k>=0;k--) if (dist(barriers[k], clearing) < 19) barriers.splice(k,1)
   }
+  // The forest (0.20): a real tree stands at every tree plate that keeps `gap` from the last one, off the paths and the map's points.
+  // Chosen after the scatter with no rng draw, so nothing above moves. Its circle is 0 until the model is in (flora-runtime sets it).
+  const forest: Scatter[] = []
+  if (i < 26) {
+    const gap = fast ? 12.5 : 8.5, grid = new Map<number, Scatter[]>(), cell = (v: number) => Math.floor(v / gap)
+    const spots = markers.filter((o) => o.site === i)
+    for (const p of leaves[0]) {
+      const cx = cell(p.x), cz = cell(p.z)
+      let free = !busy(p, 1.6) && road(a, p.x - a.x, p.z - a.z) > 7.5 && !spots.some((o) => dist(o, p) < 6)
+      for (let dx = -1; free && dx <= 1; dx++) for (let dz = -1; free && dz <= 1; dz++) if (grid.get((cx + dx) * 8192 + cz + dz)?.some((o) => dist(o, p) < gap)) free = false
+      if (!free) continue
+      const tree: Scatter = { x: p.x, z: p.z, y: bare(p, a), yaw: p.yaw, scale: 1, light: p.light }
+      tree.bar = Object.assign(mark(p, 0, 0, undefined, true), { tree: true })
+      forest.push(tree)
+      const key = cx * 8192 + cz, at = grid.get(key)
+      if (at) at.push(tree); else grid.set(key, [tree])
+    }
+  }
+  const under = { value: 6.5 } // a banana between the lens and the hero thins out from this far
+  const plateNear = { value: 1.58 } // tree plates fade this near the lens: raised once the forest trees stand
   // Saved damage is applied before the groves exist. The native trees keep the full lists, so their picks do not move.
   const allTrees = palms.slice(), allUnder = leaves.flat(), built: ScarEvent[] = []
   const saved = states(scars?.list), cuts = cutKeys(scars?.mask), felled = new Set<Scatter>(), lopped: Scatter[] = []
@@ -485,7 +505,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       grove(
         woods,
         sprays([1.21, 1.23, 1.47, 1.12][n]),
-        canopy(plates[n], clock, [0.074, 0.068, 0.05, 0.074][n], n === 3 ? 2 : fast ? 0 : 1), // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
+        canopy(plates[n], clock, [0.074, 0.068, 0.05, 0.074][n], n === 3 ? 2 : fast ? 0 : 1, n ? (n === 1 ? under : undefined) : plateNear), // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
         all,
         n <= 1,
       ),
@@ -524,7 +544,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         v = range(8, 57)
       if (road(a, u, v - a.rz) > 1.94) put(kit('Flowers'), u, v, tau * rng(), range(0.65, 1.49))
     }
-  const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast)
+  const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast, { spots: forest, plateNear, bark: tx.bark })
   const fallen = [...felled]
   if (fallen.length) regionalPlants.hideWhere((t) => fallen.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
   if (lopped.length) regionalPlants.hideWhere((t) => t.crown && lopped.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))

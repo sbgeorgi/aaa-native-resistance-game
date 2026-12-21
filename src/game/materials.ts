@@ -2,10 +2,12 @@ import * as T from 'three'
 
 // Dither away only the leaf pixels that sit right against the camera lens (from the 0.13 Living World pass).
 // Nothing is removed from the world; the camera simply stops filling the screen with one blurred frond.
-export function clearLens(fragment: string, range: number) {
+// range: metres, or a GLSL float (a uniform) for a fade set at run time. A long range fades over its last 10 m only.
+export function clearLens(fragment: string, range: number | string) {
+  const far = typeof range === 'number' ? range.toFixed(2) : range
   return fragment.replace('#include <alphatest_fragment>', `
     #include <alphatest_fragment>
-    float coverage = smoothstep(.28, ${range.toFixed(2)}, gl_FragCoord.w > 0.0 ? 1.0 / gl_FragCoord.w : 32.0);
+    float coverage = smoothstep(max(.28, ${far} - 10.), ${far}, gl_FragCoord.w > 0.0 ? 1.0 / gl_FragCoord.w : 32.0);
     float lensPixel = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     if (coverage < lensPixel) discard;
   `)

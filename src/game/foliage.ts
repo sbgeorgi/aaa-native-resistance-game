@@ -2,8 +2,8 @@ import * as T from 'three'
 import { noise, rand, tau } from './world'
 import { clearLens } from './materials'
 
-// bar: the collision circle of this tree, so a model with a thick trunk can widen it
-export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number; bar?: { r: number; s?: number } }
+// bar: the collision circle of this tree, so a model with a thick trunk can widen it. reach: drawn no farther than this (metres)
+export type Scatter = { x: number; y: number; z: number; scale: number; yaw: number; light: number; bar?: { r: number; s?: number }; reach?: number }
 
 // Sculpted ringed palm trunks with flared root buttress & 24 layered V-folded arched fronds.
 export function palmGeometry(leaves: boolean) {
@@ -219,8 +219,8 @@ export function grove(
       const p = points[j]
       sphere.center.set(p.x, p.y + bounds.center.y * p.scale, p.z).applyMatrix4(parent.matrixWorld)
       sphere.radius = (bounds.radius + Math.abs(bounds.center.x)) * p.scale + 0.3
-      const d2 = camera.position.distanceToSquared(sphere.center)
-      if (d2 > range * range || (d2 > 121 && !frustum.intersectsSphere(sphere))) continue
+      const d2 = camera.position.distanceToSquared(sphere.center), far = Math.min(range, p.reach ?? range)
+      if (d2 > far * far || (d2 > 121 && !frustum.intersectsSphere(sphere))) continue
       for (let k = 0; k < 16; k++) obj.instanceMatrix.array[write * 16 + k] = transforms[j * 16 + k]
       for (let k = 0; k < 3; k++) obj.instanceColor!.array[write * 3 + k] = colors[j * 3 + k]
       write++
@@ -275,7 +275,8 @@ export const touchGlsl = (weight: string, clock: string, cut: boolean) => `
 
 // PBR foliage shader with hierarchical wind gusts & warm backlit subsurface leaf translucency
 // bend: 0 none, 1 the hero pushes it aside, 2 also cut by melee (grass)
-export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number, bend = 0) {
+// near: metres of view depth inside which the plate is dithered away (tree plates: real trees stand in for them up close)
+export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number, bend = 0, near?: T.IUniform<number>) {
   const material = new T.MeshStandardMaterial({
     map,
     side: T.DoubleSide,
@@ -289,6 +290,7 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
     shader.uniforms.clock = clock
     shader.uniforms.strength = { value: speed }
     if (bend) Object.assign(shader.uniforms, touchUniforms)
+    if (near) shader.uniforms.plateNear = near
     shader.vertexShader =
       'uniform float clock; uniform float strength;\n' + (bend ? touchDecl : '') +
       shader.vertexShader.replace(
@@ -306,7 +308,7 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
     ` + (bend ? touchGlsl('uv.y * uv.y', 'clock', bend > 1) : ''),
       )
     // DoubleSide already flips back-face normals in three's normal_fragment_begin; a second flip lit leaf undersides backwards
-    shader.fragmentShader = clearLens(shader.fragmentShader, 1.58)
+    shader.fragmentShader = (near ? 'uniform float plateNear;\n' : '') + clearLens(shader.fragmentShader, near ? 'plateNear' : 1.58)
       .replace(
         '#include <lights_fragment_end>',
         `
@@ -318,6 +320,6 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
     `,
       )
   }
-  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}-${bend}`
+  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}-${bend}-${near ? 1 : 0}`
   return material
 }
