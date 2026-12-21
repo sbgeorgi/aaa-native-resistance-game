@@ -115,7 +115,7 @@ const skyFragment = `
 // The shader loop cost is the slot count and does not grow with what happens on the water.
 export const RIPPLES = 8
 export function makeWake(compact: boolean) {
-  const n = compact ? 8 : 24, every = compact ? 0.5 : 0.25
+  const n = compact ? 8 : 32, every = compact ? 0.5 : 0.25
   const trail = Array.from({ length: n }, () => new T.Vector4(0, 0, -99, 0)), ripples = Array.from({ length: RIPPLES }, () => new T.Vector4(0, 0, -99, 0))
   let head = 0, ring = 0, last = -9
   const last3 = new Map<object, { x: number; z: number }>()
@@ -123,7 +123,7 @@ export function makeWake(compact: boolean) {
     trail, ripples, n,
     // One ring slot per keel every `every` s (foes every other tick and never on phones), written oldest first
     // foes is a callback so the per-frame call allocates nothing between samples
-    sample(t: number, x: number, z: number, speed: number, foes: () => { x: number; z: number }[]) {
+    sample(t: number, x: number, z: number, speed: number, foes: () => { x: number; z: number }[], paddlers: { x: number; z: number; speed: number; type: number }[] = []) {
       if (t >= last && t - last < every) return
       const tick = Math.round(t / every)
       if (t < last) trail.forEach((v) => v.set(0, 0, -99, 0)) // time went back: a restart, not a trail
@@ -133,11 +133,20 @@ export function makeWake(compact: boolean) {
       if (compact || tick % 2) return
       const list = foes()
       if (!list.length) last3.clear() // no fight on: forget old hulls
-      for (const f of list.slice(0, 2)) {
+      // three other hulls at most, so your own trail keeps its length: rival boats first, then paddled canoes
+      let room = 3
+      for (const f of list.slice(0, 3)) {
+        room--
         const was = last3.get(f), moved = was ? Math.hypot(f.x - was.x, f.z - was.z) / (every * 2) : 0
         last3.set(f, { x: f.x, z: f.z })
         if (moved > 0.8) put(f.x, f.z, Math.min(0.9, moved * 0.1 + 0.2))
       }
+      // a canoe on its lane leaves a thin line of paddle swirls (its lane gives its speed); a ship at anchor leaves none
+      for (const c of paddlers)
+        if (room > 0 && c.type === 0 && c.speed > 2) {
+          room--
+          put(c.x, c.z, 0.45)
+        }
     },
     // A ring on the surface where a pulse meets the sea: cannon splash, tidecall surge, a hull going down, a swimmer's
     // stroke (which rings even over a shallow floor). The hull's own spray (0xcbebec) is the trail's job.

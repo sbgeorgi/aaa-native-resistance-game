@@ -872,7 +872,7 @@ export class Engine {
       const live = s.combat.live
       for (let i = 0; i < live.length; i++) if (live[i].boat) this._wakeBoats.push(live[i])
       return this._wakeBoats
-    })
+    }, s.traffic.vessels)
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
     this.beams.sync(s.groundItems)

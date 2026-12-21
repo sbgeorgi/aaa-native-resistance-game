@@ -521,7 +521,7 @@ export class SlotRuntime {
       this.sim.update(dt)
       this.sim.input.clean()
       this.effects?.tick(this.sim, dt)
-      this.wake.sample(this.sim.time, this.sim.j.x, this.sim.j.z, this.sim.sailing ? this.sim.speed : 0, this.foeBoats)
+      this.wake.sample(this.sim.time, this.sim.j.x, this.sim.j.z, this.sim.sailing ? this.sim.speed : 0, this.foeBoats, this.sim.traffic.vessels)
     }
     this.updateCamera(dt * n)
     if (!this.sim.below) {

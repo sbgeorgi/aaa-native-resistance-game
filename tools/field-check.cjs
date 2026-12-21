@@ -5,6 +5,15 @@ const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { windAt, Marine, buoyancy } = require('../src/game/marine.ts')
 const { dist, bare, step } = require('../src/game/world.ts')
+// Wake foam: three other hulls at most, rival boats before paddled canoes, nothing for a ship at anchor
+{
+  const w = require('../src/game/sea.ts').makeWake(false), drawn = () => w.trail.filter((v) => v.z > 0).map((v) => v.w)
+  const canoe = { x: 40, z: 0, speed: 7, type: 0 }, anchored = { x: 60, z: 0, speed: 0.8, type: 4 }, rivals = [{ x: 1, z: 1 }, { x: 2, z: 2 }, { x: 3, z: 3 }]
+  w.sample(10, 0, 0, 0, () => [], [anchored, canoe, canoe, canoe, canoe])
+  assert.deepEqual(drawn(), [0.45, 0.45, 0.45])
+  w.sample(10.5, 0, 0, 0, () => rivals, [canoe])
+  assert.equal(drawn().length, 3, 'three rivals leave no slot for a canoe')
+}
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
   keys = new Set(); press = new Set(); release = new Set()
