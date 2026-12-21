@@ -544,5 +544,18 @@ check('a Mythic drops only from a boss in band E3 at ilvl 60+; each pity counter
   }
 })
 
+check('pity thresholds are the spec table: each counter forces at its number and not one kill before', () => {
+  const at = (held, band, ilvl) => C.pityForce({ elite: 0, ...held }, 'boss', band, ilvl)
+  for (const [band, g] of [['P', 0], ['A4', 0], ['E1', 1], ['E2', 2], ['E3', 2]]) {
+    for (const [key, rarity, n] of [['elite', 'unique', [110, 160, 220][g]], ['set', 'set', [90, 140, 140][g]]]) {
+      assert.equal(at({ [key]: n - 1 }, band, 59), undefined, `${rarity} ${band} ${n - 1}`)
+      assert.equal(at({ [key]: n }, band, 59), rarity, `${rarity} ${band} ${n}`)
+    }
+  }
+  assert.deepEqual([at({ ancestral: 9 }, 'E3', 60), at({ ancestral: 10 }, 'E3', 60)], [undefined, 'ancestral'])
+  assert.deepEqual([at({ mythic: 59 }, 'E3', 60), at({ mythic: 60 }, 'E3', 60)], [undefined, 'mythic'])
+  assert.deepEqual([...P.PITY.legendary], [14, 20, 20], 'the rare-to-legendary counter')
+})
+
 console.log(`loot-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

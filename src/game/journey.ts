@@ -266,13 +266,15 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
   if (from) {
     // The Tide ladder state rides along (H7): the tier selector reads campaign_complete and the trial flags
     j.flags.push(...from.flags.filter((f) => f === 'campaign_complete' || f.startsWith('tide_trial_')))
-    for (const id of MATERIALS) if (from.inventory[id]) j.inventory[id] = from.inventory[id]
+    for (const id of CARRIED) if (from.inventory[id]) j.inventory[id] = from.inventory[id]
   }
   syncWeapon(j)
   restore(j)
   return j
 }
-const MATERIALS = Object.keys(items).filter((id) => items[id].kind === 'Material')
+// What goes out with an expedition and comes home: materials, and the gems and glyphs that move between the pack, sockets and support
+// seats. Left at camp, a gem taken out of its place on an expedition would be lost at settle.
+const CARRIED = Object.keys(items).filter((id) => ['Material', 'Gem', 'Glyph'].includes(items[id].kind))
 // After the campaign an expedition is the endgame (SPEC2 §3.4, H7): what it earned comes home to the campaign journey. Story
 // state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox and changes nothing.
 export function settleExpedition(camp: Journey, run: Journey) {
@@ -292,7 +294,7 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.cache = structuredClone(run.cache ?? [])
   camp.vendor = structuredClone(run.vendor ?? { restocks: 0, caches: 0, taken: [] })
   camp.tide = { ...run.tide }
-  for (const id of MATERIALS) {
+  for (const id of CARRIED) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
     else delete camp.inventory[id]
   }

@@ -127,6 +127,21 @@ check('respec: clears path nodes and variations, keeps sunstone nodes and seated
   }
 })
 
+check('expedition: a gem unseated or a glyph unsocketed out there comes home with the camp gems; none is lost or doubled', () => {
+  const camp = holder(38)
+  camp.flags.push('campaign_complete')
+  camp.inventory.gem_coral_5 = 2
+  const glyph = D.RITES[0].id
+  camp.inventory[glyph] = 3
+  ok(K.seatGem(camp, 'storm', 0, 'gem_coral_5'), 'seat at camp')
+  const run = J.expedition(camp.settings, 1, false, camp)
+  assert.deepEqual([run.inventory.gem_coral_5, run.inventory[glyph]], [1, 3], 'the pack goes out')
+  ok(K.seatGem(run, 'storm', 0, null), 'unseat out there')
+  run.inventory[glyph] = 0
+  assert.ok(J.settleExpedition(camp, run))
+  assert.deepEqual([camp.inventory.gem_coral_5, camp.seats.storm.sup[0], camp.inventory[glyph]], [2, null, undefined])
+})
+
 // ---------- combat ----------
 // A duel with the hero at level 38, every skill learned, no gear rule in the way; `foes` copies of the first mob around the hero
 function arena(setup = () => {}, foes = [[2, 0]]) {
