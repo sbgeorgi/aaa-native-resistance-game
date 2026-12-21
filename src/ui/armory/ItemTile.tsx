@@ -82,9 +82,10 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
         type="button"
         {...btn}
         aria-label={label}
-        className={cls('chr-tile', 'chr-gear', selected && 'on', tooLow && 'low', item.junk && 'junk', className)}
+        className={cls('chr-tile', 'chr-gear', 'b-frame', selected && 'on', tooLow && 'low', item.junk && 'junk', className)}
         style={{ '--rc': c.hex, '--rb': c.border, '--rbg': c.bg } as CSSProperties}
         data-tile={item.uid}
+        data-rarity={item.rarity}
       >
         <span className="chr-art">
           <ItemIcon item={item} size={size} />
@@ -123,7 +124,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       type="button"
       {...btn}
       aria-label={`${stackName(id)}, ${stack?.count ?? 0}`}
-      className={cls('chr-tile', 'chr-stack', selected && 'on', className)}
+      className={cls('chr-tile', 'chr-stack', 'b-frame', selected && 'on', className)}
       data-tile={id}
     >
       <span className="chr-art">{hasStackArt(id) ? <StackIcon id={id} size={size} /> : itemIcon(id)}</span>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowRightLeft, CircleDollarSign, Gem, HandCoins, Heart, Sparkles } from 'lucide-react'
+import { ArrowRightLeft, CircleDollarSign, Diamond, Gem, HandCoins, Heart, Sparkles, Waves } from 'lucide-react'
 import { items, tidePath, recipes, skillGroups, type Stock } from '@/game/catalog'
 import { add, has, maxHp, maxSpirit } from '@/game/journey'
 import { sound } from '@/game/sound'
@@ -128,18 +128,29 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             {n}
           </button>
         ))}
-        {tab !== 'Character' && (
-          <div className="wallet">
-            <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
-              <Gem />
-              {j.stones}
-            </span>
-            <span title="Guanín" aria-label={`${j.gold} guanín`}>
-              <CircleDollarSign />
-              {j.gold}
-            </span>
-          </div>
-        )}
+        <div className="wallet">
+          <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
+            <Gem />
+            {j.stones}
+          </span>
+          <span title="Guanín" aria-label={`${j.gold} guanín`}>
+            <CircleDollarSign />
+            {j.gold}
+          </span>
+          {/* the pouch of the bag screens: shown once here, never again inside the screen (mockup B: currency once per modal) */}
+          {(tab === 'Character' || tab === 'Gear vault') && (
+            <>
+              <span title="Tidestones" aria-label={`${j.inventory.tidestone || 0} tidestones`}>
+                <Waves />
+                {j.inventory.tidestone || 0}
+              </span>
+              <span title="Tide prisms" aria-label={`${j.inventory.prism || 0} prisms`}>
+                <Diamond />
+                {j.inventory.prism || 0}
+              </span>
+            </>
+          )}
+        </div>
       </div>
       <div className={tab === 'Character' || tab === 'Gear vault' ? 'pack-scroll chr-host' : 'pack-scroll'}>
         {tab === 'Character' ? (

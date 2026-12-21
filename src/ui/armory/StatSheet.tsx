@@ -104,7 +104,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
 
   return (
     <div className="fg-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="fg-card wide" role="dialog" aria-modal="true" aria-labelledby="fg-sheet-title" tabIndex={-1} ref={ref}>
+      <div className="fg-card wide b-skin fg-sheet-card" role="dialog" aria-modal="true" aria-labelledby="fg-sheet-title" tabIndex={-1} ref={ref}>
         <header className="fg-top">
           <div>
             <span className="fg-eyebrow">Character</span>

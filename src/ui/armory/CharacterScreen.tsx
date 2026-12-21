@@ -1,15 +1,16 @@
 'use client'
-// The Character tab of the inventory panel (0.19 Armory): the hero wearing the gear in the middle, slots around, headline stats
-// and attributes on the left; category tabs, tools, the item grid and a detail strip on the right.
+// The Character tab of the inventory panel (0.19 Armory), mockup B "Navigator's Ledger": the left column is the equipment list
+// (ten slot rows) over a compact stat ledger; the Inventory view puts the item grid in the middle and a pinned detail card on the
+// right, the Character view puts the live hero beside the full stat ledger. One screen, two views, one set of handlers.
 import './character.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
-import {
-  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
-} from 'lucide-react'
+import './character-b.css'
+import './ledger-b.css'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { ArrowDownWideNarrow, Eye, Feather, Gem, Hammer, Lock, Package, Search, Trash2, Wheat } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
-  AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, salvageItem,
+  AFFIX_FAMILY_BY_ID, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SLOTS,
+  applyOrb, applySigil, baseFitsSlot, equipItem, itemPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -19,6 +20,8 @@ import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type J
 import type { PanelProps } from '../Panels'
 import { GoldDiamond } from '../Ornaments'
 import { SLOT_ICON, SLOT_LABEL } from './GearSlots'
+import { EquipRow } from './ledger/EquipRow'
+import { StatLedger } from './ledger/StatLedger'
 import { HeroDoll } from './HeroDoll'
 import { Item3DViewer } from './Item3DViewer'
 import { ItemTile, stackKind, stackName } from './ItemTile'
@@ -37,8 +40,9 @@ const CATS: { id: Cat; label: string; Icon: typeof Gem }[] = [
 const SORTS: Sort[] = ['rarity', 'power', 'slot', 'newest']
 const SORT_LABEL: Record<Sort, string> = { rarity: 'Rarity', power: 'Item power', slot: 'Slot', newest: 'Newest' }
 const CHIPS: Slot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1']
-const LEFT: Slot[] = ['helm', 'chest', 'gloves', 'legs', 'boots', 'weapon']
-const RIGHT: (Slot | null)[] = ['amulet', 'ring1', 'ring2', null, null, 'offhand']
+type View = 'bag' | 'hero'
+// Columns of the item grid, by screen: the CSS (character-b.css) lays out 12 on a desktop, 5 on a phone; empty cells pad the last row.
+const COLS = 12
 const PRECIOUS = ['legendary', 'set', 'unique', 'ancestral'] // these ask twice before Salvage
 const isRing = (s: Slot) => s === 'ring1' || s === 'ring2'
 const slotName = (s: Slot) => SLOT_LABEL[s] + (isRing(s) ? ' ' + s.slice(4) : '')
@@ -82,7 +86,11 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       visibleW = r.clientWidth,
       visibleH = r.clientHeight
     let left = a.right - b.left + r.scrollLeft + 8
-    if (left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
+    // the 560 px compare card takes the roomier side of the tile; the narrow card takes the right unless it does not fit
+    const wide = !!el.querySelector('.cmp-b'),
+      leftRoom = a.left - b.left - 12,
+      rightRoom = b.right - a.right - 12
+    if (wide ? rightRoom < w && leftRoom > rightRoom : left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
     const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
     el.style.left = left + 'px'
@@ -111,7 +119,7 @@ function InspectPop({ item, height, onClose }: { item: ItemInstance; height: num
     <div className="chr-pop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={`Inspect ${itemName(item)}`} tabIndex={-1} ref={ref}>
         <Item3DViewer item={item} height={height} />
-        <button type="button" className="chr-btn" onClick={onClose}>
+        <button type="button" className="chr-btn b-btn" onClick={onClose}>
           Close
         </button>
       </div>
@@ -131,8 +139,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [drag, setDrag] = useState<Drag | null>(null),
     [inspect, setInspect] = useState(false),
     [forge, setForge] = useState(''),
-    [sheet, setSheet] = useState(false)
+    [sheet, setSheet] = useState(false),
+    [view, setView] = useState<View>('bag'),
+    [query, setQuery] = useState('') // search highlights matches and dims the rest; it never filters
   const root = useRef<HTMLDivElement>(null),
+    searchBox = useRef<HTMLInputElement>(null),
     s = game.sim
   // Stable closers: the overlays refocus themselves whenever their onClose changes.
   const closeForge = useCallback(() => setForge(''), []),
@@ -266,12 +277,16 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   })
 
   // ---- pieces of the screen ----
+  const q = query.trim().toLowerCase(),
+    gearHit = (it: ItemInstance) => !q || `${itemName(it)} ${RARITY_COLORS[it.rarity].label} ${BASE_BY_ID[it.baseId]?.name ?? ''}`.toLowerCase().includes(q),
+    mark = (hit: boolean) => (q ? (hit ? 'hit' : 'dim') : undefined)
   const gearTile = (it: ItemInstance, slot: Slot | null) => (
     <ItemTile
       key={it.uid}
       item={it}
       j={j}
       worn={!!slot}
+      className={slot ? undefined : mark(gearHit(it))}
       selected={sel === it.uid}
       onClick={() => (junkMode && !slot ? junk(it) : slot ? pickSlot(slot, it) : pickGear(it, null))}
       onDoubleClick={() => !junkMode && primary(it, slot)}
@@ -288,14 +303,20 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       {...hoverProps(it.uid)}
     />
   )
-  const slotCell = (slot: Slot) => {
+  // One equipment row: the slot's tile (focusable) beside its name and power. The row is also the drop target for a dragged bag piece.
+  const eqRow = (slot: Slot) => {
     const it = j.equipped[slot],
       Icon = SLOT_ICON[slot],
       fit = fitsDrop(slot)
     return (
-      <div
+      <EquipRow
         key={slot}
-        className={'chr-slot' + (slotSel === slot ? ' on' : '') + (drag ? (fit ? ' fit' : ' nofit') : '')}
+        slot={slot}
+        slotLabel={slotName(slot)}
+        item={it}
+        on={slotSel === slot}
+        state={drag ? (fit ? 'fit' : 'nofit') : ''}
+        onPick={() => pickSlot(slot, it)}
         onDragOver={(e) => {
           if (!fit) return
           e.preventDefault()
@@ -308,30 +329,25 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           setDrag(null)
           equip(d, slot)
         }}
-      >
-        {it ? (
-          gearTile(it, slot)
-        ) : (
-          <button
-            type="button"
-            className={'chr-tile chr-slotempty' + (slotSel === slot ? ' on' : '')}
-            aria-label={`${slotName(slot)}: empty`}
-            onClick={() => pickSlot(slot)}
-          >
-            <Icon />
-            <span className="chr-slotname">{SLOT_LABEL[slot]}</span>
-          </button>
-        )}
-      </div>
+        tile={
+          it ? (
+            gearTile(it, slot)
+          ) : (
+            <button
+              type="button"
+              className={'chr-tile chr-slotempty' + (slotSel === slot ? ' on' : '')}
+              aria-label={`${slotName(slot)}: empty`}
+              onClick={() => pickSlot(slot)}
+            >
+              <Icon />
+            </button>
+          )
+        }
+      />
     )
   }
-  const spacer = (k: string) => <div key={k} className="chr-slot chr-gap" aria-hidden />
 
   const w = weapons[j.weapon],
-    head = headline(aggregateStats(j).stats, w.power, maxHp(j)),
-    attrs = aggregateStats(j).attrs,
-    points = attrPointsLeft(j),
-    main = SCHOOL_ATTR[j.weapon],
     xpPct = Math.min(100, Math.round((j.xp / Math.max(1, xpTarget(j))) * 100))
 
   const chip = (id: 'all' | Slot) => {
@@ -341,7 +357,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       <button
         key={id}
         type="button"
-        className="chr-chip"
+        className="chr-chip b-chip"
         aria-pressed={filter === id}
         aria-label={label}
         title={label}
@@ -354,7 +370,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 
   const gridCells = () => {
     const list = cat === 'gear' ? gearList : stackList,
-      total = cat === 'gear' && filter === 'all' ? Math.max(STASH_MAX, Math.ceil(list.length / 30) * 30) : Math.max(30, Math.ceil(list.length / 30) * 30)
+      total = Math.ceil(Math.max(8 * COLS, list.length) / COLS) * COLS // at least eight rows of twelve
     const cells: ReactNode[] =
       cat === 'gear'
         ? gearList.map((it) => gearTile(it, null))
@@ -362,6 +378,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <ItemTile
               key={id}
               stack={{ id, count: j.inventory[id] }}
+              className={mark(!q || stackName(id).toLowerCase().includes(q))}
               selected={sel === id}
               onClick={() => {
                 setSel(id)
@@ -413,7 +430,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   )
 
   const affixName = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
-  const detail = () => {
+  // slim (the Character view): the name line and the actions only; the Inventory view pins the whole item card above them.
+  const detail = (slim: boolean) => {
     if (selGear) {
       const it = selGear,
         c = RARITY_COLORS[it.rarity],
@@ -422,26 +440,30 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         ringTo = !selSlot && isRing(baseSlot(it)) && slotSel && isRing(slotSel) ? slotSel : null
       return (
         <>
-          <div className="chr-d-line">
-            <b style={{ color: c.hex }}>{itemName(it)}</b>
-            <span className="chr-meta">
-              {c.label} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
-              {selSlot ? ' · worn' : ''}
-            </span>
-          </div>
+          {slim ? (
+            <div className="chr-d-line">
+              <b style={{ color: c.hex }}>{itemName(it)}</b>
+              <span className="chr-meta">
+                {c.label} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
+                {selSlot ? ' · worn' : ''}
+              </span>
+            </div>
+          ) : (
+            <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} />
+          )}
           <div className="chr-d-actions">
             {selSlot ? (
-              <button type="button" className="chr-btn" disabled={selSlot === 'weapon'} title={selSlot === 'weapon' ? 'Equip another weapon to swap' : undefined} onClick={() => unequip(selSlot)}>
+              <button type="button" className="chr-btn b-btn" disabled={selSlot === 'weapon'} title={selSlot === 'weapon' ? 'Equip another weapon to swap' : undefined} onClick={() => unequip(selSlot)}>
                 Unequip
               </button>
             ) : (
-              <button type="button" className="chr-btn pri" disabled={!!why} title={why || undefined} onClick={() => equip(it)}>
+              <button type="button" className="chr-btn b-btn pri" disabled={!!why} title={why || undefined} onClick={() => equip(it)}>
                 {why || (ringTo ? `Equip · ${slotName(ringTo)}` : 'Equip')}
               </button>
             )}
             <button
               type="button"
-              className="chr-btn"
+              className="chr-btn b-btn"
               aria-pressed={!!it.locked}
               title="A locked item cannot be salvaged or annulled"
               onClick={() => {
@@ -454,7 +476,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {it.locked ? 'Locked' : 'Lock'}
             </button>
             {!selSlot && (
-              <button type="button" className="chr-btn" aria-pressed={!!it.junk} title="Mark for bulk salvage" onClick={() => junk(it)}>
+              <button type="button" className="chr-btn b-btn" aria-pressed={!!it.junk} title="Mark for bulk salvage" onClick={() => junk(it)}>
                 <Trash2 />
                 Junk
               </button>
@@ -462,7 +484,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             {!selSlot && (
               <button
                 type="button"
-                className="chr-btn"
+                className="chr-btn b-btn"
                 disabled={!!it.locked}
                 title={it.locked ? 'Unlock to salvage' : undefined}
                 onClick={() => {
@@ -479,11 +501,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 {confirm === it.uid ? `Destroy ${it.rarity}? Confirm` : 'Salvage'}
               </button>
             )}
-            <button type="button" className="chr-btn" onClick={(e) => openFrom(e, () => setForge(it.uid))}>
+            <button type="button" className="chr-btn b-btn" onClick={(e) => openFrom(e, () => setForge(it.uid))}>
               <Hammer />
               Forge
             </button>
-            <button type="button" className="chr-btn" onClick={(e) => openFrom(e, () => setInspect(true))}>
+            <button type="button" className="chr-btn b-btn" onClick={(e) => openFrom(e, () => setInspect(true))}>
               <Eye />
               Inspect
             </button>
@@ -495,7 +517,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 <button
                   key={o.id}
                   type="button"
-                  className="chr-btn sm"
+                  className="chr-btn b-btn sm"
                   title={o.name}
                   onClick={() => {
                     const r = applyOrb(j, it.uid, o.id, Math.random)
@@ -513,7 +535,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   <button
                     key={a.family}
                     type="button"
-                    className="chr-btn sm"
+                    className="chr-btn b-btn sm"
                     title="Sigil reroll: keeps the better value · 1 sigil shard + 1 tidestone"
                     onClick={() => {
                       const r = applySigil(j, it.uid, a.family, Math.random)
@@ -543,7 +565,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           <div className="chr-d-actions">
             <span className="chr-desc">{describe(id)}</span>
             {h ? (
-              <button type="button" className="chr-btn pri" disabled={h > 0 ? j.hp >= maxHp(j) : j.spirit >= maxSpirit(j)} onClick={() => eat(id)}>
+              <button type="button" className="chr-btn b-btn pri" disabled={h > 0 ? j.hp >= maxHp(j) : j.spirit >= maxSpirit(j)} onClick={() => eat(id)}>
                 Consume
               </button>
             ) : null}
@@ -551,7 +573,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </>
       )
     }
-    return <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
+    return <div className="chr-d-line chr-meta chr-d-empty">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
   }
 
   const modal = inspect || sheet || (!!forge && !!gearOf(forge))
@@ -560,19 +582,56 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     opener.current?.focus()
     opener.current = null
   }, [modal])
-  const detailCard = <div className="chr-detail">{detail()}</div>
+  // F locks the selected piece (the ledger's favourite), / jumps to search; neither fires while typing or behind a dialog.
+  useEffect(() => {
+    if (modal) return
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.('input,textarea,select')) return
+      if (e.key === '/' && view === 'bag') {
+        e.preventDefault()
+        searchBox.current?.focus()
+      } else if ((e.key === 'f' || e.key === 'F') && selGear) {
+        toggleLock(j, selGear.uid)
+        setConfirm('')
+        done()
+      }
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [modal, view, selGear, j, done])
+  const detailCard = (slim: boolean) => (
+    <div className={'chr-detail' + (slim ? ' slim' : '') + (selGear || selStack ? ' has' : '')} aria-label="Selected item" role="region">
+      {detail(slim)}
+    </div>
+  )
   const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
 
-  return (
+  const gridbox = (
     <div
-      className="chr"
-      ref={root}
-      onDragEnd={() => setDrag(null)}
+      className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '')}
+      onDragOver={(e) => {
+        if (!drag?.from) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+      }}
+      onDrop={(e) => {
+        if (!drag?.from) return
+        e.preventDefault()
+        const from = drag.from
+        setDrag(null)
+        unequip(from)
+      }}
     >
+      {slotSel === 'weapon' ? schools : <div className="chr-grid">{gridCells()}</div>}
+    </div>
+  )
+  const openSheet = (e: MouseEvent<HTMLElement>) => openFrom(e, () => setSheet(true))
+
+  return (
+    <div className="chr b-skin" data-view={view} ref={root} onDragEnd={() => setDrag(null)}>
       <div className="chr-left" inert={modal}>
-        {short && detailCard}
         <div className="chr-id">
           <span className="chr-badge" aria-label={`Level ${j.level}`}>
             {j.level}
@@ -588,148 +647,117 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             </em>
           </span>
         </div>
-        <div className="chr-head">
+        <div className="b-seg chr-views" role="group" aria-label="Screen view">
           {(
             [
-              ['Attack power', head.attack],
-              ['Armor', head.armor],
-              ['Life', head.life],
+              ['bag', 'Inventory'],
+              ['hero', 'Character'],
             ] as const
-          ).map(([label, v]) => (
-            <div key={label}>
-              <strong>{v.toLocaleString('en-US')}</strong>
-              <span>{label}</span>
-            </div>
+          ).map(([id, text]) => (
+            <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>
+              {text}
+            </button>
           ))}
         </div>
-        <div className="chr-doll">
-          <div className="chr-col">{LEFT.map(slotCell)}</div>
-          <div className="chr-hero">
-            <HeroDoll equipped={preview} weapon={previewWeapon} className="chr-herocanvas" />
-            {tryOn && <span className="chr-try">Preview</span>}
-          </div>
-          <div className="chr-col">{RIGHT.map((sl, i) => (sl ? slotCell(sl) : spacer('g' + i)))}</div>
+        <div className="chr-equip" role="group" aria-label="Equipment">
+          {SLOTS.map(eqRow)}
         </div>
-        <div className="chr-attrs">
-          {ATTR_KEYS.map((k) => (
-            <span key={k} className={'chr-attr' + (main === k ? ' main' : '')} title={STAT_HELP[k]}>
-              {ATTR_LABEL[k]}
-              <b>{Math.round(attrs[k])}</b>
-              {points > 0 && (
-                <button
-                  type="button"
-                  className="chr-plus"
-                  aria-label={`Add a point to ${ATTR_LABEL[k]}`}
-                  onClick={() => {
-                    const r = allocateAttr(j, k)
-                    if (!r.ok) return note(r.reason ?? 'Cannot allocate')
-                    done()
-                  }}
-                >
-                  <Plus />
-                </button>
-              )}
-            </span>
-          ))}
-          {points > 0 && (
-            <span className="chr-points">
-              {points} point{points > 1 ? 's' : ''}
-            </span>
-          )}
-          <button type="button" className="chr-btn chr-sheet" onClick={(e) => openFrom(e, () => setSheet(true))}>
-            <Sparkles />
-            Stats &amp; Materials
-          </button>
-        </div>
+        {view === 'bag' && <StatLedger j={j} compact done={done} note={note} onSheet={openSheet} />}
       </div>
 
       <div className="chr-right" inert={modal}>
-        <div className="chr-cats" role="group" aria-label="Item categories">
-          {CATS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={cat === id}
-              aria-label={`${label}, ${id === 'gear' ? `${counts.gear} of ${STASH_MAX}` : counts[id]}`}
-              onClick={() => {
-                setCat(id)
-                setSlotSel(null)
-                setSel('')
-                setConfirm('')
-              }}
-            >
-              <Icon />
-              <span>{label}</span>
-              <em>{id === 'gear' ? `${counts.gear} / ${STASH_MAX}` : counts[id]}</em>
-            </button>
-          ))}
-        </div>
-        {cat === 'gear' && (
-          <div className="chr-tools">
-            <div className="chr-chips" role="group" aria-label="Filter by slot">
-              {chip('all')}
-              {CHIPS.map(chip)}
+        {view === 'bag' ? (
+          <>
+            <div className="chr-main">
+              <div className="chr-top">
+                <div className="chr-cats" role="group" aria-label="Item categories">
+                  {CATS.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={'b-tab' + (cat === id ? ' on' : '')}
+                      aria-pressed={cat === id}
+                      aria-label={`${label}, ${id === 'gear' ? `${counts.gear} of ${STASH_MAX}` : counts[id]}`}
+                      onClick={() => {
+                        setCat(id)
+                        setSlotSel(null)
+                        setSel('')
+                        setConfirm('')
+                      }}
+                    >
+                      <Icon />
+                      <span>{label}</span>
+                      <em>{id === 'gear' ? `${counts.gear} / ${STASH_MAX}` : counts[id]}</em>
+                    </button>
+                  ))}
+                </div>
+                <label className="chr-search">
+                  <Search aria-hidden />
+                  <input
+                    ref={searchBox}
+                    type="search"
+                    value={query}
+                    placeholder="Search  /"
+                    aria-label="Search items"
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
+                  />
+                </label>
+              </div>
+              {cat === 'gear' && (
+                <div className="chr-tools">
+                  <div className="chr-chips" role="group" aria-label="Filter by slot">
+                    {chip('all')}
+                    {CHIPS.map(chip)}
+                  </div>
+                  <button type="button" className="chr-btn b-btn" onClick={() => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length])}>
+                    <ArrowDownWideNarrow />
+                    {SORT_LABEL[sort]}
+                  </button>
+                  <button type="button" className="chr-btn b-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
+                    <Trash2 />
+                    Junk mode
+                  </button>
+                  <button
+                    type="button"
+                    className="chr-btn b-btn"
+                    disabled={!junkCount}
+                    onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
+                    onClick={() => {
+                      if (confirm !== 'junk') return setConfirm('junk')
+                      setConfirm('')
+                      const r = salvageJunk(j)
+                      done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
+                    }}
+                  >
+                    {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
+                  </button>
+                </div>
+              )}
+              {gridbox}
             </div>
-            <button type="button" className="chr-btn" onClick={() => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length])}>
-              <ArrowDownWideNarrow />
-              {SORT_LABEL[sort]}
-            </button>
-            <button type="button" className="chr-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
-              <Trash2 />
-              Junk mode
-            </button>
-            <button
-              type="button"
-              className="chr-btn"
-              disabled={!junkCount}
-              onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
-              onClick={() => {
-                if (confirm !== 'junk') return setConfirm('junk')
-                setConfirm('')
-                const r = salvageJunk(j)
-                done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
-              }}
-            >
-              {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
-            </button>
+            {detailCard(short)}
+          </>
+        ) : (
+          <div className="chr-hero-view">
+            <div className="chr-hero">
+              <HeroDoll equipped={preview} weapon={previewWeapon} className="chr-herocanvas" />
+              {tryOn && <span className="chr-try">Preview</span>}
+            </div>
+            <div className="chr-hero-side">
+              <StatLedger j={j} done={done} note={note} onSheet={openSheet} />
+              {detailCard(true)}
+            </div>
           </div>
         )}
-        <div
-          className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '')}
-          onDragOver={(e) => {
-            if (!drag?.from) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-          }}
-          onDrop={(e) => {
-            if (!drag?.from) return
-            e.preventDefault()
-            const from = drag.from
-            setDrag(null)
-            unequip(from)
-          }}
-        >
-          {slotSel === 'weapon' ? schools : <div className="chr-grid">{gridCells()}</div>}
-        </div>
-        {!short && detailCard}
-        <div className="chr-foot">
-          <span title="Guanín" aria-label={`${j.gold} guanín`}>
-            <CircleDollarSign />
-            {j.gold}
-          </span>
-          <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
-            <Gem />
-            {j.stones}
-          </span>
-          <span title="Tidestones" aria-label={`${j.inventory.tidestone || 0} tidestones`}>
-            <Waves />
-            {j.inventory.tidestone || 0}
-          </span>
-          <span title="Tide prisms" aria-label={`${j.inventory.prism || 0} prisms`}>
-            <Diamond />
-            {j.inventory.prism || 0}
-          </span>
-        </div>
+      </div>
+      <div className="chr-foot b-foot" role="group" aria-label="Key hints">
+        <span><kbd className="b-key">Double-click</kbd> equip</span>
+        <span><kbd className="b-key">Right-click</kbd> actions</span>
+        <span><kbd className="b-key">F</kbd> lock</span>
+        <span><kbd className="b-key">/</kbd> search</span>
+        <span><kbd className="b-key">Alt</kbd> tiers</span>
+        <span><kbd className="b-key">Esc</kbd> back</span>
       </div>
 
       {card && cardGear && (
@@ -758,67 +786,98 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 }
 
 // The gear vault of the storage panel: two bags side by side; a piece moves with its button or a double-click.
+// Mockup B stash: the bag on the left, the vault as a 10 x 5 grid behind page tabs, the selected piece on the right.
+// shortcut: the vault is one list (GEAR_VAULT_MAX), cut here into pages of 50 in rarity order and named I, II, III; the items lane's
+// four named stash tabs replace this when they land. Shift-click, double-click and right-click all move a piece across.
+const VAULT_PAGE = 50
+const PAGE_NAME = ['I', 'II', 'III', 'IV']
 export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>) {
-  const [sel, setSel] = useState('')
+  const [sel, setSel] = useState(''),
+    [page, setPage] = useState(0)
   const fj = j as ForgeJourney,
     vault = fj.gearVault ?? [],
     order = (list: ItemInstance[]) =>
       [...list].sort((a, b) => RARITIES_ORDER.indexOf(b.rarity) - RARITIES_ORDER.indexOf(a.rarity) || itemPower(b) - itemPower(a))
   const inVault = vault.find((it) => it.uid === sel),
-    it = inVault ?? j.stash.find((x) => x.uid === sel)
+    it = inVault ?? j.stash.find((x) => x.uid === sel),
+    sorted = order(vault),
+    pages = Math.ceil(GEAR_VAULT_MAX / VAULT_PAGE),
+    at = Math.min(page, pages - 1)
   function move(item: ItemInstance, toVault: boolean) {
     const r = toVault ? moveToVault(fj, item.uid) : moveFromVault(fj, item.uid)
     if (!r.ok) return note(r.reason ?? 'Cannot move')
     setSel('')
     done(`${itemName(item)} ${toVault ? 'stored' : 'taken back'}`)
   }
-  const bag = (title: string, list: ItemInstance[], cap: number, toVault: boolean) => (
-    <section>
-      <h3>
-        <span>{title}</span>
-        <span>
-          {list.length} / {cap}
-        </span>
-      </h3>
-      <div className="chr-gridbox">
-        <div className="chr-grid">
-          {order(list).map((x) => (
-            <ItemTile
-              key={x.uid}
-              item={x}
-              j={j}
-              selected={sel === x.uid}
-              onClick={() => setSel(x.uid)}
-              onDoubleClick={() => move(x, toVault)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                move(x, toVault)
-              }}
-            />
-          ))}
-          {Array.from({ length: Math.max(0, Math.min(cap, 48) - list.length) }, (_, i) => (
-            <div key={'e' + i} className="chr-tile chr-empty" aria-hidden />
-          ))}
-        </div>
-      </div>
-    </section>
+  const tiles = (list: ItemInstance[], toVault: boolean, cells: number) => (
+    <div className="chr-grid">
+      {list.map((x) => (
+        <ItemTile
+          key={x.uid}
+          item={x}
+          j={j}
+          selected={sel === x.uid}
+          onClick={(e) => (e.shiftKey ? move(x, toVault) : setSel(x.uid))}
+          onDoubleClick={() => move(x, toVault)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            move(x, toVault)
+          }}
+        />
+      ))}
+      {Array.from({ length: Math.max(0, cells - list.length) }, (_, i) => (
+        <div key={'e' + i} className="chr-tile chr-empty" aria-hidden />
+      ))}
+    </div>
   )
   return (
-    <div className="vlt">
-      {bag('Gear vault', vault, GEAR_VAULT_MAX, false)}
-      {bag('Stash', j.stash, STASH_MAX, true)}
+    <div className="vlt b-skin">
+      <section className="vlt-bag">
+        <h3 className="b-eyebrow">
+          <span>Stash</span>
+          <span>
+            {j.stash.length} / {STASH_MAX}
+          </span>
+        </h3>
+        <div className="chr-gridbox">{tiles(order(j.stash), true, Math.ceil(Math.max(STASH_MAX, j.stash.length) / 5) * 5)}</div>
+      </section>
+      <section className="vlt-vault">
+        <div className="vlt-tabs" role="group" aria-label="Gear vault pages">
+          <h3 className="b-eyebrow">
+            <span>Gear vault</span>
+            <span>
+              {vault.length} / {GEAR_VAULT_MAX}
+            </span>
+          </h3>
+          {Array.from({ length: pages }, (_, i) => {
+            const n = sorted.slice(i * VAULT_PAGE, (i + 1) * VAULT_PAGE).length
+            return (
+              <button key={i} type="button" className={'b-tab' + (i === at ? ' on' : '')} aria-pressed={i === at} aria-label={`Vault page ${PAGE_NAME[i]}, ${n}`} onClick={() => setPage(i)}>
+                {PAGE_NAME[i]}
+                <small>{n}</small>
+              </button>
+            )
+          })}
+        </div>
+        <div className="chr-gridbox">{tiles(sorted.slice(at * VAULT_PAGE, (at + 1) * VAULT_PAGE), false, VAULT_PAGE)}</div>
+      </section>
       <aside className="vlt-side">
         {it ? (
           <>
             <ItemTooltipCard item={it} j={j} equipped />
-            <button type="button" className="chr-btn pri" onClick={() => move(it, !inVault)}>
+            <button type="button" className="chr-btn b-btn pri" onClick={() => move(it, !inVault)}>
               {inVault ? 'Take to stash' : 'Store in vault'}
             </button>
           </>
         ) : (
-          <p className="chr-meta">Select a piece, then store it or take it back. Double-click moves it at once.</p>
+          <p className="chr-meta">Select a piece, then store it or take it back. Shift-click or double-click moves it at once.</p>
         )}
       </aside>
+      <div className="b-foot vlt-foot" role="group" aria-label="Key hints">
+        <span><kbd className="b-key">Shift</kbd> move</span>
+        <span><kbd className="b-key">Double-click</kbd> move</span>
+        <span><kbd className="b-key">Esc</kbd> back</span>
+      </div>
     </div>
   )
 }

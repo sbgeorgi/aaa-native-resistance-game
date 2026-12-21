@@ -1,0 +1,323 @@
+/* Mockup B ledger parts of the inventory and character surfaces (armory lane): the equipment list, the stat ledger, the Stats & Materials sheet.
+   Scoped .campaign-theme[data-ui-inventory|character='b']; type is --b-t-* tokens only; rarity colour arrives inline (--rc / --rb / --rbg). */
+
+/* ---- equipment list: ten rows, tile + name + level + power ---- */
+.campaign-theme[data-ui-inventory='b'] .chr-equip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-row {
+  gap: var(--b-s3);
+  min-height: calc(var(--b-head-h) * 1.05);
+  padding: var(--b-s1) var(--b-s2) var(--b-s1) calc(var(--b-s2) + 3px);
+  cursor: pointer;
+}
+.campaign-theme[data-ui-inventory='b'] .eq-row.on {
+  box-shadow: inset 3px 0 0 var(--b-teal);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-row.fit {
+  background: var(--b-hover);
+  box-shadow: inset 3px 0 0 var(--b-teal);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-row.nofit {
+  opacity: 0.4;
+}
+.campaign-theme[data-ui-inventory='b'] .eq-tile {
+  flex: none;
+  width: calc(var(--b-head-h) * 0.9);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-tile .chr-tile {
+  width: 100%;
+}
+.campaign-theme[data-ui-inventory='b'] .eq-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.campaign-theme[data-ui-inventory='b'] .eq-name {
+  overflow: hidden;
+  font: 600 var(--b-t-body) / 1.25 var(--b-display);
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-inventory='b'] .eq-empty {
+  font-style: normal;
+  font-size: var(--b-t-body);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font: 600 var(--b-t-caps) / 1.2 var(--b-sans);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .eq-nums b {
+  font: 700 var(--b-t-body) / 1.2 var(--b-sans);
+  color: var(--b-text);
+}
+
+/* ---- stat ledger ---- */
+.campaign-theme[data-ui-inventory='b'] .lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s3);
+  min-width: 0;
+}
+.campaign-theme[data-ui-inventory='b'] .lg .b-hero-num {
+  display: block;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-head {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--b-s3);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s1);
+  min-width: 0;
+}
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-head .b-hero-num {
+  font-size: var(--b-t-h2);
+}
+.campaign-theme[data-ui-inventory='b'] .lg .b-rule {
+  display: block;
+  height: 1px;
+  background: var(--b-border);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-attrs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--b-s2) var(--b-s4);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-attr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--b-s1) var(--b-s2);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-attr .b-num {
+  color: var(--b-text);
+  font-size: var(--b-t-lead);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-attr.main .lg-attr-name {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-attr-name small {
+  margin-left: var(--b-s1);
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-per {
+  flex-basis: 100%;
+  font-size: var(--b-t-body);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .lg .chr-plus {
+  width: calc(var(--b-head-h) * 0.7);
+  height: calc(var(--b-head-h) * 0.7);
+  border-color: var(--b-teal);
+  border-radius: var(--b-r);
+  background: transparent;
+  color: var(--b-teal);
+}
+.campaign-theme[data-ui-inventory='b'] .lg .chr-plus:hover {
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-inventory='b'] .lg .chr-points {
+  flex-basis: 100%;
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-teal);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-tabs {
+  display: flex;
+  gap: var(--b-s1);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-tabs .b-tab {
+  gap: var(--b-s2);
+  min-height: calc(var(--b-head-h) * 0.8);
+  padding: 0 var(--b-s3);
+  border-width: 0 0 2px;
+  border-style: solid;
+  border-radius: 0;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-tabs .b-glyph,
+.campaign-theme[data-ui-inventory='b'] .lg-tabs svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+}
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab {
+  padding: 0 var(--b-s2);
+}
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab:not(.on) span {
+  display: none;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--b-s3);
+  padding: var(--b-s1) var(--b-s2);
+  border-bottom: 1px solid var(--b-border);
+  color: var(--b-muted);
+  cursor: help;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li b {
+  font-weight: 700;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li b.b-up {
+  color: var(--b-gain);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li b.b-down {
+  color: var(--b-loss);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li em {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  font-style: normal;
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-rows li small {
+  flex-basis: 100%;
+  font-size: var(--b-t-body);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-sets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-sets p {
+  margin: 0;
+}
+.campaign-theme[data-ui-inventory='b'] .lg .b-soft {
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s1);
+  padding: var(--b-s2) var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-set .b-pips {
+  margin: 0;
+}
+.campaign-theme[data-ui-inventory='b'] .lg-set .lit {
+  color: var(--b-gain);
+}
+.campaign-theme[data-ui-inventory='b'] .lg-set .dim {
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-inventory='b'] .lg > .chr-sheet {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+/* the full ledger (character view): two sub-columns, headline numbers and attributes left, one tab of rows right */
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-areas:
+    'head tabs'
+    'attrs rows'
+    'sets rows'
+    'sheet sheet';
+  gap: var(--b-s4) var(--b-s5);
+  align-content: start;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .b-rule {
+  display: none;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-head {
+  grid-area: head;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-attrs {
+  grid-area: attrs;
+  flex-direction: column;
+  align-items: stretch;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-tabs {
+  grid-area: tabs;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-rows {
+  grid-area: rows;
+  align-self: start;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-sets {
+  grid-area: sets;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .chr-sheet {
+  grid-area: sheet;
+}
+.campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-head .b-hero-num {
+  font-size: var(--b-t-h1);
+}
+@media (max-width: 899px), (max-height: 500px) {
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) {
+    display: flex;
+  }
+}
+
+/* ---- the Stats & Materials sheet: a flat B panel over a flat scrim ---- */
+.campaign-theme[data-ui-character='b'] .fg-scrim:has(> .fg-sheet-card) {
+  background: var(--b-scrim);
+  backdrop-filter: none;
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card {
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-panel);
+  box-shadow: none;
+  font-family: var(--b-sans);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card .fg-top {
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card .fg-top h2 {
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card .fg-eyebrow {
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card h3,
+.campaign-theme[data-ui-character='b'] .fg-sheet-card h4 {
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-character='b'] .fg-sheet-card .fg-lit {
+  color: var(--b-gain);
+}
