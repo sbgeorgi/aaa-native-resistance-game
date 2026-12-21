@@ -1,0 +1,646 @@
+/* Mockup B "Navigator's Ledger": in-game HUD (MOCKUP_B.md "HUD", COMMON.md 2-3). Lane shell.
+   The world owns the screen: informational plates <= 9% of the viewport at 1920 x 1080 (about 6.5% persistent, one transient toast on top) and
+   <= 20% at 390 x 844 (stick and touch action buttons are controls, not counted).
+   Desktop: quest card top-left (280 x ~110), compass strip top-centre (480 x 40, place + clock under it), minimap top-right (168, 4 px radius) with
+   the Atlas / Inventory / Pause row under it, vitals bottom-left (three 22 px bars with the numbers inside), an 8-slot 48 px bar bottom-centre with
+   the weapon-name chip above it, toast bottom-right, a 2 px XP rail across the bottom edge, low-vitality = bar pulse + 2 px red edge.
+   Touch (<= 680 px wide or a coarse pointer): full-width 6 px bars + XP rail at the bottom, stick left / actions right above them, a 44 px slot bar above
+   the stick, quest + compass + minimap + a 44 px quick-nav column on top, toasts above (never over) the controls.
+   023 HUD rules stay untouched: every rule here is scoped to [data-ui-hud='b'] and wins on depth. No backdrop-filter anywhere in the HUD. */
+.campaign-theme:not([data-ui-hud='b']) .hud .b-only {
+  display: none;
+}
+
+.campaign-theme[data-ui-hud='b'] .hud {
+  --hm: clamp(16px, calc(var(--unit) * 1.25), 36px);
+  --mapw: calc(var(--unit) * 8.75);
+  --slot: clamp(44px, calc(var(--unit) * 2.5), 64px);
+  --margin: var(--hm);
+  font-family: var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--b-t-body);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-hud='b'] .hud.underwater:before {
+  backdrop-filter: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud button:focus-visible {
+  outline: var(--b-focus);
+  outline-offset: 2px;
+}
+/* low vitality: the bar pulse (below) + a 2 px red edge, no particles */
+.campaign-theme[data-ui-hud='b'] .hud.low-hp:before {
+  box-shadow: inset 0 0 0 2px var(--b-loss);
+}
+.campaign-theme[data-ui-hud='b'] .hud kbd {
+  height: auto;
+  min-width: 1.8em;
+  margin: 0;
+  padding: 0.2em 0.42em;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-deep);
+  box-shadow: none;
+  color: var(--b-text);
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+.campaign-theme[data-ui-hud='b'] .hud kbd svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* ---- quest card ---- */
+.campaign-theme[data-ui-hud='b'] .hud .quest {
+  top: var(--hm);
+  left: var(--hm);
+  width: calc(var(--unit) * 14.6);
+  max-width: none;
+  padding: var(--b-s3) var(--b-s4);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  filter: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .quest:hover {
+  border-color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quest:before {
+  display: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .chapter-tag {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quest h2 {
+  margin: var(--b-s1) 0 var(--b-s2);
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display);
+  letter-spacing: 0.04em;
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quest p {
+  padding: 0;
+  border: 0;
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  letter-spacing: 0;
+  color: var(--b-text);
+  text-shadow: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.campaign-theme[data-ui-hud='b'] .hud .quest p b {
+  margin-left: var(--b-s2);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-quest-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--b-s1) var(--b-s2);
+  margin-top: var(--b-s2);
+  font: 600 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  color: var(--b-muted);
+}
+
+/* ---- compass strip: bearings in a 40 px plate, place + clock + weather one line under it ---- */
+.campaign-theme[data-ui-hud='b'] .hud .compass-bar {
+  top: var(--hm);
+  width: calc(var(--unit) * 25);
+  height: var(--b-head-h);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+}
+.campaign-theme[data-ui-hud='b'] .hud .bearings span {
+  font: 600 var(--b-t-body) / 1 var(--b-display);
+  letter-spacing: 0.04em;
+  bottom: 50%;
+  translate: 0 50%;
+}
+.campaign-theme[data-ui-hud='b'] .hud .bearings:after {
+  display: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .compass-tick {
+  top: 0;
+  border-width: 5px;
+  border-top-color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .needle {
+  top: 6px;
+}
+.campaign-theme[data-ui-hud='b'] .hud .needle em {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-where {
+  position: absolute;
+  top: calc(100% + var(--b-s2));
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: var(--b-s2);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  color: var(--b-text);
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-where b {
+  font: 600 var(--b-t-body) / 1 var(--b-display);
+  letter-spacing: 0.08em;
+  color: var(--b-gold);
+}
+/* 023 shows the land name and clock beside the vitals: B says them once, in the strip */
+.campaign-theme[data-ui-hud='b'] .hud .player-stats h3,
+.campaign-theme[data-ui-hud='b'] .hud .hud-clock {
+  display: none;
+}
+
+/* ---- minimap (top-right) + quick-nav row under it ---- */
+.campaign-theme[data-ui-hud='b'] .hud .vitals {
+  display: contents;
+}
+.campaign-theme[data-ui-hud='b'] .hud .hud-map {
+  position: absolute;
+  top: var(--hm);
+  right: var(--hm);
+  width: var(--mapw);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  outline: 0;
+  box-shadow: none;
+  background: var(--b-deep);
+  overflow: hidden;
+}
+.campaign-theme[data-ui-hud='b'] .hud .hud-map:hover {
+  border-color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .hud-map em {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quick-nav {
+  top: calc(var(--hm) + var(--mapw) + var(--b-s2));
+  right: var(--hm);
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quick-nav button,
+.campaign-theme[data-ui-hud='b'] .hud .touch-journal,
+.campaign-theme[data-ui-hud='b'] .hud .touch-actions button {
+  width: var(--b-head-h);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  backdrop-filter: none;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quick-nav button:hover,
+.campaign-theme[data-ui-hud='b'] .hud .powers button:hover,
+.campaign-theme[data-ui-hud='b'] .hud .touch-actions button:active {
+  border-color: var(--b-chrome);
+  background: var(--b-hover);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-hud='b'] .hud .quick-nav svg {
+  width: 18px;
+}
+.campaign-theme[data-ui-hud='b'] .hud .race-timer {
+  top: calc(var(--hm) + var(--mapw) + var(--b-head-h) + var(--b-s4));
+  right: var(--hm);
+  border: 1px solid var(--b-border);
+  border-right: 2px solid var(--b-chrome);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+}
+.campaign-theme[data-ui-hud='b'] .hud .race-timer span {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-hud='b'] .hud .race-timer b {
+  font: 700 var(--b-t-lead) / 1 var(--b-sans);
+}
+
+/* ---- vitals (bottom-left): level line, three bars with the numbers inside, 2 px XP rail on the bottom edge ---- */
+.campaign-theme[data-ui-hud='b'] .hud .player-stats {
+  position: absolute;
+  left: var(--hm);
+  bottom: calc(var(--hm) + 2px);
+  width: calc(var(--unit) * 15);
+  min-width: 0;
+  display: grid;
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-lv {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge {
+  --color: #9c3b2c;
+  margin: 0;
+  gap: 0;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge-1 {
+  --color: #1f7d78;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge-2 {
+  --color: #8a6d1f;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge.short {
+  --color: #6b5530;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge > svg {
+  display: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(var(--unit) * 1.15);
+  min-height: 20px;
+  padding: 0 var(--b-s2);
+  overflow: hidden;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: rgb(6 25 24 / 0.72);
+  box-shadow: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  height: auto;
+  transition: width var(--b-m-bar) var(--b-ease);
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge .b-gn,
+.campaign-theme[data-ui-hud='b'] .hud .gauge .b-gv {
+  position: relative;
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  color: var(--b-text);
+  font-style: normal;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge .b-gn {
+  text-transform: uppercase;
+  letter-spacing: var(--b-track);
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge .b-gv {
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge.low {
+  animation: low-vitality 1.3s ease-in-out infinite;
+}
+.campaign-theme[data-ui-hud='b'] .hud .gauge.low > span,
+.campaign-theme[data-ui-hud='b'] .hud .gauge.short > span {
+  border-color: var(--b-loss);
+  box-shadow: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-xp {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgb(243 236 224 / 0.14);
+  pointer-events: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .b-xp i {
+  display: block;
+  height: 100%;
+  background: var(--b-chrome);
+  transition: width var(--b-m-bar) var(--b-ease);
+}
+
+/* ---- slot bar (bottom-centre): weapon-name chip above up to 8 slots; painted art when the manifest has it ---- */
+.campaign-theme[data-ui-hud='b'] .hud .gear-hud {
+  left: 50%;
+  right: auto;
+  bottom: calc(var(--hm) + 6px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-hud='b'] .hud .gear-title {
+  margin: 0;
+  padding: var(--b-s1) var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  font: 600 var(--b-t-body) / 1.2 var(--b-display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers {
+  justify-content: center;
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers button {
+  width: var(--slot);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  color: var(--b-text);
+  transition:
+    background var(--b-m-hover) linear,
+    border-color var(--b-m-hover) linear;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers .equipped {
+  margin: 0;
+  outline: 0;
+  border-color: var(--b-chrome);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers .quick-food.low {
+  border-color: var(--b-loss);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers svg {
+  width: 45%;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers .b-art {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers button:has(.b-art) > svg,
+.campaign-theme[data-ui-hud='b'] .hud .powers button:has(.b-art) > span > svg {
+  display: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers em {
+  top: 2px;
+  left: 3px;
+  bottom: auto;
+  translate: none;
+  min-width: 0;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: var(--b-r);
+  background: rgb(10 15 17 / 0.78);
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  font-style: normal;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--b-text);
+  text-shadow: none;
+}
+.campaign-theme[data-ui-hud='b'] .hud .powers em svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* ---- hints, tip and use-prompt stack above the chip ---- */
+.campaign-theme[data-ui-hud='b'] .hud .hints {
+  bottom: calc(var(--hm) + 96px);
+  gap: var(--b-s4);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-hud='b'] .hud .hints kbd {
+  height: auto;
+  background: var(--b-deep);
+}
+.campaign-theme[data-ui-hud='b'] .hud .hints.tip {
+  bottom: calc(var(--hm) + 128px);
+  padding: var(--b-s2) var(--b-s4);
+  border: 1px solid var(--b-chrome);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  color: var(--b-text);
+  animation: b-fade var(--b-m-reveal) linear both;
+}
+.campaign-theme[data-ui-hud='b'] .hud .use-prompt,
+.campaign-theme[data-ui-hud='b'] .hud .game-toast {
+  padding: var(--b-s3) var(--b-s4);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  font: 600 var(--b-t-lead) / 1.3 var(--b-sans);
+  letter-spacing: 0.02em;
+  color: var(--b-text);
+  animation: b-fade var(--b-m-reveal) linear both;
+}
+.campaign-theme[data-ui-hud='b'] .hud .use-prompt {
+  bottom: calc(var(--hm) + 176px);
+  gap: var(--b-s3);
+}
+.campaign-theme[data-ui-hud='b'] .hud .use-prompt kbd {
+  background: var(--b-chrome);
+  border-color: var(--b-chrome);
+  color: var(--b-deep);
+}
+.campaign-theme[data-ui-hud='b'] .hud .game-toast {
+  left: auto;
+  right: var(--hm);
+  top: auto;
+  bottom: var(--hm);
+  translate: none;
+  width: max-content;
+  max-width: calc(var(--unit) * 20);
+  border-left: 2px solid var(--b-chrome);
+  text-align: left;
+  text-wrap: balance;
+}
+.campaign-theme[data-ui-hud='b'] .hud .coach {
+  border: 1px solid var(--b-chrome);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  font: 600 var(--b-t-body) / 1.3 var(--b-sans);
+}
+.campaign-theme[data-ui-hud='b'] .hud .coach b {
+  font-size: var(--b-t-caps);
+  color: var(--b-chrome);
+}
+
+/* ---- touch template: <= 680 px wide or a coarse pointer ---- */
+@media (pointer: coarse), (max-width: 680px) {
+  .campaign-theme[data-ui-hud='b'] .hud {
+    --hm: max(12px, env(safe-area-inset-left));
+    --mapw: 88px;
+    --slot: var(--b-touch);
+    --rail: calc(env(safe-area-inset-bottom) + 2px);
+    --stack: calc(var(--rail) + 148px);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quest {
+    top: calc(env(safe-area-inset-top) + 72px);
+    width: min(calc(100vw - 96px), 240px);
+    max-width: none;
+    padding: var(--b-s2) var(--b-s3);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quest p {
+    font-size: var(--b-t-body);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quest h2 {
+    font-size: var(--b-t-lead);
+    margin: var(--b-s1) 0;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .b-quest-keys {
+    display: none;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .compass-bar {
+    top: calc(env(safe-area-inset-top) + 12px);
+    left: var(--hm);
+    right: calc(var(--hm) + var(--mapw) + var(--b-s2));
+    width: auto;
+    height: 32px;
+    transform: none;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .b-where {
+    top: calc(100% + var(--b-s1));
+    justify-content: flex-start;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .hud-map {
+    top: calc(env(safe-area-inset-top) + 12px);
+    right: max(12px, env(safe-area-inset-right));
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quick-nav {
+    top: calc(env(safe-area-inset-top) + 12px + var(--mapw) + var(--b-s2));
+    right: max(12px, env(safe-area-inset-right));
+    flex-direction: column;
+    gap: var(--b-s1);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quick-nav button,
+  .campaign-theme[data-ui-hud='b'] .hud .gear-hud .powers button,
+  .campaign-theme[data-ui-hud='b'] .hud .touch-actions button {
+    width: var(--b-touch);
+    min-width: var(--b-touch);
+    min-height: var(--b-touch);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .race-timer {
+    top: calc(env(safe-area-inset-top) + 12px + var(--mapw) + var(--b-s2));
+    right: calc(var(--hm) + var(--b-touch) + var(--b-s2));
+  }
+  /* bottom rail: three 6 px bars full width, numbers off (the bars are the read), XP rail on the very edge */
+  .campaign-theme[data-ui-hud='b'] .hud .player-stats {
+    left: 0;
+    right: 0;
+    bottom: var(--rail);
+    width: auto;
+    gap: 2px;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .b-lv,
+  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gn,
+  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gv {
+    display: none;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .gauge > span {
+    height: 6px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    border-width: 0;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .b-xp {
+    bottom: env(safe-area-inset-bottom);
+  }
+  /* controls above the rail: stick left, actions right, slot bar over the stick, prompts above that */
+  .campaign-theme[data-ui-hud='b'] .hud .stick {
+    left: var(--hm);
+    bottom: calc(var(--rail) + 28px);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .touch-actions {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(var(--rail) + 28px);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .touch-focus {
+    right: calc(max(12px, env(safe-area-inset-right)) + 112px);
+    bottom: calc(var(--rail) + 28px);
+    border-radius: var(--b-r);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .touch-actions button,
+  .campaign-theme[data-ui-hud='b'] .hud .touch-focus {
+    width: 46px;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .gear-hud {
+    bottom: var(--stack);
+    right: auto;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .gear-title {
+    display: none;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .gear-hud .powers {
+    flex-wrap: nowrap;
+    max-width: none;
+    gap: var(--b-s1);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .use-prompt {
+    bottom: calc(var(--stack) + var(--b-touch) + var(--b-s3));
+    max-width: min(94vw, 360px);
+    width: max-content;
+    font-size: var(--b-t-data);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .coach {
+    top: 36%;
+    bottom: auto;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .game-toast {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    top: calc(env(safe-area-inset-top) + 22%);
+    translate: -50% 0;
+    max-width: min(90vw, 360px);
+    border-left-width: 1px;
+    text-align: center;
+    font-size: var(--b-t-data);
+  }
+}
+
+/* short landscape phones: no minimap (023 hides it too), compass centred, quick-nav a row top-right, slot bar between stick and actions */
+@media (max-height: 475px) and (orientation: landscape) and ((pointer: coarse) or (max-width: 680px)) {
+  .campaign-theme[data-ui-hud='b'] .hud {
+    --stack: calc(var(--rail) + 8px);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quest {
+    top: 12px;
+    width: min(32vw, 240px);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .compass-bar {
+    left: 50%;
+    right: auto;
+    width: min(34vw, 320px);
+    transform: translateX(-50%);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .b-where {
+    justify-content: center;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .quick-nav {
+    top: 12px;
+    flex-direction: row;
+    gap: var(--b-s2);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .race-timer {
+    top: calc(12px + var(--b-touch) + var(--b-s2));
+    right: max(12px, env(safe-area-inset-right));
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .use-prompt {
+    bottom: calc(var(--stack) + var(--b-touch) + var(--b-s3));
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .coach {
+    top: 22%;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .game-toast {
+    top: 24%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme[data-ui-hud='b'] .hud .gauge.low {
+    animation: none;
+  }
+}

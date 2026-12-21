@@ -25,7 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
-import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
+import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp, xpTarget } from '@/game/journey'
 import { angle, clamp, delta, dist } from '@/game/world'
 import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
@@ -34,6 +34,8 @@ import { FOODS, items, weapons } from '@/game/catalog'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
+import { gearArt, stackArt, type ArtRef } from './armory/art'
+import './hud-b.css'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -79,6 +81,9 @@ const schoolIcon: Record<string, ComponentType> = {
   Sun: SunIcon,
   Guard: Sword,
 }
+// Mockup B painted slot art. The lucide icon stays beside it (hidden by hud-b.css only when art exists), so the 023 look is untouched.
+// eslint-disable-next-line @next/next/no-img-element -- a static 256 px webp
+const Painted = ({ art }: { art: ArtRef | null }) => art && <img className="b-only b-art" src={art.src} alt="" width={256} height={256} />
 const DODGE_COST = 18 // simulation.ts refuses a dodge below this (Story mode dodges free)
 function Hold({
   input,
@@ -141,6 +146,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     compass = Math.round((j.yaw * 180) / Math.PI),
     heading = Math.round(compass / 15) * 15,
     WeaponIcon = schoolIcon[weapons[j.weapon].school]
+  const weaponArt = j.equipped.weapon ? gearArt(j.equipped.weapon) : null,
+    foodId = FOODS.find((k) => j.inventory[k]),
+    foodArt = foodId ? stackArt(foodId) : null,
+    xpNeed = xpTarget(j), // Infinity at the level cap: the rail then reads full
+    xpNow = Number.isFinite(xpNeed) ? clamp(j.xp / xpNeed) : 1
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
@@ -191,6 +201,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         'hud' +
         (s.inBattle ? ' fighting' : '') +
         (c.vision > 0 ? ' spirit-view' : '') +
+        (j.hp < maxHp(j) * 0.25 ? ' low-hp' : '') +
         (s.y < -1.72 ? ' underwater' : '')
       }
     >
@@ -210,8 +221,17 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             </b>
           )}
         </p>
+        <span className="b-only b-quest-keys">
+          <Key>{s.key('atlas')}</Key> Atlas <Key>{s.key('inventory')}</Key> Inventory <Key>{s.key('journal')}</Key> Journal
+        </span>
       </button>
       <div className="compass-bar">
+        <div className="b-only b-where">
+          <b>{s.landName}</b>
+          <span>
+            {timeStamp(j)} · {s.weather}
+          </span>
+        </div>
         <div className="bearings">
           {Array.from({ length: 11 }, (_, k) => {
             const n = heading + (k - 5) * 15
@@ -278,6 +298,16 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
       )}
       {s.inBattle && <ZoneStar c={c} />}
+      <div
+        className="b-only b-xp"
+        role="meter"
+        aria-label="Experience"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(100 * xpNow)}
+      >
+        <i style={{ width: 100 * xpNow + '%' }} />
+      </div>
       <div className="vitals">
         <button
           className="hud-map"
@@ -303,6 +333,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           )}
         </button>
         <div className="player-stats">
+          <div className="b-only b-lv">Lv {j.level}</div>
           <h3>{s.landName}</h3>
           <div className="hud-clock">
             {timeStamp(j)} <b>·</b> {s.weather}
@@ -330,6 +361,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               {icon}
               <span>
                 <i style={{ width: 100 * clamp(Number(now) / Number(max)) + '%' }} />
+                <b className="b-only b-gn">{String(name)}</b>
+                <em className="b-only b-gv">
+                  {Math.ceil(Number(now))} / {Math.round(Number(max))}
+                </em>
               </span>
             </div>
           ))}
@@ -345,6 +380,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
             >
               <Apple />
+              <Painted art={foodArt} />
               <em>
                 <span className="key-hint">{s.key('eat')} · </span>×{j.inventory[food]}
               </em>
@@ -360,6 +396,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           >
             <span>
               <WeaponIcon />
+              <Painted art={weaponArt} />
             </span>
             <em>{s.sailing ? <Anchor size={18} /> : String(j.weapon + 1)}</em>
           </button>

@@ -1,0 +1,420 @@
+/* Mockup B "Navigator's Ledger": title (MOCKUP_B.md "Title", COMMON.md 2-3). Lane shell. Every rule is scoped to the title surface switch, so a/b mixing stays legal.
+   Layout at 1920 x 1080: the live vista owns the screen. A typographic menu column sits at the left (no plate, hairline rows, 20 px Cinzel, one solid
+   gold row on top), the small vector wordmark + crest top-left, key hints bottom-left, a segmented vista switcher bottom-right, sound/fullscreen top-right.
+   <= 560 px: a centred stack (wordmark 44 px, rows 56 px) above the vista switcher, 44 px touch targets, safe-area insets.
+   023's .front* rules stay untouched: B wins by scope depth (0,4,0+). `.title-column` becomes display: contents on desktop so the brand and the menu
+   position against `.front` itself; the 023 emblem, fireflies, icons, arrows and brush plates are hidden here, not removed. */
+.campaign-theme:not([data-ui-title='b']) .front .b-only {
+  display: none;
+}
+
+/* ---- scene: live vista unobstructed, 40 s drift, no parallax, no particles ---- */
+.campaign-theme[data-ui-title='b'] .front {
+  --b-edge: clamp(20px, calc(var(--unit) * 5), 120px);
+  --b-low: clamp(20px, calc(var(--unit) * 2.1), 48px);
+  font-family: var(--b-sans);
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme[data-ui-title='b'] .front .panorama {
+  transform: none !important; /* the 023 pointer parallax writes an inline transform; B has none */
+}
+.campaign-theme[data-ui-title='b'] .front .visible-vista {
+  animation-duration: 40s;
+}
+.campaign-theme[data-ui-title='b'] .front .fireflies,
+.campaign-theme[data-ui-title='b'] .front .emblem {
+  display: none;
+}
+.campaign-theme[data-ui-title='b'] .front .front-veil {
+  background:
+    linear-gradient(90deg, rgb(3 12 12 / 0.7), rgb(3 12 12 / 0.46) 22%, rgb(3 12 12 / 0.12) 38%, transparent 48%),
+    linear-gradient(0deg, rgb(1 9 10 / 0.72), transparent 24%);
+}
+
+/* ---- brand: crest once + vector wordmark + one 11 px caps tagline + version ---- */
+.campaign-theme[data-ui-title='b'] .front .title-column {
+  display: contents;
+}
+.campaign-theme[data-ui-title='b'] .front .b-brand {
+  --bw: calc(var(--b-t-mark) * 5.6);
+  position: absolute;
+  left: var(--b-edge);
+  top: clamp(56px, calc(var(--unit) * 3.4), 96px);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: var(--b-s3);
+  row-gap: var(--b-s1);
+  color: var(--b-text);
+  filter: drop-shadow(0 1px 8px rgb(0 0 0 / 0.55));
+}
+.campaign-theme[data-ui-title='b'] .front .b-brand .b-crest {
+  grid-row: 1 / span 2;
+  width: calc(var(--b-t-mark) * 0.95);
+  min-width: 40px;
+}
+.campaign-theme[data-ui-title='b'] .front .b-brand .b-wordmark {
+  display: block;
+  width: var(--bw);
+  height: auto;
+}
+.campaign-theme[data-ui-title='b'] .front .b-brand .b-build {
+  font: 600 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+
+/* ---- menu: a typographic list, hairline rows, no plates ---- */
+.campaign-theme[data-ui-title='b'] .front .choices {
+  position: absolute;
+  left: var(--b-edge);
+  top: 40%;
+  width: calc(var(--unit) * 18.75);
+  min-width: 260px;
+  margin: 0;
+  gap: 0;
+  isolation: isolate;
+}
+.campaign-theme[data-ui-title='b'] .front .choices::before {
+  /* r1 leather at 6%: the only texture, behind the menu only */
+  content: '';
+  position: absolute;
+  inset: calc(var(--b-s3) * -1) calc(var(--b-s4) * -1);
+  z-index: -1;
+  background: var(--b-leather) center / 256px;
+  opacity: 0.06;
+  pointer-events: none;
+}
+.campaign-theme[data-ui-title='b'] .front .choice {
+  width: 100%;
+  min-height: clamp(48px, calc(var(--unit) * 2.9), 72px);
+  padding: 0 var(--b-s3);
+  gap: var(--b-s3);
+  border: 0;
+  border-bottom: 1px solid rgb(243 236 224 / 0.16);
+  border-radius: 0;
+  background: transparent;
+  color: var(--b-text);
+  font: 600 clamp(18px, calc(var(--unit) * 1.04), 30px) / 1 var(--b-display);
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.55);
+  transition:
+    color var(--b-m-hover) linear,
+    box-shadow var(--b-m-hover) linear;
+}
+.campaign-theme[data-ui-title='b'] .front .choice:last-child {
+  border-bottom-color: transparent;
+}
+.campaign-theme[data-ui-title='b'] .front .choice::after,
+.campaign-theme[data-ui-title='b'] .front .choice-icon,
+.campaign-theme[data-ui-title='b'] .front .choice-arrow,
+.campaign-theme[data-ui-title='b'] .front .choice .brush {
+  display: none;
+}
+.campaign-theme[data-ui-title='b'] .front .choice.chosen {
+  color: var(--b-gold);
+  font-weight: 600;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.55);
+  box-shadow: inset 3px 0 0 var(--b-chrome);
+}
+.campaign-theme[data-ui-title='b'] .front .choice .choice-label,
+.campaign-theme[data-ui-title='b'] .front .choice.chosen .choice-label {
+  top: 0;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--b-s3);
+  row-gap: var(--b-s1);
+  transform: none;
+}
+.campaign-theme[data-ui-title='b'] .front .choice .choice-sub {
+  margin-left: auto;
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  color: var(--b-muted);
+}
+.campaign-theme:not([data-ui-title='b']) .front .choice .choice-sub::before {
+  content: ' \00b7  ';
+}
+.campaign-theme[data-ui-title='b'] .front .choice .last-saved {
+  flex-basis: 100%;
+  opacity: 1;
+  font: 600 var(--b-t-data) / 1.2 ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the first row is the one obvious action: Continue with a save, New Journey without. Opaque chrome-gold plate (never brighter than #c2a263) */
+.campaign-theme[data-ui-title='b'] .front .choice.b-primary {
+  min-height: clamp(56px, calc(var(--unit) * 3.75), 84px);
+  margin-bottom: var(--b-s2);
+  border-bottom: 0;
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-chrome);
+  color: var(--b-deep);
+  text-shadow: none;
+  box-shadow: inset 0 0 0 1px rgb(10 15 17 / 0.25);
+}
+.campaign-theme[data-ui-title='b'] .front .choice.b-primary.chosen {
+  color: var(--b-deep);
+  filter: brightness(1.1);
+  box-shadow: inset 0 0 0 2px rgb(10 15 17 / 0.55);
+}
+.campaign-theme[data-ui-title='b'] .front .choice:focus-visible,
+.campaign-theme[data-ui-title='b'] .front .circle:focus-visible,
+.campaign-theme[data-ui-title='b'] .front .vista-control button:focus-visible {
+  outline: var(--b-focus);
+  outline-offset: 2px;
+}
+
+/* ---- tools top-right, hints bottom-left ---- */
+.campaign-theme[data-ui-title='b'] .front .front-tools {
+  top: clamp(20px, calc(var(--unit) * 2.4), 56px);
+  right: var(--b-edge);
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-title='b'] .front .circle {
+  width: var(--b-head-h);
+  min-width: 40px;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  color: var(--b-muted);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.campaign-theme[data-ui-title='b'] .front .circle:hover {
+  background: var(--b-hover);
+  border-color: var(--b-teal);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-title='b'] .front .front-hints {
+  left: var(--b-edge);
+  bottom: var(--b-low);
+  gap: var(--b-s4);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  letter-spacing: 0.02em;
+  color: var(--b-muted);
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.6);
+}
+.campaign-theme[data-ui-title='b'] .front .front-hints > span {
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-title='b'] .front kbd {
+  height: auto;
+  min-width: 1.8em;
+  margin: 0;
+  padding: 0.22em 0.45em;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-deep);
+  box-shadow: none;
+  color: var(--b-text);
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+.campaign-theme[data-ui-title='b'] .front kbd svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* ---- vista switcher: name line over a segmented control (prev, four numbered vistas, next) ---- */
+.campaign-theme[data-ui-title='b'] .front .vista-control {
+  right: var(--b-edge);
+  bottom: var(--b-low);
+  align-items: flex-end;
+  gap: var(--b-s2);
+  color: var(--b-text);
+  text-shadow: none;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-control > button,
+.campaign-theme[data-ui-title='b'] .front .vista-dots button {
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--b-head-h) * 0.8);
+  height: calc(var(--b-head-h) * 0.8);
+  padding: 0;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  color: var(--b-muted);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  filter: none;
+  transition:
+    background var(--b-m-hover) linear,
+    border-color var(--b-m-hover) linear,
+    color var(--b-m-hover) linear;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-control > button svg {
+  width: 60%;
+  height: 60%;
+  stroke-width: 1.8;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-control button:hover {
+  background: var(--b-hover);
+  color: var(--b-text);
+  filter: none;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-name {
+  min-width: 0;
+  align-items: flex-end;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-title='b'] .front .vista-text {
+  gap: var(--b-s2);
+  font: 600 var(--b-t-data) / 1 var(--b-sans);
+  letter-spacing: 0.02em;
+  color: var(--b-text);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.65);
+  animation: b-fade var(--b-m-reveal) linear both;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-text i {
+  background: var(--b-chrome);
+}
+.campaign-theme[data-ui-title='b'] .front .vista-dots {
+  height: auto;
+  gap: 0;
+  justify-content: flex-end;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-dots::before,
+.campaign-theme[data-ui-title='b'] .front .vista-dots::after,
+.campaign-theme[data-ui-title='b'] .front .vista-dots i {
+  display: none;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-dots button + button {
+  margin-left: -1px;
+}
+.campaign-theme[data-ui-title='b'] .front .vista-dots button[aria-pressed='true'] {
+  position: relative;
+  background: var(--b-raised);
+  border-color: var(--b-teal);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-title='b'] .front .slot-issue {
+  border-radius: var(--b-r);
+  background: var(--b-panel);
+  color: var(--b-loss);
+  font: 600 var(--b-t-data) / 1.3 var(--b-sans);
+}
+
+/* ---- short landscape phones: brand and a compact menu side by side, nothing under 44 px ---- */
+@media (max-height: 480px) and (orientation: landscape) {
+  .campaign-theme[data-ui-title='b'] .front .b-brand {
+    top: 12px;
+    --bw: 220px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .b-brand .b-build {
+    display: none;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choices {
+    top: 84px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice {
+    min-height: 44px;
+    font-size: 18px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice.b-primary {
+    min-height: 56px;
+  }
+}
+
+/* ---- phones, <= 560 px wide: one centred stack (wordmark 44 px, rows 56 px), vista switcher under it ---- */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-title='b'] .front {
+    --b-edge: 12px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .title-column {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    width: auto;
+    transform: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--b-s4);
+    padding: 0 var(--b-s5);
+  }
+  .campaign-theme[data-ui-title='b'] .front .b-brand {
+    position: static;
+    grid-template-columns: auto;
+    justify-items: center;
+    row-gap: var(--b-s1);
+  }
+  .campaign-theme[data-ui-title='b'] .front .b-brand .b-crest {
+    grid-row: auto;
+    width: 40px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choices {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: min(100%, 340px);
+    min-width: 0;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice {
+    min-height: 56px;
+    padding: 0 var(--b-s4);
+    font-size: 20px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice.b-primary {
+    min-height: 64px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice .choice-label {
+    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .choice .choice-sub {
+    margin: 0;
+    font-size: var(--b-t-data);
+  }
+  .campaign-theme[data-ui-title='b'] .front .front-hints {
+    display: none;
+  }
+  .campaign-theme[data-ui-title='b'] .front .front-tools {
+    top: calc(12px + env(safe-area-inset-top));
+    right: 12px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .vista-control {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .campaign-theme[data-ui-title='b'] .front .vista-name {
+    align-items: center;
+  }
+  .campaign-theme[data-ui-title='b'] .front .vista-dots {
+    justify-content: center;
+  }
+}
+
+/* ---- touch: every control 44 px, no hover-only state ---- */
+@media (pointer: coarse), (max-width: 560px) {
+  .campaign-theme[data-ui-title='b'] .front .choice,
+  .campaign-theme[data-ui-title='b'] .front .circle,
+  .campaign-theme[data-ui-title='b'] .front .vista-control > button,
+  .campaign-theme[data-ui-title='b'] .front .vista-dots button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .front-hints {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme[data-ui-title='b'] .front .visible-vista {
+    animation: none;
+  }
+}

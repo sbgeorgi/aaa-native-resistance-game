@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
@@ -15,8 +15,11 @@ import {
   VolumeX,
   ShipWheel,
 } from 'lucide-react'
-import { CompassRose, Key, Rule, Sun } from './Ornaments'
-import { islands } from '@/game/world'
+import { CompassRose, Crest, Key, Rule, Sun, Wordmark } from './Ornaments'
+import { ARMORY_MATERIALS } from './armory/art'
+import './title-b.css'
+import { islands, dist } from '@/game/world'
+import { duration, type Journey } from '@/game/journey'
 import { BUILD_NAME, VERSION } from '@/game/version'
 import { devChrome } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
@@ -64,6 +67,9 @@ export function Fireflies() {
     </div>
   )
 }
+// Mockup B save summary, one mono line: "Amana / Lv 14 / Sanctum Harbor / 6h 12m" (the nearest island is the place)
+const summaryLine = (j: Journey) =>
+  ['Amana', 'Lv ' + j.level, islands.reduce((a, b) => (dist(j, b) < dist(j, a) ? b : a)).name, duration(j.playtimeMs)].join(' / ')
 // Time only for today's save, date and time for an older one
 const stamp = (ms: number) =>
   new Date(ms).toLocaleString([], {
@@ -82,6 +88,7 @@ export function Front({
   fullscreen,
   active,
   saveError,
+  journey,
 }: {
   hasJourney: boolean
   savedAt?: number // ms timestamp of the last autosave, shown under Continue
@@ -93,16 +100,17 @@ export function Front({
   fullscreen: boolean
   active: boolean
   saveError: string
+  journey?: Journey | null // the save slot: the Continue row shows its summary line (additive; without it the row shows the save time)
 }) {
   const [selection, setSelection] = useState(0),
     [vista, setVista] = useState(0)
   const front = useRef<HTMLDivElement>(null)
   const [mx, setMx] = useState(0),
     [my, setMy] = useState(0)
-  const entries: { command: MenuCommand; label: string; icon: typeof ShipWheel | typeof CompassRose }[] = [
+  const entries: { command: MenuCommand; label: string; sub?: string; icon: typeof ShipWheel | typeof CompassRose }[] = [
     ...(hasJourney ? [{ command: 'continue' as const, label: 'Continue', icon: ShipWheel }] : []),
     { command: 'new', label: 'New Journey', icon: CompassRose },
-    { command: 'atlas', label: 'World Atlas · Free roam', icon: MapIcon },
+    { command: 'atlas', label: 'World Atlas', sub: 'Free roam', icon: MapIcon },
     { command: 'codex', label: 'Codex', icon: BookOpen },
     { command: 'settings', label: 'Settings', icon: Cog },
   ]
@@ -164,15 +172,27 @@ export function Front({
       <Fireflies />
       <div className="title-column">
         <Emblem />
-        <nav className="choices" aria-label="Main menu">
-          {entries.map(({ command, label, icon: Icon }, idx) => (
+        <div className="b-only b-brand">
+          <Crest />
+          <Wordmark />
+          <small className="b-build">
+            {VERSION}
+            {devChrome(process.env.NODE_ENV) && ` · ${BUILD_NAME}`}
+          </small>
+        </div>
+        <nav
+          className="choices"
+          aria-label="Main menu"
+          style={{ '--b-leather': `url(${ARMORY_MATERIALS.leatherDark})` } as CSSProperties}
+        >
+          {entries.map(({ command, label, sub, icon: Icon }, idx) => (
             <button
               key={command}
               type="button"
               onMouseEnter={() => set(idx)}
               onFocus={() => set(idx)}
               onClick={() => action(command)}
-              className={'choice' + (idx === selection ? ' chosen' : '')}
+              className={'choice' + (idx === selection ? ' chosen' : '') + (idx === 0 ? ' b-primary' : '')}
             >
               <span className="brush" />
               <span className="choice-icon">
@@ -180,9 +200,10 @@ export function Front({
               </span>
               <span className="choice-label">
                 {label}
+                {sub && <small className="choice-sub">{sub}</small>}
                 {command === 'continue' && savedAt > 0 && (
-                  <small className="last-saved">
-                    Last saved {stamp(savedAt)}
+                  <small className="last-saved" title={'Last saved ' + stamp(savedAt)}>
+                    {journey ? summaryLine(journey) : 'Last saved ' + stamp(savedAt)}
                   </small>
                 )}
               </span>
@@ -230,6 +251,15 @@ export function Front({
           </Key>
           Select
         </span>
+        <span className="b-only">
+          <Key>
+            <ChevronLeft />
+          </Key>
+          <Key>
+            <ChevronRight />
+          </Key>
+          Vista
+        </span>
       </div>
       <div className="vista-control" aria-label="Island vistas">
         <button aria-label="Previous vista" onClick={() => flip(-1)}>
@@ -252,6 +282,7 @@ export function Front({
                 }}
               >
                 <i />
+                <span className="b-only b-vn">{i + 1}</span>
               </button>
             ))}
           </div>
