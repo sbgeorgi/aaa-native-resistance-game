@@ -70,6 +70,8 @@ export function moreBreakdown(more: readonly MoreEntry[], flags: ReadonlySet<Con
   return live.map((e) => ({ ...e, beaten: e.value > 0 && top[e.cls] !== e }))
 }
 const NO_FLAGS: ReadonlySet<CondId> = new Set()
+// Whether a unique is worn: the Mythic signatures in combat.ts ask by id (combat never reads items itself)
+export const wearsUnique = (equipped: Equipped, id: string) => Object.values(equipped).some((i) => i?.uniqueId === id)
 
 // ---------- 0.19 rules (numbers live here so the checks and the stat sheet read one source) ----------
 // What one attribute point gives. The weapon school's main attribute also gives MAIN_ATTR_DMG % damage a point.

@@ -197,7 +197,7 @@ check('skillDmg, shieldDur and cooldownRed: a sunburst hits harder, shields long
     return { loss: hp - d.foe.hp, shield: d.c.shield, cool: d.c.cool.sunburst }
   }
   const base = run(null), boosted = run([{ stat: 'skillDmg', value: 50 }, { stat: 'shieldDur', value: 100 }, { stat: 'cooldownRed', value: 25 }])
-  near(base.loss, 58, 'sunburst 58')
+  near(base.loss, 58 * 0.85, 'sunburst 58, Noon Ring x0.85')
   near(boosted.loss / base.loss, 1.5, 'skillDmg')
   near(boosted.shield / base.shield, 2, 'shieldDur')
   near(boosted.cool / base.cool, 0.75, 'cooldownRed')
@@ -358,8 +358,8 @@ check('riposteCrit: a riposte swing that already crit is not rolled a second tim
   near(ripo([crit, rc]) / ripo([crit]), 1, 'a swing that crit takes no second crit')
   near(ripo([rc]) / ripo([]), 1.5, 'a swing that did not crit still gets the riposte crit')
 })
-check('areaInc: Sunburst reaches a foe at 14 m only with +20% area; spiritRegen speeds the regeneration', () => {
-  const reach = (spec) => { const d = make(spec); Object.assign(d.foe, step(d.j, d.s.facing, 14)); d.c.cool.sunburst = 0; const hp = d.foe.hp; d.c.power('sunburst', true); return hp - d.foe.hp }
+check('areaInc: Noon Ring (17.5 m) reaches a foe at 19 m only with +20% area; spiritRegen speeds the regeneration', () => {
+  const reach = (spec) => { const d = make(spec); Object.assign(d.foe, step(d.j, d.s.facing, 19)); d.c.cool.sunburst = 0; const hp = d.foe.hp; d.c.power('sunburst', true); return hp - d.foe.hp }
   assert.equal(reach({}), 0); assert.ok(reach(ring({ stat: 'areaInc', value: 20 })) > 0)
   const regen = (spec) => { const d = make(spec); d.c.mobs.length = 0; d.c.outOfDanger = 5; d.j.spirit = 0; d.c.update(1); return d.j.spirit }
   assert.ok(regen(ring({ stat: 'spiritRegen', value: 100 })) > regen({}) * 1.5)

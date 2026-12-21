@@ -1,5 +1,5 @@
 // Public API of the items module (SPEC2 §15.4). Nothing outside src/game/items imports the internal files directly.
-export { aggregateStats, compareItemWithEquipped, targetSlot } from './stats'
+export { aggregateStats, compareItemWithEquipped, targetSlot, wearsUnique } from './stats'
 export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'

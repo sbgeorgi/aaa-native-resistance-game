@@ -2,6 +2,7 @@ import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from 
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
+import type { SkillId, SkillSeat } from './items/types'
 import {
   attrsOk,
   codexOk,
@@ -164,6 +165,13 @@ export function fresh(settings: Settings = defaults) {
     codex: {} as Record<string, number>,
     manuals: [] as string[],
     pity: { elite: Math.round(PITY.unique[0] * PITY_UNIQUE_HEAD_START) },
+    // 0.24 (spec 6, 8, 10): owned path nodes, skill seats, first-run steps done, the pending War Cache and the vendor's state
+    currents: [] as number[],
+    seats: {} as Partial<Record<SkillId, SkillSeat>>,
+    firstRun: [] as string[],
+    armoryRev: 2 as const,
+    cache: [] as ItemInstance[],
+    vendor: { restocks: 0, caches: 0, taken: [] as number[] },
     foundUniques: [] as string[],
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
