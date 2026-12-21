@@ -196,12 +196,12 @@ export function Crest({ className = '' }: { className?: string }) {
 /** Small vector wordmark (Cinzel 600 via --b-display), top-left of the title. */
 export function Wordmark({ className = '' }: { className?: string }) {
   return (
-    <svg className={'b-wordmark ' + className} viewBox="0 0 280 54" role="img" aria-label="Tideborn: Sovereign Isles" fill="currentColor">
+    <svg className={'b-wordmark ' + className} viewBox="0 0 280 59" role="img" aria-label="Tideborn: Sovereign Isles" fill="currentColor">
       <text x="0" y="34" fontFamily="var(--b-display, Cinzel, serif)" fontWeight="600" fontSize="36" letterSpacing="5">
         TIDEBORN
       </text>
       <path d="M2 43.5H278" stroke="currentColor" strokeWidth="1" fill="none" opacity=".5" />
-      <text x="1" y="53" fontFamily="var(--b-sans, Manrope, sans-serif)" fontWeight="700" fontSize="8.5" letterSpacing="4.4" opacity=".75">
+      <text x="1" y="57" fontFamily="var(--b-sans, Manrope, sans-serif)" fontWeight="700" fontSize="11" letterSpacing="4.4" opacity=".85">
         SOVEREIGN ISLES
       </text>
     </svg>

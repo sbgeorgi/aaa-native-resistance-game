@@ -36,7 +36,7 @@
   display: contents;
 }
 .campaign-theme[data-ui-title='b'] .front .b-brand {
-  --bw: calc(var(--b-t-mark) * 5.6);
+  --bw: calc(var(--b-t-mark) * 7.8); /* the 36 px wordmark reads at --b-t-mark */
   position: absolute;
   left: var(--b-edge);
   top: clamp(56px, calc(var(--unit) * 3.4), 96px);
@@ -70,8 +70,8 @@
   position: absolute;
   left: var(--b-edge);
   top: 40%;
-  width: calc(var(--unit) * 18.75);
-  min-width: 260px;
+  width: calc(var(--unit) * 23);
+  min-width: 300px;
   margin: 0;
   gap: 0;
   isolation: isolate;
@@ -88,7 +88,7 @@
 }
 .campaign-theme[data-ui-title='b'] .front .choice {
   width: 100%;
-  min-height: clamp(48px, calc(var(--unit) * 2.9), 72px);
+  min-height: clamp(52px, calc(var(--unit) * 3.5), 84px);
   padding: 0 var(--b-s3);
   gap: var(--b-s3);
   border: 0;
@@ -96,7 +96,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--b-text);
-  font: 600 clamp(18px, calc(var(--unit) * 1.04), 30px) / 1 var(--b-display);
+  font: 600 clamp(20px, calc(var(--unit) * 1.35), 38px) / 1 var(--b-display);
   letter-spacing: 0.06em;
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.55);
   transition:
@@ -131,7 +131,7 @@
 }
 .campaign-theme[data-ui-title='b'] .front .choice .choice-sub {
   margin-left: auto;
-  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  font: 600 var(--b-t-lead) / 1 var(--b-sans);
   letter-spacing: 0.04em;
   color: var(--b-muted);
 }
@@ -141,7 +141,7 @@
 .campaign-theme[data-ui-title='b'] .front .choice .last-saved {
   flex-basis: 100%;
   opacity: 1;
-  font: 600 var(--b-t-data) / 1.2 ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+  font: 600 var(--b-t-lead) / 1.2 ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
   letter-spacing: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -149,7 +149,7 @@
 }
 /* the first row is the one obvious action: Continue with a save, New Journey without. Opaque chrome-gold plate (never brighter than #c2a263) */
 .campaign-theme[data-ui-title='b'] .front .choice.b-primary {
-  min-height: clamp(56px, calc(var(--unit) * 3.75), 84px);
+  min-height: clamp(60px, calc(var(--unit) * 4.6), 110px);
   margin-bottom: var(--b-s2);
   border-bottom: 0;
   border-radius: var(--b-r);
@@ -195,7 +195,7 @@
   left: var(--b-edge);
   bottom: var(--b-low);
   gap: var(--b-s4);
-  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  font: 600 var(--b-t-lead) / 1 var(--b-sans);
   letter-spacing: 0.02em;
   color: var(--b-muted);
   text-shadow: 0 1px 6px rgb(0 0 0 / 0.6);
@@ -213,7 +213,7 @@
   background: var(--b-deep);
   box-shadow: none;
   color: var(--b-text);
-  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  font: 700 var(--b-t-body) / 1 var(--b-sans);
   letter-spacing: 0.04em;
   text-shadow: none;
   text-transform: uppercase;
@@ -236,14 +236,14 @@
 .campaign-theme[data-ui-title='b'] .front .vista-dots button {
   display: inline-grid;
   place-items: center;
-  width: calc(var(--b-head-h) * 0.8);
-  height: calc(var(--b-head-h) * 0.8);
+  width: calc(var(--b-head-h) * 1.1);
+  height: calc(var(--b-head-h) * 1.1);
   padding: 0;
   border: 1px solid var(--b-border);
   border-radius: var(--b-r);
   background: var(--b-hud);
   color: var(--b-muted);
-  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  font: 600 var(--b-t-lead) / 1 var(--b-sans);
   filter: none;
   transition:
     background var(--b-m-hover) linear,
@@ -267,7 +267,7 @@
 }
 .campaign-theme[data-ui-title='b'] .front .vista-text {
   gap: var(--b-s2);
-  font: 600 var(--b-t-data) / 1 var(--b-sans);
+  font: 600 var(--b-t-lead) / 1 var(--b-sans);
   letter-spacing: 0.02em;
   color: var(--b-text);
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.65);
@@ -306,7 +306,7 @@
 @media (max-height: 480px) and (orientation: landscape) {
   .campaign-theme[data-ui-title='b'] .front .b-brand {
     top: 12px;
-    --bw: 220px;
+    --bw: 290px; /* keeps the 11 px subtitle legible */
   }
   .campaign-theme[data-ui-title='b'] .front .b-brand .b-build {
     display: none;

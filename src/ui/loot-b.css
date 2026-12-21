@@ -183,12 +183,18 @@
   min-height: 0;
 }
 .campaign-theme[data-ui-loot='b'] .war-card {
-  flex: 1;
-  max-height: 380px;
-  overflow-y: auto;
+  flex: 1; /* the whole card shows; the list is the one scroller */
 }
 .campaign-theme[data-ui-loot='b'] .war-card .fgt {
+  width: 100%;
   max-width: none;
+}
+/* three cards side by side have no room for the 480 px compare table: the card and its "If equipped" lines stand in */
+.campaign-theme[data-ui-loot='b'][data-ui-compare='b'] .war-card .fgt-stack > .fgt {
+  display: block;
+}
+.campaign-theme[data-ui-loot='b'][data-ui-compare='b'] .war-card .fgt-stack > .cmp-b {
+  display: none;
 }
 .campaign-theme[data-ui-loot='b'] .war-cache small {
   font: 600 var(--b-t-caps) / 1.3 var(--b-sans);
@@ -215,9 +221,6 @@
 @media (max-width: 680px) {
   .campaign-theme[data-ui-loot='b'] .war-cache ul {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .campaign-theme[data-ui-loot='b'] .war-card {
-    max-height: 50vh;
   }
 }
 @media (pointer: coarse) {
