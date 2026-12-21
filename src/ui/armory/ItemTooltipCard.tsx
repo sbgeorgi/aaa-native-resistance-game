@@ -1,5 +1,5 @@
-import { Anvil, Star } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
+import { Anvil, ArrowUp, Star } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { weapons } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID,
@@ -27,6 +27,7 @@ import {
   procText,
   socketKind,
   statText,
+  type AffixRoll,
   type AspectDef,
   type CondId,
   type HookId,
@@ -35,8 +36,12 @@ import {
   type Slot,
   type StatKey,
 } from '@/game/items'
+import { valueRange } from '@/game/items/generate'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
+import { HintBar, Pips, SetPips, rarityStyle } from '../Ornaments'
+import { uiAttr } from '../direction'
+import { ItemIcon } from './ItemIcon'
 import './tooltip.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
@@ -111,15 +116,57 @@ export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: Cond
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
 }
 
-function Line({ mark, tag, className, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; children: ReactNode }) {
+// Where an affix value sits inside its own tier range, 0..1 (a branded overroll clamps to 1; an unknown family or tier reads 0).
+function rollFraction(a: AffixRoll): number {
+  const f = AFFIX_FAMILY_BY_ID[a.family],
+    r = f ? valueRange(f, a.tier) : null
+  return r && r[1] > r[0] ? Math.min(1, Math.max(0, (a.value - r[0]) / (r[1] - r[0]))) : 0
+}
+const affixValue = (it: ItemInstance, i: number) => Math.round(it.affixes[i].value * mwMult(it, i) * 100) / 100
+
+// Alt held = the tier and roll-percent overlay. Window listeners, so it also works while the card is a hover tooltip (it takes no focus).
+export function useAltHeld(): boolean {
+  const [on, set] = useState(false)
+  useEffect(() => {
+    const key = (down: boolean) => (e: KeyboardEvent) => {
+      if (e.key !== 'Alt') return
+      e.preventDefault() // a lone Alt press would otherwise focus the browser menu
+      set(down)
+    }
+    const dn = key(true),
+      up = key(false),
+      off = () => set(false)
+    window.addEventListener('keydown', dn)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('keydown', dn)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', off)
+    }
+  }, [])
+  return on
+}
+
+function Line({ mark, tag, className, style, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; style?: CSSProperties; children: ReactNode }) {
   return (
-    <div className={'fgt-line' + (className ? ' ' + className : '')}>
+    <div className={'fgt-line' + (className ? ' ' + className : '')} style={style}>
       {mark}
       <span className="fgt-txt">{children}</span>
-      {tag ? <span className="fgt-tag">{tag}</span> : null}
+      {tag}
     </div>
   )
 }
+// An empty row that keeps two compared cards aligned.
+const Ghost = () => (
+  <div className="fgt-line fgt-ghost" aria-hidden>
+    <span className="fgt-txt">&nbsp;</span>
+  </div>
+)
+const Sec = ({ children }: { children: ReactNode }) => <div className="fgt-sec fgt-a a-eyebrow">{children}</div>
+const Tag = ({ children }: { children: ReactNode }) => <span className="fgt-tag">{children}</span>
+
+export type CardAlign = { fams: readonly string[]; fixed: number; tempers: number }
 
 export function ItemTooltipCard({
   item,
@@ -127,13 +174,25 @@ export function ItemTooltipCard({
   equipped = false,
   slot,
   flash,
+  alt,
+  role,
+  vs,
+  align,
+  hints,
 }: {
   item: ItemInstance
   j: Pick<JourneyLike, 'equipped' | 'level'>
   equipped?: boolean
   slot?: Slot // the slot being compared against (ring2), default: the slot the item would take
   flash?: { id: number; rows: readonly number[] } // rows (affixes, then tempers) to flash after a masterwork rank
+  alt?: boolean // force the tier overlay on or off (default: while Alt is held)
+  role?: 'equipped' | 'candidate' // set by CompareCard: labels the card, marks rows against `vs`, drops the "If equipped" block and the footer
+  vs?: ItemInstance // the other card of a comparison
+  align?: CardAlign // the affix rows of both cards, so equal families sit on the same line
+  hints?: readonly (readonly [key: ReactNode, label: string])[] // footer key hints (default: Alt tiers); [] hides the footer
 }) {
+  const held = useAltHeld(),
+    showAlt = alt ?? held
   const base = BASE_BY_ID[item.baseId],
     c = RARITY_COLORS[item.rarity],
     at: Slot = slot ?? base?.slot ?? 'weapon',
@@ -143,7 +202,7 @@ export function ItemTooltipCard({
     aspect = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined,
     word = glyphWord(item),
     armor = itemArmor(item),
-    cmp = equipped || !base ? null : compareItemWithEquipped(j, item, slot),
+    cmp = equipped || role || !base ? null : compareItemWithEquipped(j, item, slot),
     imp = base?.implicit,
     crits = item.mw?.crits ?? [],
     tempers = item.tempers ?? [],
@@ -151,7 +210,6 @@ export function ItemTooltipCard({
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
     fkey = (i: number) => `${i}-${flash?.id ?? 0}`
   const type = [
-    `${c.label} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
     `Item level ${item.ilvl}`,
@@ -165,17 +223,54 @@ export function ItemTooltipCard({
       ] as const).filter(([, mods]) => mods.length)
     : []
   const lowLevel = !!base && j.level < base.reqLevel
+  const greater = item.affixes.some((a) => a.tier >= 8)
+  // Affix rows: the item's own order, or the shared family order of a comparison with a ghost row where this card has no such family.
+  const order: (number | null)[] = align
+    ? align.fams.map((f) => {
+        const i = item.affixes.findIndex((a) => a.family === f)
+        return i < 0 ? null : i
+      })
+    : item.affixes.map((_, i) => i)
+  const mark = (i: number): 'up' | 'down' | 'new' | 'lost' | '' => {
+    if (!role || !vs) return ''
+    const o = vs.affixes.findIndex((x) => x.family === item.affixes[i].family)
+    if (o < 0) return role === 'candidate' ? 'new' : 'lost'
+    if (role === 'equipped') return ''
+    const d = affixValue(item, i) - affixValue(vs, o)
+    return d > 0 ? 'up' : d < 0 ? 'down' : ''
+  }
+  const pad = (n: number, have: number, key: string) => Array.from({ length: Math.max(0, n - have) }, (_, i) => <Ghost key={key + i} />)
+  const fixedMods = unique?.mods ?? []
+  const hasAffixBlock = !!(fixedMods.length || item.affixes.length || tempers.length || align)
+  const foot = hints ?? [['Alt', 'Tiers']]
+  const roleLabel = role === 'equipped' ? 'Currently equipped' : role === 'candidate' ? 'Candidate' : ''
   return (
-    <div className="fgt" style={{ '--c': c.hex, '--cb': c.border } as CSSProperties}>
+    <div
+      className={'fgt a-frame' + (showAlt ? ' alt' : '') + (role ? ' ' + role : '')}
+      {...uiAttr('tooltip')}
+      data-rarity={item.rarity}
+      style={{ '--c': c.hex, '--cb': c.border, ...rarityStyle(item.rarity) } as CSSProperties}
+    >
+      {roleLabel && <div className="fgt-role fgt-a a-eyebrow">{roleLabel}</div>}
       <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
-        <h3 className="fgt-name">{itemName(item)}</h3>
-        {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
-        <div className="fgt-type">{type}</div>
+        <span className="fgt-art fgt-a a-well" data-rarity={item.rarity} aria-hidden>
+          <ItemIcon item={item} size={48} />
+        </span>
+        <div className="fgt-id">
+          <div className="fgt-eyebrow fgt-a a-eyebrow">
+            {c.label} {SLOT_NAME[at]}
+          </div>
+          <h3 className={'fgt-name' + (item.rarity === 'unique' ? ' a-nameplate' : '')}>{itemName(item)}</h3>
+          {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
+          {set ? <SetPips worn={wornIds.size} total={set.allowedBases.length} /> : null}
+          <div className="fgt-type">{type}</div>
+        </div>
       </header>
       <div className="fgt-body">
-        <div className="fgt-big">
+        <div className="fgt-big" data-sec="big">
           <span>
             <b>{itemPower(item)}</b> Item power
+            {greater && <Star className="fgt-gstar" size={14} fill="currentColor" aria-label="Greater affix" />}
           </span>
           {armor > 0 && (
             <span>
@@ -184,38 +279,60 @@ export function ItemTooltipCard({
           )}
         </div>
         {(imp || base?.extra?.length) && (
-          <div className="fgt-g">
+          <div className="fgt-g" data-sec="inherent">
+            <Sec>Inherent</Sec>
             {imp && (
-              <Line tag="Base">
+              <Line tag={<Tag>Base</Tag>}>
                 {imp.kind === 'weaponPower'
                   ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
                   : modText(imp)}
               </Line>
             )}
             {base?.extra?.map((m, i) => (
-              <Line key={i} tag="Base">
+              <Line key={i} tag={<Tag>Base</Tag>}>
                 {modText(m)}
               </Line>
             ))}
           </div>
         )}
-        {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
-          <div className="fgt-g">
-            {unique?.mods.map((m, i) => (
-              <Line key={'u' + i} className="fgt-accent" tag="Fixed">
+        {hasAffixBlock && (
+          <div className="fgt-g" data-sec="affixes">
+            <Sec>{unique ? 'Unique Affixes' : 'Affixes'}</Sec>
+            {fixedMods.map((m, i) => (
+              <Line key={'u' + i} className="fgt-accent" tag={<Tag>Fixed</Tag>}>
                 {modText(m)}
               </Line>
             ))}
-            {item.affixes.map((a, i) => {
-              const f = AFFIX_FAMILY_BY_ID[a.family]
-              const value = Math.round(a.value * mwMult(item, i) * 100) / 100
-              const crit = crits.includes(i)
+            {align && pad(align.fixed, fixedMods.length, 'gu')}
+            {order.map((i, k) => {
+              if (i === null) return <Ghost key={'g' + k} />
+              const a = item.affixes[i],
+                f = AFFIX_FAMILY_BY_ID[a.family],
+                value = affixValue(item, i),
+                crit = crits.includes(i),
+                m = mark(i),
+                frac = rollFraction(a),
+                pct = Math.round(frac * 100),
+                n = Math.max(1, Math.min(5, Math.ceil(frac * 5)))
               return (
                 <Line
                   key={fkey(i)}
-                  className={(crit ? 'fgt-mwcrit' : '') + glow(i)}
+                  className={'fgt-affix' + (crit ? ' fgt-mwcrit' : '') + glow(i) + (m ? ' fgt-' + m : '')}
+                  style={{ '--roll': frac } as CSSProperties}
                   mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
-                  tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
+                  tag={
+                    <>
+                      {m === 'up' && <ArrowUp className="fgt-arrow" size={12} aria-label="Better than equipped" />}
+                      {m === 'new' && <span className="fgt-newtag">New</span>}
+                      <span className="fgt-tag a-tier fgt-tier" title={a.tier >= 8 ? 'Greater' : undefined}>
+                        {showAlt ? (a.side === 'prefix' ? 'P·' : 'S·') : ''}T{a.tier}
+                      </span>
+                      {crit && <span className="fgt-tag fgt-mw">MW +{MW_CRIT_PCT * crits.filter((x) => x === i).length}%</span>}
+                      <span className="fgt-roll fgt-a">
+                        {showAlt ? <b className="fgt-pct">{pct}%</b> : <Pips n={n} label={`Roll ${n} of 5, ${pct}%`} />}
+                      </span>
+                    </>
+                  }
                 >
                   {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
                 </Line>
@@ -230,16 +347,17 @@ export function ItemTooltipCard({
                   key={fkey(idx)}
                   className={'fgt-temper' + (crits.includes(idx) ? ' fgt-mwcrit' : '') + glow(idx)}
                   mark={<Anvil className="fgt-anvil" size={12} aria-hidden />}
-                  tag="tempered"
+                  tag={<Tag>tempered</Tag>}
                 >
                   {e ? modText({ stat: e.stat, value, ...(e.when ? { when: e.when } : {}) }) : t.manual}
                 </Line>
               )
             })}
+            {align && pad(align.tempers, tempers.length, 'gt')}
           </div>
         )}
         {sockets.length > 0 && (
-          <div className="fgt-g">
+          <div className="fgt-g" data-sec="sockets">
             {sockets.map((id, i) => (
               <Line key={i} mark={<span className={'fgt-well' + (id ? ' on' : '')} aria-hidden />} className={id ? '' : 'fgt-dim'}>
                 {id ? (
@@ -253,15 +371,16 @@ export function ItemTooltipCard({
             ))}
             {word && (
               <div className="fgt-word">
-                <span className="fgt-tag">Glyph word</span> {wordText(word, at)}
+                <Tag>Glyph word</Tag> {wordText(word, at)}
               </div>
             )}
           </div>
         )}
         {aspect && aspectFx && item.aspect && (
-          <div className="fgt-g fgt-accent">
+          <div className="fgt-g fgt-accent fgt-pow" data-sec="power">
+            <Sec>Aspect Power</Sec>
             <div className="fgt-gh">
-              {aspect.name} <span className="fgt-tag">roll {Math.round(item.aspect.roll * 100)}%</span>
+              {aspect.name} <Tag>roll {Math.round(item.aspect.roll * 100)}%</Tag>
             </div>
             {aspectFx.lines.map((l, i) => (
               <div key={i}>{accent(l)}</div>
@@ -270,7 +389,8 @@ export function ItemTooltipCard({
           </div>
         )}
         {unique && (unique.procs?.length || unique.hook) && (
-          <div className="fgt-g fgt-accent">
+          <div className="fgt-g fgt-accent fgt-pow" data-sec="power2">
+            <Sec>Unique Power</Sec>
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}
@@ -278,7 +398,7 @@ export function ItemTooltipCard({
           </div>
         )}
         {set && (
-          <div className="fgt-g">
+          <div className="fgt-g" data-sec="set">
             <div className="fgt-gh fgt-accent">
               {set.name} ({wornIds.size}/{set.allowedBases.length})
             </div>
@@ -301,7 +421,7 @@ export function ItemTooltipCard({
             ) : null}
           </div>
         )}
-        <div className="fgt-g fgt-meta">
+        <div className="fgt-g fgt-meta" data-sec="meta">
           {item.mw && item.mw.rank > 0 && (
             <span>
               Masterwork rank <b>{item.mw.rank}</b> / {MW_MAX_RANK}
@@ -314,10 +434,14 @@ export function ItemTooltipCard({
           )}
           <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
         </div>
-        {(unique?.text || set?.text) && <div className="fgt-g fgt-flav">{unique?.text ?? set?.text}</div>}
+        {(unique?.text || set?.text) && (
+          <div className="fgt-g fgt-flav" data-sec="flavour">
+            {unique?.text ?? set?.text}
+          </div>
+        )}
         {cmp && (
-          <div className="fgt-g fgt-cmp">
-            <span className="fgt-tag">If equipped</span>
+          <div className="fgt-g fgt-cmp" data-sec="cmp">
+            <Tag>If equipped</Tag>
             {cmp.length ? (
               cmp.map((d) => (
                 <span key={d.stat} className={d.delta > 0 ? 'up' : 'down'}>
@@ -330,6 +454,7 @@ export function ItemTooltipCard({
           </div>
         )}
       </div>
+      {!role && foot.length > 0 && <HintBar hints={foot} />}
     </div>
   )
 }

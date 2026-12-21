@@ -208,3 +208,284 @@
     max-width: none;
   }
 }
+
+/* ======================================================================================================
+   Mockup A, "Cacique's Vault" (024a): the card as a slate frame with a rarity-tinted header, painted art, tier badges and 5-pip roll meters.
+   Everything below is scoped to .fgt[data-ui-tooltip='a'] (direction switch, COMMON section 0); the 023 rules above stay as they were.
+   The card is a grid of 13 fixed rows (role, head, big, inherent, affixes, sockets, power, power2, set, meta, flavour, cmp, foot), so a
+   comparison can make both cards subgrids of one row set (compare.css) and every section lines up. Sizes come from the --a-* tokens.
+   ====================================================================================================== */
+.fgt .fgt-a,
+.fgt > .a-modal-foot {
+  display: none; /* A-only parts: the 023 look does not draw them */
+}
+.fgt[data-ui-tooltip='a'] {
+  --fg-gold: var(--a-guanin);
+  --fg-line: color-mix(in srgb, var(--a-guanin) 28%, transparent);
+  --fg-mute: var(--a-muted);
+  --fg-cream: var(--a-sand);
+  --fg-bad: var(--a-loss);
+  --fg-good: var(--a-gain);
+  --fgt-w: clamp(272px, calc(var(--u, 1vw) * 16.67), 320px); /* 320 at 1920 */
+  --fgt-pad: var(--a-s4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(13, auto);
+  align-content: start;
+  width: 100%;
+  max-width: var(--fgt-w);
+  border: 0;
+  background: var(--a-bronze);
+  font: 500 var(--a-t-small) / 1.35 var(--a-font-data);
+  color: var(--a-sand);
+  animation: fgt-in var(--a-dur-hover) var(--a-ease-out) both;
+}
+@keyframes fgt-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.fgt[data-ui-tooltip='a'] .fgt-a,
+.fgt[data-ui-tooltip='a'] > .a-modal-foot {
+  display: revert;
+}
+.fgt[data-ui-tooltip='a'] > *,
+.fgt[data-ui-tooltip='a'] .fgt-body > * {
+  grid-column: 1;
+}
+.fgt[data-ui-tooltip='a'] .fgt-body {
+  display: contents; /* its sections become rows of the card grid */
+}
+/* ---- rows ---- */
+.fgt[data-ui-tooltip='a'] .fgt-role { grid-row: 1; }
+.fgt[data-ui-tooltip='a'] .fgt-head { grid-row: 2; }
+.fgt[data-ui-tooltip='a'] [data-sec='big'] { grid-row: 3; }
+.fgt[data-ui-tooltip='a'] [data-sec='inherent'] { grid-row: 4; }
+.fgt[data-ui-tooltip='a'] [data-sec='affixes'] { grid-row: 5; }
+.fgt[data-ui-tooltip='a'] [data-sec='sockets'] { grid-row: 6; }
+.fgt[data-ui-tooltip='a'] [data-sec='power'] { grid-row: 7; }
+.fgt[data-ui-tooltip='a'] [data-sec='power2'] { grid-row: 8; }
+.fgt[data-ui-tooltip='a'] [data-sec='set'] { grid-row: 9; }
+.fgt[data-ui-tooltip='a'] [data-sec='meta'] { grid-row: 10; }
+.fgt[data-ui-tooltip='a'] [data-sec='flavour'] { grid-row: 11; }
+.fgt[data-ui-tooltip='a'] [data-sec='cmp'] { grid-row: 12; }
+.fgt[data-ui-tooltip='a'] > .a-modal-foot { grid-row: 13; }
+/* ---- header strip: painted art in a rarity well, eyebrow = rarity + slot, name, set pips ---- */
+.fgt[data-ui-tooltip='a'] .fgt-role {
+  padding: var(--a-s2) var(--fgt-pad) 0;
+  color: var(--a-sand);
+}
+.fgt[data-ui-tooltip='a'].equipped .fgt-role {
+  color: var(--a-guanin);
+}
+.fgt[data-ui-tooltip='a'] .fgt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--a-s3);
+  padding: var(--a-s3) var(--fgt-pad) var(--a-s3);
+}
+.fgt[data-ui-tooltip='a'] .fgt-art {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--a-tile-sm);
+  height: var(--a-tile-sm);
+  pointer-events: none;
+}
+.fgt[data-ui-tooltip='a'] .fgt-id {
+  min-width: 0;
+  flex: 1;
+}
+.fgt[data-ui-tooltip='a'] .fgt-eyebrow {
+  color: var(--c);
+}
+.fgt[data-ui-tooltip='a'] .fgt-name {
+  margin: 2px 0 0;
+  font: 600 var(--a-t-lead) / 1.2 var(--a-font-title);
+  letter-spacing: 0.01em;
+  color: var(--c);
+}
+.fgt[data-ui-tooltip='a'] .fgt-name.a-nameplate {
+  display: block;
+  padding: 2px var(--a-s2);
+}
+.fgt[data-ui-tooltip='a'] .fgt-sub {
+  margin-top: 2px;
+  font-size: var(--a-t-small);
+}
+.fgt[data-ui-tooltip='a'] .fgt-type {
+  margin-top: var(--a-s1);
+  font-size: var(--a-t-small);
+  color: var(--a-muted);
+}
+.fgt[data-ui-tooltip='a'] .a-setpips {
+  margin-top: var(--a-s1);
+}
+/* ---- headline: Item power (Cinzel numerals) and the Greater star ---- */
+.fgt[data-ui-tooltip='a'] .fgt-big {
+  gap: var(--a-s1) var(--a-s5);
+  padding: var(--a-s2) var(--fgt-pad) var(--a-s3);
+  color: var(--a-muted);
+  border-top: 1px solid var(--fg-line);
+}
+.fgt[data-ui-tooltip='a'] .fgt-big b {
+  font: 600 var(--a-t-h3) / 1 var(--a-font-title);
+  color: var(--a-sand);
+}
+.fgt[data-ui-tooltip='a'] .fgt-gstar {
+  margin-left: var(--a-s2);
+  vertical-align: -2px;
+  color: var(--a-guanin);
+}
+/* ---- sections ---- */
+.fgt[data-ui-tooltip='a'] .fgt-g {
+  padding: var(--a-s3) var(--fgt-pad);
+  gap: 2px;
+  align-content: start;
+}
+.fgt[data-ui-tooltip='a'] .fgt-sec {
+  display: flex;
+  align-items: center;
+  gap: var(--a-s2);
+  margin-bottom: 2px;
+}
+.fgt[data-ui-tooltip='a'] .fgt-sec::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--a-guanin) 45%, transparent), transparent);
+}
+.fgt[data-ui-tooltip='a'] .fgt-line {
+  gap: var(--a-s2);
+}
+.fgt[data-ui-tooltip='a'] .fgt-tag {
+  font: 600 var(--a-t-caps) / 1.2 var(--a-font-data);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+}
+/* affix row: text | (arrow / New) | tier badge | MW | 5-pip meter. The slots keep their width so Alt never moves the text. */
+.fgt[data-ui-tooltip='a'] .fgt-affix {
+  position: relative;
+  padding-bottom: 3px;
+}
+.fgt[data-ui-tooltip='a'] .fgt-tier {
+  min-width: 34px;
+  text-align: right;
+  font-weight: 700;
+}
+.fgt[data-ui-tooltip='a'] .fgt-roll {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
+  align-self: center;
+}
+.fgt[data-ui-tooltip='a'] .fgt-pct {
+  font: 700 var(--a-t-caps) / 1 var(--a-font-data);
+  color: var(--a-guanin);
+}
+.fgt[data-ui-tooltip='a'] .a-pips i {
+  width: 7px;
+  height: 7px;
+  margin: 0 1px;
+}
+/* the roll-% bar: a 2 px strip along the row's foot, drawn only under Alt (opacity, never layout) */
+.fgt[data-ui-tooltip='a'] .fgt-affix::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--a-guanin) calc(var(--roll, 0) * 100%), rgba(243, 232, 208, 0.12) 0);
+  opacity: 0;
+  transition: opacity var(--a-dur-hover);
+}
+.fgt[data-ui-tooltip='a'].alt .fgt-affix::after {
+  opacity: 1;
+}
+.fgt[data-ui-tooltip='a'] .fgt-mw {
+  color: #ffe08a;
+}
+/* comparison marks: an arrow only on a better line, red text on a worse one, struck through when the other card lacks the family */
+.fgt[data-ui-tooltip='a'] .fgt-arrow {
+  flex: none;
+  align-self: center;
+  color: var(--a-gain);
+}
+.fgt[data-ui-tooltip='a'] .fgt-newtag {
+  flex: none;
+  align-self: center;
+  padding: 0 4px;
+  border: 1px solid var(--a-gain);
+  border-radius: 2px;
+  font: 700 var(--a-t-caps) / 1.3 var(--a-font-data);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-gain);
+}
+.fgt[data-ui-tooltip='a'] .fgt-up .fgt-txt {
+  color: var(--a-gain);
+}
+.fgt[data-ui-tooltip='a'] .fgt-down .fgt-txt {
+  color: var(--a-loss);
+}
+.fgt[data-ui-tooltip='a'] .fgt-lost .fgt-txt {
+  color: var(--a-loss);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.fgt[data-ui-tooltip='a'] .fgt-ghost {
+  visibility: hidden;
+}
+/* unique / aspect power: a gold-edged inset box (inner text stays 12 px clear of the edge, no filigree) */
+.fgt[data-ui-tooltip='a'] .fgt-pow {
+  margin: var(--a-s2) var(--a-s3);
+  padding: var(--a-s3);
+  border: 1px solid color-mix(in srgb, var(--a-guanin) 55%, transparent);
+  background: color-mix(in srgb, var(--rbg, transparent) 100%, rgba(7, 15, 15, 0.55));
+  box-shadow:
+    inset 0 0 0 1px rgba(7, 15, 15, 0.9),
+    inset 0 0 0 2px color-mix(in srgb, var(--a-guanin) 25%, transparent);
+}
+.fgt[data-ui-tooltip='a'] .fgt-flav {
+  font-size: var(--a-t-small);
+}
+.fgt[data-ui-tooltip='a'] .fgt-meta {
+  gap: 2px var(--a-s4);
+}
+.fgt[data-ui-tooltip='a'] .fgt-well {
+  border-color: var(--a-guanin);
+}
+.fgt[data-ui-tooltip='a'] .fgt-well.on {
+  background: radial-gradient(circle at 35% 30%, #fff6, var(--a-guanin) 55%, #7d5a1f);
+}
+.fgt[data-ui-tooltip='a'] .fgt-cmp {
+  gap: 2px var(--a-s4);
+}
+/* footer line: key hints (desktop only; touch has no Alt) */
+.fgt[data-ui-tooltip='a'] > .a-modal-foot {
+  min-height: 32px;
+  padding: 0 var(--fgt-pad);
+  gap: var(--a-s4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fgt[data-ui-tooltip='a'] {
+    animation: none;
+  }
+  .fgt[data-ui-tooltip='a'] .fgt-affix::after {
+    transition: none;
+  }
+}
+@media (max-width: 560px) {
+  .fgt[data-ui-tooltip='a'] {
+    max-width: none;
+  }
+  .fgt[data-ui-tooltip='a'] > .a-modal-foot {
+    display: none;
+  }
+}
