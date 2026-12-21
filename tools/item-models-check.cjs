@@ -33,6 +33,12 @@ for (const id of slotOf.keys()) {
   assert(fs.existsSync(path.join(ROOT, 'art', 'items', id + '.png')), `art/items/${id}.png is missing`)
 }
 for (const id of catalog) assert(slotOf.has(id), `CATALOG_MODELS names ${id}, which is no base or unique`)
+// Stackables: the picture the inventory shows, and nothing left over
+const I = require('../src/game/items/index.ts')
+const stacks = [...I.GEM_KINDS.flatMap((k) => [1, 2, 3, 4, 5].map((g) => `gem_${k}_${g}`)), ...I.MATERIAL_IDS, ...[I.RITE_BY_ID, I.INVOCATION_BY_ID, I.MANUAL_BY_ID].flatMap((o) => Object.keys(o))]
+const icons = fs.readdirSync(path.join(ROOT, 'public', 'items', 'icons')).map((f) => f.replace(/\.webp$/, ''))
+assert.deepStrictEqual(icons.sort(), stacks.sort(), 'public/items/icons does not match the gems, glyphs, manuals and materials')
+for (const id of stacks) assert(legacy.has(id) || fs.existsSync(path.join(ROOT, 'art', 'items', 'models', id + '.glb')), `art/items/models/${id}.glb is missing`)
 const PARTS = { gloves: ['R', 'L'], boots: ['R', 'L'], legs: ['thighR', 'shinR', 'thighL', 'shinL', 'waist'] }
 
 let tris = 0
@@ -62,4 +68,4 @@ for (const n of shipped) {
   assert(t >= 400, `${n}: ${t} triangles, expected >= 400`)
   tris += t
 }
-console.log(`item-models-check: OK · ${slotOf.size} bases and uniques with a model and a render · ${shipped.length} GLBs, all named in ITEM_MODEL_NAMES (${named.size} names) · ${tris.toLocaleString()} triangles`)
+console.log(`item-models-check: OK · ${slotOf.size} bases and uniques with a model and a render · ${stacks.length} stackables with an icon · ${shipped.length} GLBs, all named in ITEM_MODEL_NAMES (${named.size} names) · ${tris.toLocaleString()} triangles`)

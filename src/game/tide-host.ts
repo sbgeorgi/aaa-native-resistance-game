@@ -16,6 +16,7 @@ import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, rand, step, type Point } from './world'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
 import type { Frame, ScreenMarker } from './engine'
+import { BASE_BY_ID } from './items/data'
 import { grantCache, rollItem, SLOTS, type Rarity } from './items'
 import { uiRendererStats } from './ui-renderer'
 
@@ -155,6 +156,7 @@ function seedJourneyArmory(j: Journey, slot: number) {
   SLOTS.forEach((sl, idx) => {
     const it = rollItem({ ilvl: 25, slot: sl, kind: 'boss', magicFind: 1, rng, forceRarity: rarities[idx % rarities.length] })
     if (it) j.equipped[sl] = it
+    if (it && sl === 'weapon') j.weapon = BASE_BY_ID[it.baseId].weaponSchool ?? j.weapon // equipping draws it, as in the armory
   })
   for (let k = 0; k < 10; k++) {
     const sl = SLOTS[k % SLOTS.length]
