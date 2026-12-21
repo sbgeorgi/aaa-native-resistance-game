@@ -54,13 +54,13 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'thornback_aegis', name: 'Thornback Aegis', baseId: 'off_shield_3',
     mods: [{ stat: 'thorns', value: 45 }, { stat: 'blockMit', value: 22 }, { stat: 'armorInc', value: 20 }],
     procs: [{ on: 'hurt', effect: 'nova', value: 50, cooldown: 3 }] },
-  { id: 'bulwark_cemi', name: 'Cemí of the Last Bulwark', baseId: 'off_shield_5',
+  { id: 'bulwark_cemi', name: 'Keepsake of the Last Bulwark', baseId: 'off_shield_5',
     mods: [{ stat: 'resolve', value: 20 }, { stat: 'blockMit', value: 28 }, { stat: 'dmgRed', value: 12, when: 'guarding' }],
     procs: [{ on: 'block', effect: 'ward', value: 18, cooldown: 3 }] },
   { id: 'waspsting_buckler', name: 'Wasp-Sting Buckler', baseId: 'off_buckler_3',
     mods: [{ stat: 'grace', value: 14 }, { stat: 'parryWindow', value: 18 }, { stat: 'critChance', value: 10, when: 'afterParry' }],
     procs: [{ on: 'parry', effect: 'haste', value: 14, cooldown: 2 }] },
-  { id: 'whispering_zemi', name: 'Whispering Zemi', baseId: 'off_totem_4',
+  { id: 'whispering_zemi', name: 'Whispering Keepsake', baseId: 'off_totem_4',
     mods: [{ stat: 'lore', value: 18 }, { stat: 'cooldownRed', value: 15 }, { stat: 'spirit', value: 24 }],
     procs: [{ on: 'skill', effect: 'shield', value: 2, cooldown: 12 }] },
 
@@ -82,7 +82,7 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'ceiba_shade_coat', name: 'Shade of the Ceiba', baseId: 'chest_hide_4',
     mods: [{ stat: 'grace', value: 20 }, { stat: 'staminaRegen', value: 25 }, { stat: 'dmgRed', value: 10, when: 'afterDodge' }],
     procs: [{ on: 'dodge', effect: 'haste', value: 15, cooldown: 3 }] },
-  { id: 'behique_mending_robe', name: 'Behique’s Mending Robe', baseId: 'chest_cloth_5',
+  { id: 'behique_mending_robe', name: 'Healer’s Mending Robe', baseId: 'chest_cloth_5',
     mods: [{ stat: 'resolve', value: 22 }, { stat: 'healInc', value: 30 }, { stat: 'lifeOnKill', value: 14 }],
     procs: [{ on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
 
@@ -136,7 +136,7 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'guanin_sun_disc', name: 'Guanín Sun-Disc', baseId: 'a_guanin_disc',
     mods: [{ stat: 'goldFind', value: 70 }, { stat: 'magicFind', value: 30 }, { stat: 'xpGain', value: 15 }],
     procs: [{ on: 'kill', effect: 'gold', value: 18, chance: 0.3 }] },
-  { id: 'cemi_of_whispers', name: 'Cemí of Whispers', baseId: 'a_cemi',
+  { id: 'cemi_of_whispers', name: 'Shell of Whispers', baseId: 'a_cemi',
     mods: [{ stat: 'offeringGain', value: 50 }, { stat: 'lore', value: 20 }, { stat: 'spirit', value: 20 }],
     procs: [{ on: 'hit', effect: 'offering', value: 6, cooldown: 2 }] },
 
@@ -169,7 +169,7 @@ export const NEW_SETS: readonly SetDef[] = [
     fivePiece: [{ stat: 'dmgInc', value: 30, when: 'afterParry' }, { stat: 'dmgRed', value: 8, when: 'afterDodge' }, { stat: 'critDamage', value: 35 }],
     capstone: [{ on: 'parry', effect: 'fury', value: 25 }, { on: 'dodge', effect: 'haste', value: 18, cooldown: 3 }] },
   // cloth behique caster: lore, skill damage, cooldowns, spirit
-  { id: 'behique_vigil', name: 'Behique’s Vigil',
+  { id: 'behique_vigil', name: 'Healer’s Vigil',
     allowedBases: ['w_tidecall_4', 'off_totem_3', 'helm_cloth_5', 'chest_cloth_4', 'gloves_cloth_4'],
     twoPiece: [{ stat: 'skillDmg', value: 20 }],
     threePiece: [{ stat: 'lore', value: 18 }, { stat: 'cooldownRed', value: 10 }],

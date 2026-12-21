@@ -119,7 +119,15 @@ export interface AffixFamilyDef {
   stat: StatKey
   when?: CondId                    // 0.19: a conditional affix (e.g. dmgInc vsElite); its id differs from its stat
   label?: string                   // 0.19: tooltip text when the stat label alone is not enough
+  // 0.24 generator rules (the validator ignores them, so an old item always loads). weight defaults to 100 (55 when conditional)
+  weight?: number                  // pick weight inside fillAffixes
+  minIlvl?: number                 // legal from this item level
+  tags?: readonly AffixTag[]       // what the craft Focus can ask for and the loot filter can read
+  group?: AffixGroup               // at most GROUP_LIMIT[group] of a group on one generated item
+  retired?: true                   // never drops or rolls any more; the id stays valid and keeps working
 }
+export type AffixTag = 'off' | 'def' | 'spd' | 'res' | 'atr' | 'utl' | 'eco' | 'ten'
+export type AffixGroup = 'cond_dmg' | 'cond_crit' | 'cond_def' | 'attr' | 'tenet'
 
 export interface AffixRoll {
   family: AffixFamilyId
@@ -144,7 +152,11 @@ export interface ItemInstance {
   tempers?: TemperRoll[]           // at most 2, from different manual categories
   temperLeft?: number              // temper attempts left (starts at TEMPER_CHARGES)
   mw?: { rank: number; crits: number[] } // masterwork: rank 0..12; crits = affix indexes boosted at ranks 4, 8, 12
+  // 0.24
+  bq?: number                      // base quality 0..1 of the weapon power or armour roll; absent reads 0.5 (x1.00)
 }
+// 0.24: kills since the last hit of each kind. elite is the unique counter (kept from 0.23); a missing counter reads 0.
+export interface PityState { elite: number; legendary?: number; set?: number; ancestral?: number; mythic?: number }
 export interface TemperRoll { manual: string; index: number; value: number } // index into the manual's pool
 
 // Structural journey view used by items/* (so items/* never imports journey.ts).
@@ -153,7 +165,8 @@ export interface JourneyLike {
   stash: ItemInstance[]
   inventory: Record<string, number>
   level: number
-  pity: { elite: number }
+  pity: PityState
+  foundUniques?: string[]          // 0.24: every unique id ever found (the spec calls it `seen`, but journey.seen already lists islands)
   weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
   // 0.19 (sanitizeGear fills these on a 0.18 save)
   attrs?: Record<AttrKey, number>  // allocated attribute points; unspent = level - 1 - sum
@@ -178,6 +191,7 @@ export interface UniqueDef {
   hook?: HookId                    // the 14 bespoke 0.17 hooks
   procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
   text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
+  mythic?: true                    // 0.24: a Mythic is a unique of this kind (a display tier, not a rarity id)
 }
 
 export interface SetDef {

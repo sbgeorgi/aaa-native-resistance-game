@@ -4,7 +4,7 @@ import type {
   AffixFamilyDef, AffixKind, AspectDef, BaseDef, BaseFamilyDef, BaseId, GemDef, InvocationDef, MaterialId, OrbId, Rarity, RiteDef, SetDef,
   Slot, StatMod, TemperManualDef, UniqueDef,
 } from './types'
-import { NEW_AFFIX_FAMILIES } from './data/affixes'
+import { NEW_AFFIX_FAMILIES, withMeta } from './data/affixes'
 import { ASPECTS } from './data/aspects'
 import { BASE_FAMILIES, BASE_PATCH, NEW_BASES } from './data/bases'
 import { GEMS, INVOCATIONS, RITES } from './data/socketables'
@@ -106,7 +106,7 @@ export const AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   fam('staminaRegen', SF, 'pct', 1.0, ['boots', 'legs', 'chest']),
   fam('stormGain', SF, 'pct', 1.5, ['amulet', 'ring1', 'ring2']),
   ...NEW_AFFIX_FAMILIES,
-]
+].map(withMeta)
 export const AFFIX_FAMILY_BY_ID: Readonly<Record<string, AffixFamilyDef>> = byId(AFFIX_FAMILIES)
 
 // Tier gates: tier t is eligible at ilvl >= gate. Tier 8 (Greater) gate equals the Ancestral gate (lead H2).
@@ -125,6 +125,16 @@ export const AFFIX_TIER_RANGES: Record<AffixKind, readonly (readonly [number, nu
 export const GREATER_MULT = 1.25
 export const GREATER_CHANCE = 0.06 // per affix on a rare or better item at ilvl >= GREATER_TIER_GATE
 export const GREATER_DMG_RANGE: readonly [number, number] = [28, 34]
+
+// Legal value range of a tier (value = tier range x family scale). Tier 8 (Greater): dmgInc keeps GREATER_DMG_RANGE; every other
+// family is its tier-7 range x GREATER_MULT. Null for an unknown tier.
+export function valueRange(fam: AffixFamilyDef, tier: number): readonly [number, number] | null {
+  if (!Number.isInteger(tier) || tier < 1 || tier > 8) return null
+  if (tier === 8 && fam.id === 'dmgInc') return [GREATER_DMG_RANGE[0] * fam.scale, GREATER_DMG_RANGE[1] * fam.scale]
+  const [lo, hi] = AFFIX_TIER_RANGES[fam.kind][tier === 8 ? 6 : tier - 1]
+  const m = tier === 8 ? GREATER_MULT : 1
+  return [lo * m * fam.scale, hi * m * fam.scale]
+}
 
 // ---------- uniques (§6.6, with lead H12/H15/H16 applied; 14 entries) ----------
 export const UNIQUES: readonly UniqueDef[] = [
@@ -172,7 +182,7 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'orb_scour', name: 'Orb of Scouring' },
   { id: 'orb_ancestral', name: 'Ancestral Orb' },
   { id: 'prism', name: 'Tide Prism' },
-  { id: 'essence', name: 'Cemí Essence' },
+  { id: 'essence', name: 'Reef Essence' },
   { id: 'whetstone', name: 'Reef Whetstone' },
   { id: 'mw_coral', name: 'Coral Ingot' },
   { id: 'mw_guanin', name: 'Guanín Leaf' },

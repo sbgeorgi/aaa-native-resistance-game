@@ -1,6 +1,6 @@
 // 0.19 affix families, added to the 20 of data.ts.
 // A conditional family has the id `${stat}_${when}` and a scale 1.5x to 2x that of its stat's unconditional family.
-import type { AffixFamilyDef, AffixKind, AffixSide, CondId, Slot, StatKey } from '../types'
+import type { AffixFamilyDef, AffixGroup, AffixKind, AffixSide, AffixTag, CondId, Slot, StatKey } from '../types'
 
 const P: AffixSide = 'prefix'
 const S: AffixSide = 'suffix'
@@ -83,3 +83,53 @@ export const NEW_AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   c('moveSpeed', 'sailing', P, 1.05, ['boots', 'legs']),
   c('staminaRegen', 'afterDodge', S, 1.75, ['boots', 'legs', 'chest']),
 ]
+
+// ---------- 0.24 generator rules: weight, minIlvl, tags, group, retired (ITEMIZATION_SPEC 3.3). Slots, sides and scales are untouched. ----------
+// [weight, minIlvl, tags] of the unconditional families. A family missing here keeps the defaults (100, 1, no tags).
+type Meta = readonly [number, number, readonly AffixTag[]]
+const CORE_META: Readonly<Record<string, Meta>> = {
+  dmgInc: [130, 1, ['off']], lifeInc: [120, 1, ['def']], critChance: [90, 6, ['off', 'spd']], critDamage: [80, 12, ['off']],
+  attackSpeed: [80, 6, ['off', 'spd']], blockMit: [90, 1, ['def']], parryWindow: [90, 1, ['def', 'utl']], riposteDmg: [90, 6, ['off']],
+  spirit: [110, 1, ['res']], stamina: [110, 1, ['res']], moveSpeed: [80, 1, ['spd', 'utl']], dmgRed: [90, 1, ['def']],
+  lifeOnHit: [90, 1, ['res']], goldFind: [40, 1, ['eco']], xpGain: [40, 1, ['eco']], magicFind: [40, 12, ['eco']],
+  spiritCostRed: [80, 6, ['res']], staminaCostRed: [80, 6, ['res']], staminaRegen: [100, 1, ['res']], stormGain: [60, 6, ['utl']],
+  might: [100, 1, ['atr']], grace: [100, 1, ['atr']], lore: [100, 1, ['atr']], resolve: [100, 1, ['atr']],
+  armor: [110, 1, ['def']], armorInc: [80, 12, ['def']], skillDmg: [100, 1, ['off']], poiseDmg: [70, 1, ['off']],
+  lifeOnKill: [90, 1, ['res']], spiritOnKill: [80, 1, ['res']], staminaOnKill: [80, 1, ['res']], healInc: [80, 1, ['def']],
+  thorns: [50, 12, ['def']], shieldDur: [70, 6, ['utl']], offeringGain: [70, 12, ['res']], cooldownRed: [70, 20, ['utl']],
+  lifeRegen: [70, 1, ['def']],
+}
+// Conditional families: weight 55, tags by what the stat does. Item level gates by family id.
+const COND_TAG: Readonly<Partial<Record<StatKey, readonly AffixTag[]>>> = {
+  dmgInc: ['off'], critChance: ['off'], critDamage: ['off'], skillDmg: ['off'], poiseDmg: ['off'],
+  dmgRed: ['def'], blockMit: ['def'], armorInc: ['def'], healInc: ['def'],
+  moveSpeed: ['spd'], staminaRegen: ['spd'], attackSpeed: ['spd'], cooldownRed: ['spd'],
+}
+const COND_MIN_ILVL: Readonly<Record<string, number>> = {
+  dmgInc_vsElite: 6, skillDmg_vsElite: 6, dmgInc_vsBoss: 12, critDamage_vsBoss: 12,
+  dmgInc_stormReady: 20, skillDmg_stormReady: 20, attackSpeed_afterParry: 20, cooldownRed_afterSkill: 20,
+}
+// A foe's faction is not something the player causes in a fight: one of these is nearly always on and the other nearly dead
+export const RETIRED_FAMILIES: readonly string[] = ['dmgInc_vsBeast', 'dmgInc_vsInvader']
+// A conditional is `${stat}_${when}`.
+function groupOf(f: AffixFamilyDef): AffixGroup | undefined {
+  if (['might', 'grace', 'lore', 'resolve'].includes(f.id)) return 'attr'
+  if (!f.when) return undefined
+  if (f.stat === 'dmgInc') return 'cond_dmg'
+  if (f.stat === 'critChance' || f.stat === 'critDamage') return 'cond_crit'
+  if (f.stat === 'dmgRed' || f.id === 'blockMit_afterParry' || f.id === 'armorInc_guarding' || f.id === 'armor_guarding') return 'cond_def'
+  return undefined
+}
+export function withMeta(f: AffixFamilyDef): AffixFamilyDef {
+  const group = groupOf(f)
+  const retired = RETIRED_FAMILIES.includes(f.id)
+  if (!f.when) {
+    const m = CORE_META[f.id]
+    return { ...f, ...(m ? { weight: m[0], minIlvl: m[1], tags: m[2] } : {}), ...(group ? { group } : {}) }
+  }
+  const school = f.when.startsWith('school')
+  const weight = school ? 40 : f.id === 'moveSpeed_sailing' ? 20 : 55
+  const minIlvl = COND_MIN_ILVL[f.id]
+  const tags = COND_TAG[f.stat]
+  return { ...f, weight, ...(minIlvl ? { minIlvl } : {}), ...(tags ? { tags } : {}), ...(group ? { group } : {}), ...(retired ? { retired: true as const } : {}) }
+}
