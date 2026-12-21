@@ -55,9 +55,12 @@ export const unity = (j: Journey) =>
     100,
   )
 // Gear stats (SPEC2 §4): lifeInc is a percent of the base, spirit and stamina are flat additions.
-export const maxHp = (j: Journey) =>
-  (120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0)) *
-  (1 + aggregateStats(j).stats.lifeInc / 100)
+// 0.24: `life` is flat, `lifeInc` a percent of base plus flat. Past 150% the percent counts half (spec 2.3), so stacking it stays worth less than each point of life.
+export const softLife = (x: number) => (x <= 150 ? x : 150 + (x - 150) * 0.5)
+export const maxHp = (j: Journey) => {
+  const st = aggregateStats(j).stats
+  return (120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0) + st.life) * (1 + softLife(st.lifeInc) / 100)
+}
 export const maxSpirit = (j: Journey) =>
   100 +
   (j.level - 1) * 12 +

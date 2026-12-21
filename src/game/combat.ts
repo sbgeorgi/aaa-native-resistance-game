@@ -244,7 +244,7 @@ export class Combat {
       j = s.j,
       v = f.value,
       origin: Point = at ?? j,
-      base = strike || weaponPower(j.equipped.weapon, j.weapon) * (1 + 0.075 * (j.level - 1)) * (1 + this.gear().stats.dmgInc / 100)
+      base = strike || weaponPower(j.equipped.weapon, j.weapon) * (1 + 0.075 * (j.level - 1)) * (1 + this.gear().stats.dmgInc / 100) * (1 + this.gear().stats.dmgMore / 100)
     const burst = (o: Mob, pct: number) => {
       this.inProc++
       try { this.hit(o, (base * pct) / 100, 0, 0, true) } finally { this.inProc-- }
@@ -588,12 +588,19 @@ export class Combat {
     let broke = false
     if (master) {
       amount *= applyHook('riposte_x3', g, 2.1) * (1 + S.riposteDmg / 100) // H12: the unique replaces 2.1, never adds
+      // 0.24 riposteCrit: extra crit chance on this blow alone (a roll of its own; a swing that already crit is not rolled again)
+      if (S.riposteCrit > 0 && byPlayer && this.rng() < S.riposteCrit / 100) amount *= 1.5 + S.critDamage / 100
       this.counter = 0
     } else if (m.stun > 0.65) {
       amount *= 1.35
     }
     if (s.field) s.field.hits++
     m.hp = Math.max(0, m.hp - amount)
+    // 0.24 execute: a foot foe at or under this share of its life dies to the blow, an elite at half of it, a boss never; a boat is not a foe on foot
+    if (S.execute > 0 && byPlayer && m.hp > 0 && !m.boss && !m.boat) {
+      const share = foeKind(m.name, m.boss) === 'foot' ? S.execute : S.execute / 2
+      if (m.hp <= (m.max * share) / 100) m.hp = 0
+    }
     if (S.lifeOnHit && byPlayer && !this.inProc) this.heal(S.lifeOnHit, S)
     this.note()
     m.hurt = 0.26
@@ -738,7 +745,7 @@ export class Combat {
       energy = idx === 0 || naval,
       g = this.gear(),
       S = g.stats,
-      inc = 1 + S.dmgInc / 100,
+      inc = (1 + S.dmgInc / 100) * (1 + S.dmgMore / 100), // dmgMore: the 0.24 more layer, a product of its own
       spiritCost = (this.chain ? 8 : 4) * (1 - S.spiritCostRed / 100)
     if (energy && !naval && (!has(j, 'p_drowned') || j.spirit < spiritCost)) {
       s.brief(!has(j, 'p_drowned') ? 'The sea is quiet.' : 'Spirit depleted · Use a different ability')
@@ -766,7 +773,7 @@ export class Combat {
     this.strikeZone = fz
     this.strikeDelay = (naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38) / (1 + S.attackSpeed / 100)
     const surge = heavy && energy && !naval,
-      d = naval ? 76 : surge ? 10.5 + (j.tidePath.includes(0) ? 5 : 0) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0) + (named?.reach ?? 0) + (melee && fz === 'thrust' ? 0.5 : 0)
+      d = naval ? 76 : surge ? (10.5 + (j.tidePath.includes(0) ? 5 : 0)) * (1 + S.areaInc / 100) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0) + (named?.reach ?? 0) + (melee && fz === 'thrust' ? 0.5 : 0)
     // A named combo replaces the 0-3 counter multipliers so they never stack
     const comboMult = named ? named.dmg / LIGHT_DMG[fz] : finisher ? 1.48 : this.combo === 2 ? 1.24 : sprintLunge ? 1.22 : 1
     // SPEC2 §4.3 power equation. Naval and the Stormsong chain take dmgInc but never crit; no critChance means no crit roll.
@@ -837,7 +844,9 @@ export class Combat {
         ? coverage(fz, m.guard) : 0
       // This foe's own conditions (vsElite, rear, near ...) change damage, crit and skill damage for this blow only
       const T = this.gear(m).stats
-      let amount = T.dmgInc !== S.dmgInc || T.critChance !== S.critChance || T.critDamage !== S.critDamage ? (n / (inc * critOf(S))) * (1 + T.dmgInc / 100) * critOf(T) : n
+      let amount = T.dmgInc !== S.dmgInc || T.dmgMore !== S.dmgMore || T.critChance !== S.critChance || T.critDamage !== S.critDamage
+        ? (n / (inc * critOf(S))) * (1 + T.dmgInc / 100) * (1 + T.dmgMore / 100) * critOf(T)
+        : n
       if (wave && !naval) amount *= 1 + T.skillDmg / 100
       let poise = 0
       const knock = (j.tidePath.includes(4) ? 2 : 1) * (named ? named.knock * 1.4 : heavy ? 7 : 2) * (melee && fz === 'low' ? 1.5 : 1)
@@ -948,7 +957,7 @@ export class Combat {
         this.cool.sunburst = cd(j.tidePath.includes(9) && !this.second ? 1 : j.tidePath.includes(6) ? 7 : 9)
         this.second = !this.second
       }
-      const r = storm ? 42 : 12.5
+      const r = (storm ? 42 : 12.5) * (1 + S.areaInc / 100) // areaInc: the burst and the storm reach further
       this.shield = (4.5 + (j.tidePath.includes(8) ? 2 : 0)) * (1 + S.shieldDur / 100)
       s.pulse(storm ? 'storm' : 'burst', r, j, storm ? sea : sun)
       sound.play('burst')
@@ -957,7 +966,15 @@ export class Combat {
       for (const m of this.live)
         if (dist(j, m) < r) {
           const T = this.gear(m).stats // this foe's own conditions: dmgInc and skillDmg
-          this.hit(m, (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * (1 + T.dmgInc / 100) * (1 + T.skillDmg / 100), 14, angle(j, m), true)
+          // skillCrit plus half the strike crit chance, rolled once a foe; crit damage as for a strike
+          const crit = Math.min(60, T.skillCrit + 0.5 * T.critChance) > 0 && this.rng() * 100 < Math.min(60, T.skillCrit + 0.5 * T.critChance)
+          this.hit(
+            m,
+            (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * (1 + T.dmgInc / 100) * (1 + T.dmgMore / 100) * (1 + T.skillDmg / 100) * (crit ? 1.5 + T.critDamage / 100 : 1),
+            14,
+            angle(j, m),
+            true,
+          )
         }
     }
     this.last.skill = s.time
@@ -1108,7 +1125,7 @@ export class Combat {
       this.tickT = 0
       this.outOfDanger += dt
       if (this.outOfDanger > 4) {
-        j.spirit = Math.min(maxSpirit(j), j.spirit + dt * 4)
+        j.spirit = Math.min(maxSpirit(j), j.spirit + dt * 4 * (1 + this.gear().stats.spiritRegen / 100))
         if (this.outOfDanger > 8) { const S = this.gear().stats; this.heal(dt * 3.6 * (1 + S.lifeRegen / 100), S) } // lead M1
       }
       if (this.mobs.length) {
