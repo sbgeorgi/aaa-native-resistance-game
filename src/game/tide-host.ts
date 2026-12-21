@@ -348,9 +348,7 @@ export class SlotRuntime {
 
     this.sim.emit = (e) => {
       this.effects?.pulse(e)
-      if ((e.kind === 'wave' || e.kind === 'spray') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || this.sim?.swimming)) {
-        this.wake.ripple(e.p.x, e.p.z, this.sim?.time ?? 0, 0.35 + e.radius * 0.04)
-      }
+      this.wake.onPulse(e, this.sim?.time ?? 0, !!this.sim?.swimming)
     }
     this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim?.time ?? 0)
 

@@ -12,7 +12,7 @@ build({
 const mod = { exports: {} }
 Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require)
 const { makeFX } = mod.exports
-const world = () => ({ j: { x: 0, z: 0, yaw: 0 }, y: 5, night: false, below: false, diving: false, storm: false, sailing: false, location: 99, speed: 0 })
+const world = () => ({ j: { x: 0, z: 0, yaw: 0 }, y: 5, night: false, below: false, diving: false, storm: false, sailing: false, location: 99, speed: 0, marine: { wind: { from: 0, strength: 0 } } })
 const run = (fx, s, seconds, dt = 0.05) => { for (let n = 0; n < Math.round(seconds / dt); n++) fx.tick(s, dt) }
 const pulse = (kind, extra = {}) => ({ kind, p: { x: 3, z: 4 }, y: 1, radius: 1, color: 0xffac57, angle: 0.5, ...extra })
 
@@ -72,5 +72,32 @@ for (const [low, cap] of [[false, 128], [true, 32]]) {
   }
   assert(low >= 0.99, `no live spark below the ground at y=1 (lowest ${low.toFixed(2)})`)
 }
-console.log('Prints, stains and scorch fade on their clocks, pools cap at 128 / 32, arrows stick for 20 s, shots stay solid to the end, sparks settle.')
+// 5. A ship's gun (0.23): a flash gone in a quarter second, smoke that hangs for seconds, swells and rides the wind; a ball in the sea throws a column that falls back
+{
+  const scene = new T.Scene(), fx = makeFX(scene, false), s = world()
+  s.marine.wind = { from: Math.PI / 2, strength: 10 } // blowing toward -x
+  const big = scene.children.find((o) => o.isPoints && o.geometry.attributes.psize).geometry.attributes
+  const live = () => Array.from({ length: big.psize.count }, (_, i) => i).filter((i) => big.position.getY(i) > -500)
+  const mean = (f) => { const l = live(); return l.reduce((a, i) => a + f(i), 0) / l.length }
+  const sprites = () => scene.children.filter((o) => o.isSprite).length
+  fx.pulse(pulse('gun'))
+  const n = live().length, wide = mean((i) => big.psize.getX(i))
+  assert(sprites() === 1 && n >= 5, 'a gun flashes and smokes')
+  run(fx, s, 0.25)
+  assert.equal(sprites(), 0, 'the flash is gone within a quarter second')
+  run(fx, s, 1.25)
+  const x = mean((i) => big.position.getX(i))
+  run(fx, s, 1.5)
+  assert.equal(live().length, n, 'smoke hangs for three seconds')
+  assert(mean((i) => big.psize.getX(i)) > wide + 2, 'smoke swells')
+  assert(mean((i) => big.position.getX(i)) < x - 1.5, 'smoke rides the wind')
+  run(fx, s, 3)
+  assert.equal(live().length, 0, 'smoke clears')
+  fx.pulse(pulse('splash', { y: 0 }))
+  run(fx, s, 0.5)
+  assert(Math.max(...live().map((i) => big.position.getY(i))) > 2.5, 'a ball in the sea throws a column')
+  run(fx, s, 4)
+  assert.equal(live().length, 0, 'the column falls back into the sea')
+}
+console.log('Prints, stains and scorch fade on their clocks, pools cap at 128 / 32, arrows stick for 20 s, shots stay solid to the end, sparks settle, gun smoke hangs and drifts, splash columns fall back.')
 }).catch((e) => { console.error(e); process.exit(1) })

@@ -7,7 +7,7 @@ import type { Zone } from './zones'
 import { rubble, type ScarEvent } from './scars'
 
 type Trail = {
-  mesh: T.Mesh
+  mesh: T.Mesh | T.Sprite
   age: number
   span: number
   radius: number
@@ -144,6 +144,31 @@ export function makeFX(scene: T.Scene, low: boolean) {
   puffs.frustumCulled = false
   scene.add(puffs)
 
+  // Layer 3: Big slow puffs, each with its own size and fade, for what must read from a ship's camera 25 m back:
+  // powder smoke that hangs and drifts downwind, the column a ball throws up from the sea
+  const bSize = low ? 80 : 280,
+    bPos = new Float32Array(3 * bSize),
+    bCol = new Float32Array(4 * bSize),
+    bVel = new Float32Array(3 * bSize),
+    bDim = new Float32Array(bSize), // metres across
+    bAge = new Float32Array(bSize),
+    bSpan = new Float32Array(bSize),
+    bLaw = new Float32Array(4 * bSize) // growth m/s, gravity (0: smoke, it eases onto the wind), drag, opacity
+  bPos.fill(-1000)
+  let bk = 0,
+    shade = 1 // night: smoke and spray are lit by the sky, not by themselves
+  const bGeo = new T.BufferGeometry(),
+    bMat = new T.PointsMaterial({ vertexColors: true, size: 1, map: sMap, transparent: true, depthWrite: false, sizeAttenuation: true })
+  bGeo.setAttribute('position', new T.BufferAttribute(bPos, 3))
+  bGeo.setAttribute('color', new T.BufferAttribute(bCol, 4)) // four numbers: three.js reads the fourth as opacity
+  bGeo.setAttribute('psize', new T.BufferAttribute(bDim, 1))
+  bMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float psize;\n' + shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * psize;')
+  }
+  const big = new T.Points(bGeo, bMat)
+  big.frustumCulled = false
+  scene.add(big)
+
   const trails: Trail[] = [],
     circle = new T.TorusGeometry(1, 0.018, 8, 64),
     slash = makeSlashRibbon(),
@@ -180,8 +205,24 @@ export function makeFX(scene: T.Scene, low: boolean) {
     sk = (sk + 1) % sSize
   }
 
+  const bigPuff = (
+    x: number, y: number, z: number,
+    vx: number, vy: number, vz: number,
+    duration: number, col: T.Color, opacity: number,
+    dim: number, grow: number, gravity: number, drag: number,
+  ) => {
+    bPos.set([x, y, z], bk * 3)
+    bVel.set([vx, vy, vz], bk * 3)
+    bCol.set([col.r * shade, col.g * shade, col.b * shade, opacity], bk * 4)
+    bLaw.set([grow, gravity, drag, opacity], bk * 4)
+    bDim[bk] = dim
+    bAge[bk] = bSpan[bk] = duration
+    bk = (bk + 1) % bSize
+  }
+
   const sandPuff = new T.Color(0xd2bfa0),
     smokeCol = new T.Color(0x8a857e),
+    powder = new T.Color(0xd6d1c7),
     mistCol = new T.Color(0xdff4f6),
     emberCol = new T.Color(0xff8a2b),
     fireflyCol = new T.Color(0xd8ff6e)
@@ -301,6 +342,47 @@ export function makeFX(scene: T.Scene, low: boolean) {
       if (y > -0.2) stamp(p.x, y, p.z, random() * tau, 1.4 + random() * 0.5, 1.15 + random() * 0.5, 1, 0x230b08, 60)
       return
     }
+    if (kind === 'strike') {
+      for (let i = 0; i < (low ? 2 : 2 + radius * 4); i++)
+        bigPuff(p.x, y + 0.95, p.z, (random() - 0.5) * 3, 0.8 + random() * 1.6, (random() - 0.5) * 3, 1.3 + random() * 0.8, smokeCol, 0.5, 1.6 + radius * 1.6, 0.9, 0, 2)
+      for (let i = 0; i < 24; i++) spark(p.x, y + 0.95, p.z, (random() - 0.5) * 10, random() * 7, (random() - 0.5) * 10, 0.3 + random() * 0.5, tint, 7)
+      return
+    }
+    if (kind === 'gun') {
+      const fx = Math.sin(angle), fz = -Math.cos(angle), my = y + 0.95
+      const flash = new T.Sprite(new T.SpriteMaterial({ map, color, blending: T.AdditiveBlending, transparent: true, depthWrite: false }))
+      flash.material.color.multiplyScalar(2) // past white: the bloom picks it up
+      flash.position.set(p.x + fx * 1.4, my, p.z + fz * 1.4)
+      scene.add(flash)
+      trails.push({ mesh: flash, age: 0, span: 0.18, start: flash.position.clone(), radius: 10 * radius, style: 'ring', angle, tilt: 0 })
+      // the smoke jets out along the barrel, stops within a few metres, then hangs, swells and drifts
+      for (let i = 0; i < (low ? 2 : 5) * Math.min(1, radius); i++) {
+        const v = (5 + random() * 15) * radius, along = (random() - 0.5) * 1.4
+        bigPuff(p.x + fx * 0.4 - fz * along, my + (random() - 0.3) * 1.2, p.z + fz * 0.4 + fx * along, fx * v + (random() - 0.5) * 2.4, 0.3 + random() * 1.3, fz * v + (random() - 0.5) * 2.4, 3.2 + random() * 2.4, powder, 0.45, (3 + random() * 1.8) * radius, 1.3, 0, 2.4)
+      }
+      for (let i = 0; i < 14; i++) {
+        const v = 6 + random() * 16
+        spark(p.x, my, p.z, fx * v + (random() - 0.5) * 4, (random() - 0.3) * 4, fz * v + (random() - 0.5) * 4, 0.15 + random() * 0.3, tint, 3)
+      }
+      return
+    }
+    if (kind === 'splash') {
+      // a column thrown up that falls back, a low skirt of mist that spreads, and droplets
+      const sy = y + 0.35
+      for (let i = 0; i < (low ? 4 : 11); i++) {
+        const a = random() * tau, out = random() * 1.4
+        bigPuff(p.x + Math.cos(a) * 0.3, sy + random() * 0.5, p.z + Math.sin(a) * 0.3, Math.cos(a) * out, 7 + random() * 7, Math.sin(a) * out, 2, mistCol, 0.8, 1.8 + random() * 1.6, 0.9, 13, 0.4)
+      }
+      for (let i = 0; i < (low ? 2 : 5); i++) {
+        const a = random() * tau
+        bigPuff(p.x, sy + 0.2, p.z, Math.cos(a) * 3, 0.3, Math.sin(a) * 3, 2 + random(), mistCol, 0.45, 2.6, 1, 0, 1.6)
+      }
+      for (let i = 0; i < 30; i++) {
+        const a = random() * tau, out = random() * 3
+        spark(p.x, sy, p.z, Math.cos(a) * out, 4 + random() * 8, Math.sin(a) * out, 0.5 + random() * 0.7, tint, 9)
+      }
+      return
+    }
     thrownFrom = y > -0.2 ? y : -1000 // set after the early returns, reset at the end, so only this pulse's sparks use it
     if (kind === 'burst' && radius >= 2 && y > -0.2) stamp(p.x, y, p.z, 0, radius * 0.7, radius * 0.7, 2, 0x1c1814, 20)
 
@@ -411,6 +493,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     tick(s: Simulation, dt: number) {
       const j = s.j
       clock += dt
+      shade = s.night ? 0.32 : 1
       // Ambient drifting golden sun-motes (day) or glowing fireflies (night) or plankton (underwater)
       const moteCount = low ? 1 : 3
       for (let l = 0; l < moteCount; l++) {
@@ -522,6 +605,25 @@ export function makeFX(scene: T.Scene, low: boolean) {
         }
       sGeo.attributes.position.needsUpdate = sGeo.attributes.color.needsUpdate = true
 
+      // Integrate the big puffs: smoke eases onto the wind and a slow rise, water falls back into the sea
+      const wind = s.marine.wind, wx = -Math.sin(wind.from) * wind.strength * 0.14, wz = Math.cos(wind.from) * wind.strength * 0.14
+      for (let i = 0; i < bSize; i++)
+        if (bAge[i] > 0) {
+          const a = i * 3, l = i * 4, fall = bLaw[l + 1], ease = Math.min(1, dt * bLaw[l + 2])
+          bAge[i] -= dt
+          bVel[a] += ((fall ? 0 : wx) - bVel[a]) * ease
+          bVel[a + 2] += ((fall ? 0 : wz) - bVel[a + 2]) * ease
+          bVel[a + 1] += fall ? -fall * dt : (0.3 - bVel[a + 1]) * ease
+          for (let n = 0; n < 3; n++) bPos[a + n] += bVel[a + n] * dt
+          bDim[i] += bLaw[l] * dt
+          bCol[l + 3] = bLaw[l + 3] * clamp(bAge[i] / (bSpan[i] * 0.55))
+          if (bAge[i] <= 0 || (fall && bPos[a + 1] < -0.4)) {
+            bAge[i] = 0
+            bPos[a + 1] = -1000
+          }
+        }
+      bGeo.attributes.position.needsUpdate = bGeo.attributes.color.needsUpdate = bGeo.attributes.psize.needsUpdate = true
+
       // Fade the marks and shrink old arrows away
       if (clock - fadeAt >= 0.1) { // a 10 Hz fade is smooth over 7+ s
         fadeAt = clock
@@ -560,10 +662,11 @@ export function makeFX(scene: T.Scene, low: boolean) {
           if (q.end) {
             o.position.lerpVectors(q.start, q.end, f)
             o.position.y += Math.sin(Math.PI * f) * 0.72
-            o.scale.setScalar(1.4 - f * 0.5)
+            o.scale.setScalar((1.4 - f * 0.5) * (q.radius >= 2 ? 2.2 : 1)) // radius 2: a cannon ball, seen from a deck away
             const p = o.position
             spark(p.x, p.y, p.z, 0, 0.3, 0, 0.24, mat.color, 0)
             if (random() < 0.6) puff(p.x, p.y, p.z, 0, 0.25, 0, 0.45, smokeCol)
+            if (q.radius >= 2 && !low && random() < 0.2) bigPuff(p.x, p.y, p.z, 0, 0.2, 0, 0.6, powder, 0.22, 0.8, 0.5, 0, 2)
           } else {
             o.scale.setScalar(q.radius * (1 - (1 - f) ** 2))
           }

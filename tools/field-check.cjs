@@ -40,6 +40,14 @@ for(const gate of sea.s.field.gates) { Object.assign(sea.s.j,gate);tick(sea.s,.0
 assert.equal(sea.s.field.metrics().complete,true)
 const naval=create('broadside');const ship=naval.s.combat.mobs[0]; assert.ok(ship)
 naval.i.press.add('call');tick(naval.s,.55);assert.ok(naval.s.combat.reload[1]>0 && naval.s.combat.reload[0]===0); assert.ok(ship.hp<ship.max)
+// 0.23: six guns ripple for show. One round still carries all the damage: one hit, one counted shot, the old damage number
+{ const b=create('broadside'), c=b.s.combat, seen=[], dealt=[], hit=c.hit.bind(c), shots=b.s.field.shots
+  c.hit=(m,d,...rest)=>{ dealt.push(d); return hit(m,d,...rest) }; b.s.emit=(e)=>seen.push(e)
+  b.i.press.add('call');tick(b.s,1.2)
+  assert.deepEqual(dealt,[82+17*b.s.j.ship.tiers[2]],'one damaging round per broadside')
+  assert.equal(b.s.field.shots-shots,1); assert.ok(c.rounds.length===0 && c.salvo.length===0)
+  assert.equal(seen.filter((e)=>e.kind==='gun' && e.radius===1).length,6,'six muzzle blasts')
+  assert.equal(seen.filter((e)=>e.kind==='shot' && e.radius===2).length,6,'six balls') }
 const swim=create('swim');swim.i.keys.add('dive');tick(swim.s,2.75);assert.ok(swim.s.diving && swim.s.y<-1.8)
 swim.i.up('dive');tick(swim.s,2.75);assert.ok(!swim.s.diving && swim.s.y > -1.5)
 const glide=create('glide');glide.i.keys.add('jump');glide.i.z=1;tick(glide.s,3.2);assert.ok(glide.s.field.glide>1.8 && glide.s.field.traveled>12)

@@ -107,6 +107,9 @@ export type Pulse = {
   p: Point
   y: number
   kind: 'spray' | 'burst' | 'spark' | 'shot' | 'wave' | 'slash' | 'vision' | 'storm' | 'step' | 'hurt' | 'stain' | 'print'
+    | 'gun' // a ship's gun firing: flash and powder smoke, scaled by radius
+    | 'strike' // its ball striking a hull: dust and splinters
+    | 'splash' // a ball in the sea: a column of water and a ring
   radius: number
   dest?: Point
   color: number

@@ -140,7 +140,9 @@ export class Combat {
   buffered: Windup | null = null
   parryFlash = 0
   reload = [0, 0]
-  rounds: { delay: number; target?: Mob; aim: Point; damage: number }[] = [] // no target: the ball lands in the sea and sprays
+  rounds: { delay: number; target?: Mob; aim: Point; damage: number; at?: number }[] = [] // no target: the ball lands in the sea. at: a show round, and where along the target's hull it strikes
+  // Guns 2-6 of a broadside, each a beat after the last. They are for show: the first gun's round carries all the damage
+  salvo: { delay: number; side: -1 | 1; gun: number; target?: Mob }[] = []
   // Ranged shots in flight: they hurt when they arrive (distance / 22 m/s), and a dodge during the flight still avoids them
   volleys: { delay: number; power: number; from: Mob }[] = []
   impact = 0
@@ -298,6 +300,7 @@ export class Combat {
     this.hitZone = null
     this.blockFx = 0
     this.rounds = []
+    this.salvo = []
     this.volleys = []
     this.reload = [0, 0]
     this.impact = 0
@@ -696,19 +699,27 @@ export class Combat {
     const flight = target ? .19 + dist(j, target) * .0061 : .45
     const aim = target ? step(target, target.yaw, target.speed * flight * .86) : step(muzzle, heading, 63)
     this.reload[bank] = Math.max(2.9, 5.2 - j.ship.tiers[2] * .4)
-    s.marine.recoil += side * .074
-    s.shake = .30
     if (s.field) s.field.shots++
-    s.emit({ kind: 'burst', p: muzzle, y: s.y - .5, angle: heading, color: 0xffb563, radius: 2.6 })
-    s.emit({ kind: 'shot', p: muzzle, y: s.y - .46, angle: heading, color: 0xffd19b, radius: 2, dest: aim, span: flight })
     sound.play('burst')
+    this.gun(side, 0, target)
+    for (let gun = 1; gun < 6; gun++) this.salvo.push({ delay: gun * .055, side, gun, target })
     if (target) {
       this.rounds.push({ delay: flight, target, aim, damage: 82 + 17 * j.ship.tiers[2] })
       s.brief(`${label} broadside`, 1.1)
-    } else {
-      this.rounds.push({ delay: flight, aim, damage: 0 })
-      s.brief(`${label} volley · no target in arc`, 1.5)
-    }
+    } else s.brief(`${label} volley · no target in arc`, 1.5)
+  }
+  // One gun of a broadside: flash, smoke, a kick and a ball. Six ripple from stern to bow; together they kick as the one shot did
+  private gun(side: -1 | 1, n: number, target?: Mob) {
+    const s = this.sim, j = s.j, heading = s.boatYaw + side * Math.PI / 2,
+      muzzle = step(step(j, s.boatYaw, n * 1.8 - 5), heading, 4.05), // the hull is 3.4 m to the side
+      flight = target ? .19 + dist(j, target) * .0061 : .45, at = (n - 2.5) * .9,
+      aim = target ? step(step(target, target.yaw, target.speed * flight * .86), target.yaw, at) : step(muzzle, heading, 58 + n * 7 % 11)
+    s.marine.recoil += side * .074 / 6
+    s.shake = n ? Math.max(s.shake, .16) : .30
+    s.emit({ kind: 'gun', p: muzzle, y: s.y + .7, angle: heading, color: 0xffb563, radius: 1 })
+    s.emit({ kind: 'shot', p: muzzle, y: s.y + .7, angle: heading, color: 0xffd19b, radius: 2, dest: aim, span: flight })
+    if (n % 2) sound.play('report')
+    if (n || !target) this.rounds.push({ delay: flight, target, aim, damage: 0, at })
   }
   action(heavy: boolean, wave = false, committed = false, zone: Zone = this.aim) {
     const s = this.sim,
@@ -975,13 +986,24 @@ export class Combat {
     for (const k of Object.keys(this.cool) as (keyof typeof this.cool)[])
       this.cool[k] = Math.max(0, this.cool[k] - dt)
     this.reload = this.reload.map((left) => Math.max(0, left - dt))
+    this.salvo = this.salvo.filter((g) => {
+      if ((g.delay -= dt) > 0) return true
+      if (s.sailing && j.hull > 0) this.gun(g.side, g.gun, g.target && g.target.hp > 0 ? g.target : undefined)
+      return false
+    })
     this.rounds = this.rounds.filter((round) => {
       round.delay -= dt
       if (round.delay > 0) return true
       if (round.target && round.target.hp > 0 && dist(round.target, round.aim) < 8.5) {
-        this.hit(round.target, round.damage, 0, 0, true)
-        s.pulse('burst', 3.4, round.target, 0xffab62)
-      } else s.pulse('spray', 2, round.aim)
+        if (round.at === undefined) {
+          this.hit(round.target, round.damage, 0, 0, true)
+          s.pulse('burst', 3.4, round.target, 0xffab62)
+        }
+        // at the height of the sea there, not of the sea floor: in a swell the hull rides metres up
+        const at = step(round.target, round.target.yaw, round.at ?? 0)
+        s.emit({ kind: 'strike', p: at, y: s.surface(at), angle: s.facing, color: 0xffab62, radius: round.at === undefined ? 1.6 : 1 })
+      } else if (s.floor(round.aim) < -.4) s.emit({ kind: 'splash', p: round.aim, y: s.surface(round.aim), angle: s.facing, color: 0xdff4f6, radius: 2 })
+      else s.pulse('spray', 2, round.aim)
       return false
     })
     this.volleys = this.volleys.filter((v) => {
@@ -1227,6 +1249,10 @@ export class Combat {
             sound.play('burst')
           } else if (ranged) {
             s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
+            if (m.boat) { // a swivel gun: you see and hear which hull fired
+              s.emit({ kind: 'gun', p: m, y: s.surface(m), angle: m.intent, color: fire, radius: .6 })
+              sound.play('report')
+            }
             if (sp?.kit?.muzzle) {
               s.pulse('burst', 1.4, m, 0xb9b2a6) // matchlock smoke
               sound.play('burst')

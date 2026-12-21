@@ -371,8 +371,7 @@ export class Engine {
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
-      // a swimmer's stroke is a 'wave' pulse too: it rings the water even where the floor is shallow
-      if ((e.kind === 'wave' || e.kind === 'spray') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || this.sim.swimming)) this.terrain.wake.ripple(e.p.x, e.p.z, this.sim.time, 0.35 + e.radius * 0.04)
+      this.terrain.wake.onPulse(e, this.sim.time, this.sim.swimming)
     }
     this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim.time)
     this.sim.douse = (p, r) => {

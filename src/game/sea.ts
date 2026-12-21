@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Textures } from './assets'
-import { rand, tau } from './world'
+import type { Pulse } from './simulation'
+import { ground, rand, tau } from './world'
 
 const skyFragment = `
   uniform sampler2D uSky;
@@ -138,9 +139,12 @@ export function makeWake(compact: boolean) {
         if (moved > 0.8) put(f.x, f.z, Math.min(0.9, moved * 0.1 + 0.2))
       }
     },
-    // A ring on the surface: cannon splash, tidecall surge, a hull going down, a swimmer's stroke
-    ripple(x: number, z: number, t: number, amp: number) {
-      ripples[ring++ % RIPPLES].set(x, z, t, Math.min(1.5, amp))
+    // A ring on the surface where a pulse meets the sea: cannon splash, tidecall surge, a hull going down, a swimmer's
+    // stroke (which rings even over a shallow floor). The hull's own spray (0xcbebec) is the trail's job.
+    // One rule for the game and the test host
+    onPulse(e: Pulse, t: number, swimming: boolean) {
+      if ((e.kind === 'wave' || e.kind === 'spray' || e.kind === 'splash') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || swimming))
+        ripples[ring++ % RIPPLES].set(e.p.x, e.p.z, t, e.kind === 'splash' ? 1 : Math.min(1.5, 0.35 + e.radius * 0.04))
     },
   }
 }
