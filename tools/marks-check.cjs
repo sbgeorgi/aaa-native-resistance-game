@@ -98,6 +98,12 @@ for (const [low, cap] of [[false, 128], [true, 32]]) {
   assert(Math.max(...live().map((i) => big.position.getY(i))) > 2.5, 'a ball in the sea throws a column')
   run(fx, s, 4)
   assert.equal(live().length, 0, 'the column falls back into the sea')
+  // a storm swell drops the sea metres below its rest height: water thrown up in a trough still rises, and still ends at that sea
+  fx.pulse(pulse('splash', { y: -2 }))
+  run(fx, s, 0.5)
+  assert(Math.max(...live().map((i) => big.position.getY(i))) > 0.5, 'a ball in a trough throws a column too')
+  run(fx, s, 4)
+  assert.equal(live().length, 0, 'and it falls back')
 }
 console.log('Prints, stains and scorch fade on their clocks, pools cap at 128 / 32, arrows stick for 20 s, shots stay solid to the end, sparks settle, gun smoke hangs and drifts, splash columns fall back.')
 }).catch((e) => { console.error(e); process.exit(1) })

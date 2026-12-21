@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { type Pulse, type Simulation } from './simulation'
-import { clamp, dist, ground, rand, tau } from './world'
+import { clamp, dist, ground, rand, step, tau } from './world'
 import { campfire } from './places'
 import { glowTexture, smokeTexture } from './assets'
 import type { Zone } from './zones'
@@ -153,6 +153,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     bDim = new Float32Array(bSize), // metres across
     bAge = new Float32Array(bSize),
     bSpan = new Float32Array(bSize),
+    bFloor = new Float32Array(bSize), // falling water ends here: just under the sea where it rose, which a swell lifts or drops by metres
     bLaw = new Float32Array(4 * bSize) // growth m/s, gravity (0: smoke, it eases onto the wind), drag, opacity
   bPos.fill(-1000)
   let bk = 0,
@@ -217,6 +218,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     bLaw.set([grow, gravity, drag, opacity], bk * 4)
     bDim[bk] = dim
     bAge[bk] = bSpan[bk] = duration
+    bFloor[bk] = y - 0.8
     bk = (bk + 1) % bSize
   }
 
@@ -447,6 +449,14 @@ export function makeFX(scene: T.Scene, low: boolean) {
         const a = random() * tau
         puff(p.x + Math.cos(a) * 0.5, y + 0.35, p.z + Math.sin(a) * 0.5, Math.cos(a) * 1.6, 1.1 + random() * 1.4, Math.sin(a) * 1.6, 0.9, mistCol)
       }
+      // a hull's bow wave (sent at speed, in the hull's own colour): spray thrown clear to both sides
+      if (kind === 'spray' && color === 0xcbebec && !low)
+        for (const side of [-1, 1])
+          for (let i = 0; i < 2; i++) {
+            // thrown wide enough to clear the hull as it sails through (half-beam 3.4 m) and high enough to show against it
+            const out = side * (3.5 + random() * 3), fwd = 2 + random() * 3
+            bigPuff(p.x + Math.cos(angle) * side * 1.4, y + 0.3, p.z + Math.sin(angle) * side * 1.4, Math.cos(angle) * out + Math.sin(angle) * fwd, 4.5 + random() * 3.5, Math.sin(angle) * out - Math.cos(angle) * fwd, 1.3, mistCol, 0.55, 0.7 * radius + random() * 0.6, 0.9, 13, 0.4)
+          }
     } else if (kind === 'spark' && e.span !== 0) { // span 0: specks only (a struck rock, no hoop in the air)
       // Crisp parry / critical hit shockwave ring!
       const ring = new T.Mesh(
@@ -553,12 +563,14 @@ export function makeFX(scene: T.Scene, low: boolean) {
           )
       // Sailing bow-spray & misty wake
       if (s.sailing && s.speed > 1) {
-        const spd = clamp(s.speed / 10, 0.2, 1.5)
+        // at the hull's own bow and stern, on the swell: under sail the camera turns freely, so j.yaw is not the heading
+        const spd = clamp(s.speed / 10, 0.2, 1.5), big = j.aboard >= 4,
+          bow = step(j, s.boatYaw, big ? 10.4 : 2.4), stern = step(j, s.boatYaw, big ? -9.5 : -3)
         for (let i = 0; i < (low ? 3 : 7); i++)
           spark(
-            j.x + Math.sin(j.yaw) * 2.4 + (random() - 0.5) * 1.1,
-            0.12,
-            j.z - Math.cos(j.yaw) * 2.4 + (random() - 0.5) * 1.1,
+            bow.x + (random() - 0.5) * 1.1,
+            s.surface(bow) + 0.12,
+            bow.z + (random() - 0.5) * 1.1,
             (random() * 2 - 1) * spd * 1.6,
             random() * 2.1 * spd,
             (random() * 2 - 1) * spd * 1.6,
@@ -567,7 +579,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
             4.8,
           )
         if (random() < 0.45) {
-          puff(j.x - Math.sin(j.yaw) * 3.0, 0.22, j.z + Math.cos(j.yaw) * 3.0, (random() - 0.5) * 0.8, 0.45, (random() - 0.5) * 0.8, 0.9, mistCol)
+          puff(stern.x, s.surface(stern) + 0.22, stern.z, (random() - 0.5) * 0.8, 0.45, (random() - 0.5) * 0.8, 0.9, mistCol)
         }
       }
 
@@ -617,7 +629,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
           for (let n = 0; n < 3; n++) bPos[a + n] += bVel[a + n] * dt
           bDim[i] += bLaw[l] * dt
           bCol[l + 3] = bLaw[l + 3] * clamp(bAge[i] / (bSpan[i] * 0.55))
-          if (bAge[i] <= 0 || (fall && bPos[a + 1] < -0.4)) {
+          if (bAge[i] <= 0 || (fall && bPos[a + 1] < bFloor[i])) {
             bAge[i] = 0
             bPos[a + 1] = -1000
           }
