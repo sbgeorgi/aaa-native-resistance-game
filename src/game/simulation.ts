@@ -9,6 +9,7 @@ import {
   ground,
   islands,
   LIMIT,
+  mains,
   mix,
   nearSite,
   onPier,
@@ -42,6 +43,7 @@ import {
 } from './journey'
 import { FOODS, elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
 import {
+  campfire,
   cavePoints,
   echoes,
   header,
@@ -58,8 +60,9 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, GEAR_VAULT_MAX, isMythic, RARITIES_ORDER, salvageItem, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
+import { isUpgrade, keepsFromSalvage, lootShows, itemName } from './ui-rules'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
@@ -95,6 +98,7 @@ export type Panel =
   | 'credits'
   | 'backup'
   | 'confirm'
+  | 'cache' // the War Cache reveal (armory/WarCache.tsx)
 export type Overlay = {
   type: Panel
   lines?: string[]
@@ -146,6 +150,9 @@ export class Simulation {
   private queue: { title: string; n: number }[] = []
   recent: string[] = [] // the last toasts that mattered (3 s or longer, or a quest line), for the Journal
   savedAt = 0
+  // The pickup toast: what arrived in the last few seconds, aggregated
+  pickups = { id: 0, time: 0, items: [] as ItemInstance[], vault: 0, salvaged: 0 }
+  cacheSeen = 0 // War Cache cards already shown, so the reveal does not reopen by itself
   private saveWarned = { done: false }
   defeat: { source: string; progress: string; place: string } | null = null
   // 0.9 s the hero falls before the defeat card (input locked, damage ignored); the fall direction for the pose
@@ -270,6 +277,10 @@ export class Simulation {
   get inBattle() {
     return this.combat.live.length > 0
   }
+  // beside a camp fire, out of battle: where a respec or a variation swap is allowed (spec 6.3, 6.4)
+  get atCamp() {
+    return this.j.cave < 0 && !this.inBattle && mains.some((a) => dist(this.j, campfire(a.id)) < 10)
+  }
   get maxBreath() {
     return has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 20
   }
@@ -327,6 +338,7 @@ export class Simulation {
   // Counts the toast down; when it ends the next queued priority line takes its place
   tickNotice(dt: number) {
     this.notice.time -= dt
+    this.pickups.time -= dt
     if (this.notice.time <= 0 && this.queue.length) {
       const q = this.queue.shift()!
       this.notice = { title: q.title, time: q.n, id: this.notice.id + 1, priority: true }
@@ -1101,6 +1113,11 @@ export class Simulation {
       offer(wild.label, wild.use)
       return
     }
+    const loot = this.lootNear
+    if (loot.length) {
+      offer(loot.length > 1 ? `Take loot (${loot.length})` : `Take ${itemName(loot[0].item)}`, () => this.takeLoot())
+      return
+    }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
       offer('Call your vessel', () => this.board(j.moored?.type ?? j.ship.type, j, j.yaw, !!j.moored))
   }
@@ -1397,17 +1414,66 @@ export class Simulation {
     // The clock runs only out of battle, where pickup is possible; the item leaves with its faded beam (loot-beam.ts)
     if (this.inBattle) return
     for (let i = ground.length - 1; i >= 0; i--) if ((ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
-    const near = ground.find((g) => dist(j, g) < 4.3)
-    if (!near) return
-    if (j.stash.length >= STASH_MAX) {
-      if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)
-      return
-    }
-    ground.splice(ground.indexOf(near), 1)
-    j.stash.push(near.item)
-    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${near.item.rarity})`, 2)
+    const near = ground.filter((g) => dist(j, g) < 4.3 && this.shows(g.item))
+    if (!near.length) return
+    const next = near.find((g) => this.hasRoom(g.item))
+    if (next) this.take(next)
+    else if (this.notice.title !== 'Bag and vault full') this.brief('Bag and vault full', 2)
+  }
+  // the loot filter (spec 4.4): what it hides stays on the ground and is never picked up
+  shows(item: ItemInstance) {
+    return lootShows(this.settings.lootFilter, item, this.j)
+  }
+  // overflow chain (spec 4.4): bag, then vault, then tidestones; a protected piece waits on the ground instead
+  private hasRoom(item: ItemInstance) {
+    return this.j.stash.length < STASH_MAX || (this.j.gearVault?.length ?? 0) < GEAR_VAULT_MAX || !keepsFromSalvage(item)
+  }
+  private take(g: GroundItem) {
+    const j = this.j, item = g.item, p = this.pickups
+    let where: 'bag' | 'vault' | 'salvaged' = 'bag'
+    if (j.stash.length < STASH_MAX) j.stash.push(item)
+    else if ((j.gearVault ??= []).length < GEAR_VAULT_MAX) { j.gearVault.push(item); where = 'vault' }
+    else { j.stash.push(item); salvageItem(j, item.uid); where = 'salvaged' }
+    this.groundItems.splice(this.groundItems.indexOf(g), 1)
+    if (p.time <= 0) Object.assign(p, { id: p.id + 1, items: [], vault: 0, salvaged: 0 })
+    p.items = [...p.items, item]
+    p.time = 4.6
+    if (where !== 'bag') p[where]++
+    const line = `${where === 'salvaged' ? 'Salvaged' : 'Picked up'} · ${itemName(item)} (${item.rarity})${where === 'vault' ? ' · sent to the vault' : ''}`
+    this.recent = [...this.recent.slice(-5), line] // the Journal keeps the line
     sound.play('clear')
     this.persist()
+  }
+  // War Cache cards not yet revealed; claiming them lowers the count again
+  cacheDue() {
+    const n = this.j.cache?.length ?? 0
+    if (n < this.cacheSeen) this.cacheSeen = n
+    return n > this.cacheSeen
+  }
+  cacheShown() {
+    this.cacheSeen = this.j.cache?.length ?? 0
+  }
+  // drops the "E Take" prompt reaches: shown by the filter, within 10 m, and there is somewhere to put them
+  get lootNear() {
+    return this.groundItems.filter((g) => dist(this.j, g) < 10 && this.shows(g.item) && this.hasRoom(g.item))
+  }
+  takeLoot() {
+    if (this.inBattle) return
+    for (const g of this.lootNear) if (this.hasRoom(g.item)) this.take(g)
+  }
+  takeDrop(uid: string) {
+    const g = this.lootNear.find((x) => x.item.uid === uid)
+    if (g && !this.inBattle) this.take(g)
+  }
+  // name plates over drops: rare and up plus magic upgrades, after the filter; holding Alt shows everything (spec 4.4)
+  groundLabels() {
+    const all = this.input.alt, rare = RARITIES_ORDER.indexOf('rare')
+    return this.groundItems.flatMap(({ item, x, z }) => {
+      if (dist(this.j, { x, z }) > 30) return []
+      const upgrade = isUpgrade(item, this.j)
+      if (!all && !(this.shows(item) && (RARITIES_ORDER.indexOf(item.rarity) >= rare || (item.rarity === 'magic' && upgrade)))) return []
+      return [{ uid: item.uid, x, z, name: itemName(item), rarity: item.rarity, ilvl: item.ilvl, mythic: isMythic(item), upgrade }]
+    })
   }
   update(dt: number) {
     if (this.paused) return

@@ -1,0 +1,257 @@
+/* Tide Path "Currents" board (Mockup A): technique cards, four colour-coded currents. Tokens from theme-a.css. */
+.campaign-theme .cur-badge {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font: 700 12px/18px var(--a-font-data);
+  text-align: center;
+}
+[data-ui-skills='a'].currents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s3);
+  color: var(--a-sand);
+  font: 500 var(--a-t-small)/1.35 var(--a-font-data);
+}
+[data-ui-skills='a'] p {
+  margin: 0;
+}
+[data-ui-skills='a'] .cur-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--a-s2) var(--a-s4);
+}
+[data-ui-skills='a'] .cur-head b {
+  color: var(--a-guanin);
+  font-size: var(--a-t-lead);
+}
+[data-ui-skills='a'] .cur-respec {
+  display: flex;
+  align-items: center;
+  flex-direction: row-reverse;
+  gap: var(--a-s3);
+}
+[data-ui-skills='a'] .cur-respec small,
+[data-ui-skills='a'] .cur-why {
+  color: var(--a-muted);
+  font-size: 12px;
+}
+[data-ui-skills='a'] button {
+  min-height: 32px;
+  padding: var(--a-s2) var(--a-s3);
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--a-dur-hover);
+}
+[data-ui-skills='a'] button:hover:not(:disabled) {
+  border-color: var(--a-guanin);
+}
+[data-ui-skills='a'] button:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+[data-ui-skills='a'] button:disabled {
+  cursor: default;
+  background: var(--a-slate);
+  color: var(--a-muted);
+}
+[data-ui-skills='a'] strong,
+[data-ui-skills='a'] em,
+[data-ui-skills='a'] i,
+[data-ui-skills='a'] small {
+  display: block;
+}
+[data-ui-skills='a'] strong {
+  font: 600 var(--a-t-small)/1.3 var(--a-font-title);
+}
+[data-ui-skills='a'] em {
+  color: var(--a-muted);
+  font-style: normal;
+  font-size: 12px;
+}
+[data-ui-skills='a'] i,
+[data-ui-skills='a'] button small {
+  color: var(--a-soft);
+  font-style: normal;
+  font-size: 12px;
+}
+[data-ui-skills='a'] .cur-tabs {
+  display: none;
+}
+[data-ui-skills='a'] [data-current] {
+  --cur: var(--a-wave);
+}
+[data-ui-skills='a'] [data-current='Sun'] {
+  --cur: var(--a-sun);
+}
+[data-ui-skills='a'] [data-current='Storm'] {
+  --cur: var(--a-storm);
+}
+[data-ui-skills='a'] [data-current='Sea'] {
+  --cur: var(--a-sea);
+}
+[data-ui-skills='a'] .cur-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--a-s4);
+}
+[data-ui-skills='a'] .cur-skills,
+[data-ui-skills='a'] .cur-pillar,
+[data-ui-skills='a'] .cur-skill,
+[data-ui-skills='a'] .cur-gems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s2);
+  min-width: 0;
+}
+[data-ui-skills='a'] .cur-skills {
+  gap: var(--a-s4);
+}
+[data-ui-skills='a'] .cur-skill {
+  padding: var(--a-s3);
+  border: 1px solid var(--a-bronze);
+  background: var(--a-slate);
+}
+[data-ui-skills='a'] h3,
+[data-ui-skills='a'] h4 {
+  margin: 0;
+}
+[data-ui-skills='a'] h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--a-s2);
+  font: 600 var(--a-t-lead)/1.2 var(--a-font-title);
+}
+[data-ui-skills='a'] h3 svg {
+  width: 14px;
+  height: 14px;
+}
+[data-ui-skills='a'] h4 {
+  margin-top: var(--a-s2);
+  color: var(--cur);
+  font: 400 12px/1.2 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+}
+[data-ui-skills='a'] .cur-var[aria-pressed='true'] {
+  border-color: var(--a-guanin);
+  box-shadow: inset 3px 0 0 var(--a-guanin);
+  color: var(--a-sand);
+}
+[data-ui-skills='a'] .cur-seats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--a-s2);
+}
+[data-ui-skills='a'] .cur-seat {
+  display: flex;
+  align-items: center;
+  gap: var(--a-s2);
+  border-style: dashed;
+  font-size: 12px;
+}
+[data-ui-skills='a'] .cur-gems {
+  padding-top: var(--a-s2);
+  border-top: 1px solid var(--a-bronze);
+}
+[data-ui-skills='a'] .cur-gems button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--a-s3);
+}
+[data-ui-skills='a'] .cur-gems button svg,
+[data-ui-skills='a'] .cur-gems button img {
+  grid-row: span 2;
+}
+[data-ui-skills='a'] .cur-pillar header {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding-bottom: var(--a-s2);
+  border-bottom: 2px solid var(--cur);
+  text-align: center;
+}
+[data-ui-skills='a'] .cur-pillar header small {
+  color: var(--a-muted);
+  font-size: 12px;
+}
+[data-ui-skills='a'] .cur-medal {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--cur);
+  border-radius: 50%;
+  color: var(--cur);
+}
+[data-ui-skills='a'] .cur-medal svg {
+  width: 20px;
+  height: 20px;
+}
+[data-ui-skills='a'] .cur-node {
+  position: relative;
+  border-left: 3px solid color-mix(in srgb, var(--cur) 45%, transparent);
+}
+[data-ui-skills='a'] .cur-node[data-keystone] {
+  border-width: 2px 2px 2px 3px;
+  border-style: solid double;
+}
+[data-ui-skills='a'] .cur-node[data-open] {
+  border-color: var(--cur);
+}
+[data-ui-skills='a'] .cur-node.unlocked {
+  border-color: var(--cur);
+  background: color-mix(in srgb, var(--cur) 18%, var(--a-slate));
+  color: var(--a-sand);
+}
+[data-ui-skills='a'] .cur-node.unlocked small {
+  color: var(--cur);
+}
+@media (max-width: 1000px) {
+  [data-ui-skills='a'] .cur-tabs {
+    display: flex;
+    gap: var(--a-s1);
+    overflow-x: auto;
+  }
+  [data-ui-skills='a'] .cur-tabs button {
+    flex: 1 0 auto;
+    text-align: center;
+    border-bottom: 3px solid var(--cur, var(--a-bronze));
+  }
+  [data-ui-skills='a'] .cur-tabs button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--cur, var(--a-guanin)) 24%, var(--a-slate));
+  }
+  [data-ui-skills='a'] .cur-board {
+    display: block;
+  }
+  [data-ui-skills='a'] .cur-board > [data-on='false'] {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  [data-ui-skills='a'] button {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  [data-ui-skills='a'] button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-skills='a'] button {
+    transition: none;
+  }
+}

@@ -201,7 +201,10 @@ function Campaign() {
     setError('')
     setTries((n) => n + 1)
     setGame(null) // a retry after a lost context must not show the disposed engine's HUD instead of the loading screen
-    setPlaying({ ...structuredClone(j), settings })
+    // the loot filter belongs to the save, the rest of the settings to the device
+    const next = { ...settings, lootFilter: j.settings?.lootFilter }
+    setOptions(next)
+    setPlaying({ ...structuredClone(j), settings: next })
   }
   function recover(j: Journey) {
     title(false)
@@ -285,6 +288,7 @@ function Campaign() {
               frame={frame}
               coached={() => configure({ ...options, coached: true })}
               seen={(id) => configure({ ...options, tips: [...(options.tips ?? []), id] })}
+              filter={(lootFilter) => configure({ ...options, lootFilter })}
             />}
           {(!game || error) && (
             <div

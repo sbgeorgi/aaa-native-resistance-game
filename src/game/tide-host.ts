@@ -611,6 +611,10 @@ export class SlotRuntime {
         })
       }
     }
+    frame.drops = s.groundLabels().flatMap((g) => {
+      const q = this.project(g, Math.max(0, s.floor(g)) + 0.9)
+      return q.visible ? [{ ...g, ...q }] : []
+    })
     this.lastFrame = frame
   }
 

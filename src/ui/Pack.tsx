@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowRightLeft, CircleDollarSign, Gem, HandCoins, Heart, Sparkles } from 'lucide-react'
-import { items, tidePath, recipes, skillGroups, type Stock } from '@/game/catalog'
+import { items, recipes, type Stock } from '@/game/catalog'
 import { add, has, maxHp, maxSpirit } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
-import { GoldDiamond } from './Ornaments'
+import { pathPointsLeft } from '@/game/skills'
 import { CharacterScreen, GearVault } from './armory/CharacterScreen'
 import { itemIcon } from './armory/ItemTile'
+import { Trader } from './armory/Trader'
+import { CurrentsBoard } from './CurrentsBoard'
 
 export { itemIcon }
 export function Pack({ panel, game, j, refresh, note }: PanelProps) {
@@ -18,7 +20,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
     tabs = market
-      ? ['Buy', 'Sell', 'Barter', 'Craft']
+      ? ['Buy', 'Sell', 'Barter', 'Trader', 'Craft']
       : storage
         ? ['Village vault', 'Gear vault', ...(unlocked ? ['Ship hold'] : []), 'Craft']
         : ['Character', 'Tide Path', 'Craft', ...(game.sim.sailing && unlocked ? ['Ship hold'] : [])]
@@ -126,6 +128,11 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             className={n === tab ? 'selected' : ''}
           >
             {n}
+            {n === 'Tide Path' && pathPointsLeft(j) > 0 && (
+              <b className="cur-badge" title="Path points to spend">
+                {pathPointsLeft(j)}
+              </b>
+            )}
           </button>
         ))}
         {tab !== 'Character' && (
@@ -147,49 +154,9 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
         ) : tab === 'Gear vault' ? (
           <GearVault j={j} done={done} note={note} />
         ) : tab === 'Tide Path' ? (
-          <>
-            <div className="stat-info">
-              Earn sunstones by awakening the courts and completing stories. Unlock each path in order.
-            </div>
-            <div className="skill-grid">
-              {skillGroups.map((group, k) => (
-                <section key={k}>
-                  <h3>
-                    <GoldDiamond />
-                    {group}
-                  </h3>
-                  {tidePath.map(([title, desc, cost], n) => {
-                    if ((n < 5 ? 0 : n < 10 ? 1 : n < 14 ? 2 : 3) !== k) return null
-                    const owned = j.tidePath.includes(n),
-                      need =
-                        k === 2 && !has(j, 'spirit_ray')
-                          ? 'Find the Laughing Ray'
-                          : k === 3 && !unlocked
-                            ? 'Claim the Free Tide'
-                            : n !== [0, 5, 10, 14][k] && !j.tidePath.includes(n - 1)
-                              ? 'Previous skill required'
-                              : ''
-                    return (
-                      <button
-                        key={title}
-                        disabled={!!need || owned || j.stones < cost}
-                        className={owned ? 'unlocked' : ''}
-                        onClick={() => {
-                          j.stones -= cost
-                          j.tidePath.push(n)
-                          done(title + ' unlocked')
-                        }}
-                      >
-                        <strong>{title}</strong>
-                        <em>{desc}</em>
-                        <small>{owned ? 'Learned' : need || `${cost} sunstone${cost > 1 ? 's' : ''}`}</small>
-                      </button>
-                    )
-                  })}
-                </section>
-              ))}
-            </div>
-          </>
+          <CurrentsBoard j={j} game={game} done={done} />
+        ) : tab === 'Trader' ? (
+          <Trader j={j} done={done} />
         ) : tab === 'Craft' ? (
           <div className="recipe-grid">
             {recipes.map(({ result, cost }) => (

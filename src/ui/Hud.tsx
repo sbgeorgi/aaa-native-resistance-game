@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import {
+  ArrowUp,
   Anchor,
   Apple,
   BookOpen,
@@ -31,7 +32,10 @@ import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
 import { FOODS, items, weapons } from '@/game/catalog'
-import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
+import { itemName, moveHint, pickTip, SMART_OFFER_LEVEL, zoneHint } from '@/game/ui-rules'
+import { RARITIES_ORDER, RARITY_COLORS } from '@/game/items'
+import { pathPointsLeft } from '@/game/skills'
+import { ItemIcon } from './armory/ItemIcon'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
 import { gearArt, stackArt } from './armory/art'
@@ -132,7 +136,17 @@ function Hold({
     </button>
   )
 }
-export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: Frame; coached: () => void; seen: (tip: string) => void }) {
+// Name plates that would sit on each other are pushed upward, the nearest (lowest) one keeping its place
+function stacked<T extends { x: number; y: number }>(drops: readonly T[]) {
+  const placed: T[] = []
+  for (const d of [...drops].sort((a, b) => b.y - a.y)) {
+    let y = d.y
+    while (placed.some((p) => Math.abs(p.x - d.x) < 0.14 && Math.abs(p.y - y) < 0.06)) y -= 0.06
+    placed.push({ ...d, y })
+  }
+  return placed
+}
+export function Hud({ engine, frame, coached, seen, filter }: { engine: Engine; frame: Frame; coached: () => void; seen: (tip: string) => void; filter: (mode: 'All' | 'Smart') => void }) {
   const s = engine.sim,
     j = s.j,
     c = s.combat,
@@ -157,6 +171,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       falling: !s.swimming && !s.glide && s.vy < -1.5 && s.y - s.floor(j) > 2.2,
       glideKnown: has(j, 'echoes_heard'),
       busy: s.inBattle || s.paused || s.dying > 0,
+      etching: (j.inventory.orb_transmute ?? 0) > 0,
+      spares: j.stash.length,
     },
     j.settings.tips ?? [],
     (a) => s.key(a),
@@ -176,6 +192,26 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     }, 6000)
     return () => clearTimeout(h)
   }, [tip])
+  const points = pathPointsLeft(j),
+    calm = !s.inBattle && !s.paused && s.dying <= 0
+  // The War Cache reveals itself once per new batch, a moment after the fight and never over one
+  const cached = j.cache?.length ?? 0,
+    pauser = useRef(engine)
+  useEffect(() => {
+    pauser.current = engine
+  })
+  useEffect(() => {
+    if (!s.cacheDue() || !calm) return
+    const h = window.setTimeout(() => {
+      if (s.inBattle || s.paused) return
+      s.cacheShown()
+      pauser.current.pause('cache')
+    }, 1500)
+    return () => clearTimeout(h)
+  }, [cached, calm, s])
+  // the pickup toast shows the best piece of the last few seconds and counts the rest
+  const got = s.pickups,
+    best = got.time > 0 ? got.items.reduce((a, b) => (RARITIES_ORDER.indexOf(b.rarity) >= RARITIES_ORDER.indexOf(a.rarity) ? b : a)) : null
   const hints = s.time - s.recentMove > 5 || j.playtimeMs < 75000 || s.sailing || s.swimming
   // Mockup A: painted art for the Eat slot and the equipped weapon (lucide icons stay where no painting exists)
   const foodArt = food ? stackArt(food) : null,
@@ -302,11 +338,12 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <MapIcon />
         </button>
         <button
-          title={`Inventory (${s.key('inventory')})`}
+          title={`Inventory (${s.key('inventory')})${points > 0 ? ` · ${points} path points to spend` : ''}`}
           aria-label="Inventory"
           onClick={() => engine.pause('inventory')}
         >
           <PackageOpen />
+          {points > 0 && <b className="path-badge">{points}</b>}
         </button>
         <button title="Pause" aria-label="Pause" onClick={() => engine.pause('pause')}>
           <Menu />
@@ -319,6 +356,61 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         >
           <GoldDiamond size={26} />
           <ChevronDown size={18} />
+        </div>
+      )}
+      {stacked(frame.drops ?? []).map((d) => (
+        <button
+          key={d.uid}
+          type="button"
+          className={'loot-label' + (d.mythic ? ' mythic' : '')}
+          style={{ left: d.x * 100 + '%', top: d.y * 100 + '%', '--rc': RARITY_COLORS[d.rarity].hex } as CSSProperties}
+          aria-label={`Take ${d.name}, ${d.mythic ? 'Mythic ' : ''}${d.rarity}, item level ${d.ilvl}${d.upgrade ? ', better than worn' : ''}`}
+          disabled={d.d > 10 || s.inBattle}
+          onClick={() => s.takeDrop(d.uid)}
+        >
+          {d.upgrade && <ArrowUp size={13} aria-hidden />}
+          <span>{d.name}</span>
+          <small>{d.ilvl}</small>
+        </button>
+      ))}
+      {cached > 0 && (
+        <button
+          type="button"
+          className="cache-call"
+          disabled={s.inBattle}
+          onClick={() => {
+            s.cacheShown()
+            engine.pause('cache')
+          }}
+        >
+          War Cache{s.inBattle ? ' · after the fight' : ` · ${cached} cards`}
+        </button>
+      )}
+      {!j.settings.lootFilter && j.level >= SMART_OFFER_LEVEL && calm && (
+        <div className="loot-offer" role="group" aria-label="Loot filter">
+          <p>
+            Loot filter: <b>Smart</b> hides plain drops. Hold Alt to see everything.
+          </p>
+          <button type="button" className="a-btn primary" onClick={() => filter('Smart')}>
+            Use Smart
+          </button>
+          <button type="button" className="a-btn" onClick={() => filter('All')}>
+            Keep All
+          </button>
+        </div>
+      )}
+      {best && (
+        <div className="loot-toast" key={got.id} role="status" aria-live="polite" style={{ '--rc': RARITY_COLORS[best.rarity].hex } as CSSProperties}>
+          <ItemIcon item={best} size={44} />
+          <div>
+            <strong>{itemName(best)}</strong>
+            <small>
+              {best.rarity}
+              {got.items.length > 1 && ` · +${got.items.length - 1} more`}
+              {got.vault > 0 && ` · ${got.vault} to vault`}
+              {got.salvaged > 0 && ` · ${got.salvaged} salvaged`}
+            </small>
+          </div>
         </div>
       )}
       {frame.labels.map((v, k) => (

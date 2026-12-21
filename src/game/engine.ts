@@ -33,6 +33,7 @@ export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
   labels: (ScreenMarker & { name: string; danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean })[]
+  drops?: (ScreenMarker & ReturnType<Simulation['groundLabels']>[number])[] // name plates over ground loot
   fps: number
 }
 export type Callbacks = {
@@ -928,6 +929,10 @@ export class Engine {
         const q = this.project(o, o.y + 1.51)
         if (q.visible && q.d > 3) frame.labels.push({ ...q, name: o.name, danger: false })
       }
+    frame.drops = s.groundLabels().flatMap((g) => {
+      const q = this.project(g, Math.max(0, s.floor(g)) + 0.9)
+      return q.visible ? [{ ...g, ...q }] : []
+    })
     this.callback.frame(frame)
     this.lastUI = performance.now()
   }

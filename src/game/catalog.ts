@@ -374,6 +374,7 @@ export const defaults = {
   toggle: false,
   coached: false, // the one-time touch coach-mark has been dismissed
   tips: [] as string[], // contextual one-shot tips already shown (src/game/ui-rules.ts)
+  lootFilter: undefined as 'All' | 'Smart' | 'Chase' | undefined, // unset = All, Smart not offered yet (ITEMIZATION_SPEC 4.4)
   binds: { ...binds },
 }
 export type Settings = typeof defaults

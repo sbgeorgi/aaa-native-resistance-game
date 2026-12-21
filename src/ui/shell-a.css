@@ -1328,3 +1328,166 @@
     translate: none;
   }
 }
+
+/* ===================================================================================================================
+   loot: ground name plates, pickup toast, War Cache call, filter offer, pending path points (Mockup A "Loot")
+   =================================================================================================================== */
+.hud[data-ui-hud='a'] .loot-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--a-s2);
+  min-height: 28px;
+  padding: 2px var(--a-s3);
+  border: 1px solid var(--rc);
+  border-left-width: 4px;
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  color: var(--rc);
+  font: 600 var(--a-t-small) / 1.2 var(--a-font-title);
+  white-space: nowrap;
+  translate: -50% -100%;
+  cursor: pointer;
+}
+.hud[data-ui-hud='a'] .loot-label small {
+  color: var(--a-muted);
+  font: 600 12px / 1 var(--a-font-data);
+}
+.hud[data-ui-hud='a'] .loot-label svg {
+  color: var(--a-gain);
+}
+.hud[data-ui-hud='a'] .loot-label:disabled {
+  cursor: default;
+}
+.hud[data-ui-hud='a'] .loot-label.mythic {
+  border-width: 3px;
+  border-style: double;
+  box-shadow: 0 0 14px var(--rc);
+}
+.hud[data-ui-hud='a'] .cache-call {
+  position: absolute;
+  top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s5));
+  right: var(--a-mr);
+  min-height: var(--a-touch);
+  padding: 0 var(--a-s4);
+  border: 1px solid var(--a-guanin);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  font: 600 var(--a-t-small) / 1.2 var(--a-font-title);
+  cursor: pointer;
+}
+.hud[data-ui-hud='a'] .cache-call:disabled {
+  border-color: var(--a-bronze);
+  color: var(--a-muted);
+  cursor: default;
+}
+.hud[data-ui-hud='a'] .loot-offer {
+  position: absolute;
+  top: 34%;
+  left: var(--a-ml);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a-s3);
+  width: min(320px, calc(100vw - var(--a-ml) - var(--a-mr)));
+  padding: var(--a-s4);
+  border: 1px solid var(--a-guanin);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  color: var(--a-sand);
+  font: 500 var(--a-t-small) / 1.35 var(--a-font-data);
+  pointer-events: auto;
+}
+.hud[data-ui-hud='a'] .loot-offer p {
+  width: 100%;
+  margin: 0;
+}
+.hud[data-ui-hud='a'] .loot-toast {
+  position: absolute;
+  right: var(--a-mr);
+  bottom: calc(var(--a-hud-stack) + var(--a-s6) * 3);
+  display: flex;
+  align-items: center;
+  gap: var(--a-s3);
+  width: min(360px, calc(100vw - var(--a-ml) - var(--a-mr)));
+  min-height: 64px;
+  padding: var(--a-s2) var(--a-s3);
+  border: 1px solid var(--rc);
+  border-left-width: 4px;
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  color: var(--a-sand);
+  animation: loot-toast 4.6s linear both;
+}
+.hud[data-ui-hud='a'] .loot-toast strong {
+  display: block;
+  color: var(--rc);
+  font: 600 var(--a-t-body) / 1.25 var(--a-font-title);
+}
+.hud[data-ui-hud='a'] .loot-toast small {
+  color: var(--a-muted);
+  font: 500 12px / 1.3 var(--a-font-data);
+  text-transform: capitalize;
+}
+.hud[data-ui-hud='a'] .path-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font: 700 12px / 18px var(--a-font-data);
+}
+.hud[data-ui-hud='a'] .quick-nav button {
+  position: relative;
+}
+.hud[data-ui-hud='a'] .loot-label:focus-visible,
+.hud[data-ui-hud='a'] .cache-call:focus-visible,
+.hud[data-ui-hud='a'] .loot-offer button:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+@keyframes loot-toast {
+  0% {
+    opacity: 0;
+    translate: 12px 0;
+  }
+  5%,
+  88% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 0;
+  }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .hud[data-ui-hud='a'] .loot-toast {
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s3) * 4 + 60px);
+    right: var(--a-mr);
+    bottom: auto;
+    width: min(360px, calc(100vw - var(--a-ml) - var(--a-mr)));
+  }
+  .hud[data-ui-hud='a'] .cache-call {
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s3) * 2);
+  }
+}
+@media (max-height: 475px) {
+  .hud[data-ui-hud='a'] .cache-call {
+    top: calc(var(--a-mt) + var(--a-touch) + var(--a-s3));
+  }
+}
+@media (pointer: coarse) {
+  .hud[data-ui-hud='a'] .loot-label {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-ui-hud='a'] .loot-toast {
+    animation: none;
+  }
+}

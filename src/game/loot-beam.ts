@@ -16,12 +16,16 @@ const BEAM_MIN_H = 6
 const BEAM_MAX_H = 14
 // Spec 9.1: the beam fades after 60 s unpicked (GROUND_TTL_S, the item expires then). shortcut: no spec fade length, 8 s by eye
 const FADE_S = 8
-// shortcut: visual radius with no spec value, tune by eye, no gameplay effect
-const BEAM_RADIUS = 0.08
+// shortcut: visual radius with no spec value, tune by eye, no gameplay effect. Rarer drops get a thicker beam (up to 2.5x).
+const BEAM_RADIUS = 0.11
+const beamWidth = (rarity: Rarity) => 1 + (1.5 * RARITIES_ORDER.indexOf(rarity)) / (RARITIES_ORDER.length - 1)
 
 // Unit-height open cylinder with its base at the origin, so scale.y is the height in metres. Shared by every beam.
 const geometry = new T.CylinderGeometry(BEAM_RADIUS, BEAM_RADIUS, 1, 8, 1, true)
 geometry.translate(0, 0.5, 0)
+// The landing ring at the foot of a beam, flat on the ground. Shared too.
+const ringGeometry = new T.RingGeometry(0.34, 0.46, 24)
+ringGeometry.rotateX(-Math.PI / 2)
 const materials = new Map<Rarity, T.MeshBasicMaterial>()
 function materialFor(rarity: Rarity): T.MeshBasicMaterial {
   let m = materials.get(rarity)
@@ -57,13 +61,19 @@ export function createLootBeams(parent: T.Object3D) {
           beam = new T.Mesh(geometry, materialFor(d.item.rarity))
           beam.userData = { rarity: d.item.rarity }
           beam.position.set(d.x, ground({ x: d.x, z: d.z }), d.z)
-          beam.scale.y = beamHeight(d.item.rarity)
+          beam.scale.set(beamWidth(d.item.rarity), beamHeight(d.item.rarity), beamWidth(d.item.rarity))
+          const ring = new T.Mesh(ringGeometry, beam.material)
+          ring.position.y = 0.06 / beam.scale.y // the parent scales y by the beam height
+          beam.add(ring)
           parent.add(beam)
           beams.set(uid, beam)
         }
         const left = GROUND_TTL_S - d.age
         if (left < FADE_S) {
-          if (beam.material === materialFor(d.item.rarity)) beam.material = materialFor(d.item.rarity).clone()
+          if (beam.material === materialFor(d.item.rarity)) {
+            beam.material = materialFor(d.item.rarity).clone()
+            ;(beam.children[0] as T.Mesh).material = beam.material
+          }
           ;(beam.material as T.MeshBasicMaterial).opacity = Math.max(0, left / FADE_S)
         }
       }

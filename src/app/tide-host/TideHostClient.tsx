@@ -246,6 +246,7 @@ export function TideHostClient() {
                           frame={v.frame}
                           coached={() => configure({ ...options, coached: true })}
                           seen={(id) => configure({ ...options, tips: [...(options.tips ?? []), id] })}
+                          filter={(lootFilter) => configure({ ...options, lootFilter })}
                         />
                       )}
                       {v?.panel && sr?.sim && (

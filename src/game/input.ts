@@ -24,6 +24,7 @@ export class Input {
   wheelTime = 0
   equip = -1
   zoom = 0
+  alt = false // Alt held: show every ground label, filtered ones too
   private abort = new AbortController()
   private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number }
   enabled = () => false
@@ -33,7 +34,12 @@ export class Input {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (!this.enabled() || e.ctrlKey || e.metaKey || e.altKey) return
+        if (e.key === 'Alt' && this.enabled()) {
+          e.preventDefault() // or the browser menu takes focus
+          this.alt = true
+          return
+        }
+        if (!this.enabled() || e.ctrlKey || e.metaKey || (e.altKey && !this.alt)) return
         if (e.key === 'Escape') {
           e.preventDefault()
           menu('pause')
@@ -60,6 +66,11 @@ export class Input {
     window.addEventListener(
       'keyup',
       (e) => {
+        if (e.key === 'Alt') {
+          if (this.alt) e.preventDefault()
+          this.alt = false
+          return
+        }
         const a = action(e)
         if (settings().toggle && (a === 'sprint' || a === 'crouch' || a === 'dive')) return
         if (a) this.up(a)
@@ -189,6 +200,7 @@ export class Input {
     this.axis = { x: 0, z: 0 }
     this.spin = this.pitch = this.wheel = 0
     this.equip = -1
+    this.alt = false
   }
   clean() {
     this.press.clear()

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Atlas } from './Atlas'
 import { Pack } from './Pack'
+import { WarCache } from './armory/WarCache'
 import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
@@ -34,7 +35,7 @@ import { dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
 import { COMBOS, ZONES, ZONE_KEYS, type Zone } from '@/game/zones'
-import { NAMED_ISLES, bindProblem, hullLabel, isAdvance, travelReason, vesselLock, zoomHint } from '@/game/ui-rules'
+import { NAMED_ISLES, bindProblem, hullLabel, isAdvance, travelReason, vesselLock, zoomHint, LOOT_FILTERS, type LootFilter } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
 import { VERSION } from '@/game/version'
 import type { Engine } from '@/game/engine'
@@ -77,9 +78,10 @@ const headings: Record<Panel, [string, string]> = {
   defeat: ['', 'Defeated'],
   pause: ['', ''],
   confirm: ['', ''],
+  cache: ['', 'War Cache'],
 }
 
-function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
+function SettingsMenu({ options: o, configure, open, fullscreen, fs, game }: PanelProps) {
   const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText') => (
     <div className="setting">
       <span>{label}</span>
@@ -129,6 +131,18 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
               change={(difficulty) => configure({ ...o, difficulty })}
             />
           </div>
+          {/* the filter belongs to the save, so it is offered only inside a journey */}
+          {game && (
+            <div className="setting">
+              <span>Loot filter</span>
+              <Stepper
+                options={[...LOOT_FILTERS]}
+                name="loot filter"
+                value={o.lootFilter ?? 'All'}
+                change={(v) => configure({ ...o, lootFilter: v as LootFilter })}
+              />
+            </div>
+          )}
           {switcher('Objective markers', 'labels')}
           {switcher('Large subtitles', 'largeText')}
           {switcher('Toggle sprint, dive and crouch', 'toggle')}
@@ -182,7 +196,7 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
               type: 'confirm',
               title: 'Reset settings?',
               lines: ['Quality, difficulty, sound and display return to their defaults. Your key bindings are kept.'],
-              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached, tips: o.tips }),
+              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached, tips: o.tips, lootFilter: o.lootFilter }),
             })
           }
         >
@@ -942,6 +956,18 @@ export function Panels(props: PanelProps) {
   const p = props.panel.type
   if (p === 'dialogue') return <Dialogue {...props} />
   if (p === 'pause') return <Pause {...props} />
+  if (p === 'cache' && props.j)
+    return (
+      <WarCache
+        j={props.j}
+        done={(msg) => {
+          props.refresh()
+          sound.play('bell')
+          if (msg) props.note(msg)
+        }}
+        onClose={props.close}
+      />
+    )
   if (['rest', 'sail', 'defeat', 'confirm', 'puzzle', 'shipName'].includes(p))
     return <PromptPanel {...props} />
   return <PanelFrame {...props} />
