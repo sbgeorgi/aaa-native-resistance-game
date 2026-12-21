@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type * as THREE from 'three'
 import { SLOTS, type ItemInstance, type Slot } from '@/game/items'
-import './armory-visual.css'
+import './hero-doll.css'
 
 type Equipped = Partial<Record<Slot, ItemInstance>>
 

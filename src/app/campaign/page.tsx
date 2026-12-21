@@ -11,13 +11,15 @@ import type { Overlay } from '@/game/simulation'
 import { campaign, chapters } from '@/game/missions'
 import { islands } from '@/game/world'
 import { Hud } from '@/ui/Hud'
+import { UI_ATTRS_B } from '@/ui/ui-attrs-b'
 import { Panels } from '@/ui/Panels'
 import './campaign-theme.css'
+import '@/ui/theme-b.css'
 import './play.css'
 import './panels.css'
 
 export default function CampaignPage() {
-  return <div className="campaign-theme"><Campaign /></div>
+  return <div className="campaign-theme" {...UI_ATTRS_B}><Campaign /></div>
 }
 
 function Campaign() {

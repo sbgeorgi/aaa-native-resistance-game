@@ -108,7 +108,13 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
 // 0.22 interface floor: text is never set under 12 px, every sheet with controls sizes them to 44 px for touch, focus is never hidden
-const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css']
+// the modal sheets split out of forge.css (024b) size their touch controls together, in one pointer: coarse block per family
+const FORGE_FAMILY = ['src/ui/armory/overlay.css', 'src/ui/armory/tooltip.css', 'src/ui/armory/forge.css', 'src/ui/armory/stat-sheet.css']
+const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', ...FORGE_FAMILY]
+// Mockup B sheets (theme-b.css and every src/ui/**/*-b.css a lane adds) get the same text-size and focus floors; their touch controls are sized together (theme-b.css holds the pointer: coarse block)
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(d + '/' + e.name) : [d + '/' + e.name]))
+const B_SHEETS = walk('src/ui').filter((f) => /(^|[/-])(theme-b|[a-z0-9-]+-b)\.css$/.test(f))
+SHEETS.push(...B_SHEETS)
 const GLYPHS = ['.hud-map > span', '.zone-star text', '.sea-name'] // a map marker glyph, SVG text that scales with its drawing, and the atlas's sea lettering, which scales with the chart zoom (up to 3.6x): not reading text
 for (const f of SHEETS) {
   const css = fs.readFileSync(f, 'utf8')
@@ -117,7 +123,7 @@ for (const f of SHEETS) {
     assert(!small || GLYPHS.includes(sel.trim()), `${f}: ${sel.trim().replace(/\s+/g, ' ')} sets text under 12 px (${small && small[0].trim()})`)
     assert(!/:focus-visible/.test(sel) || !/outline:\s*(none|0)\b/.test(body), `${f}: ${sel.trim()} hides the focus mark`)
   }
-  assert(/pointer: coarse[\s\S]*?\b44px/.test(css), f + ' sizes its controls to 44 px for touch (pointer: coarse)')
+  if (!FORGE_FAMILY.includes(f) && !B_SHEETS.includes(f)) assert(/pointer: coarse[\s\S]*?\b44px/.test(css), f + ' sizes its controls to 44 px for touch (pointer: coarse)')
 }
 // Every layer that takes over the screen is a modal dialog that pulls focus in and hands it back (useModalFocus, tools/modal-focus-check.cjs)
 {
@@ -128,4 +134,6 @@ for (const f of SHEETS) {
   assert(/aria-label=\{`Change equipment · \$\{weapons\[j\.weapon\]\.name\}/.test(fs.readFileSync('src/ui/Hud.tsx', 'utf8')), 'the equipment button is named by its weapon, not by a symbol')
   assert(/className="chr-left" inert=\{modal\}/.test(fs.readFileSync('src/ui/armory/CharacterScreen.tsx', 'utf8')), 'the inventory behind an open bench, sheet or inspect card is inert')
 }
+assert(/pointer: coarse[\s\S]*?\b44px/.test(FORGE_FAMILY.map((f) => fs.readFileSync(f, 'utf8')).join('\n')), 'the forge sheets size their controls to 44 px for touch (pointer: coarse)')
+assert(/pointer: coarse[\s\S]*?\b44px/.test(B_SHEETS.map((f) => fs.readFileSync(f, 'utf8')).join('\n')), 'the mockup B sheets size their controls to 44 px for touch (pointer: coarse)')
 console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial, toggle-button, text-size, touch-size and modal-focus checks passed.')

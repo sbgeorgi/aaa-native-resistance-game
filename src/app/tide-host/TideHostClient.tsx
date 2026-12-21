@@ -16,6 +16,8 @@ import type { Overlay } from '@/game/simulation'
 import { SlotFrame } from './SlotFrame'
 import '@/app/play/game.css'
 import '@/app/campaign/campaign-theme.css'
+import '@/ui/theme-b.css'
+import { UI_ATTRS_B } from '@/ui/ui-attrs-b'
 import '@/app/campaign/play.css'
 import '@/app/campaign/panels.css'
 
@@ -184,7 +186,7 @@ export function TideHostClient() {
                 {surface === 'landing' && <Landing />}
 
                 {surface === 'title' && (
-                  <div className="campaign-theme">
+                  <div className="campaign-theme" {...UI_ATTRS_B}>
                     <main className={'shell' + (options.largeText ? ' large-text' : '')}>
                       <div inert={!!v?.panel}>
                         <Front
@@ -226,7 +228,7 @@ export function TideHostClient() {
                 )}
 
                 {surface === 'campaign' && (
-                  <div className="campaign-theme">
+                  <div className="campaign-theme" {...UI_ATTRS_B}>
                     <main className={'shell' + (options.largeText ? ' large-text' : '')}>
                       <canvas
                         ref={(el) => {
@@ -322,7 +324,7 @@ export function TideHostClient() {
                           </div>
                         )}
                         {v.panel && sr?.sim && (
-                          <div className="campaign-theme" style={{ position: 'absolute', inset: 0, zIndex: 50 }}>
+                          <div className="campaign-theme" {...UI_ATTRS_B} style={{ position: 'absolute', inset: 0, zIndex: 50 }}>
                             <Panels
                               panel={v.panel}
                               game={slotEngineAdapter(sr)}

@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Compass, Diamond, X } from 'lucide-react'
+import { ArrowUp, ChevronLeft, ChevronRight, Compass, Diamond, X } from 'lucide-react'
+import { ARMORY_ORNAMENTS } from '@/ui/armory/art'
 
 export function Sun({ className = '' }: { className?: string }) {
   const id = useId().replaceAll(':', '')
@@ -144,5 +145,77 @@ export function Heading({ tag, title, children }: { tag: string; title: string; 
       </div>
       {children}
     </header>
+  )
+}
+
+// ---- Mockup B "Navigator's Ledger" primitives (styles: src/ui/theme-b.css). Single-line spirals, 1.5 px strokes, abstract only. ----
+const spiral = (cx: number, cy: number, r0: number, r1: number, turns: number, a0 = 0) => {
+  const n = Math.round(turns * 24)
+  let d = ''
+  for (let i = 0; i <= n; i++) {
+    const t = i / n,
+      a = a0 + t * turns * 2 * Math.PI,
+      r = r0 + (r1 - r0) * t
+    d += `${i ? 'L' : 'M'}${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`
+  }
+  return d
+}
+const ticks = (cx: number, cy: number, r0: number, r1: number, n: number, a0 = 0) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = a0 + (i * 2 * Math.PI) / n
+    return `M${(cx + r0 * Math.cos(a)).toFixed(2)} ${(cy + r0 * Math.sin(a)).toFixed(2)}L${(cx + r1 * Math.cos(a)).toFixed(2)} ${(cy + r1 * Math.sin(a)).toFixed(2)}`
+  }).join('')
+// pillars (Tide Path) and ledger tabs; 24 x 24 box
+export const GLYPHS = {
+  wave: spiral(12, 9.5, 0.8, 6.2, 1.75) + 'M3 19.5q3-3 6 0t6 0t6 0',
+  sun: spiral(12, 12, 0.8, 4.8, 1.5) + ticks(12, 12, 7.4, 10.2, 8),
+  storm: spiral(8, 9, 0.6, 4.6, 1.5) + spiral(16, 15, 0.6, 4.6, 1.5, Math.PI),
+  sea: spiral(12, 9, 0.8, 5.6, 1.6) + 'M4 18q8 4 16 0M7 21q5 2 10 0',
+  offence: spiral(10, 10, 0.8, 6.2, 1.6) + 'M15.5 15.5 21 21',
+  defence: spiral(12, 13.5, 0.8, 4.8, 1.5) + 'M4 11a8 8 0 0 1 16 0',
+  resist: spiral(12, 12, 0.8, 4, 1.25) + 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Z',
+  utility: spiral(12, 12, 0.8, 4.4, 1.25) + ticks(12, 12, 7.6, 11, 4, -Math.PI / 2),
+} as const
+export type GlyphName = keyof typeof GLYPHS
+export function SpiralGlyph({ name, className = '' }: { name: GlyphName; className?: string }) {
+  return (
+    <svg className={'b-glyph ' + className} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={GLYPHS[name]} />
+    </svg>
+  )
+}
+/** Compass-tick rule under a header (gold = chrome gold, never brighter). */
+export function TickRule({ gold = false, className = '' }: { gold?: boolean; className?: string }) {
+  return <i className={'b-rule' + (gold ? ' gold' : '') + (className ? ' ' + className : '')} aria-hidden="true" />
+}
+/** The one filled ornament: sun crest, title and Tide Path header only. */
+export function Crest({ className = '' }: { className?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- a 2 KB static svg
+  return <img className={'b-crest ' + className} src={ARMORY_ORNAMENTS.sunCrest} alt="" aria-hidden="true" width={80} height={80} />
+}
+/** Small vector wordmark (Cinzel 600 via --b-display), top-left of the title. */
+export function Wordmark({ className = '' }: { className?: string }) {
+  return (
+    <svg className={'b-wordmark ' + className} viewBox="0 0 280 54" role="img" aria-label="Tideborn: Sovereign Isles" fill="currentColor">
+      <text x="0" y="34" fontFamily="var(--b-display, Cinzel, serif)" fontWeight="600" fontSize="36" letterSpacing="5">
+        TIDEBORN
+      </text>
+      <path d="M2 43.5H278" stroke="currentColor" strokeWidth="1" fill="none" opacity=".5" />
+      <text x="1" y="53" fontFamily="var(--b-sans, Manrope, sans-serif)" fontWeight="700" fontSize="8.5" letterSpacing="4.4" opacity=".75">
+        SOVEREIGN ISLES
+      </text>
+    </svg>
+  )
+}
+/** Labelled delta ("+12 Armor"). The arrow marks only a better value; a worse one is red, a tie is grey. */
+export function DeltaPill({ delta, label = '', decimals = 0 }: { delta: number; label?: string; decimals?: number }) {
+  const v = Number(delta.toFixed(decimals)),
+    dir = v > 0 ? 'up' : v < 0 ? 'down' : 'flat'
+  return (
+    <span className="b-delta" data-dir={dir}>
+      {dir === 'up' && <ArrowUp aria-hidden="true" />}
+      {(v > 0 ? '+' : v < 0 ? '\u2212' : '') + Math.abs(v).toLocaleString('en-US')}
+      {label && ' ' + label}
+    </span>
   )
 }

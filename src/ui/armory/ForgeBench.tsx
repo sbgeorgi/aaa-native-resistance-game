@@ -54,6 +54,7 @@ import {
 import { MW_CRIT_PCT, MW_RANK_PCT } from '@/game/items/stats'
 import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
+import './overlay.css'
 import './forge.css'
 
 export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'

@@ -1,0 +1,231 @@
+/* Stat sheet (.fg-sheet, .fg-attr*, .fg-sgroup ...). Owner: armory lane. Split out of forge.css in 024b. */
+
+.fg-card .fg-sheet {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 270px;
+}
+.fg-card .fg-col {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.8em 1em 1.2em;
+  display: grid;
+  align-content: start;
+  gap: 0.5em;
+  scrollbar-gutter: stable;
+}
+.fg-card .fg-col + .fg-col {
+  border-left: 1px solid var(--fg-line);
+}
+.fg-card .fg-points {
+  margin: 0;
+  color: var(--fg-mute);
+}
+.fg-card .fg-points b {
+  color: var(--fg-gold);
+  font-size: 1.2em;
+}
+.fg-card .fg-attr {
+  padding: 0.5em 0.6em;
+  border: 1px solid var(--fg-line);
+  background: rgba(31, 52, 45, 0.3);
+}
+.fg-card .fg-attr.main {
+  border-color: var(--fg-gold);
+  box-shadow: inset 2px 0 var(--fg-gold);
+}
+.fg-card .fg-attr-h {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.fg-card .fg-attr-h > b {
+  font: 600 1.05em var(--brand, Georgia, serif);
+}
+.fg-card .fg-main {
+  color: var(--fg-gold);
+  font: 700 12px/1 var(--ui, system-ui, sans-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border: 1px solid var(--fg-gold);
+  padding: 0.25em 0.45em;
+}
+.fg-card .fg-attr-n {
+  margin-left: auto;
+  font: 600 1.35em var(--brand, Georgia, serif);
+}
+.fg-card .fg-plus {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  min-height: 40px;
+  font-size: 1.2em;
+}
+.fg-card .fg-attr-sub {
+  color: var(--fg-mute);
+  font-size: max(12px, 0.82em);
+  line-height: 1.4;
+  margin-top: 0.15em;
+}
+.fg-card .fg-head3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 1.4em;
+  padding: 0.4em 0 0.6em;
+  border-bottom: 1px solid var(--fg-line);
+  color: var(--fg-mute);
+}
+.fg-card .fg-head3 b {
+  font: 600 1.6em/1 var(--brand, Georgia, serif);
+  color: var(--fg-cream);
+  margin-right: 0.15em;
+}
+.fg-card .fg-sgroup {
+  margin-top: 0.4em;
+}
+.fg-card .fg-sgroup h4 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--fg-line);
+  margin-bottom: 0.2em;
+}
+.fg-card .fg-sgroup ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fg-card .fg-sgroup > p {
+  margin: 0.2em 0;
+  font-size: max(12px, 0.9em);
+}
+.fg-card .fg-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  width: 100%;
+  padding: 0.4em 0.3em;
+  min-height: 34px;
+  align-items: center;
+  border-bottom: 1px solid #dfc48b14;
+  text-align: left;
+  cursor: pointer;
+}
+.fg-card .fg-stat:hover,
+.fg-card .fg-stat[aria-expanded='true'] {
+  background: linear-gradient(90deg, #deb07022, transparent);
+}
+.fg-card .fg-stat b {
+  font-weight: 700;
+  color: var(--fg-pale);
+}
+.fg-card .fg-stat em {
+  font-style: normal;
+  color: var(--fg-gold);
+  font-weight: 600;
+  font-size: max(12px, 0.85em);
+}
+.fg-card .fg-src {
+  margin: 0.2em 0 0.4em;
+  padding: 0.4em 0.6em;
+  border-left: 2px solid var(--fg-gold);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: max(12px, 0.86em);
+  color: var(--fg-mute);
+}
+.fg-card .fg-src p {
+  margin: 0 0 0.3em;
+  line-height: 1.45;
+}
+.fg-card .fg-src li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.1em 0;
+}
+.fg-card .fg-src li b {
+  color: var(--fg-cream);
+}
+.fg-card .fg-plain li {
+  padding: 0.25em 0;
+  line-height: 1.45;
+  border-bottom: 1px solid #dfc48b14;
+}
+.fg-card .fg-plain li b {
+  color: var(--fg-pale);
+}
+.fg-card .fg-setrow {
+  display: grid;
+  gap: 0.1em;
+  padding: 0.3em 0;
+  line-height: 1.4;
+  font-size: max(12px, 0.92em);
+}
+.fg-card .fg-lit {
+  color: var(--fg-pale);
+}
+.fg-card .fg-mats,
+.fg-card .fg-gemsum {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.fg-card .fg-mats li {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.15em 0;
+  border-bottom: 1px solid #dfc48b14;
+}
+.fg-card .fg-mats li span {
+  flex: 1;
+  font-size: max(12px, 0.9em);
+}
+.fg-card .fg-gemsum li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8em;
+  padding: 0.25em 0;
+  border-bottom: 1px solid #dfc48b14;
+  font-size: max(12px, 0.9em);
+}
+.fg-card .fg-gemsum b {
+  color: var(--fg-pale);
+}
+@media (max-width: 1000px) {
+  .fg-card .fg-sheet {
+    grid-template-columns: 1fr 1fr;
+    overflow-y: auto;
+    align-content: start;
+  }
+  .fg-card .fg-col {
+    overflow: visible;
+  }
+  .fg-card .fg-col:nth-child(2) {
+    grid-row: span 2;
+  }
+  .fg-card .fg-col:nth-child(3) {
+    border-left: 1px solid var(--fg-line);
+  }
+}
+@media (max-width: 640px) {
+  .fg-card .fg-sheet {
+    display: block;
+    overflow-y: auto;
+  }
+  .fg-card .fg-col {
+    padding: 0.8em 0.8em 0.4em;
+  }
+  .fg-card .fg-col + .fg-col {
+    border-left: 0;
+    border-top: 1px solid var(--fg-line);
+  }
+}
+@media (pointer: coarse) {
+  .fg-card .fg-stat,
+.fg-card .fg-plus {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

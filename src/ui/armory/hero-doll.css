@@ -1,0 +1,43 @@
+/* Hero doll (.av-doll). Owner: armory lane. Split out of armory-visual.css in 024b. */
+.av-doll {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 58%, rgba(58, 48, 34, 0.5), rgba(8, 12, 11, 0) 68%);
+}
+.av-doll-host {
+  position: absolute;
+  inset: 0;
+}
+.av-doll-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y; /* a horizontal drag turns the hero, a vertical one still scrolls the page */
+  outline: none;
+}
+.av-doll-canvas:active {
+  cursor: grabbing;
+}
+.av-doll-ghost {
+  position: absolute;
+  left: 20%;
+  top: 6%;
+  width: 60%;
+  height: 90%;
+  color: rgba(226, 184, 119, 0.16);
+  pointer-events: none;
+  animation: av-ghost 2.4s ease-in-out infinite;
+}
+@keyframes av-ghost {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .av-doll-ghost {
+    animation: none;
+  }
+}

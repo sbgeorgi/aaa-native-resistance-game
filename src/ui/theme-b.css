@@ -1,0 +1,599 @@
+/* Mockup B "Navigator's Ledger": tokens and shared primitives (MOCKUP_B.md B.1, COMMON.md section 2).
+   Foundation file: the surface lanes READ it and style their own files with these tokens; they do not edit it.
+   - Tokens live on .campaign-theme and are inert until a rule uses them. Lane CSS is scoped `.campaign-theme[data-ui-<surface>='b'] ...`
+     (attributes come from src/ui/ui-attrs-b.ts), so any a/b mix stays legal.
+   - Sizes are --unit multiples (--unit = 1vw, or 1.98vh on short screens: the same formula as the title's .front). Numbers in the comments
+     are px at 1920 x 1080. Phones (<= 560 px wide) get fixed px from the 390 scale. Text never goes under 11 px (caps) / 12 px (390) / 13 px (sentences, desktop).
+   - Literal px under 12 only live in custom properties here (tools/ui-check.cjs reads font declarations): lane CSS must use var(--b-t-*), not literals.
+   - Rarity colour is never set here: components put --rc (hex), --rb (border), --rbg (tint) on the element from RARITY_COLORS. */
+.campaign-theme {
+  --unit: min(1vw, 1.98vh);
+
+  /* colour (023 lab tokens) */
+  --b-bg: #0b1214;
+  --b-deep: #0a0f11;
+  --b-panel: #111a1d;
+  --b-raised: #162327;
+  --b-border: #273437;
+  --b-text: #f3ece0;
+  --b-muted: #aab6b8;
+  --b-soft: #809092; /* 5:1 on --b-panel */
+  --b-gold: #dfb879; /* headings and the active tab only; never on rarity-coloured elements */
+  --b-chrome: #c2a263; /* chrome gold cap (COMMON): rules, plates, crest; items own the brighter golds */
+  --b-teal: #80c8ab; /* interactive */
+  --b-loss: #e0705a;
+  --b-gain: #5fd08a;
+  --b-hover: rgb(128 200 171 / 0.1);
+  --b-scrim: rgb(5 9 10 / 0.74); /* modal backdrop, flat: no backdrop-filter */
+  --b-hud: rgb(17 26 29 / 0.6); /* HUD plates: 60% opaque, blur-free */
+  --b-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)' opacity='.03'/%3E%3C/svg%3E");
+
+  /* type: Cinzel 600 for wordmark, modal titles and item names; Manrope tabular everywhere else */
+  --b-display: Cinzel, Georgia, serif;
+  --b-sans: Manrope, system-ui, sans-serif;
+  --b-t-caps: clamp(11px, calc(var(--unit) * 0.573), 17px); /* 11 */
+  --b-t-body: clamp(13px, calc(var(--unit) * 0.677), 20px); /* 13 */
+  --b-t-data: clamp(13px, calc(var(--unit) * 0.729), 21px); /* 14 */
+  --b-t-lead: clamp(14px, calc(var(--unit) * 0.833), 24px); /* 16 */
+  --b-t-h3: clamp(16px, calc(var(--unit) * 0.9375), 27px); /* 18 */
+  --b-t-h2: clamp(20px, calc(var(--unit) * 1.25), 36px); /* 24 */
+  --b-t-h1: clamp(28px, calc(var(--unit) * 1.875), 54px); /* 36 */
+  --b-t-mark: clamp(44px, calc(var(--unit) * 2.917), 84px); /* 56 */
+  --b-track: 0.14em; /* caps tracking */
+
+  /* spacing: 4 px unit, steps 4/8/12/16/24/32; gutters 8 (tiles) and 16 (panels) */
+  --b-s1: clamp(3px, calc(var(--unit) * 0.208), 6px);
+  --b-s2: clamp(6px, calc(var(--unit) * 0.417), 12px);
+  --b-s3: clamp(9px, calc(var(--unit) * 0.625), 18px);
+  --b-s4: clamp(12px, calc(var(--unit) * 0.833), 24px);
+  --b-s5: clamp(18px, calc(var(--unit) * 1.25), 36px);
+  --b-s6: clamp(24px, calc(var(--unit) * 1.667), 48px);
+  --b-gap-tile: var(--b-s2);
+  --b-gap-panel: var(--b-s4);
+
+  /* frames: 1 px border, 4 px radius, no bevel */
+  --b-r: 4px;
+  --b-head-h: clamp(36px, calc(var(--unit) * 2.083), 60px); /* one header line, 40 */
+  --b-touch: 44px;
+  --b-focus: 2px solid var(--b-teal);
+
+  /* motion: quick and exact; nothing moves layout */
+  --b-m-hover: 120ms;
+  --b-m-panel: 180ms;
+  --b-m-reveal: 320ms;
+  --b-m-drop: 240ms;
+  --b-m-tick: 200ms; /* number tick-up */
+  --b-m-bar: 240ms; /* roll bars fill */
+  --b-m-delta: 1.2s; /* changed rows flash their delta */
+  --b-m-sweep: 1.2s; /* craft success underline */
+  --b-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@media (min-aspect-ratio: 21/10) {
+  .campaign-theme {
+    --unit: 1.92vh;
+  }
+}
+@media (max-height: 630px) and (orientation: landscape) {
+  .campaign-theme {
+    --unit: min(1vw, 1.85vh);
+  }
+}
+@media (max-width: 560px) {
+  .campaign-theme {
+    /* the 390 scale: 12 floor (12/13/14/16/18/22/30/44), one-column layouts, 48 px header */
+    --b-t-caps: 12px;
+    --b-t-body: 13px;
+    --b-t-data: 14px;
+    --b-t-lead: 16px;
+    --b-t-h3: 18px;
+    --b-t-h2: 22px;
+    --b-t-h1: 30px;
+    --b-t-mark: 44px;
+    --b-s1: 4px;
+    --b-s2: 8px;
+    --b-s3: 12px;
+    --b-s4: 16px;
+    --b-s5: 24px;
+    --b-s6: 32px;
+    --b-head-h: 48px;
+  }
+}
+
+/* ---- .b-skin: put it on a surface root and 023 rules that read the campaign tokens (--gold, --muted, --line, ...) and the armory --fg-* tokens
+   pick the B palette up, so a lane restyles by overriding only what differs ---- */
+.campaign-theme .b-skin {
+  --gold: var(--b-gold);
+  --sand: var(--b-text);
+  --cream: var(--b-text);
+  --pale: var(--b-teal);
+  --muted: var(--b-muted);
+  --mutegold: var(--b-soft);
+  --ink: var(--b-bg);
+  --teal: var(--b-teal);
+  --line: var(--b-border);
+  font-family: var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--b-text);
+}
+.campaign-theme .b-skin .fgt,
+.campaign-theme .b-skin .fg-scrim {
+  --fg-bad: var(--b-loss);
+  --fg-good: var(--b-gain);
+}
+
+/* ---- panel: flat, 1 px border, 3% noise. Modal share cap 70% of the viewport at 1920 (the lane sets its own size) ---- */
+.campaign-theme .b-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--b-scrim);
+}
+.campaign-theme .b-panel {
+  position: relative;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-panel);
+  color: var(--b-text);
+  overflow: clip; /* no 1 px modal scrollbar */
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme .b-raised {
+  background: var(--b-raised);
+}
+.campaign-theme .b-hud {
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+}
+/* chrome rule: ONE header line (title | tabs | currency | close) and ONE footer line (<= 6 key hints, left aligned) */
+.campaign-theme .b-head {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s3);
+  min-height: var(--b-head-h);
+  padding: 0 var(--b-s4);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme .b-head > .b-grow,
+.campaign-theme .b-grow {
+  margin-right: auto;
+}
+.campaign-theme .b-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s4);
+  min-height: calc(var(--b-head-h) * 0.8);
+  padding: 0 var(--b-s4);
+  border-top: 1px solid var(--b-border);
+  color: var(--b-soft);
+  font-size: var(--b-t-body);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ---- type ---- */
+.campaign-theme .b-title {
+  margin: 0;
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display); /* modal titles and item names: Cinzel */
+  letter-spacing: 0.03em;
+  color: var(--b-gold);
+}
+.campaign-theme .b-name {
+  font: 600 var(--b-t-lead) / 1.25 var(--b-display);
+}
+.campaign-theme .b-eyebrow {
+  margin: 0;
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme .b-hero-num {
+  font: 600 var(--b-t-h1) / 1 var(--b-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--b-text);
+}
+.campaign-theme .b-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+.campaign-theme .b-muted {
+  color: var(--b-muted);
+}
+.campaign-theme .b-soft {
+  color: var(--b-soft);
+}
+
+/* ---- ornament vocabulary: compass-tick rule (a hairline with 4 px ticks every 8 px and a 7 px tick every 40 px), corner ticks, one filled crest ---- */
+.campaign-theme .b-rule {
+  display: block;
+  height: 7px;
+  margin: 0;
+  border: 0;
+  background:
+    linear-gradient(var(--b-border), var(--b-border)) 0 100% / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, var(--b-border) 0 1px, transparent 1px 40px) 0 100% / 100% 7px no-repeat,
+    repeating-linear-gradient(90deg, var(--b-border) 0 1px, transparent 1px 8px) 0 100% / 100% 4px no-repeat;
+}
+.campaign-theme .b-rule.gold {
+  --b-border: var(--b-chrome);
+}
+.campaign-theme .b-corners {
+  --tc: var(--b-chrome);
+  --tl: var(--b-s2);
+  position: relative;
+}
+.campaign-theme .b-corners::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--tc), var(--tc)) 0 0 / var(--tl) 1.5px no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 0 0 / 1.5px var(--tl) no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 100% 0 / var(--tl) 1.5px no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 100% 0 / 1.5px var(--tl) no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 0 100% / var(--tl) 1.5px no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 0 100% / 1.5px var(--tl) no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 100% 100% / var(--tl) 1.5px no-repeat,
+    linear-gradient(var(--tc), var(--tc)) 100% 100% / 1.5px var(--tl) no-repeat;
+}
+.campaign-theme .b-glyph {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.campaign-theme .b-crest {
+  display: block;
+  width: calc(var(--unit) * 2.6);
+  min-width: 36px;
+  aspect-ratio: 1;
+}
+
+/* ---- rarity frames. Structure carries rarity as well as colour: normal hairline; magic 1 px + inner tint; rare 2 px + top glint;
+   legendary 2 px + ember corner brackets; unique double line; ancestral double line + slow shimmer; set = .b-pips under the name.
+   Widths are inset shadows, so a rarity never moves layout. Set data-rarity and --rc / --rb / --rbg. ---- */
+.campaign-theme .b-frame {
+  --fw: 1px;
+  position: relative;
+  border-radius: var(--b-r);
+  background: var(--b-raised);
+  box-shadow: inset 0 0 0 var(--fw) var(--rb, var(--b-border));
+  transition: box-shadow var(--b-m-hover) linear;
+}
+.campaign-theme .b-frame[data-rarity='magic'] {
+  background: linear-gradient(var(--rbg), var(--rbg)), var(--b-raised);
+}
+.campaign-theme .b-frame[data-rarity='rare'],
+.campaign-theme .b-frame[data-rarity='legendary'] {
+  --fw: 2px;
+}
+.campaign-theme .b-frame[data-rarity='rare']::before {
+  content: '';
+  position: absolute;
+  inset: 2px 2px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.4), transparent);
+  pointer-events: none;
+}
+.campaign-theme .b-frame[data-rarity='legendary']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --ec: var(--rc);
+  background:
+    linear-gradient(var(--ec), var(--ec)) 0 0 / 22% 2px no-repeat,
+    linear-gradient(var(--ec), var(--ec)) 0 0 / 2px 22% no-repeat,
+    linear-gradient(var(--ec), var(--ec)) 100% 100% / 22% 2px no-repeat,
+    linear-gradient(var(--ec), var(--ec)) 100% 100% / 2px 22% no-repeat;
+}
+.campaign-theme .b-frame[data-rarity='unique'],
+.campaign-theme .b-frame[data-rarity='ancestral'] {
+  box-shadow:
+    inset 0 0 0 1px var(--rb),
+    inset 0 0 0 2px var(--b-raised),
+    inset 0 0 0 3px var(--rb);
+  background: linear-gradient(var(--rbg), var(--rbg)), var(--b-raised);
+}
+.campaign-theme .b-frame[data-rarity='ancestral']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 40%, rgb(255 255 255 / 0.16) 50%, transparent 60%) 0 0 / 250% 100%;
+  animation: b-shimmer 6s linear infinite;
+}
+.campaign-theme .b-frame:hover,
+.campaign-theme .b-frame.on {
+  --fw: 2px;
+}
+.campaign-theme .b-plate {
+  /* unique name plate */
+  display: inline-block;
+  padding: 0 var(--b-s2);
+  border: 1px solid var(--rb, var(--b-border));
+  border-radius: var(--b-r);
+  background: var(--rbg, transparent);
+  color: var(--rc, var(--b-text));
+}
+.campaign-theme .b-pips {
+  /* set: a green pip row under the name; --on = pieces worn */
+  display: flex;
+  gap: var(--b-s1);
+  margin-top: var(--b-s1);
+}
+.campaign-theme .b-pips > i {
+  width: var(--b-s2);
+  height: var(--b-s1);
+  border-radius: 1px;
+  background: var(--b-border);
+}
+.campaign-theme .b-pips > i.on {
+  background: var(--rc, var(--b-gain));
+}
+/* rows: 3 px left edge in rarity colour, raised on hover and selection */
+.campaign-theme .b-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--b-s3);
+  padding: var(--b-s2) var(--b-s3) var(--b-s2) calc(var(--b-s3) + 3px);
+  border-radius: var(--b-r);
+  background: transparent;
+  box-shadow: inset 3px 0 0 var(--rb, var(--b-border));
+  transition: background var(--b-m-hover) linear;
+}
+.campaign-theme .b-row:hover,
+.campaign-theme .b-row.on {
+  background: var(--b-raised);
+}
+
+/* ---- controls ---- */
+.campaign-theme .b-tab,
+.campaign-theme .b-chip,
+.campaign-theme .b-btn,
+.campaign-theme .b-seg > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--b-s2);
+  min-height: calc(var(--b-head-h) * 0.8);
+  padding: 0 var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: transparent;
+  color: var(--b-muted);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    background var(--b-m-hover) linear,
+    border-color var(--b-m-hover) linear,
+    color var(--b-m-hover) linear;
+}
+.campaign-theme .b-tab,
+.campaign-theme .b-chip {
+  border-color: transparent;
+}
+.campaign-theme .b-tab:hover:not(:disabled),
+.campaign-theme .b-chip:hover:not(:disabled),
+.campaign-theme .b-btn:hover:not(:disabled),
+.campaign-theme .b-seg > button:hover:not(:disabled) {
+  background: var(--b-hover);
+  color: var(--b-text);
+}
+.campaign-theme .b-tab[aria-selected='true'],
+.campaign-theme .b-tab.on {
+  color: var(--b-gold); /* gold: the active tab only */
+  border-bottom-color: var(--b-gold);
+  border-radius: var(--b-r) var(--b-r) 0 0;
+}
+.campaign-theme .b-chip[aria-pressed='true'],
+.campaign-theme .b-chip.on {
+  border-color: var(--b-teal);
+  color: var(--b-teal);
+}
+.campaign-theme .b-chip small {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  color: var(--b-soft);
+}
+.campaign-theme .b-btn.pri {
+  border-color: var(--b-teal);
+  background: var(--b-teal);
+  color: var(--b-deep);
+}
+.campaign-theme .b-btn.pri:hover:not(:disabled) {
+  background: var(--b-teal);
+  filter: brightness(1.08);
+  color: var(--b-deep);
+}
+.campaign-theme .b-seg {
+  display: inline-flex;
+}
+.campaign-theme .b-seg > button + button {
+  margin-left: -1px;
+}
+.campaign-theme .b-seg > button[aria-pressed='true'],
+.campaign-theme .b-seg > button.on {
+  background: var(--b-raised);
+  border-color: var(--b-teal);
+  color: var(--b-text);
+  position: relative;
+}
+.campaign-theme .b-key {
+  /* keycap: 11 caps, tabular, 1 px */
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.8em;
+  padding: 0.18em 0.45em;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-deep);
+  color: var(--b-text);
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.campaign-theme :is(.b-tab, .b-chip, .b-btn, .b-seg > button, .b-row, .b-frame):focus-visible {
+  outline: var(--b-focus);
+  outline-offset: 2px;
+}
+
+/* ---- numbers and deltas: gain/loss are labelled ("+12 Armor") and a strict arrow marks only a better value ---- */
+.campaign-theme .b-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--b-s1);
+  padding: 0.1em 0.55em;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--b-muted);
+  font: 700 var(--b-t-body) / 1.3 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme .b-delta[data-dir='up'] {
+  background: rgb(95 208 138 / 0.14);
+  color: var(--b-gain);
+}
+.campaign-theme .b-delta[data-dir='down'] {
+  background: rgb(224 112 90 / 0.14);
+  color: var(--b-loss);
+}
+.campaign-theme .b-delta > svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.campaign-theme .b-up {
+  color: var(--b-gain);
+}
+.campaign-theme .b-down {
+  color: var(--b-loss);
+}
+.campaign-theme .b-lost {
+  color: var(--b-soft);
+  text-decoration: line-through;
+}
+/* roll bar: --v 0..1 */
+.campaign-theme .b-meter {
+  position: relative;
+  height: var(--b-s1);
+  border-radius: 1px;
+  background: var(--b-border);
+  overflow: clip;
+}
+.campaign-theme .b-meter > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--v, 0) * 100%);
+  background: var(--rc, var(--b-teal));
+  transition: width var(--b-m-bar) var(--b-ease);
+}
+
+/* ---- motion: put the class on the element; re-trigger by changing its React key ---- */
+.campaign-theme .b-tick {
+  animation: b-tick var(--b-m-tick) var(--b-ease) both;
+}
+.campaign-theme .b-flash-up {
+  animation: b-flash-up var(--b-m-delta) ease-out both;
+}
+.campaign-theme .b-flash-down {
+  animation: b-flash-down var(--b-m-delta) ease-out both;
+}
+.campaign-theme .b-fade {
+  animation: b-fade var(--b-m-hover) linear both;
+}
+.campaign-theme .b-sweep {
+  /* successful craft: a 1.2 s underline sweep */
+  position: relative;
+}
+.campaign-theme .b-sweep::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--b-gold), transparent);
+  transform-origin: left;
+  animation: b-sweep var(--b-m-sweep) var(--b-ease) both;
+}
+@keyframes b-tick {
+  from {
+    opacity: 0;
+    translate: 0 35%;
+  }
+}
+@keyframes b-flash-up {
+  from {
+    background: rgb(95 208 138 / 0.3);
+  }
+}
+@keyframes b-flash-down {
+  from {
+    background: rgb(224 112 90 / 0.3);
+  }
+}
+@keyframes b-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes b-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  60% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+@keyframes b-shimmer {
+  to {
+    background-position: -250% 0;
+  }
+}
+
+/* state changes stay as 0 ms colour swaps: no shimmer, tick, sweep, flash or bar growth */
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme {
+    --b-m-hover: 0ms;
+    --b-m-panel: 0ms;
+    --b-m-reveal: 0ms;
+    --b-m-drop: 0ms;
+    --b-m-tick: 0ms;
+    --b-m-bar: 0ms;
+  }
+  .campaign-theme .b-tick,
+  .campaign-theme .b-flash-up,
+  .campaign-theme .b-flash-down,
+  .campaign-theme .b-fade,
+  .campaign-theme .b-sweep::after,
+  .campaign-theme .b-frame[data-rarity='ancestral']::after {
+    animation: none;
+  }
+}
+
+/* touch: 44 x 44 on every pointer-coarse device */
+@media (pointer: coarse) {
+  .campaign-theme .b-tab,
+  .campaign-theme .b-chip,
+  .campaign-theme .b-btn,
+  .campaign-theme .b-seg > button,
+  .campaign-theme .b-row {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
