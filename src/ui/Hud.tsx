@@ -341,7 +341,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <Hold
               input={input}
               action="eat"
-              label={'Eat · ' + items[food].name}
+              label={`Eat · ${items[food].name} ×${j.inventory[food]}`}
               className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
             >
               <Apple />
@@ -353,6 +353,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <button
             className="equipped"
             title="Change equipment"
+            aria-label={`Change equipment · ${weapons[j.weapon].name}${s.sailing ? '' : ', ' + (j.weapon + 1)}`}
             onClick={() => {
               input.cycle()
             }}
@@ -387,14 +388,14 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             </Hold>
           )}
           {has(j, 'herald_pact') && (
-            <Hold input={input} action="storm" label="Unbound storm">
+            <Hold input={input} action="storm" label={`Unbound storm ${Math.floor(j.storm)}%`}>
               <Zap />
               <em>
                 {s.key('storm')} · {Math.floor(j.storm)}%
               </em>
             </Hold>
           )}
-          <button title="Inventory" onClick={() => engine.pause('inventory')}>
+          <button title="Inventory" aria-label={`Inventory (${s.key('inventory')})`} onClick={() => engine.pause('inventory')}>
             <PackageOpen />
             <em>{s.key('inventory')}</em>
           </button>
