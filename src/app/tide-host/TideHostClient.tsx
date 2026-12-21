@@ -194,6 +194,7 @@ export function TideHostClient() {
                           saveError=""
                           hasJourney={Boolean(journey)}
                           savedAt={journey?.savedAt}
+                          journey={journey ?? undefined}
                           action={onTitleAction}
                           volume={options.volume}
                           soundOn={options.sound}

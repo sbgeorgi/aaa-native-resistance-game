@@ -263,6 +263,7 @@ function Campaign() {
             saveError={slotError}
             hasJourney={!!slot}
             savedAt={slot?.savedAt}
+            journey={slot ?? undefined}
             action={action}
             volume={options.volume}
             soundOn={options.sound}
