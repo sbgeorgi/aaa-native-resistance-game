@@ -642,7 +642,16 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </>
       )
     }
-    return <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
+    return (
+      <>
+        <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
+        {j.equipped.weapon && (
+          <div className="chr-worn">
+            <ItemTooltipCard item={j.equipped.weapon} j={j} equipped hints={[]} />
+          </div>
+        )}
+      </>
+    )
   }
 
   const modal = inspect || sheet || (!!forge && !!gearOf(forge))
@@ -980,7 +989,14 @@ export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>)
             </button>
           </>
         ) : (
-          <p className="chr-meta">Select a piece, then store it or take it back. Double-click moves it at once.</p>
+          <>
+            <p className="chr-meta">Select a piece, then store it or take it back. Double-click moves it at once.</p>
+            {j.equipped.weapon && (
+              <div className="chr-worn">
+                <ItemTooltipCard item={j.equipped.weapon} j={j} equipped hints={[]} />
+              </div>
+            )}
+          </>
         )}
       </aside>
       <HintBar hints={VAULT_HINTS} />

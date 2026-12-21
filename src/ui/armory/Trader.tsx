@@ -1,6 +1,6 @@
 'use client'
 // The market's gear trader (spec 4.4, mockup A "Vendor"): a six-piece rack, a restock and the War Cache. All rules live in forge.ts.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { RARITY_COLORS, buyCache, buyRack, cachePrice, rackPrice, restockCost, restockVendor, rollRarity, vendorRack, type Ok, type Rarity } from '@/game/items'
 import { STASH_MAX } from '@/game/items/migrate'
 import type { VendorState } from '@/game/items/types'
@@ -73,7 +73,7 @@ export function Trader({ j, done }: { j: Journey; done: (msg?: string) => void }
 
   return (
     <div className="trd" {...uiAttr('vendor')}>
-      <section className="trd-cache a-rail" aria-label="War Cache">
+      <section className="trd-cache" aria-label="War Cache">
         <span className="trd-stones" aria-hidden>
           <i />
           <i />
@@ -84,9 +84,11 @@ export function Trader({ j, done }: { j: Journey; done: (msg?: string) => void }
           <p>
             Three face-down pieces, keep one. Each card:{' '}
             {odds.map(([r, n]) => (
-              <span key={r} style={{ color: RARITY_COLORS[r].hex }}>
-                {RARITY_COLORS[r].label} {pct(n)}{' '}
-              </span>
+              <Fragment key={r}>
+                <span style={{ color: RARITY_COLORS[r].hex }}>
+                  {RARITY_COLORS[r].label} {pct(n)}
+                </span>{' '}
+              </Fragment>
             ))}
           </p>
         </div>

@@ -9,8 +9,8 @@
    =================================================================================================================== */
 .front[data-ui-title='a'] {
   --a-plate: clamp(320px, calc(var(--u) * 18.75), 400px);
-  --a-col: max(var(--a-plate), calc(var(--u) * 32.3));
-  --a-wm: min(100%, calc(var(--a-t-mark) * 6.667)); /* 72 px type -> 480 wide; 52 px -> 347 */
+  --a-col: max(var(--a-plate), calc(var(--u) * 33));
+  --a-wm: min(100%, calc(var(--a-t-mark) * 9)); /* the whole column on a wide screen: the wordmark is the screen's focus */
 }
 /* 60 s slow camera drift; the pointer adds 8 px parallax each way (Title.tsx), so the stage is 10 px oversize */
 .front[data-ui-title='a'] .panorama {
@@ -77,7 +77,8 @@
 }
 .front[data-ui-title='a'] .emblem .build {
   margin: 0;
-  font: 600 var(--a-t-caps) / 1.2 var(--a-font-eyebrow);
+  font: 600 var(--a-t-small) / 1.2 var(--a-font-data); /* the display face draws the version's zeros as letter O */
+  font-variant-numeric: tabular-nums;
   letter-spacing: var(--a-track-caps);
   color: var(--a-muted);
   opacity: 1;
@@ -109,7 +110,7 @@
   border-radius: var(--a-radius-well);
   background: transparent;
   color: var(--a-sand);
-  font: 600 var(--a-t-h3) / 1.1 var(--a-font-title);
+  font: 600 calc(var(--a-t-h3) * 1.3) / 1.1 var(--a-font-title);
   letter-spacing: 0.04em;
   text-shadow: none;
   white-space: nowrap;
@@ -187,18 +188,13 @@
 .front[data-ui-title='a'] .save-line,
 .front[data-ui-title='a'] .last-saved {
   display: block;
-  font: 500 var(--a-t-small) / 1.25 var(--a-font-data);
+  font: 500 var(--a-t-body) / 1.3 var(--a-font-data);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   text-transform: none;
   white-space: normal;
   color: var(--a-muted);
   opacity: 1;
-}
-.front[data-ui-title='a'] .last-saved {
-  font-size: var(--a-t-caps);
-  font-family: var(--a-font-eyebrow);
-  letter-spacing: var(--a-track-caps);
-  text-transform: uppercase;
 }
 
 /* the lead plate: solid opaque guanín with dark Cinzel caps (the 023 brush is gone) */
@@ -394,7 +390,7 @@
   .front[data-ui-title='a'] .title-column {
     left: 50%;
     top: auto;
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px)); /* clears the vista caption under it */
     transform: translateX(-50%);
     gap: var(--a-s3);
   }
@@ -895,7 +891,13 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.2), transparent 38%);
+  background:
+    radial-gradient(ellipse 46% 24% at 40% 17%, rgba(255, 255, 255, 0.42), transparent 100%),
+    radial-gradient(circle at 50% 40%, transparent 34%, rgba(3, 8, 8, 0.72) 74%),
+    linear-gradient(transparent 55%, rgba(3, 8, 8, 0.45));
+  box-shadow:
+    inset 0 0 0 1px rgba(243, 232, 208, 0.22),
+    inset 0 -5px 10px color-mix(in srgb, var(--a-guanin) 30%, transparent);
   pointer-events: none;
 }
 .hud[data-ui-hud='a'] .gauge-0 > svg,
@@ -909,6 +911,7 @@
   inset: 0;
   z-index: 1;
   display: grid;
+  align-content: center; /* current over maximum as one block, not stretched to the rim */
   place-items: center;
   font: 600 var(--a-t-body) / 1 var(--a-font-data);
   font-variant-numeric: tabular-nums;
@@ -990,11 +993,16 @@
 .hud[data-ui-hud='a'] .hints {
   bottom: var(--a-hud-stack);
   gap: var(--a-s5);
+  width: max-content;
+  max-width: calc(100vw - var(--a-ml) - var(--a-mr));
+  padding: var(--a-s2) var(--a-s4);
+  border-radius: var(--a-radius-well);
+  background: rgba(7, 15, 15, 0.82);
   font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
   letter-spacing: var(--a-track-caps);
   text-transform: uppercase;
-  color: var(--a-muted);
-  text-shadow: 0 1px 6px rgba(3, 8, 8, 0.95);
+  color: var(--a-sand);
+  text-shadow: none;
 }
 .hud[data-ui-hud='a'] .hints kbd {
   font-size: var(--a-t-caps);
@@ -1081,8 +1089,15 @@
     padding: 0 var(--a-s3);
     justify-content: center;
   }
+  .hud[data-ui-hud='a'] .quest h2 {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--a-t-small);
+    color: var(--a-guanin);
+  }
   .hud[data-ui-hud='a'] .quest .chapter-tag,
-  .hud[data-ui-hud='a'] .quest h2,
   .hud[data-ui-hud='a'] .quest-keys,
   .hud[data-ui-hud='a'] .bearings,
   .hud[data-ui-hud='a'] .compass-tick,
@@ -1186,7 +1201,7 @@
     color: var(--a-loss);
   }
   .hud[data-ui-hud='a'] .coach {
-    bottom: calc(var(--a-bar-y) + var(--a-slot-col) + var(--a-touch) + var(--a-s3) * 2);
+    bottom: calc(var(--a-bar-y) + var(--a-slot-col) + var(--a-s2)); /* clear of the use prompt above it */
     min-height: var(--a-touch);
     padding: var(--a-s3) var(--a-s4);
     border: 1px solid var(--a-guanin);
@@ -1384,7 +1399,7 @@
 }
 .hud[data-ui-hud='a'] .loot-offer {
   position: absolute;
-  top: 34%;
+  bottom: var(--a-mb); /* the empty bottom-left corner, not mid-view over the world */
   left: var(--a-ml);
   display: flex;
   flex-wrap: wrap;
@@ -1473,6 +1488,20 @@
   }
   .hud[data-ui-hud='a'] .cache-call {
     top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s3) * 2);
+  }
+  /* phones: under the quick-nav, out of the middle of the view, and not on top of the first-run tip */
+  .hud[data-ui-hud='a'] .loot-offer {
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s3) * 2);
+    bottom: auto;
+    width: calc(100vw - var(--a-ml) - var(--a-mr));
+    padding: var(--a-s3);
+    gap: var(--a-s2) var(--a-s3);
+  }
+  .hud[data-ui-hud='a']:has(.cache-call) .loot-offer {
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) * 2 + var(--a-s3) * 3);
+  }
+  .hud[data-ui-hud='a']:has(.coach) .loot-offer {
+    display: none;
   }
 }
 @media (max-height: 475px) {

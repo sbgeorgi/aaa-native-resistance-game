@@ -7,6 +7,7 @@
 .chr-panes,
 .chr-x,
 .chr-pincard,
+.chr-worn,
 .chr-vitals,
 .chr > .a-modal-foot,
 .vlt > .a-modal-foot {
@@ -534,7 +535,7 @@
 }
 .chr-attrs-a .chr-sper {
   grid-column: 1 / 3;
-  font-size: max(12px, 0.9em);
+  font-size: var(--a-t-small);
   color: var(--a-soft, #8f9a95);
 }
 .chr-attrs-a .chr-plus {
@@ -996,10 +997,24 @@
     flex: none;
     min-width: var(--a-touch);
     font-size: var(--a-t-caps);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .campaign-theme .panel-inventory .section-head h1,
+  .campaign-theme .panel-storage .section-head h1 {
+    font-size: var(--a-t-small);
+  }
+  /* the header has no room for the purse: it sits at the right of the footer line */
+  .campaign-theme .panel-inventory .subnav:has(div.wallet),
+  .campaign-theme .panel-storage .subnav:has(div.wallet) {
+    position: static;
   }
   .campaign-theme .panel-inventory .subnav:has(div.wallet) div.wallet,
   .campaign-theme .panel-storage .subnav:has(div.wallet) div.wallet {
-    flex-basis: auto;
+    position: absolute;
+    right: var(--a-s4);
+    bottom: var(--a-s4);
+    z-index: 3;
     flex: none;
     padding-bottom: 0;
   }
@@ -1064,7 +1079,6 @@
   [data-ui-inventory='a'][data-pane='gear'] .chr-mid,
   [data-ui-inventory='a'][data-pane='gear'] .chr-pin,
   [data-ui-inventory='a'][data-pane='detail'] .chr-mid,
-  [data-ui-inventory='a'][data-pane='detail'] .chr-pin,
   [data-ui-inventory='a'][data-pane='gear'] .chr-stats,
   [data-ui-inventory='a'][data-pane='gear'] .chr-sheet,
   [data-ui-inventory='a'][data-pane='detail'] .chr-doll,
@@ -1170,6 +1184,11 @@
   }
   [data-ui-stash='a'] .chr-grid {
     --n: 5;
+  }
+  [data-ui-stash='a'] .vlt-tabs button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
   }
   [data-ui-stash='a'].vlt {
     gap: var(--a-s3);
@@ -1285,9 +1304,40 @@
 }
 @media (min-width: 900px) and (min-height: 501px) {
   [data-ui-inventory='a'] .chr-left .chr-doll {
-    min-height: 268px; /* six 40 px slots, five gaps and the niche's own rim */
+    min-height: max(268px, min(376px, 40vh)); /* six slots that grow to the 56 px icon floor on a tall screen; the stat rows scroll */
   }
 }
 [data-ui-character='a'] .chr-vit em small {
   font-size: inherit; /* the browser's small would sink the label under the 12 px floor */
+}
+
+/* nothing picked: the empty card shows the worn weapon to compare against (desktop only) */
+@media (min-width: 900px) and (min-height: 501px) {
+  [data-ui-inventory='a'] .chr-detail.empty {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--a-s3);
+    overflow-y: auto;
+  }
+  [data-ui-inventory='a'] .chr-worn,
+  [data-ui-stash='a'] .chr-worn {
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+  [data-ui-inventory='a'] .chr-worn .fgt,
+  [data-ui-stash='a'] .chr-worn .fgt {
+    max-width: none;
+  }
+}
+/* a soft edge where the backpack scrolls, so a cut row reads as more below */
+[data-ui-inventory='a'] .chr-gridbox::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 28px;
+  margin-top: -28px;
+  background: linear-gradient(transparent, rgba(10, 18, 17, 0.92));
+  pointer-events: none;
 }

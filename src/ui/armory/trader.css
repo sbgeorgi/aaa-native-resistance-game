@@ -98,10 +98,9 @@
 }
 .trd-name {
   max-width: 100%;
-  overflow: hidden;
   text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-family: var(--a-font-title);
   font-size: max(12px, var(--a-t-body));
 }
