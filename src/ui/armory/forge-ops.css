@@ -1,0 +1,81 @@
+/* The Orbs, Hone and Brand tabs (ForgeOps.tsx). Buttons, lines and headings come from forge.css and forge-a.css. */
+.fg-card .fg-ops .fg-dh {
+  margin-top: 0.7em;
+}
+.fg-card .fg-oplist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0.4em;
+  margin: 0.4em 0;
+}
+.fg-card .fg-tags {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+}
+.fg-card .fg-orbs,
+.fg-card .fg-odds {
+  list-style: none;
+  margin: 0.4em 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35em;
+}
+.fg-card .fg-orbs li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(108px, auto);
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.45em 0.6em;
+  border: 1px solid var(--fg-line);
+}
+.fg-card .fg-orbs li.off .fg-orbart,
+.fg-card .fg-orbs li.off .fg-orbtext {
+  opacity: 0.6;
+}
+.fg-card .fg-orbart img,
+.fg-card .fg-orbart svg {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+.fg-card [data-orb='orb_divine'] .fg-orbart img {
+  filter: hue-rotate(150deg) saturate(1.2);
+}
+.fg-card .fg-orbtext {
+  display: grid;
+  gap: 0.1em;
+  line-height: 1.35;
+}
+.fg-card .fg-orbtext i {
+  font-style: normal;
+  opacity: 0.75;
+}
+.fg-card .fg-odds li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  border-bottom: 1px solid var(--fg-line);
+}
+.fg-card .fg-diff .lost {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.fg-card .fg-diff .won {
+  color: var(--fg-gold);
+}
+.fg-card .fg-offer {
+  display: grid;
+  gap: 0.35em;
+}
+@media (max-width: 560px) {
+  .fg-card .fg-orbs li {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .fg-card .fg-orbs li > button {
+    grid-column: 1 / -1;
+  }
+}
+@media (pointer: coarse) {
+  .fg-card .fg-ops button {
+    min-height: 44px;
+  }
+}

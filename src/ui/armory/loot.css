@@ -1,0 +1,115 @@
+/* War Cache reveal (mockup A "Loot"). Tokens from theme-a.css. */
+.cache-layer[data-ui-loot='a'] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--a-inset);
+  background: var(--a-scrim);
+}
+[data-ui-loot='a'] .cache-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s3);
+  width: min(100%, 1100px);
+  max-height: 100%;
+  padding: var(--a-s4);
+  overflow: auto;
+  border: 1px solid var(--a-bronze);
+  background: var(--a-obsidian-800);
+  color: var(--a-sand);
+}
+[data-ui-loot='a'] .cache-box header {
+  display: flex;
+  align-items: center;
+  gap: var(--a-s4);
+}
+[data-ui-loot='a'] .cache-box h2 {
+  margin: 0;
+  font: 600 var(--a-t-h3)/1.2 var(--a-font-title);
+}
+[data-ui-loot='a'] .cache-box header p {
+  flex: 1;
+  margin: 0;
+  color: var(--a-muted);
+  font: 500 var(--a-t-small)/1.3 var(--a-font-data);
+}
+[data-ui-loot='a'] .cache-refused {
+  margin: 0;
+  color: var(--a-loss);
+  font: 600 var(--a-t-small)/1.3 var(--a-font-data);
+}
+[data-ui-loot='a'] .cache-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--a-s4);
+}
+[data-ui-loot='a'] .cache-cards article {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--a-s3);
+  min-width: 0;
+  padding: var(--a-s2);
+  border: 1px solid var(--a-bronze);
+  animation: cache-in var(--a-dur-reveal) var(--a-ease-out) both;
+}
+[data-ui-loot='a'] .cache-cards article > :first-child {
+  width: 100%;
+  max-width: none;
+}
+[data-ui-loot='a'] .cache-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--a-s2);
+  padding-top: var(--a-s2);
+  background: var(--a-obsidian-800);
+}
+[data-ui-loot='a'] .cache-actions small {
+  grid-column: 1 / -1;
+  color: var(--a-muted);
+  font: 500 12px/1.3 var(--a-font-data);
+  text-align: center;
+}
+[data-ui-loot='a'] button:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+[data-ui-loot='a'] .a-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (max-width: 700px) {
+  [data-ui-loot='a'] .cache-cards {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  [data-ui-loot='a'] .cache-cards article {
+    flex: 0 0 86%;
+    scroll-snap-align: center;
+  }
+  [data-ui-loot='a'] .cache-box header {
+    flex-wrap: wrap;
+  }
+}
+@media (pointer: coarse) {
+  [data-ui-loot='a'] button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-loot='a'] .cache-cards article {
+    animation: none;
+  }
+}
+@keyframes cache-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

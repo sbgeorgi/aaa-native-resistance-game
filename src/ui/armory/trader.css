@@ -1,0 +1,182 @@
+/* The gear trader and the Luck bar. Theme tokens from theme-a.css. */
+.trd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-areas: 'cache cache' 'rack detail' 'luck detail';
+  grid-template-rows: auto auto 1fr;
+  gap: var(--a-s4);
+  min-width: 0;
+  color: var(--a-sand);
+  font-family: var(--a-font-data);
+}
+.trd-cache {
+  grid-area: cache;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--a-s4);
+  padding: var(--a-s3) var(--a-s4);
+  border: 1px solid var(--a-bronze);
+  background: var(--a-obsidian-800);
+}
+.trd-stones {
+  display: flex;
+  gap: var(--a-s2);
+}
+.trd-stones i {
+  width: 40px;
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--a-guanin);
+  border-radius: 40% 40% 30% 30%;
+  background: var(--a-tex-slate, var(--a-slate-raised)) center / cover;
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.7);
+}
+.trd-odds {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.trd-odds h3 {
+  margin: 0;
+  font-size: var(--a-t-h3);
+}
+.trd-odds p {
+  margin: 2px 0 0;
+  font-size: max(12px, var(--a-t-small));
+  color: var(--a-muted);
+  font-variant-numeric: tabular-nums;
+}
+.trd-odds p span {
+  margin-right: 0.6em;
+  white-space: nowrap;
+}
+.trd-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--a-s2) var(--a-s3);
+}
+.trd .primary,
+.trd .secondary {
+  min-height: var(--a-touch);
+}
+.trd .primary:disabled,
+.trd .secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.trd-why {
+  margin: 0;
+  color: var(--a-loss);
+  font-size: max(12px, var(--a-t-small));
+}
+.trd-rack {
+  grid-area: rack;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--a-s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trd-rack li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: var(--a-s2);
+  border: 1px solid color-mix(in srgb, var(--a-bronze) 45%, transparent);
+  background: var(--a-obsidian-900);
+}
+.trd-rack li.on {
+  border-color: var(--a-guanin);
+}
+.trd-rack .chr-tile {
+  width: min(100%, 132px);
+  height: auto;
+  aspect-ratio: 1;
+}
+.trd-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--a-font-title);
+  font-size: max(12px, var(--a-t-body));
+}
+.trd-price {
+  font-weight: 700;
+  font-size: max(12px, var(--a-t-body));
+  font-variant-numeric: tabular-nums;
+}
+.trd-detail {
+  grid-area: detail;
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s2);
+  min-width: 0;
+}
+.trd-detail .fgt {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* ---------- the Luck bar: one compact line of meters ---------- */
+.trd > .lk {
+  grid-area: luck;
+  align-self: end;
+}
+.lk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  font: 12px/1.3 var(--a-font-data);
+  color: var(--a-sand);
+  font-variant-numeric: tabular-nums;
+}
+.lk li {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 6px;
+  flex: 1 1 88px;
+}
+.lk li b {
+  text-align: right;
+}
+.lk li > i {
+  grid-column: 1 / -1;
+  height: 3px;
+  background: color-mix(in srgb, var(--a-bronze) 35%, transparent);
+}
+.lk li > i > i {
+  display: block;
+  height: 100%;
+  background: var(--a-guanin);
+}
+.lk li.full b {
+  color: var(--a-gain);
+}
+.lk li.locked {
+  color: var(--a-muted);
+}
+.lk li.locked b {
+  font-weight: 400;
+}
+.lk-locked {
+  color: var(--a-muted);
+}
+
+@media (max-width: 760px) {
+  .trd {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'cache' 'rack' 'detail' 'luck';
+  }
+  .trd-rack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

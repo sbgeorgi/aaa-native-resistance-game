@@ -84,6 +84,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, grid, hit,
       `item level ${item.ilvl}`,
       worn && 'worn',
       item.locked && 'locked',
+      item.fav && 'favorite',
       item.junk && 'marked as junk',
       better && 'better than worn',
       tooLow && `needs level ${base.reqLevel}`,
@@ -117,6 +118,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, grid, hit,
         <span className="chr-m chr-flags" aria-hidden>
           {better && <ArrowUp className="up" />}
           {item.locked && <Lock />}
+          {item.fav && <Heart />}
           {item.junk && <Trash2 className="bin" />}
         </span>
         {tooLow && <Lock className="chr-lvl" aria-hidden />}

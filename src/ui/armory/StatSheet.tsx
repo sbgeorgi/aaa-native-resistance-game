@@ -5,6 +5,11 @@ import { useReducer, useState } from 'react'
 import {
   ASPECTS,
   ATTR_KEYS,
+  AWAKENINGS,
+  MORE_CAP,
+  MORE_CLASS_CAP,
+  moreBreakdown,
+  moreMult,
   ATTR_LABEL,
   ATTR_RULES,
   weaponPower,
@@ -49,25 +54,46 @@ import './statsheet.css'
 
 const round2 = (x: number) => Math.round(x * 100) / 100
 const GROUPS: readonly { name: string; keys: readonly StatKey[] }[] = [
-  { name: 'Offence', keys: ['dmgInc', 'critChance', 'critDamage', 'attackSpeed', 'skillDmg', 'poiseDmg', 'riposteDmg', 'cooldownRed'] },
-  { name: 'Defence', keys: ['armor', 'armorInc', 'dmgRed', 'blockMit', 'parryWindow', 'lifeInc', 'healInc', 'thorns', 'shieldDur'] },
+  { name: 'Offence', keys: ['dmgInc', 'critChance', 'critDamage', 'attackSpeed', 'skillDmg', 'poiseDmg', 'riposteDmg', 'cooldownRed', 'skillCrit', 'areaInc', 'execute', 'riposteCrit', 'dmgMore'] },
+  { name: 'Defence', keys: ['armor', 'armorInc', 'dmgRed', 'blockMit', 'parryWindow', 'lifeInc', 'healInc', 'thorns', 'shieldDur', 'dodgeWindow', 'life'] },
   {
     name: 'Resources',
-    keys: ['spirit', 'stamina', 'staminaRegen', 'lifeRegen', 'staminaCostRed', 'spiritCostRed', 'lifeOnHit', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'offeringGain', 'stormGain'],
+    keys: ['spirit', 'stamina', 'spiritRegen', 'staminaRegen', 'lifeRegen', 'staminaCostRed', 'spiritCostRed', 'lifeOnHit', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'offeringGain', 'stormGain'],
   },
   { name: 'Utility', keys: ['moveSpeed', 'goldFind', 'magicFind', 'xpGain'] },
 ]
 const ALWAYS: readonly StatKey[] = ['dmgInc', 'armor', 'lifeInc'] // shown even at zero
-const LABEL: Partial<Record<StatKey, string>> = { armorInc: 'Armor bonus', lifeInc: 'Maximum life' }
+const LABEL: Partial<Record<StatKey, string>> = { armorInc: 'Armor bonus', lifeInc: 'Maximum life', life: 'Flat life', dmgMore: 'More damage' }
+const CLASS_LABEL = { weapon: 'Weapon', gear: 'Gear', set: 'Set', board: 'Currents board', skill: 'Skill', attr: 'Awakening' } as const
 const label = (k: StatKey) => LABEL[k] ?? cap(STAT_LABEL[k])
 const fmt = (k: StatKey, v: number) => `${round2(v)}${FLAT_STATS.has(k) ? '' : '%'}`
+
+// The three thresholds of one attribute and how far the next one is.
+function Awakenings({ attr, total }: { attr: (typeof ATTR_KEYS)[number]; total: number }) {
+  const next = AWAKENINGS[attr].find((a) => total < a.at)
+  return (
+    <div className="fg-awk">
+      {next && <progress value={total} max={next.at} aria-label={`${ATTR_LABEL[attr]}: ${next.at - total} points to ${next.name}`} />}
+      <ul className="fg-plain">
+        {AWAKENINGS[attr].map((a) => (
+          <li key={a.at} className={total >= a.at ? 'fg-lit' : 'fg-dim'}>
+            <b>
+              {a.at} {a.name}
+            </b>{' '}
+            {a.mods.map((m) => modText(m) + (m.main ? ' (main attribute only)' : '')).join(', ')}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon: number }; onChange: () => void; onClose: () => void }) {
   const ref = useDialog(onClose)
   const [open, setOpen] = useState<StatKey | null>(null)
   const [msg, setMsg] = useState('')
   const [, bump] = useReducer((x: number) => x + 1, 0)
-  const agg = computeStats(j.equipped, j.attrs, j.weapon)
+  const agg = computeStats(j.equipped, j.attrs, j.weapon, j.currents)
   const stats = agg.stats
   const left = attrPointsLeft(j)
   const main = SCHOOL_ATTR[j.weapon]
@@ -80,6 +106,10 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
     bump()
     onChange()
   }
+  // the best entry of each class multiplies; the rest are shown beaten (spec 2.3). Conditional and skill entries wait for their moment.
+  const more = moreBreakdown(agg.more, new Set())
+  const waiting = agg.more.filter((e) => e.when || e.skill)
+  const product = moreMult(agg.more, new Set())
   const grouped = new Set(GROUPS.flatMap((g) => g.keys))
   const groups = GROUPS.map((g) =>
     g.name === 'Utility' ? { ...g, keys: [...g.keys, ...(Object.keys(STAT_KEYS) as StatKey[]).filter((k) => !grouped.has(k) && !(ATTR_KEYS as readonly string[]).includes(k))] } : g,
@@ -143,6 +173,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                     Each point: {ATTR_RULES[k].map((r) => statText(r.stat, r.per)).join(', ')}
                     {main === k ? `, ${statText('dmgInc', MAIN_ATTR_DMG)} (main attribute of your weapon)` : ''}
                   </div>
+                  <Awakenings attr={k} total={agg.attrs[k]} />
                 </div>
               )
             })}
@@ -196,7 +227,9 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                               <div className="fg-src">
                                 {STAT_HELP[k] && <p>{STAT_HELP[k]}</p>}
                                 {capped && <p>Raw total {fmt(k, agg.raw[k])}; the cap is {fmt(k, CAPS[k] as number)}.</p>}
-                                {src.length === 0 ? (
+                                {k === 'dmgMore' ? (
+                                  <p>The sources are listed under Damage multipliers below.</p>
+                                ) : src.length === 0 ? (
                                   <p className="fg-dim">No source adds to this.</p>
                                 ) : (
                                   <ul>
@@ -217,6 +250,40 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                   </div>
                 ),
             )}
+            <div className="fg-sgroup">
+              <h4>
+                Damage multipliers{' '}
+                <small>
+                  ×{round2(product)} of ×{MORE_CAP} cap
+                </small>
+              </h4>
+              {agg.more.length === 0 ? (
+                <p className="fg-dim">None. Only the best source of each kind counts.</p>
+              ) : (
+                <ul className="fg-plain fg-more">
+                  {(Object.keys(MORE_CLASS_CAP) as (keyof typeof MORE_CLASS_CAP)[]).flatMap((cls) =>
+                    more
+                      .filter((e) => e.cls === cls)
+                      .map((e, i) => (
+                        <li key={cls + i} className={e.beaten ? 'beaten' : undefined}>
+                          <b>
+                            {CLASS_LABEL[cls]} (up to {MORE_CLASS_CAP[cls]}%):
+                          </b>{' '}
+                          {e.value > 0 ? '+' : ''}
+                          {e.value}% {e.source}
+                          {e.beaten && <em> (beaten)</em>}
+                        </li>
+                      )),
+                  )}
+                  {waiting.map((e, i) => (
+                    <li key={'w' + i} className="fg-dim">
+                      <b>{CLASS_LABEL[e.cls]}:</b> {e.value > 0 ? '+' : ''}
+                      {e.value}% {e.source} ({e.when ? COND_LABEL[e.when] : 'its own skill only'})
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div className="fg-sgroup">
               <h4>Conditional</h4>
               {conds.length === 0 ? <p className="fg-dim">None.</p> : <ul className="fg-plain">{conds.map((c) => <li key={c.when}><b>{cap(COND_LABEL[c.when])}:</b> {c.text}</li>)}</ul>}

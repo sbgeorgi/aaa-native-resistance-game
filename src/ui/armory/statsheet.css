@@ -230,3 +230,19 @@
     min-height: 44px;
   }
 }
+
+.fg-card .fg-awk {
+  margin-top: 0.35em;
+  font-size: max(12px, 0.82em);
+  line-height: 1.4;
+}
+.fg-card .fg-awk progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-bottom: 0.25em;
+  accent-color: var(--fg-gold);
+}
+.fg-card .fg-more .beaten {
+  opacity: 0.55;
+}

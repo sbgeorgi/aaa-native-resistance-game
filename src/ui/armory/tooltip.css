@@ -489,3 +489,34 @@
     display: none;
   }
 }
+
+/* Armory 2 marks: tenets, brand, seal, Mythic and Sovereign */
+.fgt-tenet {
+  display: block;
+  font-size: max(12px, 0.85em);
+  color: var(--a-verdigris, #7fc4b4);
+}
+.fgt-idle .fgt-txt {
+  opacity: 0.5;
+}
+.fgt-idle .fgt-tenet {
+  color: inherit;
+}
+.fgt-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fgt-sig {
+  font-style: italic;
+}
+.fgt[data-mythic] {
+  box-shadow: 0 0 0 1px var(--cb), 0 0 24px -6px var(--c);
+}
+.fgt[data-sovereign] .fgt-eyebrow {
+  color: var(--a-guanin, #d9b36c);
+}
+.fgt[data-mythic] .fgt-pow {
+  border: 1px solid var(--cb);
+  padding: 6px 8px;
+}

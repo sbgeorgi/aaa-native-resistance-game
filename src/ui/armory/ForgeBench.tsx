@@ -1,5 +1,5 @@
 'use client'
-// The Armory bench (0.19): sockets and gems, aspects and the codex, tempering, masterwork.
+// The Armory bench (0.19): sockets and gems, aspects and the codex, tempering, masterwork; the craft tabs are in ForgeOps.tsx.
 // Mockup A "Cacique's Vault" (forge-a.css, scoped by data-ui-forge): the card sits on an anvil, the gear strip is the satchel, tabs live in the one header line.
 import { Anvil, Lock, Plus, X } from 'lucide-react'
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
@@ -57,16 +57,20 @@ import { HintBar, rarityStyle, wellProps } from '../Ornaments'
 import { uiAttr } from '../direction'
 import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
+import { OpsTabs, type OpsTab } from './ForgeOps'
 import './forge.css'
 import './forge-a.css'
 
-export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
+export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems' | OpsTab
 const TABS: readonly { id: ForgeTab; label: string }[] = [
   { id: 'sockets', label: 'Sockets' },
   { id: 'gems', label: 'Gems' },
   { id: 'aspects', label: 'Aspects' },
   { id: 'temper', label: 'Temper' },
   { id: 'masterwork', label: 'Masterwork' },
+  { id: 'orbs', label: 'Orbs' },
+  { id: 'hone', label: 'Hone' },
+  { id: 'brand', label: 'Brand' },
 ]
 export const KIND_NAME: Record<GemKind, string> = { jade: 'Jade', pearl: 'Pearl', amber: 'Amber', obsidian: 'Obsidian', coral: 'Coral', larimar: 'Larimar', guanin: 'Guanín' }
 const MAT_NAME: Record<string, string> = { gold: 'Guanín', ...Object.fromEntries(MATERIALS.map((m) => [m.id, m.name])) }
@@ -102,7 +106,7 @@ export function Act({ j, label, cost, why, onClick, quiet }: { j: ForgeJourney; 
 }
 
 type Flash = { id: number; uid: string; rows: number[]; before: number[] }
-type Ctx = {
+export type Ctx = {
   j: ForgeJourney
   item: ItemInstance
   at: Slot
@@ -167,7 +171,7 @@ function SocketsTab({ c }: { c: Ctx }) {
           label="Add socket"
           quiet
           cost={{ mats: { prism: 1 } }}
-          why={sockets.length >= max ? 'At the cap' : undefined}
+          why={item.brand ? 'Branded' : sockets.length >= max ? 'At the cap' : undefined}
           onClick={() => run(addSocket(j, item.uid), 'Socket added')}
         />
       </div>
@@ -615,9 +619,17 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
                 <div id="fg-panel" role="tabpanel" aria-labelledby={`fg-tab-${tab}`} className="fg-panel">
                   {tab === 'sockets' && <SocketsTab key={cur.uid} c={ctx} />}
                   {tab === 'gems' && <GemsTab key={cur.uid} c={ctx} />}
-                  {tab === 'aspects' && <AspectsTab key={cur.uid} c={ctx} />}
-                  {tab === 'temper' && <TemperTab key={cur.uid} c={ctx} />}
-                  {tab === 'masterwork' && <MasterworkTab key={cur.uid} c={ctx} />}
+                  {/* a brand ends the crafting (spec 5.4); say so instead of showing buttons that refuse */}
+                  {cur.brand && (tab === 'aspects' || tab === 'temper' || tab === 'masterwork') ? (
+                    <p className="fg-hint">This piece is branded. It takes no further craft.</p>
+                  ) : (
+                    <>
+                      {tab === 'aspects' && <AspectsTab key={cur.uid} c={ctx} />}
+                      {tab === 'temper' && <TemperTab key={cur.uid} c={ctx} />}
+                      {tab === 'masterwork' && <MasterworkTab key={cur.uid} c={ctx} />}
+                    </>
+                  )}
+                  {(tab === 'orbs' || tab === 'hone' || tab === 'brand') && <OpsTabs key={cur.uid + tab} c={ctx} tab={tab} />}
                 </div>
               </div>
             </div>

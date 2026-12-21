@@ -1047,3 +1047,8 @@
     overflow-y: auto;
   }
 }
+
+/* orb_divine shares a painting with orb_exalt: the hue tells them apart */
+[data-tile='orb_divine'] .chr-paint {
+  filter: hue-rotate(150deg) saturate(1.2);
+}

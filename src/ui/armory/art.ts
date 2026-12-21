@@ -104,6 +104,7 @@ const STACK_ART: Readonly<Record<string, ArtRef>> = {
   orb_annul: orb('storm-crystal-orb'),
   orb_scour: orb('ember-stone-orb'),
   orb_ancestral: orb('lava-crystal-orb'),
+  orb_divine: orb('pearl-radiance-orb'), // nine paintings, ten orbs: hue-shifted in character.css and forge-ops.css
   // materials (MATERIAL_IDS)
   tidestone: icon('teal-tide-gem'), sigil_shard: icon('violet-crystal-shard'), ember_shard: icon('sunstone-amber-cluster'),
   prism: icon('sea-crystal-cluster'), whetstone: icon('reef-whetstone'),

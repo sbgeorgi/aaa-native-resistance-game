@@ -6,7 +6,7 @@ import './character.css'
 import './vault-a.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
-  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, CircleDollarSign, Search, Sparkles, Trash2, Waves, Wheat, X,
+  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Heart, Lock, Package, CircleDollarSign, Search, Sparkles, Trash2, Waves, Wheat, X,
 } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
@@ -30,6 +30,7 @@ import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
 import { StatTabs } from './vault-stats'
+import { LuckBar } from './LuckBar'
 import { VAULT_TABS, cells, emptyCells, footprint, matchQuery, tabCap, tabSlice } from './vault-grid'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
@@ -42,6 +43,14 @@ const CATS: { id: Cat; label: string; Icon: typeof Gem }[] = [
 ]
 const SORTS: Sort[] = ['rarity', 'power', 'slot', 'newest']
 const SORT_LABEL: Record<Sort, string> = { rarity: 'Rarity', power: 'Item power', slot: 'Slot', newest: 'Newest' }
+// `fav` has no setter in items/*: replace the item and bump gearVersion, as toggleLock does. A favorite drops its junk mark.
+function toggleFav(j: Journey, uid: string) {
+  const flip = ({ fav, junk, ...rest }: ItemInstance): ItemInstance => (fav ? { ...rest, ...(junk ? { junk } : {}) } : { ...rest, fav: true })
+  const at = j.stash.findIndex((i) => i.uid === uid)
+  if (at >= 0) j.stash[at] = flip(j.stash[at])
+  else for (const slot of SLOTS) if (j.equipped[slot]?.uid === uid) j.equipped = { ...j.equipped, [slot]: flip(j.equipped[slot]!) }
+  j.gearVersion++
+}
 const CHIPS: Slot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1']
 const LEFT: Slot[] = ['helm', 'chest', 'gloves', 'legs', 'boots', 'weapon']
 const RIGHT: (Slot | null)[] = ['amulet', 'ring1', 'ring2', null, null, 'offhand']
@@ -104,7 +113,7 @@ function SearchBox({ value, onChange, input }: { value: string; onChange: (v: st
     </label>
   )
 }
-const HINTS = [['Click', 'Select'], ['Dbl-click', 'Equip'], ['F', 'Favorite'], ['/', 'Search'], ['Alt', 'Tiers']] as const
+const HINTS = [['Click', 'Select'], ['Dbl-click', 'Equip'], ['F', 'Lock'], ['/', 'Search'], ['Alt', 'Tiers']] as const
 const VAULT_HINTS = [['Click', 'Select'], ['Dbl-click', 'Move'], ['Shift', 'Quick move'], ['/', 'Search']] as const
 type Pane = 'bag' | 'gear' | 'detail' // <= 560 px only: one section at a time
 const PANES: [Pane, string][] = [['bag', 'Bag'], ['gear', 'Gear'], ['detail', 'Detail']]
@@ -515,11 +524,24 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               type="button"
               className="chr-btn"
               aria-pressed={!!it.locked}
-              title="Favorite (F): a locked item cannot be salvaged or annulled"
+              title="Lock (F): a locked item cannot be salvaged or annulled"
               onClick={() => favorite(it.uid)}
             >
               <Lock />
               {it.locked ? 'Locked' : 'Lock'}
+            </button>
+            <button
+              type="button"
+              className="chr-btn"
+              aria-pressed={!!it.fav}
+              title="Favorite: the loot filter and auto-salvage never take it"
+              onClick={() => {
+                toggleFav(j, it.uid)
+                done()
+              }}
+            >
+              <Heart />
+              Favorite
             </button>
             {!selSlot && (
               <button type="button" className="chr-btn" aria-pressed={!!it.junk} title="Mark for bulk salvage" onClick={() => junk(it)}>
@@ -540,7 +562,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   const r = salvageItem(j, it.uid)
                   if (r) {
                     setSel('')
-                    done(`Salvaged · +${r.tidestones} tidestones`)
+                    const extra = Object.entries(r.bonus).map(([id, n]) => `, +${n} ${stackName(id)}`).join('')
+                    done(`Salvaged · +${r.tidestones} tidestones${extra}`)
                   }
                 }}
               >
@@ -831,6 +854,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             {j.inventory.prism || 0}
           </span>
         </div>
+        <LuckBar j={j} />
         </div>
         {!short && <div className="chr-pin">{detailCard}</div>}
       </div>

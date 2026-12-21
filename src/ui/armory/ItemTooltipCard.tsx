@@ -1,10 +1,11 @@
-import { Anvil, ArrowUp, Star } from 'lucide-react'
+import { Anvil, ArrowUp, Lock, Star } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { weapons } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID,
   ASPECT_BY_ID,
   BASE_BY_ID,
+  EMBER_LINE_BY_ID,
   EVENT_LABEL,
   GEM_BY_ID,
   INVOCATION_BY_ID,
@@ -13,10 +14,16 @@ import {
   RARITY_COLORS,
   RITE_BY_ID,
   SET_BY_ID,
+  SLOTS,
   TEMPER_CHARGES,
   UNIQUE_BY_ID,
+  affixLevel,
   aspectValues,
   compareItemWithEquipped,
+  computeStats,
+  isSovereign,
+  itemPerfection,
+  rollQuality,
   effectText,
   fillText,
   glyphWord,
@@ -31,6 +38,7 @@ import {
   statText,
   type AffixRoll,
   type AspectDef,
+  type BrandOutcome,
   type CondId,
   type HookId,
   type ItemInstance,
@@ -38,9 +46,10 @@ import {
   type Slot,
   type StatKey,
 } from '@/game/items'
-import { valueRange } from '@/game/items/generate'
+import { itemName } from '@/game/ui-rules'
+import { OVERFLOW_MULT } from '@/game/items/generate'
 import { STAT_LABEL } from '@/game/items/labels'
-import { MW_CRIT_PCT } from '@/game/items/stats'
+import { MW_CRIT_PCT, lerp } from '@/game/items/stats'
 import { HintBar, Pips, SetPips, rarityStyle } from '../Ornaments'
 import { uiAttr } from '../direction'
 import { ItemIcon } from './ItemIcon'
@@ -66,6 +75,15 @@ const HOOK_TEXT: Record<HookId, string> = {
   tide_grapple_pulse: 'Grapple heals also pulse damage around you.',
 }
 
+// What an Ember Brand left on the item (spec 5.4). The forge shows the same sentences beside the odds.
+export const BRAND_TEXT: Record<BrandOutcome, string> = {
+  line: 'An Ember line',
+  socket: 'One socket beyond the maximum',
+  overflow: `Overflow: every affix ×${OVERFLOW_MULT}`,
+  scar: 'Scarred: one affix lost',
+  ash: 'Ash: nothing changed',
+}
+
 // ---------- shared helpers (the bench and the stat sheet read the same sentences) ----------
 const n2 = (v: number) => String(Math.round(v * 100) / 100)
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -77,20 +95,7 @@ export const slotName = (s: Slot) => SLOT_NAME[s]
 export function accent(text: string): ReactNode {
   return text.split(/(\d+(?:\.\d+)?)/).map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))
 }
-// "Aspect of the Counterstrike" on a Macana reads "Macana of the Counterstrike"; "Cacique's Aspect" reads "Cacique's Macana".
-export function itemName(it: ItemInstance) {
-  const base = BASE_BY_ID[it.baseId]?.name ?? it.baseId
-  if (it.uniqueId && UNIQUE_BY_ID[it.uniqueId]) return UNIQUE_BY_ID[it.uniqueId].name
-  if (it.setId && SET_BY_ID[it.setId]) return `${SET_BY_ID[it.setId].name} ${base}`
-  const asp = it.aspect ? ASPECT_BY_ID[it.aspect.id] : undefined
-  if (asp && it.rarity === 'legendary') {
-    const of = /^Aspect of (.+)$/.exec(asp.name)
-    if (of) return `${base} of ${of[1]}`
-    const poss = /^(.+) Aspect$/.exec(asp.name)
-    if (poss) return `${poss[1]} ${base}`
-  }
-  return base
-}
+export { itemName }
 // The effect of an aspect at a roll on a slot: its generated lines (or its filled {0} sentence) and a flavour line when it has one.
 export function aspectEffect(def: AspectDef, roll: number, slot: Slot): { lines: string[]; flavour?: string } {
   const vals = aspectValues(def, roll, slot)
@@ -118,12 +123,6 @@ export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: Cond
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
 }
 
-// Where an affix value sits inside its own tier range, 0..1 (a branded overroll clamps to 1; an unknown family or tier reads 0).
-function rollFraction(a: AffixRoll): number {
-  const f = AFFIX_FAMILY_BY_ID[a.family],
-    r = f ? valueRange(f, a.tier) : null
-  return r && r[1] > r[0] ? Math.min(1, Math.max(0, (a.value - r[0]) / (r[1] - r[0]))) : 0
-}
 const affixValue = (it: ItemInstance, i: number) => Math.round(it.affixes[i].value * mwMult(it, i) * 100) / 100
 
 // Alt held = the tier and roll-percent overlay. Window listeners, so it also works while the card is a hover tooltip (it takes no focus).
@@ -209,6 +208,16 @@ export function ItemTooltipCard({
     crits = item.mw?.crits ?? [],
     tempers = item.tempers ?? [],
     sockets = item.sockets ?? [],
+    mythic = !!unique?.mythic,
+    sovereign = isSovereign(item),
+    // a tenet counts once, the highest worn roll (stats.ts): ask the aggregate with this piece in its place
+    wornAt = SLOTS.find((s) => j.equipped[s]?.uid === item.uid),
+    tenetSlot = wornAt ?? at,
+    idle = new Set(
+      item.affixes.some((a) => AFFIX_FAMILY_BY_ID[a.family]?.group === 'tenet')
+        ? computeStats(wornAt ? j.equipped : { ...j.equipped, [at]: item }).tenets.filter((t) => t.slot === tenetSlot && !t.active).map((t) => t.family)
+        : [],
+    ),
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
     fkey = (i: number) => `${i}-${flash?.id ?? 0}`
   const type = [
@@ -242,7 +251,9 @@ export function ItemTooltipCard({
     return d > 0 ? 'up' : d < 0 ? 'down' : ''
   }
   const pad = (n: number, have: number, key: string) => Array.from({ length: Math.max(0, n - have) }, (_, i) => <Ghost key={key + i} />)
-  const fixedMods = unique?.mods ?? []
+  let ranged = 0 // a ranged unique mod reads the item's next uRolls entry, as stats.ts itemMods does
+  const fixedMods = (unique?.mods ?? []).map(({ lo, hi, ...m }) => (lo !== undefined && hi !== undefined ? { ...m, value: lerp(lo, hi, item.uRolls?.[ranged++] ?? 0.5) } : m))
+  const ember = item.brand?.line ? EMBER_LINE_BY_ID[item.brand.line] : undefined
   const hasAffixBlock = !!(fixedMods.length || item.affixes.length || tempers.length || align)
   const foot = hints ?? [['Alt', 'Tiers']]
   const roleLabel = role === 'equipped' ? 'Currently equipped' : role === 'candidate' ? 'Candidate' : ''
@@ -251,7 +262,9 @@ export function ItemTooltipCard({
       className={'fgt a-frame' + (showAlt ? ' alt' : '') + (role ? ' ' + role : '')}
       {...uiAttr('tooltip')}
       data-rarity={item.rarity}
-      style={{ '--c': c.hex, '--cb': c.border, ...rarityStyle(item.rarity) } as CSSProperties}
+      data-mythic={mythic || undefined}
+      data-sovereign={sovereign || undefined}
+      style={{ '--c': c.hex, '--cb': c.border, ...rarityStyle(item.rarity), ...(mythic ? { '--c': '#ff9d5c', '--cb': '#c2562c' } : null) } as CSSProperties}
     >
       {roleLabel && <div className="fgt-role fgt-a a-eyebrow">{roleLabel}</div>}
       <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
@@ -260,12 +273,19 @@ export function ItemTooltipCard({
         </span>
         <div className="fgt-id">
           <div className="fgt-eyebrow fgt-a a-eyebrow">
-            {c.label} {SLOT_NAME[at]}
+            {mythic ? 'Mythic' : sovereign ? `Sovereign ${c.label}` : c.label} {SLOT_NAME[at]}
           </div>
           <h3 className={'fgt-name' + (item.rarity === 'unique' ? ' a-nameplate' : '')}>{itemName(item)}</h3>
           {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
           {set ? <SetPips worn={wornIds.size} total={set.allowedBases.length} /> : null}
           <div className="fgt-type">{type}</div>
+          {(item.brand || item.sealed || item.fav) && (
+            <div className="fgt-marks">
+              {item.brand && <Tag>Branded</Tag>}
+              {item.sealed && <Tag>Sealed</Tag>}
+              {item.fav && <Tag>Favorite</Tag>}
+            </div>
+          )}
         </div>
       </header>
       <div className="fgt-body">
@@ -313,15 +333,19 @@ export function ItemTooltipCard({
                 value = affixValue(item, i),
                 crit = crits.includes(i),
                 m = mark(i),
-                frac = rollFraction(a),
+                frac = rollQuality(a),
+                sealed = item.sealed === a.family,
+                inactive = idle.has(a.family),
                 pct = Math.round(frac * 100),
                 n = Math.max(1, Math.min(5, Math.ceil(frac * 5)))
               return (
                 <Line
                   key={fkey(i)}
-                  className={'fgt-affix' + (crit ? ' fgt-mwcrit' : '') + glow(i) + (m ? ' fgt-' + m : '')}
+                  className={'fgt-affix' + (crit ? ' fgt-mwcrit' : '') + glow(i) + (m ? ' fgt-' + m : '') + (inactive ? ' fgt-idle' : '')}
                   style={{ '--roll': frac } as CSSProperties}
-                  mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
+                  mark={
+                    sealed ? <Lock className="fgt-star" size={12} aria-label="Sealed" /> : a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined
+                  }
                   tag={
                     <>
                       {m === 'up' && <ArrowUp className="fgt-arrow" size={12} aria-label="Better than equipped" />}
@@ -331,12 +355,13 @@ export function ItemTooltipCard({
                       </span>
                       {crit && <span className="fgt-tag fgt-mw">MW +{MW_CRIT_PCT * crits.filter((x) => x === i).length}%</span>}
                       <span className="fgt-roll fgt-a">
-                        {showAlt ? <b className="fgt-pct">{pct}%</b> : <Pips n={n} label={`Roll ${n} of 5, ${pct}%`} />}
+                        {showAlt ? <b className="fgt-pct" title={`Affix level ${affixLevel(a).toFixed(1)}`}>{pct}% · {affixLevel(a).toFixed(1)}</b> : <Pips n={n} label={`Roll ${n} of 5, ${pct}%`} />}
                       </span>
                     </>
                   }
                 >
                   {f ? familyText(f, value) : a.family}
+                  {f?.group === 'tenet' && <small className="fgt-tenet">{inactive ? 'Tenet, inactive: a higher roll counts' : 'Tenet'}</small>}
                 </Line>
               )
             })}
@@ -390,13 +415,27 @@ export function ItemTooltipCard({
             {aspectFx.flavour && <div className="fgt-flav">{aspectFx.flavour}</div>}
           </div>
         )}
-        {unique && (unique.procs?.length || unique.hook) && (
+        {unique && (unique.procs?.length || unique.hook || unique.signature) && (
           <div className="fgt-g fgt-accent fgt-pow" data-sec="power2">
-            <Sec>Unique Power</Sec>
+            <Sec>{mythic ? 'Mythic Power' : 'Unique Power'}</Sec>
+            {unique.signature && <div className="fgt-sig">{accent(unique.signature)}</div>}
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}
             {unique.hook && <div>{HOOK_TEXT[unique.hook]}</div>}
+          </div>
+        )}
+        {item.brand && (
+          <div className="fgt-g fgt-brand" data-sec="brand">
+            <Sec>Ember Brand</Sec>
+            {ember ? (
+              <>
+                <div className="fgt-gh">{ember.name}</div>
+                <div>{ember.mods.map(modText).join(', ')}</div>
+              </>
+            ) : (
+              <div>{BRAND_TEXT[item.brand.o]}</div>
+            )}
           </div>
         )}
         {set && (
@@ -432,6 +471,11 @@ export function ItemTooltipCard({
           {(tempers.length > 0 || item.temperLeft !== undefined) && (
             <span>
               Temper charges <b>{item.temperLeft ?? TEMPER_CHARGES}</b> / {TEMPER_CHARGES}
+            </span>
+          )}
+          {item.affixes.length > 0 && (
+            <span>
+              Roll quality <b>{itemPerfection(item)}%</b>
             </span>
           )}
           <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
