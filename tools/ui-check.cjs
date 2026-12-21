@@ -107,4 +107,25 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
 }
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
-console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial and toggle-button checks passed.')
+// 0.22 interface floor: text is never set under 12 px, every sheet with controls sizes them to 44 px for touch, focus is never hidden
+const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css']
+const GLYPHS = ['.hud-map > span', '.zone-star text', '.sea-name'] // a map marker glyph, SVG text that scales with its drawing, and the atlas's sea lettering, which scales with the chart zoom (up to 3.6x): not reading text
+for (const f of SHEETS) {
+  const css = fs.readFileSync(f, 'utf8')
+  for (const [, sel, body] of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    const small = /font(?:-size)?:[^;]*[^0-9.a-z-]([0-9]|1[01])(\.\d+)?px/.exec(body)
+    assert(!small || GLYPHS.includes(sel.trim()), `${f}: ${sel.trim().replace(/\s+/g, ' ')} sets text under 12 px (${small && small[0].trim()})`)
+    assert(!/:focus-visible/.test(sel) || !/outline:\s*(none|0)\b/.test(body), `${f}: ${sel.trim()} hides the focus mark`)
+  }
+  assert(/pointer: coarse[\s\S]*?\b44px/.test(css), f + ' sizes its controls to 44 px for touch (pointer: coarse)')
+}
+// Every layer that takes over the screen is a modal dialog that pulls focus in and hands it back (useModalFocus, tools/modal-focus-check.cjs)
+{
+  const p = fs.readFileSync('src/ui/Panels.tsx', 'utf8')
+  assert.equal((p.match(/useModalFocus\(box\)/g) || []).length, 4, 'dialogue, pause, prompt card and panel all manage focus')
+  for (const c of ['dialogue-layer', 'pause-layer', 'prompt-card']) assert(new RegExp(`className="${c}" role="dialog" aria-modal="true"`).test(p), c + ' is a modal dialog')
+  assert(/shipName: \['', 'Name your ship'\]/.test(p) && /defeat: \['', 'Defeated'\]/.test(p), 'the ship-name and defeat cards have a name')
+  assert(/aria-label=\{`Change equipment · \$\{weapons\[j\.weapon\]\.name\}/.test(fs.readFileSync('src/ui/Hud.tsx', 'utf8')), 'the equipment button is named by its weapon, not by a symbol')
+  assert(/className="chr-left" inert=\{modal\}/.test(fs.readFileSync('src/ui/armory/CharacterScreen.tsx', 'utf8')), 'the inventory behind an open bench, sheet or inspect card is inert')
+}
+console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial, toggle-button, text-size, touch-size and modal-focus checks passed.')
