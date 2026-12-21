@@ -108,8 +108,8 @@
 .campaign-theme .panel-storage .pack-content {
   display: contents;
 }
-.campaign-theme .panel-inventory .section-head > div,
-.campaign-theme .panel-storage .section-head > div {
+.campaign-theme .panel-inventory .section-head > div:not(.head-actions),
+.campaign-theme .panel-storage .section-head > div:not(.head-actions) {
   grid-column: 1;
   grid-row: 1;
   z-index: 1;
@@ -119,8 +119,8 @@
   margin: 0;
   padding-left: var(--a-s4);
 }
-.campaign-theme .panel-inventory .section-head > div::before,
-.campaign-theme .panel-storage .section-head > div::before {
+.campaign-theme .panel-inventory .section-head > div:not(.head-actions)::before,
+.campaign-theme .panel-storage .section-head > div:not(.head-actions)::before {
   content: '';
   flex: none;
   width: var(--a-modal-head);
@@ -976,12 +976,12 @@
   .campaign-theme .panel.panel-storage {
     clip-path: none;
   }
-  .campaign-theme .panel-inventory .section-head > div::before,
-  .campaign-theme .panel-storage .section-head > div::before {
+  .campaign-theme .panel-inventory .section-head > div:not(.head-actions)::before,
+  .campaign-theme .panel-storage .section-head > div:not(.head-actions)::before {
     display: none;
   }
-  .campaign-theme .panel-inventory .section-head > div,
-  .campaign-theme .panel-storage .section-head > div {
+  .campaign-theme .panel-inventory .section-head > div:not(.head-actions),
+  .campaign-theme .panel-storage .section-head > div:not(.head-actions) {
     padding-left: var(--a-s3);
   }
   .campaign-theme .panel-inventory .subnav,
@@ -1089,6 +1089,7 @@
     grid-column: 1 / -1;
     grid-row: 1;
     height: auto;
+    align-self: stretch; /* .chr-doll centres its items: without this the niche collapses to its border */
   }
   [data-ui-character='a'] .chr-col {
     display: contents;
@@ -1229,4 +1230,64 @@
     min-height: 44px;
     min-width: 44px;
   }
+}
+
+/* 1280-wide fits (left column about 290 px, middle about 410 px): the vitals drop the word before they clip the number, the tab rows stop wrapping */
+[data-ui-character='a'] .chr-vitals {
+  container-type: inline-size;
+}
+@container (max-width: 330px) {
+  [data-ui-character='a'] .chr-vit em small {
+    display: none;
+  }
+}
+[data-ui-inventory='a'] .chr-cats button,
+.chr-stabs button {
+  white-space: nowrap;
+}
+[data-ui-inventory='a'] .chr-cats button em {
+  white-space: nowrap;
+}
+@media (min-width: 561px) and (max-width: 1500px) {
+  [data-ui-inventory='a'] .chr-cats button {
+    gap: 0.3em;
+    letter-spacing: 0.02em;
+  }
+  [data-ui-inventory='a'] .chr-cats button svg {
+    display: none;
+  }
+  .chr-stabs button {
+    letter-spacing: 0.03em;
+    padding: 0 0.2em;
+  }
+}
+/* the left column never grows past the modal: the stat rows scroll inside their own box, the niche gives way first */
+@media (min-width: 900px) and (min-height: 501px) {
+  [data-ui-inventory='a'] .chr-left {
+    overflow: hidden;
+  }
+  [data-ui-inventory='a'] .chr-left .chr-stats {
+    flex: 0 1 auto;
+    min-height: calc(var(--a-ctl) * 3);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+.chr-stabs button {
+  flex: 1 1 auto;
+}
+@media (min-width: 561px) and (max-width: 1500px) {
+  .chr-stabs button {
+    font-size: 12px;
+    letter-spacing: 0;
+    gap: 0.25em;
+  }
+}
+@media (min-width: 900px) and (min-height: 501px) {
+  [data-ui-inventory='a'] .chr-left .chr-doll {
+    min-height: 268px; /* six 40 px slots, five gaps and the niche's own rim */
+  }
+}
+[data-ui-character='a'] .chr-vit em small {
+  font-size: inherit; /* the browser's small would sink the label under the 12 px floor */
 }

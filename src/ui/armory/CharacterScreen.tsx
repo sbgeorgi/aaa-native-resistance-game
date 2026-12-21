@@ -124,18 +124,22 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
     const el = ref.current,
       r = root.current
     if (!el || !r) return
+    el.style.zoom = ''
+    const fit = (r.clientHeight - 8) / el.getBoundingClientRect().height // a tall compare pair shrinks (never below 0.75) to stay inside the screen root
+    const z = fit < 1 ? Math.max(0.75, fit) : 1
+    if (z < 1) el.style.zoom = String(z)
     const a = anchor.getBoundingClientRect(),
       b = r.getBoundingClientRect(),
-      w = el.offsetWidth,
-      h = el.offsetHeight,
+      w = el.getBoundingClientRect().width,
+      h = el.getBoundingClientRect().height,
       visibleW = r.clientWidth,
       visibleH = r.clientHeight
     let left = a.right - b.left + r.scrollLeft + 8
     if (left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
     const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
-    el.style.left = left + 'px'
-    el.style.top = top + 'px'
+    el.style.left = left / z + 'px' // zoom scales left/top too
+    el.style.top = top / z + 'px'
     el.style.visibility = 'visible'
   }, [anchor, root, k])
   return (
@@ -694,7 +698,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <span key={k} className={'chr-vit ' + k} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(v)}>
               <i style={{ width: Math.min(100, (v / Math.max(1, max)) * 100) + '%' }} />
               <em>
-                {label} {Math.round(v)} / {Math.round(max)}
+                <small>{label} </small>{Math.round(v)} / {Math.round(max)}
               </em>
             </span>
           ))}

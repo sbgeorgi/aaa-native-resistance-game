@@ -414,6 +414,7 @@
   }
   .front[data-ui-title='a'] .choice.lead {
     min-height: 64px;
+    padding-block: var(--a-s2); /* Continue carries a save line and a stamp: it grows past 64 instead of clipping its label */
   }
   .front[data-ui-title='a'] .choice-label {
     font-size: inherit;

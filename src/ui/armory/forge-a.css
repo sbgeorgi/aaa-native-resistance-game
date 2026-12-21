@@ -16,9 +16,13 @@
   background: var(--a-scrim);
   font-family: var(--a-font-data);
 }
+/* the bench is a whole modal: it covers the inventory panel (its header too), not just the screen body inside it */
+.chr:has(> .fg-scrim[data-ui-forge='a']) {
+  position: static;
+}
 .fg-scrim[data-ui-forge='a'] .fg-card {
-  width: var(--a-modal-w);
-  height: var(--a-modal-h);
+  width: min(100%, var(--a-modal-w));
+  height: min(100%, var(--a-modal-h));
   display: grid;
   border: 0;
   box-shadow: none;
@@ -777,5 +781,11 @@
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-well {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+/* phone: the inventory panel's own Back button sits on the foot row, so the bench's keyboard hints (no keyboard) give way */
+@media (max-width: 560px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card > .a-modal-foot {
+    visibility: hidden;
   }
 }
