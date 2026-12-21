@@ -1,5 +1,6 @@
-import { useId, type ReactNode } from 'react'
+import { useId, type CSSProperties, type ElementType, type HTMLAttributes, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Compass, Diamond, X } from 'lucide-react'
+import { RARITY_COLORS, type Rarity } from '@/game/items'
 
 export function Sun({ className = '' }: { className?: string }) {
   const id = useId().replaceAll(':', '')
@@ -143,6 +144,80 @@ export function Heading({ tag, title, children }: { tag: string; title: string; 
         <h1>{title}</h1>
       </div>
       {children}
+    </header>
+  )
+}
+
+// ---------- Mockup A primitives (theme-a.css): "Cacique's Vault" frames ----------
+
+/** --rc / --rb / --rbg for `.a-well` and `.a-nameplate`, from the single rarity table. Spread into `style` and set data-rarity. */
+export function rarityStyle(rarity: Rarity): CSSProperties {
+  const c = RARITY_COLORS[rarity]
+  return { '--rc': c.hex, '--rb': c.border, '--rbg': c.bg } as CSSProperties
+}
+
+/** Slate plate, 2 px bronze bevel, 8 px chamfer. Children keep >= 4 px off the edge (clip-path clips outset focus rings). */
+export function Frame({
+  as,
+  raised = false,
+  className = '',
+  ...rest
+}: { as?: ElementType; raised?: boolean } & HTMLAttributes<HTMLElement>) {
+  const Tag = as ?? 'div'
+  return <Tag className={`a-frame${raised ? ' raised' : ''}${className ? ' ' + className : ''}`} {...rest} />
+}
+
+/** Item well: leather, rarity-tinted, with the rarity's non-colour channel (see theme-a.css). `rarity` undefined = empty well. */
+export function wellProps(rarity?: Rarity): { className: string; style?: CSSProperties; 'data-rarity'?: Rarity } {
+  return rarity ? { className: 'a-well', style: rarityStyle(rarity), 'data-rarity': rarity } : { className: 'a-well' }
+}
+
+/** Roll-quality meter: `n` of 5 pips lit. */
+export function Pips({ n, label }: { n: number; label?: string }) {
+  return (
+    <span className="a-pips" role="img" aria-label={label ?? `Roll ${n} of 5`}>
+      {Array.from({ length: 5 }, (_, i) => (
+        <i key={i} className={i < n ? 'on' : ''} />
+      ))}
+    </span>
+  )
+}
+
+/** Sovereign Set: green pip row under the name, `worn` of `total` lit. */
+export function SetPips({ worn, total }: { worn: number; total: number }) {
+  return (
+    <span className="a-setpips" role="img" aria-label={`${worn} of ${total} set pieces worn`}>
+      {Array.from({ length: total }, (_, i) => (
+        <i key={i} className={i < worn ? 'on' : ''} />
+      ))}
+    </span>
+  )
+}
+
+/** The footer line of a modal: at most 6 left-aligned key hints. */
+export function HintBar({ hints }: { hints: readonly (readonly [key: ReactNode, label: string])[] }) {
+  return (
+    <footer className="a-modal-foot">
+      {hints.slice(0, 6).map(([k, label]) => (
+        <span key={label}>
+          <Key>{k}</Key>
+          {label}
+        </span>
+      ))}
+    </footer>
+  )
+}
+
+/** The header line of a modal: crest, title, optional tabs and currency (children), close. One line, 40 px (48 at 390). */
+export function ModalHead({ title, onClose, closeLabel = 'Close', children }: { title: string; onClose: () => void; closeLabel?: string; children?: ReactNode }) {
+  return (
+    <header className="a-modal-head">
+      <i className="a-crest" aria-hidden="true" />
+      <h2 className="a-title">{title}</h2>
+      {children}
+      <button type="button" className="a-btn" aria-label={closeLabel} onClick={onClose}>
+        <X size={20} />
+      </button>
     </header>
   )
 }

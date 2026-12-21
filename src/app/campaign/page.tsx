@@ -13,6 +13,7 @@ import { islands } from '@/game/world'
 import { Hud } from '@/ui/Hud'
 import { Panels } from '@/ui/Panels'
 import './campaign-theme.css'
+import '@/ui/theme-a.css'
 import './play.css'
 import './panels.css'
 

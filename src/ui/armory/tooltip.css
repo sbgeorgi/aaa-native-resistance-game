@@ -1,0 +1,210 @@
+/* Armory 0.19: item tooltip (.fgt), crafting bench and stat sheet (.fg-*). Tokens come from the campaign theme; the fallbacks keep it
+   readable outside it. Selectors are doubled (.fg-card .x) so they win over the panel's bare element rules whatever the load order. */
+.fgt {
+  --fg-gold: var(--gold, #eac079);
+  --fg-line: var(--line, rgba(223, 196, 139, 0.25));
+  --fg-mute: var(--muted, #c4c7bb);
+  --fg-cream: var(--cream, #f7efda);
+  --fg-pale: var(--pale, #f8d9a0);
+  --fg-ink: var(--ink, #0b1a1b);
+  --fg-bad: #ff7a6b;
+  --fg-good: #6fe39a;
+  font-variant-numeric: tabular-nums;
+}
+/* ---------- tooltip ---------- */
+.fgt {
+  width: 100%;
+  max-width: 320px;
+  border: 1px solid var(--cb, #b08a4c);
+  background: rgba(8, 14, 13, 0.86);
+  font-size: max(12px, 0.86em);
+  line-height: 1.35;
+  color: var(--fg-cream);
+  text-align: left;
+}
+.fgt .fgt-head {
+  padding: 0.6em 0.8em 0.5em;
+}
+.fgt .fgt-name {
+  margin: 0;
+  font: 600 1.25em/1.2 var(--brand, Georgia, serif);
+  letter-spacing: 0.02em;
+  color: var(--c);
+  overflow-wrap: anywhere;
+}
+.fgt .fgt-sub {
+  color: var(--c);
+  opacity: 0.85;
+  font-size: max(12px, 0.92em);
+  margin-top: 0.1em;
+}
+.fgt .fgt-type {
+  margin-top: 0.3em;
+  color: var(--fg-mute);
+  font-size: max(12px, 0.92em);
+}
+.fgt .fgt-body {
+  padding: 0 0.8em 0.35em;
+}
+.fgt .fgt-g {
+  padding: 0.42em 0;
+  border-top: 1px solid var(--fg-line);
+  display: grid;
+  gap: 0.18em;
+}
+.fgt .fgt-big {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 1.2em;
+  padding: 0.1em 0 0.4em;
+  color: var(--fg-mute);
+}
+.fgt .fgt-big b {
+  font: 600 1.55em/1 var(--brand, Georgia, serif);
+  color: var(--fg-cream);
+  margin-right: 0.15em;
+}
+.fgt .fgt-gh {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.fgt .fgt-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+}
+.fgt .fgt-txt {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fgt .fgt-tag,
+.fg-card .fg-tag {
+  color: var(--fg-mute);
+  font-size: max(12px, 0.82em);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.fgt .fgt-line .fgt-tag {
+  align-self: baseline;
+}
+.fgt .fgt-accent,
+.fgt .fgt-accent b {
+  color: var(--c);
+}
+.fgt .fgt-accent b {
+  font-weight: 800;
+}
+.fgt .fgt-dim,
+.fg-card .fg-dim {
+  color: var(--fg-mute);
+  opacity: 0.75;
+}
+.fgt .fgt-star {
+  color: var(--fg-gold);
+  flex: none;
+  align-self: center;
+}
+.fgt .fgt-anvil,
+.fg-card .fg-anvil {
+  color: var(--fg-gold);
+  flex: none;
+  align-self: center;
+}
+.fgt .fgt-temper .fgt-txt {
+  color: #e7d5ab;
+}
+.fgt .fgt-mwcrit .fgt-txt {
+  color: #ffe08a;
+  text-shadow: 0 0 8px rgba(255, 214, 89, 0.45);
+}
+.fgt .fgt-well {
+  flex: none;
+  align-self: center;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 50%;
+  border: 1.5px solid var(--fg-gold);
+  background: transparent;
+}
+.fgt .fgt-well.on {
+  background: radial-gradient(circle at 35% 30%, #fff6, var(--fg-gold) 55%, #7d5a1f);
+}
+.fgt .fgt-sname {
+  font-weight: 700;
+}
+.fgt .fgt-word {
+  margin-top: 0.2em;
+  padding: 0.3em 0.45em;
+  border-left: 2px solid var(--c);
+  background: rgba(255, 255, 255, 0.04);
+}
+.fgt .fgt-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1em 0.8em;
+  color: var(--fg-mute);
+  opacity: 0.75;
+}
+.fgt .fgt-pieces .on {
+  color: var(--c);
+  opacity: 1;
+  font-weight: 700;
+}
+.fgt .fgt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15em 1em;
+  color: var(--fg-mute);
+}
+.fgt .fgt-meta b {
+  color: var(--fg-cream);
+}
+.fgt .fgt-low {
+  color: var(--fg-bad);
+  font-weight: 700;
+}
+.fgt .fgt-flav {
+  font-style: italic;
+  color: var(--fg-mute);
+}
+.fgt .fgt-cmp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.9em;
+}
+.fgt .fgt-cmp .fgt-tag {
+  width: 100%;
+}
+.fgt .fgt-cmp .up {
+  color: var(--fg-good);
+}
+.fgt .fgt-cmp .down {
+  color: var(--fg-bad);
+}
+.fgt .fgt-flash,
+.fg-card .fg-mwrow.fgt-flash {
+  animation: fg-flash 1.4s ease-out;
+}
+@keyframes fg-flash {
+  0% {
+    background: rgba(234, 192, 121, 0.6);
+    box-shadow: 0 0 0 3px rgba(234, 192, 121, 0.6);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+.fgt .fgt-flash {
+    animation: none;
+    background: rgba(234, 192, 121, 0.25);
+  }
+}
+@media (max-width: 640px) {
+.fgt {
+    max-width: none;
+  }
+}

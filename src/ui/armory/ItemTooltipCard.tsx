@@ -37,7 +37,7 @@ import {
 } from '@/game/items'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
-import './forge.css'
+import './tooltip.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
 export { STAT_LABEL }

@@ -45,6 +45,7 @@ import { Act, KIND_NAME, useDialog } from './ForgeBench'
 import { StackIcon } from './ItemIcon'
 import { cap, slotName, wordText } from './ItemTooltipCard'
 import './forge.css'
+import './statsheet.css'
 
 const round2 = (x: number) => Math.round(x * 100) / 100
 const GROUPS: readonly { name: string; keys: readonly StatKey[] }[] = [

@@ -108,7 +108,10 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
 // 0.22 interface floor: text is never set under 12 px, every sheet with controls sizes them to 44 px for touch, focus is never hidden
-const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css']
+const walkCss = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkCss(d + '/' + e.name) : e.name.endsWith('.css') ? [d + '/' + e.name] : []))
+// every sheet under src/ui is checked (a lane's new sheet is picked up without editing this list); a sheet with controls must size them for touch
+const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', ...walkCss('src/ui')]
+const hasControls = (css) => /button|\[role|cursor:\s*pointer|:hover/.test(css)
 const GLYPHS = ['.hud-map > span', '.zone-star text', '.sea-name'] // a map marker glyph, SVG text that scales with its drawing, and the atlas's sea lettering, which scales with the chart zoom (up to 3.6x): not reading text
 for (const f of SHEETS) {
   const css = fs.readFileSync(f, 'utf8')
@@ -117,7 +120,7 @@ for (const f of SHEETS) {
     assert(!small || GLYPHS.includes(sel.trim()), `${f}: ${sel.trim().replace(/\s+/g, ' ')} sets text under 12 px (${small && small[0].trim()})`)
     assert(!/:focus-visible/.test(sel) || !/outline:\s*(none|0)\b/.test(body), `${f}: ${sel.trim()} hides the focus mark`)
   }
-  assert(/pointer: coarse[\s\S]*?\b44px/.test(css), f + ' sizes its controls to 44 px for touch (pointer: coarse)')
+  assert(!hasControls(css) || /pointer: coarse[\s\S]*?\b44px/.test(css), f + ' sizes its controls to 44 px for touch (pointer: coarse)')
 }
 // Every layer that takes over the screen is a modal dialog that pulls focus in and hands it back (useModalFocus, tools/modal-focus-check.cjs)
 {

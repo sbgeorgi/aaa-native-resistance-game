@@ -16,6 +16,7 @@ import type { Overlay } from '@/game/simulation'
 import { SlotFrame } from './SlotFrame'
 import '@/app/play/game.css'
 import '@/app/campaign/campaign-theme.css'
+import '@/ui/theme-a.css'
 import '@/app/campaign/play.css'
 import '@/app/campaign/panels.css'
 

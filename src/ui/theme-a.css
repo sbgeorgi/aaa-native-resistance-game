@@ -1,0 +1,531 @@
+/* Mockup A, "Cacique's Vault" (024a): tokens and shared frame primitives. Source of truth: tideborn-ui-runs/_synthesis/MOCKUP_A.md section A.1 + COMMON.md section 2.
+   Loaded after campaign-theme.css. It only DEFINES variables on .campaign-theme and .a-* classes; it restyles nothing by itself, so a surface looks the same
+   until its lane puts a primitive on it. Lanes treat this file as read-only: ask the foundation for a new token instead of a px literal.
+   Sizes are --u multiples (1u = 1vw at 1920 = 19.2 px, tied to 023's --unit family), clamped so the 4 px grid and the 11/12 px text floors hold. */
+
+.campaign-theme {
+  /* ---- colour ---- */
+  --a-obsidian-900: #070f0f;
+  --a-obsidian-800: #0c1717;
+  --a-slate: #12201f;
+  --a-slate-raised: #192b2a;
+  --a-bronze: #7a5c33;
+  --a-verdigris: #3f8f84;
+  --a-guanin: #c2a263; /* the ONLY chrome gold: never brighter. Bright golds (rare, unique) belong to items. */
+  --a-sand: #f3e8d0;
+  --a-muted: #b7b9ad;
+  --a-soft: #8f9a95;
+  --a-focus: #86e1d4; /* = --teal */
+  --a-loss: #e0705a;
+  --a-gain: #5fd08a;
+  --a-hi: rgba(243, 232, 208, 0.1); /* 1 px inner highlight of a bevel */
+  --a-scrim: rgba(3, 8, 8, 0.72);
+  /* pillar colours (Tide Path) */
+  --a-wave: #4fc3b4;
+  --a-sun: #d9a74a;
+  --a-storm: #8a6fd8;
+  --a-sea: #4db477;
+
+  /* ---- materials (all under 40% opacity; text never sits on texture) ---- */
+  --a-tex-slate: url('/armory2/materials/obsidian-slate.webp'); /* 1024 seamless: panel body */
+  --a-tex-bronze: url('/armory2/materials/bronze-frieze.webp'); /* 640: thin rails only */
+  --a-tex-leather: url('/armory2/materials/leather-dark.webp'); /* 512 seamless: item wells */
+  --a-crest: url('/armory2/ornaments/sun-crest.svg'); /* 80x80, stroke = --a-guanin */
+  --a-tex-alpha: 0.36;
+
+  /* ---- scales: 1u = min(1vw, 1.98vh); nominal = value at 1920 x 1080 ---- */
+  --u: min(1vw, 1.98vh);
+  /* spacing steps 4/8/12/16/24/32, half of nominal at the small end, never under 4 */
+  --a-s1: 4px;
+  --a-s2: clamp(4px, calc(var(--u) * 0.42), 8px);
+  --a-s3: clamp(8px, calc(var(--u) * 0.625), 12px);
+  --a-s4: clamp(8px, calc(var(--u) * 0.84), 16px);
+  --a-s5: clamp(12px, calc(var(--u) * 1.25), 24px);
+  --a-s6: clamp(16px, calc(var(--u) * 1.67), 32px);
+  --a-gutter-tile: 8px;
+  --a-gutter-panel: 16px;
+  /* icon tiles: >= 48 at 390, 56-96 at 1920 */
+  --a-tile-sm: clamp(48px, calc(var(--u) * 2.9), 56px);
+  --a-tile-md: clamp(48px, calc(var(--u) * 3.75), 72px);
+  --a-tile-lg: clamp(56px, calc(var(--u) * 5), 96px);
+  --a-touch: 44px; /* minimum hit box at 390 and under pointer: coarse */
+  /* modal: <= 70% of the viewport at 1920 (1560 x 900 = 68%); full-screen sheet with 12 px safe insets at <= 560 */
+  --a-modal-w: min(81.25vw, 1560px);
+  --a-modal-h: min(83.33vh, 900px);
+  --a-modal-head: 40px; /* ONE header line */
+  --a-modal-foot: 32px; /* ONE footer line of <= 6 key hints */
+  --a-inset: max(12px, env(safe-area-inset-top, 0px));
+  --a-text-clear: 24px; /* filigree stays this far from any text */
+
+  /* ---- type: Cinzel 600 titles and item names, Marcellus caps eyebrows, Manrope 500 data (px at 1920) ---- */
+  --a-font-title: var(--brand, Cinzel, Georgia, serif);
+  --a-font-eyebrow: var(--roman, Marcellus, Georgia, serif);
+  --a-font-data: var(--ui, Manrope, system-ui, sans-serif);
+  --a-t-caps: 11px; /* all-caps eyebrow, +8% tracking, contrast >= 4.5:1 */
+  --a-t-small: 13px;
+  --a-t-body: 14px;
+  --a-t-lead: 16px;
+  --a-t-h3: 20px;
+  --a-t-h2: 28px;
+  --a-t-h1: 44px;
+  --a-t-mark: 72px;
+  --a-track-caps: 0.08em;
+
+  /* ---- frames ---- */
+  --a-cut: 8px; /* chamfered corner */
+  --a-cut-sm: 4px; /* wells and chips use a plain 2 px radius instead (focus rings must not clip) */
+  --a-bevel: 2px;
+  --a-radius-well: 2px;
+
+  /* ---- motion: warm and slow. No animation may move layout. ---- */
+  --a-dur-hover: 120ms;
+  --a-dur-panel: 180ms;
+  --a-dur-reveal: 320ms;
+  --a-dur-drop: 240ms;
+  --a-dur-fly: 180ms; /* shift-click move */
+  --a-dur-ash: 240ms; /* salvage dissolve */
+  --a-dur-craft: 320ms;
+  --a-dur-fail: 120ms;
+  --a-dur-corrupt: 400ms;
+  --a-dur-sway: 2.4s; /* liquid on globes */
+  --a-dur-flicker: 3s; /* brazier on legendary and up */
+  --a-dur-shimmer: 6s; /* ancestral */
+  --a-dur-drift: 60s; /* title camera */
+  --a-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --a-ease-out: cubic-bezier(0, 0, 0.2, 1);
+}
+/* the same viewport cases as 023's --unit (campaign-theme.css .front) */
+@media (min-aspect-ratio: 21/10) {
+  .campaign-theme {
+    --u: 1.92vh;
+  }
+}
+@media (max-height: 630px) and (orientation: landscape) {
+  .campaign-theme {
+    --u: min(1vw, 1.85vh);
+  }
+}
+/* 390 layout contract: same ratios from a 12 px floor; chrome grows to 48; the modal becomes a full-screen sheet */
+@media (max-width: 560px) {
+  .campaign-theme {
+    --a-t-caps: 12px;
+    --a-t-small: 13px;
+    --a-t-body: 14px;
+    --a-t-lead: 16px;
+    --a-t-h3: 18px;
+    --a-t-h2: 24px;
+    --a-t-h1: 36px;
+    --a-t-mark: 52px;
+    --a-modal-w: calc(100vw - 2 * var(--a-inset));
+    --a-modal-h: calc(100dvh - 2 * var(--a-inset));
+    --a-modal-head: 48px;
+    --a-modal-foot: 40px;
+    --a-gutter-panel: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme {
+    --a-dur-hover: 0ms;
+    --a-dur-panel: 0ms;
+    --a-dur-reveal: 0ms;
+    --a-dur-drop: 0ms;
+    --a-dur-fly: 0ms;
+    --a-dur-ash: 0ms;
+    --a-dur-craft: 0ms;
+    --a-dur-fail: 0ms;
+    --a-dur-corrupt: 0ms;
+  }
+}
+
+/* =========================================================================================================
+   .a-frame: slate plate with a 2 px bronze bevel and 8 px chamfered corners (no glow stacks).
+   Bevel = the element is the bronze line, ::before is the slate body inset by the bevel, both with the same chamfer.
+   clip-path clips outset focus rings and shadows: keep children >= 4 px inside the frame (var(--a-s2)); controls on the
+   frame edge use .a-well/.a-btn (rectangular) instead.
+   <Frame> in Ornaments.tsx sets this up; --a-body overrides the body fill (default slate).
+   ========================================================================================================= */
+.a-frame {
+  --a-chamfer: polygon(
+    var(--a-cut) 0,
+    calc(100% - var(--a-cut)) 0,
+    100% var(--a-cut),
+    100% calc(100% - var(--a-cut)),
+    calc(100% - var(--a-cut)) 100%,
+    var(--a-cut) 100%,
+    0 calc(100% - var(--a-cut)),
+    0 var(--a-cut)
+  );
+  --a-chamfer-in: polygon(
+    calc(var(--a-cut) - 0.8px) 0,
+    calc(100% - var(--a-cut) + 0.8px) 0,
+    100% calc(var(--a-cut) - 0.8px),
+    100% calc(100% - var(--a-cut) + 0.8px),
+    calc(100% - var(--a-cut) + 0.8px) 100%,
+    calc(var(--a-cut) - 0.8px) 100%,
+    0 calc(100% - var(--a-cut) + 0.8px),
+    0 calc(var(--a-cut) - 0.8px)
+  );
+  position: relative;
+  isolation: isolate;
+  color: var(--a-sand);
+  background: var(--a-bronze);
+  clip-path: var(--a-chamfer);
+}
+.a-frame::before {
+  content: '';
+  position: absolute;
+  inset: var(--a-bevel);
+  z-index: -1;
+  background:
+    linear-gradient(rgba(18, 32, 31, calc(1 - var(--a-tex-alpha))), rgba(18, 32, 31, calc(1 - var(--a-tex-alpha)))),
+    var(--a-tex-slate) 0 0 / 512px 512px;
+  background-color: var(--a-body, var(--a-slate));
+  box-shadow: inset 0 1px 0 var(--a-hi);
+  clip-path: var(--a-chamfer-in);
+  pointer-events: none;
+}
+.a-frame.raised::before {
+  --a-body: var(--a-slate-raised);
+}
+/* A rail is a thin strip of the bronze frieze (<= 24 px tall: the image is only 640 px wide, so never a large fill) */
+.a-rail {
+  height: 8px;
+  background: var(--a-tex-bronze) center / auto 100% repeat-x, var(--a-bronze);
+  opacity: 0.9;
+}
+
+/* ---- item well: leather, rarity-tinted. Caller sets --rc / --rb / --rbg (rarityStyle() in Ornaments.tsx) and data-rarity. ---- */
+.a-well {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  border: 1px solid var(--rb, var(--a-bronze));
+  border-radius: var(--a-radius-well);
+  background:
+    radial-gradient(ellipse at 50% 30%, var(--rbg, transparent), transparent 75%),
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+  transition:
+    translate var(--a-dur-hover) var(--a-ease-out),
+    border-color var(--a-dur-hover),
+    box-shadow var(--a-dur-hover);
+}
+.a-well:hover:not(:disabled) {
+  translate: 0 -2px;
+  border-color: color-mix(in srgb, var(--rc, var(--a-guanin)) 70%, var(--a-sand));
+}
+/* rarity is never colour alone (COMMON 2): the line weight, glint, brackets and shimmer carry it too */
+.a-well[data-rarity='magic'] {
+  box-shadow: inset 0 0 12px -4px var(--rc);
+}
+.a-well[data-rarity='rare'] {
+  border-width: 2px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--rc) 75%, transparent); /* top glint */
+}
+.a-well[data-rarity='legendary'],
+.a-well[data-rarity='set'],
+.a-well[data-rarity='unique'],
+.a-well[data-rarity='ancestral'] {
+  border-width: 2px;
+}
+.a-well[data-rarity='unique'],
+.a-well[data-rarity='ancestral'] {
+  /* double line: the second line is 3 px inside the first */
+  box-shadow:
+    inset 0 0 0 1px #0a1211,
+    inset 0 0 0 2px var(--rb);
+}
+/* ember corner brackets (legendary): 4 L-shapes drawn by gradients, 10 px arms */
+.a-well[data-rarity='legendary']::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  --ar: color-mix(in srgb, var(--rc) 85%, #fff2);
+  background:
+    linear-gradient(var(--ar), var(--ar)) 0 0 / 10px 2px,
+    linear-gradient(var(--ar), var(--ar)) 0 0 / 2px 10px,
+    linear-gradient(var(--ar), var(--ar)) 100% 0 / 10px 2px,
+    linear-gradient(var(--ar), var(--ar)) 100% 0 / 2px 10px,
+    linear-gradient(var(--ar), var(--ar)) 0 100% / 10px 2px,
+    linear-gradient(var(--ar), var(--ar)) 0 100% / 2px 10px,
+    linear-gradient(var(--ar), var(--ar)) 100% 100% / 10px 2px,
+    linear-gradient(var(--ar), var(--ar)) 100% 100% / 2px 10px;
+  background-repeat: no-repeat;
+}
+/* brazier flicker under legendary and up (opacity 0.85-1.0, 3 s) */
+.a-well[data-rarity='legendary']::before,
+.a-well[data-rarity='set']::before,
+.a-well[data-rarity='unique']::before,
+.a-well[data-rarity='ancestral']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--rc) 28%, transparent), transparent 70%);
+  animation: a-flicker var(--a-dur-flicker) ease-in-out infinite;
+  pointer-events: none;
+}
+/* ancestral: slow shimmer sweep, 6 s */
+.a-well[data-rarity='ancestral']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 40%, color-mix(in srgb, var(--rc) 30%, transparent) 50%, transparent 60%) 0 0 / 250% 100%;
+  animation: a-shimmer var(--a-dur-shimmer) linear infinite;
+}
+@keyframes a-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  35% {
+    opacity: 0.85;
+  }
+  62% {
+    opacity: 0.95;
+  }
+}
+@keyframes a-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+/* set = a green pip row under the name; unique = name plate. Both are elements the card renders (see Ornaments.tsx SetPips) */
+.a-setpips {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.a-setpips i {
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  border: 1px solid var(--a-gain);
+}
+.a-setpips i.on {
+  background: var(--a-gain);
+}
+.a-nameplate {
+  display: inline-block;
+  padding: 2px var(--a-s3);
+  border: 1px solid var(--rb, var(--a-guanin));
+  background: color-mix(in srgb, var(--rbg, transparent) 100%, var(--a-obsidian-800));
+  font: 600 var(--a-t-lead) / 1.25 var(--a-font-title);
+  color: var(--rc, var(--a-sand));
+}
+
+/* ---- type primitives ---- */
+.a-eyebrow {
+  font: 400 var(--a-t-caps) / 1.3 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-guanin);
+}
+.a-title {
+  font: 600 var(--a-t-h3) / 1.2 var(--a-font-title);
+  color: var(--a-sand);
+}
+.a-name {
+  font: 600 var(--a-t-body) / 1.25 var(--a-font-title);
+}
+.a-num {
+  font-variant-numeric: tabular-nums;
+}
+.a-muted {
+  color: var(--a-muted);
+}
+.a-loss {
+  color: var(--a-loss);
+}
+.a-gain {
+  color: var(--a-gain);
+}
+/* guanín hairline with a centre diamond: the section divider (Rule/Divider in Ornaments.tsx is the SVG version) */
+.a-rule {
+  height: 1px;
+  border: 0;
+  margin: var(--a-s3) 0;
+  background: linear-gradient(90deg, transparent, var(--a-guanin) 18%, var(--a-guanin) 82%, transparent);
+  opacity: 0.6;
+}
+
+/* ---- modal chrome: ONE header line + ONE footer line, nothing else frames the content ---- */
+.a-modal {
+  width: var(--a-modal-w);
+  height: var(--a-modal-h);
+  display: grid;
+  grid-template-rows: var(--a-modal-head) minmax(0, 1fr) var(--a-modal-foot);
+  overflow: clip; /* never a 1 px scrollbar on the frame */
+  animation: a-rise var(--a-dur-panel) var(--a-ease-out) both;
+}
+.a-modal-head,
+.a-modal-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--a-s4);
+  padding: 0 calc(var(--a-s4) + var(--a-bevel));
+  min-width: 0;
+}
+.a-modal-head {
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 35%, transparent);
+}
+.a-modal-head > .a-title {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.a-modal-foot {
+  border-top: 1px solid color-mix(in srgb, var(--a-guanin) 35%, transparent);
+  font: 500 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+  justify-content: flex-start; /* hints are left aligned */
+}
+.a-modal-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.a-modal-body {
+  position: relative;
+  z-index: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.a-scrim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--a-scrim);
+  animation: show var(--a-dur-panel) both;
+}
+/* panel open = rise 12 px + fade 180 ms (the only transform; layout never moves) */
+@keyframes a-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+/* ---- buttons ---- */
+.a-btn {
+  min-height: var(--a-touch);
+  padding: 0 var(--a-s4);
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  font: 600 var(--a-t-small) / 1 var(--a-font-data);
+  transition:
+    border-color var(--a-dur-hover),
+    background-color var(--a-dur-hover);
+}
+.a-btn:hover:not(:disabled) {
+  border-color: var(--a-guanin);
+}
+/* solid opaque guanín plate with dark Cinzel caps (the Continue plate, Purchase, Apply) */
+.a-btn.primary {
+  border-color: var(--a-guanin);
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font: 600 var(--a-t-body) / 1 var(--a-font-title);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+}
+.a-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--a-guanin) 86%, var(--a-sand));
+}
+.a-btn:focus-visible,
+.a-well:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+
+/* ---- roll-quality pips: 5 per affix; tier badge >= 11 px ---- */
+.a-pips {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+.a-pips i {
+  width: 6px;
+  height: 6px;
+  rotate: 45deg;
+  border: 1px solid var(--a-guanin);
+}
+.a-pips i.on {
+  background: var(--a-guanin);
+}
+.a-tier {
+  font: 700 var(--a-t-caps) / 1 var(--a-font-data);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+}
+/* headline power pill with +/- delta (compare); pulses once */
+.a-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--a-s3);
+  border: 1px solid var(--a-guanin);
+  border-radius: 999px;
+  font: 700 var(--a-t-small) / 1.3 var(--a-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.a-pill.up {
+  color: var(--a-gain);
+  border-color: var(--a-gain);
+}
+.a-pill.down {
+  color: var(--a-loss);
+  border-color: var(--a-loss);
+}
+.a-pill.pulse {
+  animation: a-pulse var(--a-dur-reveal) var(--a-ease-out) 1;
+}
+@keyframes a-pulse {
+  50% {
+    scale: 1.08;
+  }
+}
+
+/* ---- header crest: the sun crest, 24 px clear of any text ---- */
+.a-crest {
+  width: 40px;
+  height: 40px;
+  background: var(--a-crest) center / contain no-repeat;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .a-well::before,
+  .a-well::after,
+  .a-modal,
+  .a-scrim,
+  .a-pill.pulse {
+    animation: none;
+  }
+  .a-well:hover:not(:disabled) {
+    translate: none;
+  }
+}
+/* touch: every control is 44 px in both directions */
+@media (pointer: coarse) {
+  .a-btn,
+  .a-well {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
