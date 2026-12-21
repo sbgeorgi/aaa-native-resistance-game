@@ -164,6 +164,15 @@ const stones = s.j.inventory.whetstone ?? 0
 ok(s.prompt?.label === 'Forage the grove', 'the grove prompt'); press(s)
 ok((s.j.inventory.whetstone ?? 0) > stones && s.combat.mobs.length === 0 && s.wilds.state(grove.id) === 'spent', 'a grove hands out whetstones and starts no fight')
 ok(!s.prompt, 'a spent grove offers nothing')
+{
+  const { BOONS, BOON_SECONDS } = require('../src/game/wilds.ts'), boon = s.combat.boon, held = { ...s.combat.gear().stats }
+  ok(boon && BOONS.some(([name]) => name === boon.name) && boon.until > s.time + BOON_SECONDS - 2, 'the grove cairn lends a blessing')
+  for (const m of boon.mods) ok(held[m.stat] > 0, `the blessing raises ${m.stat}`)
+  s.combat.reset?.(); ok(s.combat.boon === boon, 'a combat reset keeps the blessing')
+  s.time += BOON_SECONDS + 1; tick(s, 0.1)
+  ok(s.combat.boon === null, 'the blessing runs out')
+  for (const m of boon.mods) ok(s.combat.gear().stats[m.stat] < held[m.stat], `${m.stat} falls back when the blessing ends`)
+}
 
 // gates: one fight at a time, never outside free roam, a failed model load drops the site
 s = roam(patrol.site); goTo(s, patrol, 8); s.combat.start('Raider', 1, step(patrol, 2, 25), 'optional'); tick(s, 0.5)

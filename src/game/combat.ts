@@ -176,11 +176,14 @@ export class Combat {
   inProc = 0 // above 0 while a proc deals damage: its hits fire no events, so procs never chain
   tickT = 0
   procBrief = -99
+  // A cairn's blessing (wilds.ts), free roam only. Kept apart from procState, which every reset() empties
+  boon: { name: string; mods: readonly StatMod[]; until: number } | null = null
   // Gear stats right now (conditional modifiers and proc buffs resolved) and unique hooks, read only through here so tests can stub them.
   // m: the foe a strike or skill resolves against; it adds the target conditions. Nothing conditional: the aggregate's own object.
   gear = (m?: Mob): HookCtx => {
     const a = aggregateStats(this.sim.j),
-      buffs = this.procState.buffs.length ? activeBuffs(this.procState, this.sim.time) : NO_BUFFS
+      procs = this.procState.buffs.length ? activeBuffs(this.procState, this.sim.time) : NO_BUFFS,
+      buffs = this.boon && this.boon.until > this.sim.time ? [...procs, ...this.boon.mods] : procs
     if (!a.cond.length && !buffs.length) return { stats: a.stats, activeHooks: a.hooks }
     return { stats: resolveStats(a, this.flags(m), buffs), activeHooks: a.hooks }
   }

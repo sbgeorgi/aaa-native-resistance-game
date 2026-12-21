@@ -2,6 +2,7 @@
 // them. No three: the renderer reads wildSites() for scenery and forest clearings, the simulation owns the state (Simulation.wilds).
 import { creatureGate, SQUADS } from './bestiary'
 import type { Combat, Mob } from './combat'
+import type { StatMod } from './items'
 import { items } from './catalog'
 import { add, areaLevel, restore, xp } from './journey'
 import { clear, inlandSpot, shoreSpot } from './patrols'
@@ -144,6 +145,14 @@ const ASK: Partial<Record<WildKind, [label: string, range: number]>> = {
 type Run = { site: WildSite; fights: [string, number][]; i: number; mobs: Mob[]; last?: Mob }
 
 /** The free-roam director (Simulation.wilds): triggers, waves, cooldowns and rewards. State lives in memory for the run. */
+// What the cairn at a grove's heart lends for BOON_SECONDS: one of these, drawn when the grove is foraged
+export const BOON_SECONDS = 150
+export const BOONS: readonly (readonly [name: string, text: string, mods: readonly StatMod[]])[] = [
+  ['Rising Tide', '+25% damage', [{ stat: 'dmgInc', value: 25 }]],
+  ['Reef Skin', '+15% damage reduction', [{ stat: 'dmgRed', value: 15 }]],
+  ['Keen Eye', '+60% magic find', [{ stat: 'magicFind', value: 60 }]],
+  ['Swift Current', '+10% move and attack speed', [{ stat: 'moveSpeed', value: 10 }, { stat: 'attackSpeed', value: 10 }]],
+]
 export class Wilds {
   /** Sites of the current island within 90 m of the player (empty outside free roam) */
   nearby: readonly WildSite[] = []
@@ -161,8 +170,9 @@ export class Wilds {
   }
   /** free: the 0.18 patrol gate without the fight conditions (expedition land, no lab trial, not at sea or below) */
   update(free: boolean) {
-    const s = this.sim, j = s.j
+    const s = this.sim, j = s.j, boon = s.combat.boon
     this.free = free
+    if (boon && boon.until <= s.time) { s.combat.boon = null; s.brief(`${boon.name} fades`) }
     const near = j.roam && !s.below && s.location < 8 ? wildSites(s.location).filter((w) => dist(j, w) < 90) : []
     if (near.length !== this.nearby.length || near.some((w, k) => w !== this.nearby[k])) this.nearby = near
     const run = this.run
@@ -221,7 +231,9 @@ export class Wilds {
       if (rng() < 0.12) got.prism = 1
       for (const [id, n] of Object.entries(got)) add(j.inventory, id, n)
       xp(j, 8)
-      s.brief(`${w.name} · ` + Object.entries(got).map(([id, n]) => `+${n} ${items[id].name}`).join(' · '))
+      const [name, text, mods] = w.kind === 'grove' ? BOONS[Math.floor(rng() * BOONS.length)] : []
+      if (name && mods) s.combat.boon = { name, mods, until: s.time + BOON_SECONDS }
+      s.brief(`${w.name} · ` + Object.entries(got).map(([id, n]) => `+${n} ${items[id].name}`).join(' · ') + (name ? ` · ${name}: ${text} for ${BOON_SECONDS} s` : ''))
     }
     sound.play('bell')
     this.spend(w)
