@@ -36,6 +36,7 @@ const surfaces = [
   'grass-normal',
   'sky',
   'sea',
+  'flow',
   'foam',
   'caustics',
   'cloud-noise',
@@ -112,6 +113,7 @@ let reduced = false
 
 const isDataMap = (name: string) =>
   name === 'sea' ||
+  name === 'flow' ||
   name === 'barkNormal' ||
   name === 'foam' ||
   name === 'caustics' ||
@@ -221,6 +223,7 @@ export async function loadAssets(
       done()
     }),
     ...[...surfaces, ...cutouts].map(async (name) => {
+      if (compact && name === 'flow') return done() // phones draw no mirror on the sea, so they skip its ripple map
       const ext = (cutouts as readonly string[]).includes(name) ? '.webp' : '.jpg'
       const file =
         name === 'sky'

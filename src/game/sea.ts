@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
 import { ground, rand, tau } from './world'
@@ -191,6 +192,10 @@ const oceanFragment = `
   uniform sampler2D uCaustics;
   uniform sampler2D uCloud;
   uniform sampler2D uDepth;
+  uniform sampler2D uMirror;
+  uniform sampler2D uFlow;
+  uniform mat4 uMirrorMatrix;
+  uniform float uMirrorOn;
   uniform vec4 uKeels[4];
   uniform vec4 uTrail[TRAIL];
   uniform vec4 uRipple[${RIPPLES}];
@@ -309,7 +314,23 @@ const oceanFragment = `
     // Add reflected clouds softly
     float rCloud = smoothstep(0.48, 0.78, texture2D(uCloud, refl.xz / (refl.y + 0.2) * 0.28 + vec2(t * 0.0042, t * 0.0019)).r);
     reflected = mix(reflected, mix(vec3(0.95, 0.96, 0.98), vec3(1.0, 0.68, 0.42), sunset), rCloud * 0.42 * (1.0 - storm * 0.5));
-    color = mix(color, reflected, clamp(0.06 + 0.72 * fresnel, 0.0, 0.88));
+    float gloss = 0.0;
+    if (uMirrorOn > 0.0) {
+      // The mirrored world (hulls, islands, the same sky), bent into silky bands by long flowing ripples: four drifting layers
+      // of one normal map, laid the way three's Water lays them. Open water takes more of it than the clear shallows.
+      vec2 fuv = vSurface.xz;
+      vec2 flow = (texture2D(uFlow, fuv / 103.0 + vec2(clock / 17.0, clock / 29.0)).rg + texture2D(uFlow, fuv / 107.0 - vec2(clock / -19.0, clock / 31.0)).rg
+        + texture2D(uFlow, fuv / vec2(8907.0, 9803.0) + vec2(clock / 101.0, clock / 97.0)).rg + texture2D(uFlow, fuv / vec2(1091.0, 1027.0) - vec2(clock / 109.0, clock / -113.0)).rg) * 0.5 - 1.0;
+      vec4 mc = uMirrorMatrix * vec4(vSurface.x, 0.0, vSurface.z, 1.0);
+      // The mirror already holds the night and the storm as drawn; the sea's own night and storm grade at the end would
+      // darken it twice, so it is lifted here by exactly that grade. A touch of the water's blue keeps noon from going milky.
+      reflected = texture2D(uMirror, mc.xy / mc.w + (flow * 3.0 + slope * 0.8) * (0.001 + 1.0 / distEye)).rgb * vec3(0.86, 0.97, 1.06)
+        / (mix(vec3(0.045, 0.14, 0.22), vec3(1.0), skyLight.w) * (1.0 - storm * 0.26));
+      // the same ripples tilt how much sky each patch of water returns, so the sheen runs in bands
+      fresnel = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(normalize(normal + vec3(flow.x, 0.0, flow.y) * 1.2), view)), 4.6);
+      gloss = 0.26 * smoothstep(0.6, 4.5, d);
+    }
+    color = mix(color, reflected, clamp(0.06 + gloss + 0.72 * fresnel, 0.0, 0.9));
 
     // GGX-inspired sun specular + sparkling micro-glint path (HDR for bloom)
     vec3 halfV = normalize(sun + view);
@@ -427,6 +448,10 @@ export function makeOcean(
         uCloud: { value: textures['cloud-noise'] },
         uSky: { value: textures.sky },
         morning: { value: textures.dawn },
+        uMirror: { value: null as T.Texture | null },
+        uFlow: { value: textures.flow },
+        uMirrorMatrix: { value: new T.Matrix4() },
+        uMirrorOn: { value: 0 },
         skyLight,
         tint,
         wind,
@@ -480,7 +505,33 @@ export function makeOcean(
   )
   surface.frustumCulled = false
   surface.renderOrder = 5
-  return [surface, sky] as const
+  // The world above the water, drawn upside down into a texture before each frame so it lies mirrored on the sea.
+  // three's Water does the mirror-camera maths; its own surface is never drawn. Phones skip the extra pass.
+  const mirror = compact ? null : new Water(new T.PlaneGeometry(1, 1), { textureWidth: 512, textureHeight: 512 })
+  const u = surface.material.uniforms
+  if (mirror) {
+    mirror.rotation.x = -Math.PI / 2
+    mirror.updateMatrixWorld()
+    u.uMirror.value = mirror.material.uniforms.mirrorSampler.value
+    u.uMirror.value!.type = T.HalfFloatType // the scene is drawn in linear light: 8 bits would band at dusk
+    u.uMirrorMatrix.value = mirror.material.uniforms.textureMatrix.value
+  }
+  let last: T.Camera | null = null,
+    skip = false
+  const reflect = (gl: T.WebGLRenderer, scene: T.Scene, eye: T.Camera, on: boolean) => {
+    u.uMirrorOn.value = mirror && on ? 1 : 0
+    if (!mirror || !on) return
+    // a rippled mirror holds for a frame: one camera redraws it every second frame, a new camera (another test slot) at once
+    if (last === eye && (skip = !skip)) return
+    last = eye
+    const due = gl.shadowMap.needsUpdate
+    gl.shadowMap.needsUpdate = false // the main pass draws due shadows; here they would be drawn twice
+    surface.visible = false // it would sample the texture it is being drawn into
+    mirror.onBeforeRender(gl, scene, eye, mirror.geometry, mirror.material, undefined as never)
+    surface.visible = true
+    gl.shadowMap.needsUpdate = due
+  }
+  return [surface, sky, reflect] as const
 }
 
 export function seabirds(scene: T.Scene) {

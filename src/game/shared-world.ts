@@ -445,6 +445,7 @@ export class SharedWorld {
     slotGroup.visible = true
     try {
       const comp = this.getComposer(w, h, quality)
+      this.terrain.reflect(this.gl, this.scene, eye, !!comp && this.terrain.sky.visible)
       if (comp) {
         comp.renderPass.camera = eye
         const u = comp.atmoPass.uniforms

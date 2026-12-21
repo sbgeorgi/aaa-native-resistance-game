@@ -499,6 +499,7 @@ export class Engine {
 
   private renderFrame() {
     const t0 = performance.now()
+    this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
     if (this.composer) this.composer.render()
     else this.gl.render(this.scene, this.eye)
     this._lastFrameMs = performance.now() - t0

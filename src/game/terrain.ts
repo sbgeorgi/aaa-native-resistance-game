@@ -390,7 +390,7 @@ export function createTerrain(
   const keels = Array.from({ length: 4 }, () => new T.Vector4(3600, 3600, 0, 0))
   const wake = makeWake(fast)
   const depth = oceanDepth(),
-    [surf, sky] = makeOcean(textures, depth, clock, keels, sun, tint, wind, wake, fast)
+    [surf, sky, reflect] = makeOcean(textures, depth, clock, keels, sun, tint, wind, wake, fast)
   scene.add(surf, sky)
   const flock = seabirds(scene)
   const mat = landMaterial(textures, fast, clock)
@@ -457,6 +457,7 @@ export function createTerrain(
     wake,
     depth,
     sky,
+    reflect,
     update(p: Point, night: boolean, cam: T.PerspectiveCamera) {
       const nearest = nearSite(p)
       for (const group of tiles) {

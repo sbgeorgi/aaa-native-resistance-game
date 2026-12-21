@@ -14,6 +14,31 @@ const { dist, bare, step } = require('../src/game/world.ts')
   w.sample(10.5, 0, 0, 0, () => rivals, [canoe])
   assert.equal(drawn().length, 3, 'three rivals leave no slot for a canoe')
 }
+// The mirror on the sea: drawn with the sea itself hidden, every second frame for one camera, at once for a new one, never on a phone
+{
+  const T = require('three'), { makeOcean, makeWake } = require('../src/game/sea.ts')
+  const textures = new Proxy({}, { get: () => new T.Texture() }), keels = [0, 1, 2, 3].map(() => new T.Vector4())
+  const build = (compact) => makeOcean(textures, new T.Texture(), { value: 0 }, keels, { value: new T.Vector4() }, { value: new T.Color() }, { value: 0 }, makeWake(compact), compact)
+  const eye = new T.PerspectiveCamera(), other = new T.PerspectiveCamera(), scene = new T.Scene()
+  for (const c of [eye, other]) { c.position.set(0, 5, 10); c.updateMatrixWorld() }
+  let draws = 0, seaShown = false, sea
+  const gl = { getRenderTarget: () => null, setRenderTarget() {}, xr: {}, shadowMap: { needsUpdate: true }, state: { buffers: { depth: { setMask() {} } } },
+    render() { draws++; seaShown ||= sea.visible; assert.equal(gl.shadowMap.needsUpdate, false, 'no second shadow pass') } }
+  let [, , reflect] = build(true)
+  reflect(gl, scene, eye, true)
+  assert.equal(draws, 0, 'a phone draws no mirror')
+  ;[sea, , reflect] = build(false)
+  const on = () => sea.material.uniforms.uMirrorOn.value
+  reflect(gl, scene, eye, true)
+  assert.deepEqual([draws, seaShown, sea.visible, on(), gl.shadowMap.needsUpdate], [1, false, true, 1, true], 'the sea is hidden only while its mirror is drawn')
+  reflect(gl, scene, eye, true)
+  assert.equal(draws, 1, 'the same camera skips a frame')
+  reflect(gl, scene, eye, true)
+  reflect(gl, scene, other, true)
+  assert.equal(draws, 3, 'a new camera redraws at once')
+  reflect(gl, scene, other, false)
+  assert.deepEqual([draws, on()], [3, 0], 'off below the surface, in a cave and at the lowest quality')
+}
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
   keys = new Set(); press = new Set(); release = new Set()
