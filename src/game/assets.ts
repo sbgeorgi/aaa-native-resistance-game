@@ -123,6 +123,9 @@ const isDataMap = (name: string) =>
 
 const isAtlasMap = (name: string) => name.startsWith('woven')
 
+// The loaded texture table, for code that dresses materials outside the engine (gear-visual.ts); undefined before the first load.
+export const loadedTextures = () => assets?.textures
+
 export async function loadAssets(
   progress: (n: number) => void,
   compact = navigator.hardwareConcurrency <= 2,

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Actor } from './actor'
-import { ITEM_MODEL_NAMES, itemModelUrl } from './assets'
+import { ITEM_MODEL_NAMES, itemModelUrl, loadedTextures, type Textures } from './assets'
+import { grain } from './materials'
 import { BASE_BY_ID, FAMILY_BY_ID, RARITY_COLORS, SLOTS, type ArmorWeight, type BaseDef, type ItemInstance, type Slot } from './items'
 
 type Equipped = Partial<Record<Slot, ItemInstance>>
@@ -145,9 +146,12 @@ function geo(key: string, make: () => T.BufferGeometry): T.BufferGeometry {
   return g
 }
 const mats = new Map<string, T.MeshStandardMaterial>()
+// Worn surfaces (0.21): a photo's light and dark laid on in the piece's own space (materials.ts grain), so flat-coloured plate, cloth and
+// hide catch the light unevenly. Per weight: texture, tiles per metre, depth. A piece built before the textures load stays plain.
+const WEAR: Record<ArmorWeight, readonly [keyof Textures, number, number]> = { plate: ['rock', 7, 0.4], cloth: ['woven', 6, 0.55], hide: ['rock', 2.2, 0.5] }
 // glow > 0 makes the material emit its own colour (rarity accents, gems)
-function mat(color: number | string, metalness = 0.08, roughness = 0.75, glow = 0): T.MeshStandardMaterial {
-  const key = `${color}|${metalness}|${roughness}|${glow}`
+function mat(color: number | string, metalness = 0.08, roughness = 0.75, glow = 0, wear?: ArmorWeight): T.MeshStandardMaterial {
+  const key = `${color}|${metalness}|${roughness}|${glow}|${wear ?? ''}`
   let m = mats.get(key)
   if (!m) {
     m = new T.MeshStandardMaterial({
@@ -158,6 +162,8 @@ function mat(color: number | string, metalness = 0.08, roughness = 0.75, glow = 
       emissive: glow ? color : 0x000000,
       emissiveIntensity: glow,
     })
+    const tx = wear && loadedTextures()
+    if (tx) grain(m, tx[WEAR[wear][0]], WEAR[wear][1], WEAR[wear][2])
     shared.add(m)
     mats.set(key, m)
   }
@@ -237,7 +243,7 @@ function lookOf(base: BaseDef, rarity: Rarity): Look {
     glow = GLOW[rarity]
   const rough = metal ? 0.42 - 0.01 * t : w === 'hide' ? 0.78 : 0.9,
     mt = metal ? 0.75 : w === 'hide' ? 0.04 : 0.02
-  const main = mat(p.main[t - 1], mt, rough),
+  const main = mat(p.main[t - 1], mt, rough, 0, w),
     trim = mat(p.trim[t - 1], w === 'plate' ? 0.7 : 0.1, w === 'plate' ? 0.38 : 0.7)
   return {
     w,
