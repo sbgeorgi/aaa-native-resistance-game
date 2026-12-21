@@ -72,7 +72,7 @@ const MOUNT: Record<string, Mount> = {
   'pedernal-dagger': { p: [0.026, -0.26, -0.1], r: GRIP, s: 0.85 },
   'sunfire-atlatl': { p: [0.026, -0.26, -0.12], r: GRIP, s: 0.95 },
   'toledo-sabre': { p: [0.026, -0.26, -0.12], r: GRIP, s: 0.95 },
-  'shield-chimalli': { p: [-0.06, -0.21, -0.14], r: [-0.55, 0.6, 0.25], s: 0.88 },
+  'shield-chimalli': { p: [-0.09, -0.2, -0.09], r: [0.1, -2.33, 0], s: 0.88 }, // the face (+Z) looks out from the left forearm
   'helm-ironclad-morion': { p: [0, 0.135, 0.01], r: [0, 0, 0], s: 0.76 },
   'helm-sun-crown': { p: [0, 0.135, 0.01], r: [0, 0, 0], s: 0.76 },
   'chest-jaguar-cuirass': { p: [0, -0.06, 0], r: [0, 0, 0], s: 1 },
@@ -617,7 +617,7 @@ export function procedural(slot: Slot, base: BaseDef, rarity: ItemInstance['rari
     case 'offhand': {
       g.add(offhand(l, base))
       if (view) {
-        const m = MOUNT['shield-chimalli']
+        const m = view.part ? SLUNG : MOUNT['shield-chimalli']
         g.position.set(...m.p)
         g.rotation.set(...m.r)
         g.scale.setScalar(m.s)
@@ -674,12 +674,14 @@ export function procedural(slot: Slot, base: BaseDef, rarity: ItemInstance['rari
 // a shin per side plus the waist (the Foot<side> bone's origin is the knee: actor.ts attaches it to the knee joint).
 // The weapon mounts inside actors.ts's loadout group of its school (`Weapon<i>`), so it draws and stows with it.
 type Mounting = { bones: string[]; side: 1 | -1 | 0; part?: number }
+// An off-hand on the back (a bow is drawn): undoes the slant of the `Back` bone, so it hangs upright with its face to the rear.
+const SLUNG: Mount = { p: [0, 0, 0], r: [1.268, -0.108, 0.334], s: 0.88 }
 function mountsOf(slot: Slot, weapon: number, school: number | undefined): Mounting[] {
   switch (slot) {
     case 'weapon':
       return school === undefined ? [] : [{ bones: ['Weapon' + school], side: 0 }]
     case 'offhand':
-      return [{ bones: [weapon === BOW_SCHOOL ? 'Back' : 'HandL'], side: 0 }]
+      return [weapon === BOW_SCHOOL ? { bones: ['Back'], side: 0, part: 1 } : { bones: ['HandL'], side: 0 }]
     case 'helm':
       return [{ bones: ['Head'], side: 0 }]
     case 'amulet': // hangs on the chest, so the head turn does not swing it
@@ -725,10 +727,10 @@ function dispose(o: T.Object3D) {
 
 // Catalogue models are built where they are worn: only what a hand holds (its school's or the targe's grip) and a ring, which turns from
 // standing up for a picture to lying round the forearm, need a mount.
-function mountOf(name: string, base: BaseDef, side: 1 | -1 | 0): Mount | undefined {
+function mountOf(name: string, base: BaseDef, side: 1 | -1 | 0, part?: number): Mount | undefined {
+  if (base.slot === 'offhand') return part ? SLUNG : MOUNT['shield-chimalli']
   if (MOUNT[name]) return MOUNT[name]
   if (base.slot === 'weapon' && base.family) return MOUNT[ITEM_MODEL_NAMES[base.family]]
-  if (base.slot === 'offhand') return MOUNT['shield-chimalli']
   if (base.slot === 'ring1') return { p: [side * 0.016, -0.085, -0.012], r: [-Math.PI / 2, 0, 0], s: 1 }
   return undefined
 }
@@ -759,7 +761,7 @@ function forgedPiece(name: string, scene: T.Group, item: ItemInstance, base: Bas
   if (!src) return undefined
   const piece = src.clone(true)
   piece.position.set(0, 0, 0) // a part stands at its place in the picture; worn, the bone holds that place
-  const m = mountOf(name, base, side)
+  const m = mountOf(name, base, side, part)
   if (m) {
     piece.position.set(...m.p)
     piece.rotation.set(...m.r)

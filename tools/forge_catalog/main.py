@@ -3,14 +3,15 @@
 Runs inside Blender (5.x), either way:
   blender -b --factory-startup --python tools/forge_catalog/main.py -- export [id ...]     (CPU only; several at once is fine)
   blendmcp exec:  exec(open('.../tools/forge_catalog/main.py').read()); export(ids); sheet(ids, 'out.jpg'); png(ids)
-The builders live in weapons.py, armor.py and trinkets.py: ITEMS[id] = (builder, id). lib.py explains the space and the material classes.
+Stackables (stack.py) go to art/items/models instead: the game shows them as pictures, public/items/icons/<id>.webp (also from png()).
+The builders live in weapons.py, armor.py, trinkets.py and stack.py: ITEMS[id] = (builder, id). lib.py explains the space and the material classes.
 Renders (sheet, png) need the GPU: one process at a time."""
 import sys, os
 
 HERE = 'C:/HELLOWORLD/tideborn-wt-items/tools/forge_catalog' if '__file__' not in globals() or not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.py')) else os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 ROOT = os.path.dirname(os.path.dirname(HERE))
 ITEMS = {}
-for _f in ('lib', 'weapons', 'armor', 'trinkets'):
+for _f in ('lib', 'weapons', 'armor', 'trinkets', 'stack'):
     if os.path.exists(f'{HERE}/{_f}.py'):
         exec(compile(open(f'{HERE}/{_f}.py', encoding='utf8').read(), _f, 'exec'))
 
@@ -28,13 +29,17 @@ def make(i, ao=True):
     return f(k).build(i, ao)
 
 
+def model_path(i):
+    return f'{ROOT}/art/items/models/{i}.glb' if i in STACK and i not in MODEL_FILE else f'{ROOT}/public/items/models/{MODEL_FILE.get(i, i)}.glb'
+
+
 def export(ids):
     out = {}
-    os.makedirs(f'{ROOT}/public/items/models', exist_ok=True)
+    os.makedirs(f'{ROOT}/art/items/models', exist_ok=True)
     for i in ids:
         clear()
         r = make(i)
-        path = f'{ROOT}/public/items/models/{i}.glb'
+        path = model_path(i)
         kids = list(r.children)
         for o in kids:
             o.parent = None
@@ -77,8 +82,8 @@ def pose(i, r, size=1.0, at=(0, 0, 0), yaw=None):
         bpy.data.objects.remove(o)
     bpy.context.view_layer.update()  # matrix_local of a part made this frame is stale until then
     kind = 'weapon' if i in WEAPONS else 'other'
-    face = 0 if kind == 'weapon' or i in OFFHANDS or i in RINGS else PI
-    y = (0.35 if kind == 'weapon' else 0.25 if SLOT[i] == 'amulet' else 0.45) if yaw is None else yaw
+    face = PI if SLOT.get(i, 'offhand') not in ('weapon', 'offhand', 'ring1') else 0
+    y = (0.35 if kind == 'weapon' else 0.25 if SLOT.get(i, 'amulet') == 'amulet' else 0.45) if yaw is None else yaw
     tilt = Matrix.Rotation(-0.16, 4, 'X') @ Matrix.Rotation(y, 4, 'Z')
     bows = kind == 'weapon' and i in BOWS
     turn = tilt @ Matrix.Rotation(face, 4, 'Z')
@@ -109,20 +114,20 @@ def shoot(path, w, h, fmt):
     sc.eevee.taa_render_samples = 16
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100
     sc.render.image_settings.file_format = fmt
-    sc.render.image_settings.color_mode = 'RGBA' if fmt == 'PNG' else 'RGB'
-    if fmt == 'JPEG':
+    sc.render.image_settings.color_mode = 'RGB' if fmt == 'JPEG' else 'RGBA'
+    if fmt != 'PNG':
         sc.render.image_settings.quality = 90
-    sc.render.film_transparent = fmt == 'PNG'
+    sc.render.film_transparent = fmt != 'JPEG'
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
 
 
 def png(ids, px=384):
     """The final picture of each item, from the exported GLB itself (so it also proves the file loads)."""
-    os.makedirs(f'{ROOT}/art/items', exist_ok=True)
+    os.makedirs(f'{ROOT}/public/items/icons', exist_ok=True)
     for i in ids:
         clear()
-        bpy.ops.import_scene.gltf(filepath=f'{ROOT}/public/items/models/{MODEL_FILE.get(i, i)}.glb')
+        bpy.ops.import_scene.gltf(filepath=model_path(i))
         r = bpy.data.objects.new(i, None)
         bpy.context.scene.collection.objects.link(r)
         for o in [o for o in bpy.data.objects if o.parent is None and o is not r]:
@@ -135,6 +140,8 @@ def png(ids, px=384):
         cam.rotation_euler = (PI / 2, 0, 0)
         cam.data.ortho_scale = 1
         shoot(f'{ROOT}/art/items/{i}.png', px, px, 'PNG')
+        if i not in SLOT:
+            shoot(f'{ROOT}/public/items/icons/{i}.webp', 128, 128, 'WEBP')
     return len(ids)
 
 
