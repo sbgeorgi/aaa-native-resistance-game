@@ -3,11 +3,11 @@ import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } fr
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
-  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, newProcState, ORB_IDS, pityForce, recordKill, resolveStats,
+  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, newProcState, pityForce, recordDrop, resolveStats, weaponPower,
   rollItem, SLOTS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
 } from './items'
 import { rollStackDrops } from './items/loot'
-import { CURRENCY_CHANCE, foeHp, foePower, killXp, STORY_AL, storyFoeScale } from './progression'
+import { bandOf, CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale } from './progression'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
 import { sideOf } from './marine'
@@ -33,7 +33,6 @@ import {
   ZONES,
   type Zone,
 } from './zones'
-const CURRENCY_POOL: readonly string[] = [...ORB_IDS, 'sigil_shard']
 const AFTER = 4 // seconds an "after" condition (afterParry, afterKill, ...) holds
 const NO_BUFFS: readonly StatMod[] = []
 
@@ -243,7 +242,7 @@ export class Combat {
       j = s.j,
       v = f.value,
       origin: Point = at ?? j,
-      base = strike || weapons[j.weapon].power * (1 + 0.075 * (j.level - 1)) * (1 + this.gear().stats.dmgInc / 100)
+      base = strike || weaponPower(j.equipped.weapon, j.weapon) * (1 + 0.075 * (j.level - 1)) * (1 + this.gear().stats.dmgInc / 100)
     const burst = (o: Mob, pct: number) => {
       this.inProc++
       try { this.hit(o, (base * pct) / 100, 0, 0, true) } finally { this.inProc-- }
@@ -680,12 +679,16 @@ export class Combat {
     const s = this.sim,
       j = s.j
     const slot = SLOTS[Math.floor(this.rng() * SLOTS.length)]
-    const forceRarity = kind !== 'foot' && pityForce(j.pity.elite) ? 'unique' : undefined
-    const item = rollItem({ ilvl: this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0), slot, kind, magicFind, rng: this.rng, forceRarity })
-    recordKill(j, kind, item)
+    const ilvl = this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0),
+      band = bandOf(this.al)
+    const forceRarity = pityForce(j.pity, kind, band, ilvl)
+    const item = rollItem({
+      ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al: this.al, level: j.level,
+    })
+    recordDrop(j, kind, item, band, ilvl)
     if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
     // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
-    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, CURRENCY_POOL[Math.floor(this.rng() * CURRENCY_POOL.length)])
+    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, pickCurrency(this.al, ilvl, this.rng))
     // 0.19: stackable drops (gems, glyphs, manuals, materials) at the player's level
     for (const [id, n] of Object.entries(rollStackDrops(kind, j.level, this.rng))) add(j.inventory, id, n)
   }
@@ -773,7 +776,7 @@ export class Combat {
       ? (74 + j.ship.tiers[2] * 21) * inc
       : energy && this.chain
         ? 18 * inc
-        : w.power *
+        : weaponPower(j.equipped.weapon, idx) *
           (heavy ? 1.85 : 1) *
           (1 + 0.075 * (j.level - 1)) *
           comboMult *

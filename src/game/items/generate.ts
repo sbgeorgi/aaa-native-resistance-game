@@ -2,22 +2,37 @@
 // rollItem applies the per-kill drop roll (DROP_CHANCE) and returns null on a miss. Count targets (rare 4-6 etc.) are
 // generation targets, clamped to what the slot can hold (affixCapacity). validateItem enforces the upper count bounds
 // (§6.1 maximums) and no lower bound, so a crafted item never fails on reload for having too few affixes.
-import { ANCESTRAL_MIN_ILVL, DROP_CHANCE, ILVL_CAP, LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, SOCKET_CHANCE, rarityWeights } from '../progression'
 import {
-  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, AFFIX_TIER_RANGES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID,
-  GEM_BY_ID, GREATER_CHANCE, GREATER_DMG_RANGE, GREATER_MULT, GREATER_TIER_GATE, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SET_BY_ID,
-  SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, baseFitsSlot,
+  ANCESTRAL_MIN_ILVL, DROP_CHANCE, ILVL_CAP, LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, LEVEL_CAP, PITY, SOCKET_CHANCE, dropChance, pityGroup,
+  rarityWeights, type Band,
+} from '../progression'
+import {
+  AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, AFFIX_TIER_GATES, ASPECTS, ASPECT_BY_ID, ASPECT_SLOTS, BASES, BASE_BY_ID,
+  GEM_BY_ID, GREATER_CHANCE, GREATER_TIER_GATE, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SET_BY_ID,
+  SETS, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX, UNIQUE_BY_ID, UNIQUES, baseFitsSlot, valueRange,
 } from './data'
 import { MW_MAX_RANK } from './stats'
 import {
-  RARITIES_ORDER, SLOTS, type AffixFamilyDef, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance, type Rarity, type Slot,
+  RARITIES_ORDER, SLOTS, type AffixFamilyDef, type AffixGroup, type AffixRoll, type AffixSide, type BaseDef, type ItemInstance,
+  type PityState, type Rarity, type Slot,
 } from './types'
 
+export { valueRange }
 export type Kind = 'foot' | 'elite' | 'boss'
+// 0.24 opts: band picks the rarity row (absent = the 0.23 table); school is the wearer's weapon school (only its dmgInc_schoolN line may
+// roll); pity and seen drive the legendary pity and the unseen-unique preference; al + level pick the drop chance (absent = DROP_CHANCE).
 export interface RollOpts {
-  ilvl: number; slot: Slot; kind: Kind; magicFind: number; rng: () => number; forceRarity?: Rarity
+  ilvl: number; slot: Slot; kind: Kind; magicFind: number; rng: () => number; forceRarity?: Rarity | 'mythic'
+  band?: Band; school?: number; pity?: PityState; seen?: readonly string[]; al?: number; level?: number
 }
+// What rollRarity can answer: a Mythic is a unique def with mythic: true, so it is never a stored rarity
+export type RolledRarity = Rarity | 'mythic'
 type Choice = { base: BaseDef; uniqueId?: string; setId?: string }
+// How many of a group one generated item may hold (a validator never enforces this, so an old item with three loads)
+const groupLimit = (g: AffixGroup, ilvl: number) => (g === 'attr' ? 2 : g === 'tenet' ? (ilvl < 12 ? 1 : 2) : 1)
+// A Sovereign: 4% of ancestral drops roll every affix in the top 15% of its range (isSovereign in stats.ts reads it back)
+export const SOVEREIGN_CHANCE = 0.04
+export const SOVEREIGN_MIN_QUALITY = 0.85
 
 const SIDE_MAX = 3
 // Rarities that may roll Greater (tier 8) affixes, at ilvl >= GREATER_TIER_GATE
@@ -34,7 +49,7 @@ const fits = (baseId: string, slot: Slot) => baseFitsSlot(BASE_BY_ID[baseId], sl
 const pick = <T>(arr: readonly T[], rng: () => number): T => arr[Math.floor(rng() * arr.length)]
 
 function familiesFor(slot: Slot): AffixFamilyDef[] {
-  return AFFIX_FAMILIES.filter((f) => f.slots.includes(slot))
+  return AFFIX_FAMILIES.filter((f) => f.slots.includes(slot) && !f.retired)
 }
 
 // Most affixes a slot can hold: at most 3 per side, and only as many families as that side has on the slot.
@@ -54,33 +69,58 @@ function tierGate(tier: number): number {
   return tier === 8 ? GREATER_TIER_GATE : AFFIX_TIER_GATES[tier - 1]
 }
 
-// §6.3: eligible tiers are those whose gate <= ilvl (tier 1-7). Weight 2^t, so higher tiers are favoured.
-function pickTier(ilvl: number, rng: () => number): number {
-  const eligible: number[] = []
-  for (let t = 1; t <= 7; t++) if (AFFIX_TIER_GATES[t - 1] <= ilvl) eligible.push(t)
-  const total = eligible.reduce((s, t) => s + 2 ** t, 0)
-  let x = rng() * total
-  for (const t of eligible) {
-    x -= 2 ** t
+// 0.24 tier window: the eligible tiers (gate <= ilvl, tiers 1-7) are ranked from the top and weigh TIER_WINDOW, every lower rank
+// TIER_WINDOW_REST. At ilvl 56 the top tier is 40/105 of rolls (was 1/2 under weight 2^t); at ilvl 6, where two tiers exist, 40/68.
+// firstTier is a floor on the rolled tier (a family whose first tier is above the item's top eligible tier rolls that top tier).
+export const TIER_WINDOW = [40, 28, 18, 9, 5] as const
+export const TIER_WINDOW_REST = 2.5
+export function pickTier(ilvl: number, rng: () => number, firstTier = 1): number {
+  const ranked: [number, number][] = [] // [tier, weight], top tier first
+  for (let t = 7; t >= 1; t--) if (AFFIX_TIER_GATES[t - 1] <= ilvl) ranked.push([t, TIER_WINDOW[ranked.length] ?? TIER_WINDOW_REST])
+  const pool = ranked.filter(([t]) => t >= firstTier)
+  const rows = pool.length ? pool : ranked.slice(0, 1)
+  let x = rng() * rows.reduce((s, [, w]) => s + w, 0)
+  for (const [t, w] of rows) {
+    x -= w
     if (x < 0) return t
   }
-  return eligible[eligible.length - 1]
+  return rows[rows.length - 1][0]
 }
 
-// Legal value range of a tier (value = tier range x family scale). Tier 8 (Greater): dmgInc keeps GREATER_DMG_RANGE; every other
-// family is its tier-7 range x GREATER_MULT. Null for an unknown tier.
-export function valueRange(fam: AffixFamilyDef, tier: number): readonly [number, number] | null {
-  if (!Number.isInteger(tier) || tier < 1 || tier > 8) return null
-  if (tier === 8 && fam.id === 'dmgInc') return [GREATER_DMG_RANGE[0] * fam.scale, GREATER_DMG_RANGE[1] * fam.scale]
-  const [lo, hi] = AFFIX_TIER_RANGES[fam.kind][tier === 8 ? 6 : tier - 1]
-  const m = tier === 8 ? GREATER_MULT : 1
-  return [lo * m * fam.scale, hi * m * fam.scale]
-}
-
-// Value = uniform in the tier range x family scale, rounded to 2 decimals.
-export function rollValue(fam: AffixFamilyDef, tier: number, rng: () => number): number {
+// Value = uniform in the tier range x family scale, rounded to 2 decimals. minQuality lifts the floor to that share of the range.
+export function rollValue(fam: AffixFamilyDef, tier: number, rng: () => number, minQuality = 0): number {
   const [lo, hi] = valueRange(fam, tier) ?? [0, 0]
-  return Math.round((lo + rng() * (hi - lo)) * 100) / 100
+  return Math.round((lo + (minQuality + rng() * (1 - minQuality)) * (hi - lo)) * 100) / 100
+}
+
+// ---- family choice (0.24): weighted, with item level gates and group limits ----
+export const familyWeight = (f: AffixFamilyDef): number => f.weight ?? (f.when ? 55 : 100)
+// Families a generated item may still take: slot allowed, side below 3, not used, minIlvl reached, not retired, group limit not met, and a
+// school line only for the wearer's weapon school (no school given: no school line).
+export function legalFamilies(current: readonly AffixRoll[], slot: Slot, ilvl: number, school?: number): AffixFamilyDef[] {
+  const used = new Set(current.map((a) => a.family))
+  const side = (s: AffixSide) => current.filter((a) => a.side === s).length
+  const groups: Partial<Record<AffixGroup, number>> = {}
+  for (const a of current) {
+    const g = AFFIX_FAMILY_BY_ID[a.family]?.group
+    if (g) groups[g] = (groups[g] ?? 0) + 1
+  }
+  return familiesFor(slot).filter(
+    (f) =>
+      !used.has(f.id) &&
+      side(f.side) < SIDE_MAX &&
+      (f.minIlvl ?? 1) <= ilvl &&
+      (!f.group || (groups[f.group] ?? 0) < groupLimit(f.group, ilvl)) &&
+      (!f.when?.startsWith('school') || (school !== undefined && f.when === `school${school}`)),
+  )
+}
+export function pickFamily(pool: readonly AffixFamilyDef[], rng: () => number): AffixFamilyDef {
+  let x = rng() * pool.reduce((s, f) => s + familyWeight(f), 0)
+  for (const f of pool) {
+    x -= familyWeight(f)
+    if (x < 0) return f
+  }
+  return pool[pool.length - 1]
 }
 
 // Adds affixes until the item holds targetLen. Each draw is taken without replacement from the families
@@ -88,21 +128,21 @@ export function rollValue(fam: AffixFamilyDef, tier: number, rng: () => number):
 // each other affix roll Greater (tier 8) with GREATER_CHANCE when ilvl allows (rare or better items).
 export function fillAffixes(
   current: readonly AffixRoll[], slot: Slot, ilvl: number, targetLen: number, rng: () => number, greaterDmg = false, greaterAny = false,
+  extra: { school?: number; minQuality?: number } = {},
 ): AffixRoll[] {
   const out = [...current]
-  const fams = familiesFor(slot)
   const used = new Set(out.map((a) => a.family))
   const sideCount = (s: AffixSide) => out.filter((a) => a.side === s).length
   const place = (fam: AffixFamilyDef, tier: number) => {
-    out.push({ family: fam.id, side: fam.side, tier, value: rollValue(fam, tier, rng) })
+    out.push({ family: fam.id, side: fam.side, tier, value: rollValue(fam, tier, rng, extra.minQuality) })
     used.add(fam.id)
   }
-  const dmg = fams.find((f) => f.id === 'dmgInc')
+  const dmg = familiesFor(slot).find((f) => f.id === 'dmgInc')
   if (greaterDmg && dmg && !used.has(dmg.id) && sideCount(dmg.side) < SIDE_MAX) place(dmg, 8)
   while (out.length < targetLen) {
-    const pool = fams.filter((f) => !used.has(f.id) && sideCount(f.side) < SIDE_MAX)
+    const pool = legalFamilies(out, slot, ilvl, extra.school)
     if (pool.length === 0) break
-    const fam = pick(pool, rng)
+    const fam = pickFamily(pool, rng)
     place(fam, greaterAny && ilvl >= GREATER_TIER_GATE && rng() < GREATER_CHANCE ? 8 : pickTier(ilvl, rng))
   }
   return out
@@ -110,9 +150,10 @@ export function fillAffixes(
 
 // Candidate bases for a rarity in a slot at an item level. Empty means the rarity cannot drop there. Only bases whose reqLevel is at
 // most the item level drop, so a drop is wearable by a player near its area level (every slot has a reqLevel 1 base).
-function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number): Choice[] {
+function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number, mythic = false): Choice[] {
   const ok = (id: string) => fits(id, slot) && BASE_BY_ID[id].reqLevel <= ilvl
-  if (rarity === 'unique') return UNIQUES.filter((u) => ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
+  // a Mythic comes only from the Mythic roll and a plain unique roll never hands one out
+  if (rarity === 'unique') return UNIQUES.filter((u) => !!u.mythic === mythic && ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
   if (rarity === 'set') return SETS.flatMap((s) => s.allowedBases.filter(ok).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
   if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
   return BASES.filter((b) => ok(b.id)).map((base) => ({ base }))
@@ -136,17 +177,27 @@ const socketCap = (base: BaseDef) => base.maxSockets ?? SOCKET_MAX[base.slot]
 
 // Weighted rarity from progression.rarityWeights (§6.2). A rarity legal in no slot at this ilvl becomes rare, so the roll never returns
 // null. A rarity with no base in the given slot stays (rollItem moves it to a slot that has one), so the §6.2 weights hold.
-export function rollRarity(kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: Rarity): Rarity {
+export function rollRarity(
+  kind: Kind, magicFind: number, ilvl: number, slot: Slot, rng: () => number, forced?: RolledRarity, band?: Band,
+): RolledRarity {
+  const hasMythic = UNIQUES.some((u) => u.mythic)
   // Ancestral needs ilvl >= ANCESTRAL_MIN_ILVL (its tier-8 roll is gated at 60) and a slot that can hold dmgInc.
-  const legal = (r: Rarity) =>
-    (candidatesFor(r, slot, ilvl).length > 0 || SLOTS.some((s) => candidatesFor(r, s, ilvl).length > 0)) &&
-    (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
-  if (forced) return legal(forced) ? forced : 'rare'
-  const w: Partial<Record<Rarity, number>> = rarityWeights(kind, magicFind, ilvl) // legendary has no weight: a sub-roll of rare
-  const total = RARITIES_ORDER.reduce((s, r) => s + (w[r] ?? 0), 0)
+  const legal = (r: RolledRarity) => {
+    const m = r === 'mythic'
+    const rar: Rarity = m ? 'unique' : r
+    return (
+      (candidatesFor(rar, slot, ilvl, m).length > 0 || SLOTS.some((s) => candidatesFor(rar, s, ilvl, m).length > 0)) &&
+      (r !== 'ancestral' || ilvl >= ANCESTRAL_MIN_ILVL)
+    )
+  }
+  if (forced) return legal(forced) ? forced : forced === 'mythic' ? 'unique' : 'rare'
+  const w: Partial<Record<RolledRarity, number>> = rarityWeights(kind, magicFind, ilvl, band) // legendary has no weight: a sub-roll of rare
+  if (!hasMythic) w.mythic = 0 // no Mythic def yet: its weight would only steal from the other rarities
+  const order: readonly RolledRarity[] = [...RARITIES_ORDER, 'mythic']
+  const total = order.reduce((s, r) => s + (w[r] ?? 0), 0)
   let x = rng() * total
-  let picked: Rarity = 'rare'
-  for (const r of RARITIES_ORDER) {
+  let picked: RolledRarity = 'rare'
+  for (const r of order) {
     if ((w[r] ?? 0) <= 0) continue
     picked = r
     if (x < (w[r] ?? 0)) break
@@ -165,28 +216,41 @@ function newUid(rng: () => number): string {
 // Per-kill drop roll (DROP_CHANCE, §6.2, §15.4): null = no drop. Callers must not roll the drop again. forceRarity does not bypass it.
 export function rollItem(opts: RollOpts): ItemInstance | null {
   const { rng } = opts
-  if (rng() >= DROP_CHANCE[opts.kind]) return null
+  if (rng() >= (opts.al === undefined ? DROP_CHANCE[opts.kind] : dropChance(opts.kind, opts.al, opts.level ?? LEVEL_CAP))) return null
   const ilvl = clampIlvl(opts.ilvl)
   const forced = opts.forceRarity
-  let rarity = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, forced === 'legendary' ? 'rare' : forced)
+  const r = rollRarity(opts.kind, opts.magicFind, ilvl, opts.slot, rng, forced === 'legendary' ? 'rare' : forced, opts.band)
+  const mythic = r === 'mythic'
+  let rarity: Rarity = mythic ? 'unique' : r
   // Legendary is a sub-roll of a rolled rare (or forced): it needs an aspect that fits the slot. A forced rare stays rare.
+  // Legendary pity: enough rare-or-better drops without one and the next rare is certain to be legendary.
   let aspect: ItemInstance['aspect']
   if (rarity === 'rare' && (forced === undefined || forced === 'legendary')) {
     const fit = aspectsFor(opts.slot)
-    const chance = Math.min(0.75, LEGENDARY_CHANCE[opts.kind] * (1 + Math.max(0, opts.magicFind) / 100))
+    const sure = opts.pity !== undefined && (opts.pity.legendary ?? 0) >= PITY.legendary[pityGroup(opts.band ?? 'P')]
+    const chance = sure ? 1 : Math.min(0.75, LEGENDARY_CHANCE[opts.kind] * (1 + Math.max(0, opts.magicFind) / 100))
     if (fit.length && (forced === 'legendary' || (ilvl >= LEGENDARY_MIN_ILVL && rng() < chance))) {
       rarity = 'legendary'
       aspect = { id: pick(fit, rng).id, roll: Math.round(rng() * 1000) / 1000 }
     }
   }
   // No unique fits boots and no set the weapon: such a roll moves to a slot that has a base for it instead of becoming rare
-  const slot = candidatesFor(rarity, opts.slot, ilvl).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl).length > 0), rng)
-  const choices = candidatesFor(rarity, slot, ilvl)
+  const slot = candidatesFor(rarity, opts.slot, ilvl, mythic).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl, mythic).length > 0), rng)
+  let choices = candidatesFor(rarity, slot, ilvl, mythic)
   if (choices.length === 0) return null // only reachable for a slot with no bases (unknown slot)
+  // A forced unique and every Mythic prefer an id never found; with all of them seen the pick is uniform again
+  if (rarity === 'unique' && opts.seen && (mythic || forced === 'unique')) {
+    const fresh = choices.filter((c) => c.uniqueId && !opts.seen?.includes(c.uniqueId))
+    if (fresh.length) choices = fresh
+  }
   const c = pickChoice(rarity, choices, rng)
   const [lo, hi] = affixBounds(rarity, slot)
   const count = lo + Math.floor(rng() * (hi - lo + 1))
-  const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral', GREATER_RARITIES.includes(rarity))
+  const sovereign = rarity === 'ancestral' && rng() < SOVEREIGN_CHANCE
+  const affixes = fillAffixes([], slot, ilvl, count, rng, rarity === 'ancestral', GREATER_RARITIES.includes(rarity), {
+    school: opts.school, minQuality: sovereign ? SOVEREIGN_MIN_QUALITY : 0,
+  })
+  const bq = Math.round(rng() * 1000) / 1000
   let sockets = 0
   for (let i = 0; i < socketCap(c.base); i++) if (rng() < SOCKET_CHANCE[opts.kind]) sockets++
   return {
@@ -195,6 +259,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     ilvl,
     rarity,
     affixes,
+    bq,
     ...(c.uniqueId ? { uniqueId: c.uniqueId } : {}),
     ...(c.setId ? { setId: c.setId } : {}),
     ...(sockets ? { sockets: Array<string | null>(sockets).fill(null) } : {}),
@@ -203,7 +268,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
 }
 
 // ---- the 0.19 optional fields. extraProblem is shared with migrate.ts, which drops a bad field and keeps the item. ----
-export const EXTRA_FIELDS = ['sockets', 'aspect', 'tempers', 'temperLeft', 'mw', 'junk'] as const
+export const EXTRA_FIELDS = ['sockets', 'aspect', 'tempers', 'temperLeft', 'mw', 'junk', 'bq'] as const
 export type ExtraField = (typeof EXTRA_FIELDS)[number]
 const RING_SLOTS: readonly Slot[] = ['ring1', 'ring2']
 const slotAllowed = (list: readonly Slot[], base: BaseDef) =>
@@ -218,6 +283,8 @@ export function extraProblem(item: ItemInstance, field: ExtraField): string | nu
   switch (field) {
     case 'junk':
       return typeof v === 'boolean' ? null : 'junk is not a boolean'
+    case 'bq':
+      return typeof v === 'number' && v >= 0 && v <= 1 ? null : 'bq outside 0..1'
     case 'sockets': {
       if (!Array.isArray(v) || v.length > socketCap(base)) return 'more sockets than the base holds'
       let rites = 0

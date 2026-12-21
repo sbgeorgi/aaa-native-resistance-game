@@ -2,15 +2,16 @@
 // Flat stats add. Percent stats add and are used as x(1 + total/100) at the consumer. Caps apply after the sum.
 // 0.19: attributes convert into stats (ATTR_RULES), armour reduces hits (armorReduction), and a modifier may be conditional
 // (StatMod.when): aggregateStats keeps those apart and resolveStats adds the ones whose condition holds right now.
-import { MAGIC_FIND_CAP } from '../progression'
+import { weapons } from '../catalog'
+import { MAGIC_FIND_CAP, WEAPON_ILVL_SCALE } from '../progression'
 import {
   AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SETS, UNIQUE_BY_ID,
-  socketKind,
+  socketKind, valueRange,
 } from './data'
 import {
   ATTR_KEYS, SLOTS, STAT_KEYS,
-  type AspectDef, type AttrKey, type CondId, type HookId, type InvocationDef, type ItemInstance, type Proc, type RiteDef, type Slot,
-  type StatKey, type StatMod,
+  type AffixRoll, type AspectDef, type AttrKey, type CondId, type HookId, type InvocationDef, type ItemInstance, type Proc, type RiteDef,
+  type Slot, type StatKey, type StatMod,
 } from './types'
 
 export type Stats = Readonly<Record<StatKey, number>>
@@ -59,10 +60,18 @@ export const MW_RANK_PCT = 4   // each masterwork rank: +4% to every rolled affi
 export const MW_CRIT_PCT = 25  // ranks 4, 8 and 12 boost one affix by a further 25%
 export const ASPECT_AMULET_MULT = 1.5
 
-// Armour of one item: its base's armour grown 8% an item level.
+// Base quality (bq, 0..1) scales a weapon's power or an armour piece's armour by 0.90..1.10. Absent reads 0.5, which is exactly x1.00,
+// so no item from before bq existed changes.
+const bqMult = (bq: number | undefined) => 0.9 + 0.2 * Math.min(1, Math.max(0, bq ?? 0.5))
+// Armour of one item: its base's armour grown 8% an item level, then by its base quality.
 export function itemArmor(item: ItemInstance): number {
   const a = BASE_BY_ID[item.baseId]?.armor ?? 0
-  return a ? Math.round(a * (1 + 0.08 * (item.ilvl - 1))) : 0
+  return a ? Math.round(a * (1 + 0.08 * (item.ilvl - 1)) * bqMult(item.bq)) : 0
+}
+// Power of the weapon school in hand: the catalog power grown WEAPON_ILVL_SCALE an item level above 1, times base quality. No weapon item
+// (a bare hand) reads item level 1, bq 0.5: the catalog number itself.
+export function weaponPower(item: ItemInstance | undefined, school: number): number {
+  return (weapons[school]?.power ?? 0) * (1 + WEAPON_ILVL_SCALE * ((item?.ilvl ?? 1) - 1)) * bqMult(item?.bq)
 }
 // Share of a land hit that armour removes, at the fight's area level. Capped at half.
 export function armorReduction(armor: number, areaLevel: number): number {
@@ -240,8 +249,31 @@ export function headline(stats: Stats, power: number, maxLife: number): { attack
     life: Math.round(maxLife),
   }
 }
-// One number to rank an item by in the grid (D4 "item power"): item level, rarity, masterwork.
+// ---------- 0.24 roll quality ----------
+// Where an affix value sits inside its own tier range, 0..1 (a branded overroll clamps to 1; an unknown family or tier reads 0).
+export function rollQuality(a: AffixRoll): number {
+  const fam = AFFIX_FAMILY_BY_ID[a.family]
+  const r = fam ? valueRange(fam, a.tier) : null
+  return r && r[1] > r[0] ? Math.min(1, Math.max(0, (a.value - r[0]) / (r[1] - r[0]))) : 0
+}
+// Tier plus roll quality, 1.0 .. 9.0. Continuous across tiers because the tier ranges abut: a perfect tier 5 equals a bottom tier 6.
+export const affixLevel = (a: AffixRoll): number => a.tier + rollQuality(a)
+// Mean of every roll the item carries (affixes, aspect roll, base quality), 0..100
+export function itemPerfection(item: ItemInstance): number {
+  const rolls = [...item.affixes.map(rollQuality), ...(item.aspect ? [item.aspect.roll] : []), item.bq ?? 0.5]
+  return Math.round((100 * rolls.reduce((s, x) => s + x, 0)) / rolls.length)
+}
+// An ancestral whose every affix rolled in the top 15% of its range. Derived, never stored.
+export const isSovereign = (item: ItemInstance): boolean =>
+  item.rarity === 'ancestral' && item.affixes.length > 0 && item.affixes.every((a) => rollQuality(a) >= 0.85)
+const RARITY_POWER = { normal: 0, magic: 10, rare: 25, legendary: 45, set: 50, unique: 60, ancestral: 75 } as const
+const MYTHIC_POWER = 95
+// One number to rank an item by in the grid (D4 "item power"): item level, rarity, how well every affix rolled, masterwork, tempers, base quality.
 export function itemPower(item: ItemInstance): number {
-  const r = { normal: 0, magic: 10, rare: 25, legendary: 40, set: 45, unique: 50, ancestral: 60 }[item.rarity] ?? 0
-  return item.ilvl * 10 + r + (item.mw?.rank ?? 0) * 5
+  const r = item.uniqueId && UNIQUE_BY_ID[item.uniqueId]?.mythic ? MYTHIC_POWER : (RARITY_POWER[item.rarity] ?? 0)
+  const affixes = item.affixes.reduce((s, a) => s + affixLevel(a), 0)
+  return (
+    8 * item.ilvl + r + Math.round(4 * affixes) + Math.round(10 * (item.aspect?.roll ?? 0)) + 5 * (item.mw?.rank ?? 0) +
+    4 * (item.tempers?.length ?? 0) + Math.round(8 * (2 * (item.bq ?? 0.5) - 1))
+  )
 }

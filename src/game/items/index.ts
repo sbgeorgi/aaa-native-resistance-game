@@ -3,7 +3,7 @@ export { aggregateStats, compareItemWithEquipped, targetSlot } from './stats'
 export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'
-export { applyOrb, applySigil, equipItem, pityForce, recordKill, salvageItem, unequipItem } from './craft'
+export { applyOrb, applySigil, equipItem, pityForce, recordDrop, salvageItem, unequipItem } from './craft'
 export { applyHook, hookActive } from './uniques'
 export type { HookCtx } from './uniques'
 export {
@@ -19,7 +19,7 @@ export {
 } from './data'
 // ---- 0.19 Armory ----
 export {
-  aspectValues, attrPointsLeft, attrPointsTotal, armorReduction, computeStats, glyphWord, headline, itemArmor, itemMods, itemPower,
+  aspectValues, attrPointsLeft, attrPointsTotal, armorReduction, computeStats, glyphWord, headline, itemArmor, itemMods, itemPower, weaponPower, rollQuality, affixLevel, itemPerfection, isSovereign,
   mwMult, resolveStats, ATTR_LABEL, ATTR_RULES, CAPS, GLYPH_WORD_MAX, MAIN_ATTR_DMG, MW_MAX_RANK, SCHOOL_ATTR,
 } from './stats'
 export type { CondMod, GlyphWord, ProcSource, StatSource } from './stats'

@@ -1,12 +1,12 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
-import { ANCESTRAL_MIN_ILVL, PITY_UNIQUE_KILLS } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, baseFitsSlot } from './data'
+import { ANCESTRAL_MIN_ILVL, PITY, pityGroup, type Band } from '../progression'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import { ANCESTRAL_SLOTS, affixBounds, fillAffixes, rollValue, validateItem } from './generate'
 import { STASH_MAX } from './migrate'
 import { targetSlot } from './stats'
 import {
-  SLOTS, type AffixFamilyId, type AffixRoll, type ItemInstance, type JourneyLike, type OrbId, type Rarity, type Slot,
+  SLOTS, type AffixFamilyId, type AffixRoll, type ItemInstance, type JourneyLike, type OrbId, type PityState, type Rarity, type Slot,
 } from './types'
 
 type Kind = 'foot' | 'elite' | 'boss'
@@ -42,8 +42,10 @@ function take(j: JourneyLike, id: string, n = 1): boolean {
 }
 
 // Pure orb transform. Returns the crafted item, or the reason it cannot be applied.
-function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number): { item: ItemInstance } | { reason: string } {
+// school: the weapon school in hand, the only one whose dmgInc_schoolN line may roll (generate.ts legalFamilies)
+function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number, school?: number): { item: ItemInstance } | { reason: string } {
   const slot = BASE_BY_ID[item.baseId].slot
+  const extra = { school }
   const cur = item.affixes
   const [rareLo, rareHi] = affixBounds('rare', slot)
   const result = (rarity: Rarity, affixes: AffixRoll[]) => {
@@ -56,21 +58,21 @@ function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number): { item: It
   switch (orb) {
     case 'orb_transmute':
       if (item.rarity !== 'normal') return { reason: 'transmute needs a normal item' }
-      return result('magic', fillAffixes([], slot, item.ilvl, 1, rng))
+      return result('magic', fillAffixes([], slot, item.ilvl, 1, rng, false, false, extra))
     case 'orb_augment':
       if (item.rarity !== 'magic' || cur.length !== 1) return { reason: 'augment needs a magic item with 1 affix' }
-      return result('magic', fillAffixes(cur, slot, item.ilvl, 2, rng))
+      return result('magic', fillAffixes(cur, slot, item.ilvl, 2, rng, false, false, extra))
     case 'orb_alchemy':
       if (item.rarity !== 'normal') return { reason: 'alchemy needs a normal item' }
-      return result('rare', fillAffixes([], slot, item.ilvl, rareLo, rng))
+      return result('rare', fillAffixes([], slot, item.ilvl, rareLo, rng, false, false, extra))
     case 'orb_regal':
       if (item.rarity !== 'magic') return { reason: 'regal needs a magic item' }
       // Magic -> rare: adds exactly one affix (§7.1). The row's "now 3-4" text does not match magic items of 1-2 affixes: flagged in the report.
-      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng))
+      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng, false, false, extra))
     case 'orb_exalt':
       if (item.rarity !== 'rare') return { reason: 'exalt needs a rare item' }
       if (cur.length >= rareHi) return { reason: 'rare is full' }
-      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng))
+      return result('rare', fillAffixes(cur, slot, item.ilvl, cur.length + 1, rng, false, false, extra))
     case 'orb_chaos': {
       if (item.rarity !== 'rare' || cur.length === 0) return { reason: 'chaos needs a rare item' }
       // Never-worse (§7.2): reroll one value inside its current tier and keep the better of old and new.
@@ -93,7 +95,7 @@ function craftOrb(item: ItemInstance, orb: OrbId, rng: () => number): { item: It
       if (item.ilvl < ANCESTRAL_MIN_ILVL) return { reason: `ancestral orb needs ilvl ${ANCESTRAL_MIN_ILVL}` }
       if (!ANCESTRAL_SLOTS.includes(slot)) return { reason: 'this slot cannot hold an ancestral' }
       // Rebuilt: an ancestral carries a guaranteed tier-8 dmgInc (§6.8), so it cannot keep the old rolls.
-      return result('ancestral', fillAffixes([], slot, item.ilvl, affixBounds('ancestral', slot)[0], rng, true))
+      return result('ancestral', fillAffixes([], slot, item.ilvl, affixBounds('ancestral', slot)[0], rng, true, false, extra))
     }
     default:
       return { reason: `unknown orb ${orb as string}` }
@@ -106,7 +108,7 @@ export function applyOrb(j: JourneyLike, uid: string, orb: OrbId, rng: () => num
   if (!hit) return fail('item not found')
   if (orb === 'orb_annul' && hit.item.locked) return fail('locked items cannot be annulled')
   if ((j.inventory[orb] ?? 0) < 1) return fail(`no ${orb} in inventory`)
-  const crafted = craftOrb(hit.item, orb, rng)
+  const crafted = craftOrb(hit.item, orb, rng, j.weapon)
   if (!('item' in crafted)) return fail(crafted.reason)
   take(j, orb)
   commit(j, hit.loc, crafted.item)
@@ -133,16 +135,40 @@ export function applySigil(j: JourneyLike, uid: string, family: AffixFamilyId, r
   return { ok: true }
 }
 
-// §7.2 pity: the next elite drop is forced to unique once `count` elite-or-better kills have passed without one.
-export function pityForce(count: number): boolean {
-  return count >= PITY_UNIQUE_KILLS
+// 0.24 pity (PITY in progression.ts; thresholds step up with the band group). On an elite or boss kill, what the pity counters force
+// the drop to be, most valuable first. The legendary counter acts inside rollItem (it makes the next rolled rare legendary).
+export function pityForce(pity: PityState, kind: Kind, band: Band, ilvl: number): Rarity | 'mythic' | undefined {
+  if (kind === 'foot') return undefined
+  const g = pityGroup(band)
+  const boss60 = kind === 'boss' && ilvl >= ANCESTRAL_MIN_ILVL
+  if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic) return 'mythic'
+  if (boss60 && (pity.ancestral ?? 0) >= PITY.ancestral) return 'ancestral'
+  if (pity.elite >= PITY.unique[g]) return 'unique'
+  if ((pity.set ?? 0) >= PITY.set[g]) return 'set'
+  return undefined
 }
 
-// Call once per kill. Foot kills do not count. A unique on an elite-or-better kill resets the counter.
-export function recordKill(j: Pick<JourneyLike, 'pity'>, kind: Kind, dropped: ItemInstance | null): void {
+// Call once per kill with what dropped (null = nothing). Counters: legendary counts every rare-or-better drop and resets on a legendary;
+// elite (unique), set count elite and boss kills and reset on their own hit; ancestral counts boss kills at ilvl 60+ and resets on an
+// ancestral; mythic counts Abyssal boss kills and resets on a Mythic. A reset happens on that drop from any kind of kill. Every unique id that drops is remembered in foundUniques.
+export function recordDrop(j: Pick<JourneyLike, 'pity' | 'foundUniques'>, kind: Kind, dropped: ItemInstance | null, band: Band, ilvl: number): void {
+  const p = j.pity
+  const rar = dropped?.rarity
+  if (rar && rar !== 'normal' && rar !== 'magic') p.legendary = rar === 'legendary' ? 0 : (p.legendary ?? 0) + 1
+  if (dropped?.uniqueId) {
+    j.foundUniques ??= []
+    if (!j.foundUniques.includes(dropped.uniqueId)) j.foundUniques.push(dropped.uniqueId)
+  }
+  const mythic = !!dropped?.uniqueId && !!UNIQUE_BY_ID[dropped.uniqueId]?.mythic
+  if (rar === 'unique') p.elite = 0
+  if (rar === 'set') p.set = 0
+  if (rar === 'ancestral') p.ancestral = 0
+  if (mythic) p.mythic = 0
   if (kind === 'foot') return
-  if (dropped && dropped.rarity === 'unique') j.pity.elite = 0
-  else j.pity.elite += 1
+  if (rar !== 'unique') p.elite += 1
+  if (rar !== 'set') p.set = (p.set ?? 0) + 1
+  if (kind === 'boss' && ilvl >= ANCESTRAL_MIN_ILVL && rar !== 'ancestral') p.ancestral = (p.ancestral ?? 0) + 1
+  if (kind === 'boss' && band === 'E3' && !mythic) p.mythic = (p.mythic ?? 0) + 1
 }
 
 // §6.5 equip gate: journey level >= base.reqLevel. The item must be in the stash. Items/* never sets journey.weapon: the caller syncs the school (H8).

@@ -17,7 +17,7 @@ import {
   zeroAttrs,
   type Quarantined,
 } from './items/migrate'
-import { LEVEL_CAP, MISSION_TABLE, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
+import { LEVEL_CAP, MISSION_TABLE, PITY, PITY_UNIQUE_HEAD_START, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
 
 export const key = 'tideborn:sovereign:journey:4'
 export const keyV3 = 'tideborn:sovereign:journey:3'
@@ -159,7 +159,8 @@ export function fresh(settings: Settings = defaults) {
     gearVault: [] as ItemInstance[],
     codex: {} as Record<string, number>,
     manuals: [] as string[],
-    pity: { elite: 0 },
+    pity: { elite: Math.round(PITY.unique[0] * PITY_UNIQUE_HEAD_START) },
+    foundUniques: [] as string[],
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
     quarantinedItems: [] as Quarantined[],
@@ -212,6 +213,7 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     codex: from ? { ...from.codex } : j.codex,
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
+    foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -264,6 +266,7 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.codex = { ...run.codex }
   camp.manuals = [...run.manuals]
   camp.pity = { ...run.pity }
+  camp.foundUniques = [...(run.foundUniques ?? [])]
   camp.tide = { ...run.tide }
   for (const id of MATERIALS) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
@@ -550,6 +553,12 @@ export function validSettings(t: unknown): t is Settings {
 }
 // A parsed v3 slot becomes v4 in place (SPEC2 §8.4, M7: migrate() runs only on 3). In place so a caller that validates a
 // v3 backup or export (Panels restore, the voyage route) then holds a real v4 journey.
+// 0.24: a 0.23 save has no foundUniques; the uniques it holds right now are the ones it has found
+function ownedUniqueIds(o: Record<string, unknown>): string[] {
+  const all = [...Object.values((o.equipped ?? {}) as Record<string, unknown>), ...(Array.isArray(o.stash) ? o.stash : []), ...(Array.isArray(o.gearVault) ? o.gearVault : [])]
+  const ids = all.map((it) => (it as { uniqueId?: unknown } | null)?.uniqueId).filter((u): u is string => typeof u === 'string')
+  return [...new Set(ids)]
+}
 function upgrade<T extends object>(v: T): T {
   const o = v as Record<string, unknown>
   // 0.19: a 0.18 save has no attrs, gearVault, codex or manuals; they default in place. A present but bad value stays for validJourney to refuse.
@@ -557,6 +566,7 @@ function upgrade<T extends object>(v: T): T {
   if (o.gearVault === undefined) o.gearVault = []
   if (o.codex === undefined) o.codex = {}
   if (o.manuals === undefined) o.manuals = []
+  if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
   if (o.schemaVersion !== 3) return v
   const done = Number(o.mission) >= campaign.length
   Object.assign(o, migrate(o, done))
@@ -587,6 +597,10 @@ export function validJourney(value: unknown): value is Journey {
     !pity ||
     typeof pity !== 'object' ||
     !integer(pity.elite as number) ||
+    !['legendary', 'set', 'ancestral', 'mythic'].every((k) => pity[k] === undefined || integer(pity[k] as number)) ||
+    !Array.isArray(j.foundUniques) ||
+    j.foundUniques.length > 400 ||
+    !j.foundUniques.every((u) => typeof u === 'string' && u.length < 64) ||
     !tide ||
     typeof tide !== 'object' ||
     typeof tide.unlocked !== 'boolean' ||
