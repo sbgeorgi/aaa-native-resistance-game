@@ -105,10 +105,10 @@ export function GearSlots({
             }}
           >
             <Icon style={{ width: '32%', height: '32%', maxWidth: 46, maxHeight: 46, color: c?.hex ?? 'var(--muted)' }} />
-            <small style={{ color: 'var(--muted)', fontSize: '0.78em', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            <small style={{ color: 'var(--muted)', fontSize: 'max(12px, 0.78em)', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
               {SLOT_LABEL[slot]}
             </small>
-            <strong style={{ color: c?.hex ?? 'var(--muted)', fontSize: '0.9em', lineHeight: 1.25 }}>
+            <strong style={{ color: c?.hex ?? 'var(--muted)', fontSize: 'max(12px, 0.9em)', lineHeight: 1.25 }}>
               {it ? itemName(it) : 'Empty'}
             </strong>
           </button>

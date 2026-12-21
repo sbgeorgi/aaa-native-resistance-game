@@ -2,7 +2,7 @@
 // The Character tab of the inventory panel (0.19 Armory): the hero wearing the gear in the middle, slots around, headline stats
 // and attributes on the left; category tabs, tools, the item grid and a detail strip on the right.
 import './character.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
   ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
 } from 'lucide-react'
@@ -23,7 +23,7 @@ import { HeroDoll } from './HeroDoll'
 import { Item3DViewer } from './Item3DViewer'
 import { ItemTile, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
-import { ForgeBench } from './ForgeBench'
+import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
@@ -96,6 +96,29 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
   )
 }
 
+// Phone landscape: character.css lays the screen out as two scrolling columns, and the detail card moves to the left one.
+const SHORT = '(max-height: 500px) and (orientation: landscape)'
+const subscribeShort = (cb: () => void) => {
+  const m = matchMedia(SHORT)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
+}
+
+// The inspect popup: a modal dialog that takes focus on open and closes on Escape (shared with the forge bench and the stat sheet).
+function InspectPop({ item, height, onClose }: { item: ItemInstance; height: number; onClose: () => void }) {
+  const ref = useDialog(onClose)
+  return (
+    <div className="chr-pop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label={`Inspect ${itemName(item)}`} tabIndex={-1} ref={ref}>
+        <Item3DViewer item={item} height={height} />
+        <button type="button" className="chr-btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function CharacterScreen({ j, game, done, note }: Props) {
   const [cat, setCat] = useState<Cat>('gear'),
     [filter, setFilter] = useState<'all' | Slot>('all'),
@@ -113,18 +136,15 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     s = game.sim
   // Stable closers: the overlays refocus themselves whenever their onClose changes.
   const closeForge = useCallback(() => setForge(''), []),
-    closeSheet = useCallback(() => setSheet(false), [])
-  useEffect(() => {
-    if (!inspect) return
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      setInspect(false)
-    }
-    document.addEventListener('keydown', key, true)
-    return () => document.removeEventListener('keydown', key, true)
-  }, [inspect])
+    closeSheet = useCallback(() => setSheet(false), []),
+    closeInspect = useCallback(() => setInspect(false), [])
+  const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
+  // The button that opened an overlay gets focus back when the overlay closes.
+  const opener = useRef<HTMLElement | null>(null)
+  const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
+    opener.current = e.currentTarget
+    open()
+  }
 
   // ---- what the journey holds ----
   const worn = SLOTS.map((sl) => [sl, j.equipped[sl]] as const),
@@ -459,11 +479,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 {confirm === it.uid ? `Destroy ${it.rarity}? Confirm` : 'Salvage'}
               </button>
             )}
-            <button type="button" className="chr-btn" onClick={() => setForge(it.uid)}>
+            <button type="button" className="chr-btn" onClick={(e) => openFrom(e, () => setForge(it.uid))}>
               <Hammer />
               Forge
             </button>
-            <button type="button" className="chr-btn" onClick={() => setInspect(true)}>
+            <button type="button" className="chr-btn" onClick={(e) => openFrom(e, () => setInspect(true))}>
               <Eye />
               Inspect
             </button>
@@ -534,6 +554,13 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     return <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
   }
 
+  const modal = inspect || sheet || (!!forge && !!gearOf(forge))
+  useEffect(() => {
+    if (modal) return
+    opener.current?.focus()
+    opener.current = null
+  }, [modal])
+  const detailCard = <div className="chr-detail">{detail()}</div>
   const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
@@ -544,7 +571,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       ref={root}
       onDragEnd={() => setDrag(null)}
     >
-      <div className="chr-left">
+      <div className="chr-left" inert={modal}>
+        {short && detailCard}
         <div className="chr-id">
           <span className="chr-badge" aria-label={`Level ${j.level}`}>
             {j.level}
@@ -608,14 +636,14 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {points} point{points > 1 ? 's' : ''}
             </span>
           )}
-          <button type="button" className="chr-btn chr-sheet" onClick={() => setSheet(true)}>
+          <button type="button" className="chr-btn chr-sheet" onClick={(e) => openFrom(e, () => setSheet(true))}>
             <Sparkles />
             Stats &amp; Materials
           </button>
         </div>
       </div>
 
-      <div className="chr-right">
+      <div className="chr-right" inert={modal}>
         <div className="chr-cats" role="group" aria-label="Item categories">
           {CATS.map(({ id, label, Icon }) => (
             <button
@@ -683,7 +711,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         >
           {slotSel === 'weapon' ? schools : <div className="chr-grid">{gridCells()}</div>}
         </div>
-        <div className="chr-detail">{detail()}</div>
+        {!short && detailCard}
         <div className="chr-foot">
           <span title="Guanín" aria-label={`${j.gold} guanín`}>
             <CircleDollarSign />
@@ -721,14 +749,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </Floating>
       )}
       {inspect && selGear && (
-        <div className="chr-pop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setInspect(false)}>
-          <div role="dialog" aria-label={`Inspect ${itemName(selGear)}`}>
-            <Item3DViewer item={selGear} height={300} />
-            <button type="button" className="chr-btn" onClick={() => setInspect(false)}>
-              Close
-            </button>
-          </div>
-        </div>
+        <InspectPop item={selGear} height={short ? 190 : 300} onClose={closeInspect} />
       )}
       {forge && gearOf(forge) && <ForgeBench j={j} uid={forge} onChange={() => done()} onClose={closeForge} />}
       {sheet && <StatSheet j={j} onChange={() => done()} onClose={closeSheet} />}

@@ -159,7 +159,7 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
       }}
     >
       <div ref={host} style={{ position: 'absolute', inset: 0 }} />
-      <span style={{ position: 'absolute', left: 8, bottom: 6, fontSize: '0.75em', color: 'var(--muted)', pointerEvents: 'none' }}>
+      <span style={{ position: 'absolute', left: 8, bottom: 6, fontSize: 'max(12px, 0.75em)', color: 'var(--muted)', pointerEvents: 'none' }}>
         {STATUS_TEXT[status]}
       </span>
     </div>

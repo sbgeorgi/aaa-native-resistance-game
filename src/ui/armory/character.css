@@ -28,6 +28,7 @@
 .panel-inventory .panel-foot {
   min-height: 0;
   padding: 6px 0;
+  font-size: max(12px, 0.9em);
 }
 .panel-inventory .panel-foot > span {
   display: none;
@@ -80,7 +81,7 @@
   width: 2.3em;
   height: 2.3em;
   border-radius: 50%;
-  font: 700 1.05em var(--brand);
+  font: 700 max(12px, 1.05em) var(--brand);
   color: #1b1708;
   background: radial-gradient(circle at 35% 30%, #ffe3a6, #c8963f 72%);
   box-shadow:
@@ -98,7 +99,7 @@
   letter-spacing: 0.04em;
 }
 .chr-name span {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -107,8 +108,8 @@
 .chr-xp {
   position: relative;
   flex: 1;
-  min-width: 70px;
-  height: 1.15em;
+  min-width: 90px;
+  height: max(1.15em, 17px);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 2px;
@@ -123,7 +124,7 @@
 .chr-xp em {
   position: relative;
   display: block;
-  font: 600 0.72em / 1.7 var(--ui);
+  font: 600 max(12px, 0.72em) / 1.25 var(--ui);
   font-style: normal;
   text-align: center;
   color: var(--cream);
@@ -157,8 +158,9 @@
   color: var(--cream);
 }
 .chr-head span {
-  font-size: 0.66em;
-  letter-spacing: 0.16em;
+  font-size: max(12px, 0.66em);
+  text-align: center;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--mutegold);
 }
@@ -216,9 +218,8 @@
   left: 0;
   right: 0;
   bottom: 3px;
-  font: 700 0.6em var(--ui);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-align: center;
+  font: 700 max(12px, 0.6em) var(--ui); /* title case: caps at 12px do not fit a 44px slot */
   color: var(--gold);
   opacity: 0;
   transition: opacity 0.14s ease;
@@ -268,8 +269,8 @@
   z-index: 2;
   transform: translateX(-50%);
   padding: 0.15em 0.7em;
-  font: 700 0.62em var(--ui);
-  letter-spacing: 0.16em;
+  font: 700 max(12px, 0.62em) var(--ui);
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--gold);
   border: 1px solid var(--line);
@@ -283,7 +284,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4em 0.9em;
-  font-size: 0.88em;
+  font-size: max(12px, 0.88em);
 }
 .chr-attr {
   display: inline-flex;
@@ -305,8 +306,8 @@
 .chr-plus {
   display: grid;
   place-items: center;
-  width: 1.8em;
-  height: 1.8em;
+  width: max(1.8em, 24px);
+  height: max(1.8em, 24px);
   color: var(--gold);
   border: 1px solid var(--gold);
   border-radius: 2px;
@@ -335,7 +336,7 @@
   gap: 0.4em;
   min-height: 2.1em;
   padding: 0.25em 0.8em;
-  font: 600 0.82em var(--ui);
+  font: 600 max(12px, 0.82em) var(--ui);
   letter-spacing: 0.04em;
   white-space: nowrap;
   color: var(--sand);
@@ -375,8 +376,8 @@
   filter: brightness(1.12);
 }
 .chr-btn.sm {
-  min-height: 1.8em;
-  font-size: 0.74em;
+  min-height: max(1.8em, 24px);
+  font-size: max(12px, 0.74em);
 }
 
 /* ---- categories, tools ---- */
@@ -394,7 +395,7 @@
   justify-content: center;
   gap: 0.5em;
   min-height: 2.6em;
-  font: 600 0.9em var(--brand);
+  font: 600 max(12px, 0.9em) var(--brand);
   letter-spacing: 0.04em;
   color: #d1d5c8;
   transition: color 0.14s ease;
@@ -405,7 +406,7 @@
   color: var(--mutegold);
 }
 .chr-cats button em {
-  font: 600 0.8em var(--ui);
+  font: 600 max(12px, 0.8em) var(--ui);
   font-style: normal;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -447,7 +448,7 @@
   min-width: 2.2em;
   height: 2.1em;
   padding: 0 0.5em;
-  font: 700 0.78em var(--ui);
+  font: 700 max(12px, 0.78em) var(--ui);
   color: var(--muted);
   border: 1px solid rgba(223, 196, 139, 0.16);
   border-radius: 2px;
@@ -551,6 +552,15 @@
   outline: 2px solid var(--cream);
   outline-offset: 2px;
 }
+/* inside the control: the chip strip, the grid box and the scrolling columns would clip a ring drawn outside */
+.chr-btn:focus-visible,
+.chr-chip:focus-visible,
+.chr-plus:focus-visible,
+.chr-cats button:focus-visible,
+.chr-schools button:focus-visible {
+  outline: 2px solid var(--cream);
+  outline-offset: -3px;
+}
 .chr-art {
   position: absolute;
   inset: 9%;
@@ -647,14 +657,14 @@
 .chr-mw {
   right: 4px;
   bottom: 3px;
-  font: 700 0.72em var(--ui);
+  font: 700 max(12px, 0.72em) var(--ui);
   color: #ffd659;
   text-shadow: 0 1px 2px #000;
 }
 .chr-count {
   right: 5px;
   bottom: 3px;
-  font: 700 0.8em var(--ui);
+  font: 700 max(12px, 0.8em) var(--ui);
   font-variant-numeric: tabular-nums;
   text-shadow:
     0 1px 3px #000,
@@ -689,11 +699,11 @@
   min-width: 0;
 }
 .chr-d-line b {
-  font: 600 1.05em var(--brand);
+  font: 600 max(12px, 1.05em) var(--brand);
   letter-spacing: 0.02em;
 }
 .chr-meta {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   color: var(--muted);
 }
 .chr-d-actions,
@@ -709,7 +719,7 @@
 .chr-desc {
   flex: 1;
   min-width: 12em;
-  font-size: 0.85em;
+  font-size: max(12px, 0.85em);
   color: #cdd3c8;
 }
 .chr-foot {
@@ -717,7 +727,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 1.4em;
-  font: 600 0.88em var(--ui);
+  font: 600 max(12px, 0.88em) var(--ui);
   letter-spacing: 0.04em;
   color: var(--gold);
   font-variant-numeric: tabular-nums;
@@ -749,7 +759,7 @@
   gap: 0.3em;
   padding: 0.7em 0.9em;
   border: 1px solid var(--line);
-  font-size: 0.92em;
+  font-size: max(12px, 0.92em);
 }
 .chr-stacktip h3 {
   margin: 0;
@@ -757,7 +767,7 @@
   font-size: 1.1em;
 }
 .chr-stacktip span {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   color: var(--muted);
 }
 .chr-stacktip p {
@@ -772,6 +782,9 @@
   place-items: center;
   background: rgba(2, 10, 10, 0.62);
   backdrop-filter: blur(3px);
+}
+.chr-pop > div:focus {
+  outline: none;
 }
 .chr-pop > div {
   display: flex;
@@ -871,7 +884,7 @@
   display: flex;
   justify-content: space-between;
   margin: 0;
-  font: 600 0.9em var(--brand);
+  font: 600 max(12px, 0.9em) var(--brand);
   letter-spacing: 0.06em;
   color: var(--gold);
   font-variant-numeric: tabular-nums;
@@ -901,5 +914,136 @@
   }
   .vlt .chr-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.chr-btn.pri:focus-visible {
+  outline-color: #202413; /* the ring sits on the gold gradient */
+}
+
+/* ---- touch: 44 px controls on every width (the 899px block above only reaches narrow screens, so a 1024px tablet needs this) ---- */
+@media (pointer: coarse) {
+  .panel-inventory .subnav button {
+    height: 44px;
+  }
+  .panel-inventory .panel-foot {
+    padding: 2px 0;
+  }
+  .panel-inventory .panel-foot > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .chr-btn,
+  .chr-btn.sm,
+  .chr-schools button,
+  .chr-cats button {
+    min-height: 44px;
+  }
+  .chr-chip {
+    min-width: 44px;
+    height: 44px;
+  }
+  .chr-plus {
+    width: 44px;
+    height: 44px;
+  }
+  button.chr-tile {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .chr-col {
+    --slot: min(96px, max(44px, calc((100cqh - 5 * var(--sg)) / 6)));
+  }
+  .chr-doll {
+    min-height: 290px; /* six 44 px slots and their gaps */
+  }
+}
+/* touch tablets, three-column vault: 8 columns left 33 px cells for 44 px tiles, which overlapped; fit as many 44 px columns as the width allows */
+@media (pointer: coarse) and (min-width: 900px) {
+  .vlt .chr-grid {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+}
+
+/* ---- phone landscape (667x375, 844x390): two columns that scroll on their own, so nothing overlaps ----
+   The bag grid and the selected item's actions own the view; the hero and the gear slots sit on the left with the detail card
+   on top of them (CharacterScreen moves it there), so the card never covers the tiles it describes. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .chr {
+    display: grid;
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 10px;
+    padding: 4px 0 0;
+    overflow: hidden;
+  }
+  .chr-left,
+  .chr-right {
+    display: flex;
+    flex: none;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .chr-left {
+    padding: 4px; /* room for the focus ring of a slot at the edge */
+  }
+  .chr-doll {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    container-type: normal;
+    align-items: stretch;
+  }
+  .chr-col {
+    --sg: 4px;
+    --slot: 44px;
+    align-self: start;
+  }
+  .chr-hero {
+    height: auto;
+    min-height: 150px;
+  }
+  .chr-detail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .chr-cats {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: #0a1716; /* opaque: the grid scrolls under it */
+  }
+  .chr-cats button {
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 0;
+    padding-inline: 6px;
+    letter-spacing: 0;
+    line-height: 1.15;
+  }
+  .chr-cats button svg {
+    display: none;
+  }
+  .chr-chips {
+    flex-basis: 100%;
+  }
+  .chr-gridbox {
+    flex: none;
+    overflow: visible;
+  }
+  .chr-grid {
+    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  }
+  .chr-pop {
+    position: fixed; /* the whole screen: the inspect card is taller than this short column */
+  }
+  .chr-pop > div {
+    max-height: 96%;
+    overflow-y: auto;
   }
 }
