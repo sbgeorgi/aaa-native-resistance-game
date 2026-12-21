@@ -3,7 +3,7 @@ const fs = require('node:fs'), ts = require('typescript'), assert = require('nod
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
-const { windAt, Marine, buoyancy } = require('../src/game/marine.ts')
+const { windAt, Marine, buoyancy, gunKick } = require('../src/game/marine.ts')
 const { dist, bare, step } = require('../src/game/world.ts')
 // Wake foam: three other hulls at most, rival boats before paddled canoes, nothing for a ship at anchor
 {
@@ -82,6 +82,12 @@ naval.i.press.add('call');tick(naval.s,.55);assert.ok(naval.s.combat.reload[1]>0
   assert.equal(b.s.field.shots-shots,1); assert.ok(c.rounds.length===0 && c.salvo.length===0)
   assert.equal(seen.filter((e)=>e.kind==='gun' && e.radius===1).length,6,'six muzzle blasts')
   assert.equal(seen.filter((e)=>e.kind==='shot' && e.radius===2).length,6,'six balls') }
+// 0.23: each gun logs its own shot, so the refit hull's guns kick in the same stern-to-bow ripple and the idle bank stays run out
+{ const b=create('broadside'), m=b.s.marine; b.i.press.add('call'); tick(b.s,.55)
+  const port=m.fired.slice(0,6), sb=m.fired.slice(6)
+  assert.ok(port.every((v)=>v===-9),'the port bank did not fire')
+  for(let n=1;n<6;n++) assert.ok(sb[n]>sb[n-1]&&sb[n]-sb[0]<n*.055+.04,'starboard gun '+n+' fires just after gun '+(n-1))
+  assert.equal(gunKick(-1),0); assert.ok(gunKick(.03)>.3&&gunKick(.03)<=.45,'a sharp kick'); assert.ok(gunKick(3)<.01,'run out again') }
 const swim=create('swim');swim.i.keys.add('dive');tick(swim.s,2.75);assert.ok(swim.s.diving && swim.s.y<-1.8)
 swim.i.up('dive');tick(swim.s,2.75);assert.ok(!swim.s.diving && swim.s.y > -1.5)
 const glide=create('glide');glide.i.keys.add('jump');glide.i.z=1;tick(glide.s,3.2);assert.ok(glide.s.field.glide>1.8 && glide.s.field.traveled>12)

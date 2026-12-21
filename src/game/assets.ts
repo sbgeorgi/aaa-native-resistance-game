@@ -26,6 +26,8 @@ const surfaces = [
   'woven-normal',
   'woven-rough',
   'woven-metal',
+  'linen',
+  'linen-normal',
   'sand',
   'sand-normal',
   'sand-rough',
@@ -55,6 +57,8 @@ const surfaces = [
   'court-ao',
 ] as const
 type ModelName = (typeof models)[number]
+// The refit rig your own fleet wears: linen sails and standing rigging, and on the caravel twelve guns on a hull narrowed below the gunwale
+const rigs = ['canoe', 'launch', 'caravel', 'caravel-lod'] as const
 type ImageName = (typeof cutouts)[number] | (typeof surfaces)[number]
 export type Textures = Record<ImageName, T.Texture>
 // frontier-kit material -> texture, tiles per metre, depth of the grain (0..1), and a darker colour for cloth that burns out white in the sun
@@ -66,6 +70,7 @@ const DRESS: Record<string, readonly [ImageName, number, number, number?]> = {
 }
 export type Assets = {
   models: Record<ModelName, T.Group>
+  refit: Partial<Record<(typeof rigs)[number], T.Group>> // empty on phones, which keep the plain hulls
   textures: Textures
   court: { brazier: T.Group; stele: T.Group }
   craft: T.Group
@@ -124,6 +129,11 @@ const isDataMap = (name: string) =>
   name.includes('-metal')
 
 const isAtlasMap = (name: string) => name.startsWith('woven')
+// Timber within about 1.3 m of the sea (it lies at 0) stays wet and glossy
+export const wetTimber = (shader: { vertexShader: string; fragmentShader: string }) => {
+  shader.vertexShader = 'varying float wetY;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nwetY = (modelMatrix * vec4(transformed, 1.0)).y;')
+  shader.fragmentShader = 'varying float wetY;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.28, roughnessFactor, smoothstep(.08, 1.35, wetY));')
+}
 
 export function markShared(root: T.Object3D | T.BufferGeometry | T.Material | T.Texture) {
   if ('userData' in root && root.userData) {
@@ -151,9 +161,10 @@ export async function loadAssets(
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder) // troop-kit is Meshopt-packed
   const images = new T.TextureLoader()
   const meshes = {} as Assets['models'],
-    textures = {} as Textures
+    textures = {} as Textures,
+    refit: Assets['refit'] = {}
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 9
+  const total = models.length + surfaces.length + cutouts.length + 9 + (compact ? 0 : rigs.length)
   const done = () => progress(++count / total)
   let kit: T.Group | undefined, frontier: T.Group | undefined
   let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
@@ -222,8 +233,12 @@ export async function loadAssets(
       meshes[name] = (await gltf.loadAsync(`/models/${name}${detail}.glb`)).scene
       done()
     }),
+    ...rigs.filter(() => !compact).map(async (name) => {
+      refit[name] = (await gltf.loadAsync(`/models/${name}-refit.glb`)).scene
+      done()
+    }),
     ...[...surfaces, ...cutouts].map(async (name) => {
-      if (compact && name === 'flow') return done() // phones draw no mirror on the sea, so they skip its ripple map
+      if (compact && (name === 'flow' || name.startsWith('linen'))) return done() // phones draw no mirror on the sea and no refit sails, so they skip those maps
       const ext = (cutouts as readonly string[]).includes(name) ? '.webp' : '.jpg'
       const file =
         name === 'sky'
@@ -235,7 +250,7 @@ export async function loadAssets(
               : name
       const tex = await images.loadAsync(`/textures/${file}${ext}`)
       if (!isDataMap(name)) tex.colorSpace = T.SRGBColorSpace
-      if (isAtlasMap(name)) tex.flipY = false
+      if (isAtlasMap(name) || name.startsWith('linen')) tex.flipY = false // the refit sails carry glTF uvs
       if (!isAtlasMap(name) && !(cutouts as readonly string[]).includes(name)) {
         tex.wrapS = tex.wrapT = T.RepeatWrapping
       }
@@ -432,6 +447,36 @@ export async function loadAssets(
     }),
   )
 
+  if (!compact) {
+    boatMat.onBeforeCompile = wetTimber
+    boatMat.customProgramCacheKey = () => 'boat-wet-1'
+    // The refit hull flies your colours: its red paint aloft (flag stripes, pennants, yards) turns teal; that paint is a dark vertex red, so it is told by hue, not by r - g
+    const ownMat = boatMat.clone()
+    ownMat.onBeforeCompile = (shader) => {
+      wetTimber(shader)
+      shader.vertexShader = 'varying float ownY;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nownY = position.y;')
+      shader.fragmentShader = 'varying float ownY;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float ownRed = smoothstep(.5, .8, (diffuseColor.r - diffuseColor.g) / max(diffuseColor.r, .02)) * step(.03, diffuseColor.r) * smoothstep(10., 11.5, ownY);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.05, .2, .18), ownRed);`)
+    }
+    ownMat.customProgramCacheKey = () => 'boat-own-2'
+    textures['linen-normal'].repeat.set(16, 16) // a 64 px weave tile: 256 threads across a sail
+    const linen = new T.MeshPhysicalMaterial({ name: 'linen', map: textures.linen, normalMap: textures['linen-normal'], roughness: 0.78, metalness: 0, side: T.DoubleSide, sheen: 1, sheenRoughness: 0.85, sheenColor: new T.Color(0xffffff), envMapIntensity: 0.9 })
+    for (const name of rigs) {
+      const rig = refit[name]!
+      rig.traverse((m) => {
+        if (!(m instanceof T.Mesh)) return
+        const made = (m.material as T.Material).name
+        if (made.startsWith('Weathered cedar')) m.material = name.startsWith('caravel') ? ownMat : boatMat
+        else if (made.startsWith('Hand-stitched')) m.material = linen
+        m.castShadow = m.receiveShadow = true
+      })
+      // the canoe and the launch keep our own hull, so their files hold only the rig
+      // The run's masts are a fifth of the beam across: slimmed to a spar a small boat could carry
+      if (name === 'canoe' || name === 'launch') { rig.getObjectByName('Mast')!.scale.set(.6, 1, .6); rig.add(...meshes[name].clone().children) }
+    }
+  }
+
   reduced = compact
   const inherited = new T.MeshStandardMaterial({
     map: legacyTexture,
@@ -494,7 +539,7 @@ export async function loadAssets(
   markShared(legacy)
   markShared(house)
   markShared(legacyTexture)
-  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, frontier, legacy, house, compact })
+  return (assets = { models: meshes, refit, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, frontier, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

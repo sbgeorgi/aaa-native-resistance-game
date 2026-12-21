@@ -715,6 +715,7 @@ export class Combat {
       flight = target ? .19 + dist(j, target) * .0061 : .45, at = (n - 2.5) * .9,
       aim = target ? step(step(target, target.yaw, target.speed * flight * .86), target.yaw, at) : step(muzzle, heading, 58 + n * 7 % 11)
     s.marine.recoil += side * .074 / 6
+    s.marine.fired[(side === -1 ? 0 : 6) + n] = s.time
     s.shake = n ? Math.max(s.shake, .16) : .30
     s.emit({ kind: 'gun', p: muzzle, y: s.y + .7, angle: heading, color: 0xffb563, radius: 1 })
     s.emit({ kind: 'shot', p: muzzle, y: s.y + .7, angle: heading, color: 0xffd19b, radius: 2, dest: aim, span: flight })

@@ -29,6 +29,8 @@ export type Hook = { phase: 'waiting' | 'hooked'; float: Point; age: number; ten
 // What the line just did, for the deck to draw: a fish arcing aboard, or a cut line going slack (age counts up to DROP_TIME)
 export type Drop = { kind: 'landed' | 'lost'; age: number; float: Point; progress: number }
 export const DROP_TIME = { landed: 1.2, lost: .4 }
+// How far a gun has run inboard (m) this long after it fired: a sharp kick, then hauled out again within about a second and a half
+export const gunKick = (age: number) => age < 0 ? 0 : .45 * Math.min(1, age * 40) * Math.exp(-age * 2.4)
 export class Marine {
   trim = .46
   canvas = .48
@@ -36,13 +38,14 @@ export class Marine {
   manual = false
   rudder = 0
   recoil = 0
+  fired: number[] = Array(12).fill(-9) // when each gun last fired: port 0-5 from the stern, then starboard 6-11
   wind = windAt({ x: 0, z: 0 }, 0, false, 2, 0)
   hook: Hook | null = null
   drop: Drop | null = null
   catchCount = 0
 
   reset() {
-    this.hook = this.drop = null; this.trim = .46; this.canvas = .48; this.manual = false; this.recoil = 0; this.leeway = 0; this.rudder = 0
+    this.hook = this.drop = null; this.trim = .46; this.canvas = .48; this.manual = false; this.recoil = 0; this.leeway = 0; this.rudder = 0; this.fired.fill(-9)
   }
   update(p: Point, dt: number, time: number, storm: boolean, heading: number, speed: number, large: boolean, fwd: number, rudder: number, sheet: number, full: boolean, assisted: boolean, cap: number) {
     this.wind = windAt(p, time, storm, heading, Math.max(0, speed))
