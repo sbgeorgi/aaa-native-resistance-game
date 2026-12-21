@@ -1,0 +1,1329 @@
+/* Mockup A "Cacique's Vault" (024a), lane shell: title screen + in-play HUD. One sheet for both surfaces.
+   Specificity: Title.tsx and Hud.tsx are imported by page.tsx BEFORE campaign-theme.css / play.css, so 023's rules load later. Every selector
+   here is rooted at the surface's data attribute ([data-ui-title='a'] on .front, [data-ui-hud='a'] on .hud) to out-rank them; keep it flat, no nesting.
+   Sizes are --a-* / --u tokens; the only px literals are 1-2 px hairlines and the clamp ends the theme itself uses. */
+
+/* ===================================================================================================================
+   TITLE
+   Focus: wordmark + Continue plate. Column 620 x 870 at 1920 = 26% of the screen; at 390 the stack is 340 wide.
+   =================================================================================================================== */
+.front[data-ui-title='a'] {
+  --a-plate: clamp(320px, calc(var(--u) * 18.75), 400px);
+  --a-col: max(var(--a-plate), calc(var(--u) * 32.3));
+  --a-wm: min(100%, calc(var(--a-t-mark) * 6.667)); /* 72 px type -> 480 wide; 52 px -> 347 */
+}
+/* 60 s slow camera drift; the pointer adds 8 px parallax each way (Title.tsx), so the stage is 10 px oversize */
+.front[data-ui-title='a'] .panorama {
+  top: -10px;
+  left: -10px;
+  right: -10px;
+  bottom: -10px;
+}
+.front[data-ui-title='a'] .visible-vista {
+  animation: a-drift var(--a-dur-drift) ease-in-out infinite alternate;
+}
+@keyframes a-drift {
+  from {
+    transform: scale(1.04) translate3d(-1.2%, 0, 0);
+  }
+  to {
+    transform: scale(1.04) translate3d(1.2%, 0, 0);
+  }
+}
+.front[data-ui-title='a'] .title-column {
+  left: calc(23.15vw - var(--a-col) / 2);
+  width: var(--a-col);
+  gap: var(--a-s5);
+}
+/* wordmark: vector lockup, never a clipped text run */
+.front[data-ui-title='a'] .emblem {
+  gap: var(--a-s2);
+  filter: none;
+  color: var(--a-guanin);
+}
+.front[data-ui-title='a'] .emblem h1 {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: 0;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: inherit;
+  filter: none;
+  white-space: normal;
+}
+.front[data-ui-title='a'] .wordmark-svg {
+  display: block;
+  width: var(--a-wm);
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+  filter: drop-shadow(0 2px 0 rgba(7, 15, 15, 0.7)) drop-shadow(0 6px 16px rgba(3, 8, 8, 0.65));
+}
+.front[data-ui-title='a'] .wordmark-svg text {
+  font-family: var(--a-font-title);
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(7, 15, 15, 0.75);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.front[data-ui-title='a'] .wordmark-svg .wm-sub {
+  fill: var(--a-sand);
+  stroke-width: 2px;
+}
+.front[data-ui-title='a'] .emblem .build {
+  margin: 0;
+  font: 600 var(--a-t-caps) / 1.2 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  color: var(--a-muted);
+  opacity: 1;
+  text-shadow: 0 1px 6px rgba(3, 8, 8, 0.9);
+}
+
+/* the menu plate: bronze-edged slate (a-frame), rows fill it */
+.front[data-ui-title='a'] .menu-plate {
+  display: flex;
+  flex-direction: column;
+  width: var(--a-plate);
+  min-height: calc(var(--u) * 29.2);
+  padding: var(--a-s5);
+}
+.front[data-ui-title='a'] .choices {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  gap: var(--a-s2);
+  align-items: stretch;
+}
+.front[data-ui-title='a'] .choice {
+  flex: 1 1 auto;
+  min-height: calc(var(--u) * 2.9);
+  margin: 0;
+  padding: 0 var(--a-s6) 0 var(--a-s3);
+  gap: var(--a-s3);
+  border: 0;
+  border-radius: var(--a-radius-well);
+  background: transparent;
+  color: var(--a-sand);
+  font: 600 var(--a-t-h3) / 1.1 var(--a-font-title);
+  letter-spacing: 0.04em;
+  text-shadow: none;
+  white-space: nowrap;
+  text-align: left;
+  transition: background-color var(--a-dur-hover) var(--a-ease-out), color var(--a-dur-hover);
+}
+.front[data-ui-title='a'] .choice.chosen {
+  color: var(--a-sand);
+  font-weight: 600;
+  text-shadow: none;
+  background: linear-gradient(90deg, rgba(194, 162, 99, 0.16), rgba(194, 162, 99, 0));
+}
+/* 120 ms bronze underline (023's hairline dividers are replaced); the diamond marks the chosen row */
+.front[data-ui-title='a'] .choice::after {
+  content: '';
+  position: absolute;
+  left: var(--a-s3);
+  right: var(--a-s3);
+  bottom: 0;
+  height: 2px;
+  visibility: visible;
+  background: linear-gradient(90deg, var(--a-bronze), var(--a-guanin));
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--a-dur-hover) var(--a-ease-out);
+}
+.front[data-ui-title='a'] .choice:hover::after,
+.front[data-ui-title='a'] .choice.chosen::after,
+.front[data-ui-title='a'] .choice:focus-visible::after {
+  visibility: visible;
+  transform: scaleX(1);
+}
+.front[data-ui-title='a'] .choice::before {
+  content: '';
+  position: absolute;
+  right: var(--a-s4);
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -4px;
+  rotate: 45deg;
+  background: var(--a-guanin);
+  opacity: 0;
+  transition: opacity var(--a-dur-hover);
+}
+.front[data-ui-title='a'] .choice.chosen::before {
+  opacity: 1;
+}
+.front[data-ui-title='a'] .choice-icon {
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
+  color: var(--a-guanin);
+  filter: none;
+}
+.front[data-ui-title='a'] .choice-icon svg {
+  width: 1.15em;
+  height: 1.15em;
+  stroke-width: 1.6;
+}
+.front[data-ui-title='a'] .choice.chosen .choice-icon {
+  color: var(--a-guanin);
+}
+.front[data-ui-title='a'] .choice-label {
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s1);
+  min-width: 0;
+}
+.front[data-ui-title='a'] .choice.chosen .choice-label {
+  transform: none;
+}
+.front[data-ui-title='a'] .choice-sub,
+.front[data-ui-title='a'] .save-line,
+.front[data-ui-title='a'] .last-saved {
+  display: block;
+  font: 500 var(--a-t-small) / 1.25 var(--a-font-data);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+  color: var(--a-muted);
+  opacity: 1;
+}
+.front[data-ui-title='a'] .last-saved {
+  font-size: var(--a-t-caps);
+  font-family: var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+}
+
+/* the lead plate: solid opaque guanín with dark Cinzel caps (the 023 brush is gone) */
+.front[data-ui-title='a'] .choice.lead {
+  flex-grow: 1.5;
+  min-height: calc(var(--u) * 4.2);
+  border: 1px solid var(--a-guanin);
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font-weight: 700;
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+}
+.front[data-ui-title='a'] .choice.lead:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--a-guanin) 86%, var(--a-sand));
+}
+.front[data-ui-title='a'] .choice.lead.chosen {
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  box-shadow: inset 0 0 0 2px var(--a-obsidian-900), inset 0 0 0 3px var(--a-sand);
+}
+.front[data-ui-title='a'] .choice.lead::after {
+  display: none;
+}
+.front[data-ui-title='a'] .choice.lead::before {
+  background: var(--a-obsidian-900);
+}
+.front[data-ui-title='a'] .choice.lead .choice-icon {
+  color: var(--a-obsidian-900);
+}
+.front[data-ui-title='a'] .choice.lead .choice-sub,
+.front[data-ui-title='a'] .choice.lead .save-line,
+.front[data-ui-title='a'] .choice.lead .last-saved {
+  color: var(--a-obsidian-900);
+}
+.front[data-ui-title='a'] .choice.lead .last-saved {
+  opacity: 0.8;
+}
+.front[data-ui-title='a'] .choice:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: -4px;
+}
+
+/* sound + fullscreen: leather wells, 44 px at least */
+.front[data-ui-title='a'] .front-tools {
+  gap: var(--a-s3);
+}
+.front[data-ui-title='a'] .tool {
+  display: grid;
+  place-items: center;
+  width: max(var(--a-touch), calc(var(--u) * 2.4));
+  height: max(var(--a-touch), calc(var(--u) * 2.4));
+  aspect-ratio: auto;
+  padding: 0;
+  color: var(--a-sand);
+  backdrop-filter: none;
+}
+.front[data-ui-title='a'] .tool svg {
+  width: 50%;
+  height: 50%;
+}
+.front[data-ui-title='a'] .tool:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+
+/* bottom-left: key hints on a dark chip so they read on any vista */
+.front[data-ui-title='a'] .front-hints {
+  gap: var(--a-s5);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+  text-shadow: 0 1px 6px rgba(3, 8, 8, 0.95);
+}
+.front[data-ui-title='a'] .front-hints > span {
+  gap: var(--a-s1);
+}
+.front[data-ui-title='a'] .front-hints kbd {
+  min-width: calc(var(--a-t-caps) * 2);
+  height: calc(var(--a-t-caps) * 2);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-data);
+  color: var(--a-sand);
+  border-color: var(--a-bronze);
+  background: var(--a-obsidian-800);
+}
+.front[data-ui-title='a'] .front-hints kbd:last-child {
+  margin-right: var(--a-s1);
+}
+.front[data-ui-title='a'] .front-hints > span:nth-child(2) kbd {
+  min-width: calc(var(--a-t-caps) * 2);
+}
+
+/* bottom-right: vista switcher */
+.front[data-ui-title='a'] .vista-control {
+  gap: var(--a-s2);
+  color: var(--a-sand);
+}
+.front[data-ui-title='a'] .vista-control > button {
+  color: var(--a-sand);
+}
+.front[data-ui-title='a'] .vista-control > button:hover {
+  color: var(--a-guanin);
+  filter: none;
+}
+.front[data-ui-title='a'] .vista-text {
+  font: 600 var(--a-t-body) / 1.2 var(--a-font-title);
+  letter-spacing: 0.1em;
+}
+.front[data-ui-title='a'] .vista-text i {
+  background: var(--a-guanin);
+}
+.front[data-ui-title='a'] .vista-dots i {
+  background: var(--a-soft);
+}
+.front[data-ui-title='a'] .vista-dots button[aria-pressed='true'] i {
+  background: var(--a-guanin);
+  outline: 1px solid var(--a-guanin);
+}
+.front[data-ui-title='a'] .vista-dots::before,
+.front[data-ui-title='a'] .vista-dots::after {
+  background: linear-gradient(90deg, transparent, var(--a-bronze));
+}
+.front[data-ui-title='a'] .vista-control button:focus-visible,
+.front[data-ui-title='a'] .campaign-hub-link:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+.front[data-ui-title='a'] .slot-issue {
+  background: var(--a-slate);
+  border: 1px solid var(--a-loss);
+  color: var(--a-sand);
+  font: 600 var(--a-t-body) / 1.3 var(--a-font-data);
+}
+
+/* 16:10 and squarer landscape (023 widens the column to 40.5vw there) */
+@media (max-aspect-ratio: 3/2) and (min-aspect-ratio: 1/1) {
+  .front[data-ui-title='a'] {
+    --a-col: max(var(--a-plate), 36vw);
+  }
+  .front[data-ui-title='a'] .title-column {
+    left: 4.6vw;
+  }
+  .front[data-ui-title='a'] .choice {
+    font: 600 var(--a-t-h3) / 1.1 var(--a-font-title);
+    min-height: calc(var(--u) * 2.9);
+  }
+}
+/* ultra-wide: the column follows 023's 21vw centre */
+@media (min-aspect-ratio: 21/10) {
+  .front[data-ui-title='a'] .title-column {
+    left: calc(21vw - var(--a-col) / 2);
+  }
+}
+/* short landscape (phones on their side, 1366 x 630 and under): five 44 px rows, a smaller wordmark, last-saved folds into the save line */
+@media (max-height: 630px) and (orientation: landscape) {
+  .front[data-ui-title='a'] {
+    --a-wm: min(100%, 15.5rem);
+  }
+  .front[data-ui-title='a'] .title-column {
+    top: 50%;
+    gap: var(--a-s2);
+  }
+  .front[data-ui-title='a'] .menu-plate {
+    min-height: 0;
+    padding: var(--a-s3);
+  }
+  .front[data-ui-title='a'] .choices {
+    gap: var(--a-s1);
+  }
+  .front[data-ui-title='a'] .choice {
+    flex-grow: 0;
+    min-height: var(--a-touch);
+  }
+  .front[data-ui-title='a'] .choice.lead {
+    min-height: calc(var(--a-touch) + var(--a-s3));
+  }
+  .front[data-ui-title='a'] .last-saved,
+  .front[data-ui-title='a'] .emblem .build {
+    display: none;
+  }
+}
+/* portrait: one 340 px stack bottom-centre, vista switcher under it, hints hidden (no keys) */
+@media (max-aspect-ratio: 1/1) {
+  .front[data-ui-title='a'] {
+    --a-plate: min(max(340px, 52vw), 440px, calc(100vw - 24px));
+    --a-col: var(--a-plate);
+    --a-wm: min(100%, calc(var(--a-t-mark) * 6.667));
+  }
+  .front[data-ui-title='a'] .panorama {
+    bottom: 25%;
+  }
+  .front[data-ui-title='a'] .title-column {
+    left: 50%;
+    top: auto;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    gap: var(--a-s3);
+  }
+  .front[data-ui-title='a'] .menu-plate {
+    min-height: 0;
+    padding: var(--a-s3);
+  }
+  .front[data-ui-title='a'] .choices {
+    gap: var(--a-s1);
+  }
+  .front[data-ui-title='a'] .choice {
+    flex-grow: 0;
+    min-height: 48px;
+    padding-left: var(--a-s3);
+    padding-right: var(--a-s6);
+    gap: var(--a-s3);
+  }
+  .front[data-ui-title='a'] .choice.lead {
+    min-height: 64px;
+  }
+  .front[data-ui-title='a'] .choice-label {
+    font-size: inherit;
+  }
+  .front[data-ui-title='a'] .front-hints {
+    display: none;
+  }
+  .front[data-ui-title='a'] .front-tools {
+    top: max(var(--a-s3), env(safe-area-inset-top, 0px));
+    gap: var(--a-s2);
+  }
+  .front[data-ui-title='a'] .tool {
+    width: var(--a-touch);
+    height: var(--a-touch);
+  }
+  .front[data-ui-title='a'] .vista-control {
+    left: 50%;
+    right: auto;
+    bottom: calc(var(--a-s3) + env(safe-area-inset-bottom, 0px));
+    translate: -50%;
+    gap: var(--a-s1);
+  }
+  .front[data-ui-title='a'] .vista-text {
+    font-size: var(--a-t-caps);
+    letter-spacing: var(--a-track-caps);
+    text-transform: uppercase;
+  }
+}
+/* embers: <= 36 particles, gone under reduced motion; drift stops */
+@media (prefers-reduced-motion: reduce) {
+  .front[data-ui-title='a'] .fireflies {
+    display: none;
+  }
+  .front[data-ui-title='a'] .visible-vista {
+    animation: none;
+    transform: scale(1.04);
+  }
+  .front[data-ui-title='a'] .choice::after,
+  .front[data-ui-title='a'] .choice::before {
+    transition: none;
+  }
+}
+
+/* ===================================================================================================================
+   HUD
+   Focus: the world. Chrome <= 14% of the screen at 1920 (bar cluster 4.5, globes 2.2, compass 1.4, quest 2.2, minimap 1.9, chips 1)
+   and <= 24% at 390 (stick + four actions + 7-slot bar + two globes; compass is the place name only, the quest is a one-line pill).
+   Layout: quest top-left, compass strip top-centre, minimap + quick-nav top-right, life globe | 8-slot bar | spirit globe bottom-centre.
+   =================================================================================================================== */
+.hud[data-ui-hud='a'] {
+  --a-pad: var(--a-s5);
+  --a-ml: max(var(--a-pad), env(safe-area-inset-left, 0px));
+  --a-mr: max(var(--a-pad), env(safe-area-inset-right, 0px));
+  --a-mt: max(var(--a-pad), env(safe-area-inset-top, 0px));
+  --a-mb: max(var(--a-pad), env(safe-area-inset-bottom, 0px));
+  --a-map: clamp(120px, calc(var(--u) * 10.4), 200px);
+  --a-globe: clamp(88px, calc(var(--u) * 7.2), 144px);
+  --a-slot: var(--a-tile-sm);
+  --a-strip: calc(var(--a-t-lead) * 3.5); /* compass strip height: 56 at 1920 */
+  --a-place: calc(var(--a-t-lead) * 1.5);
+  /* top of the bar cluster: hints, tips, prompts and toasts stack upward from here, so none lands on a globe or a slot */
+  --a-hud-stack: calc(var(--a-mb) + var(--a-globe) + var(--a-s4));
+  text-shadow: none;
+}
+.hud[data-ui-hud='a'] button,
+.hud[data-ui-hud='a'] .hud-clock,
+.hud[data-ui-hud='a'] .use-prompt,
+.hud[data-ui-hud='a'] .game-toast {
+  text-shadow: none;
+}
+
+/* ---- quest card: a-frame plate, solid slate (no grey translucent box behind it) ---- */
+.hud[data-ui-hud='a'] .quest {
+  top: var(--a-mt);
+  left: var(--a-ml);
+  width: clamp(260px, calc(var(--u) * 16.7), 360px);
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--a-s2);
+  padding: var(--a-s4);
+  border: 0;
+  color: var(--a-sand);
+  font: inherit;
+  text-align: left;
+  filter: none;
+  cursor: pointer;
+}
+.hud[data-ui-hud='a'] .quest::before {
+  content: '';
+  position: absolute;
+  inset: var(--a-bevel);
+  z-index: -1;
+  border-radius: 0;
+  background:
+    linear-gradient(rgba(18, 32, 31, calc(1 - var(--a-tex-alpha))), rgba(18, 32, 31, calc(1 - var(--a-tex-alpha)))),
+    var(--a-tex-slate) 0 0 / 512px 512px;
+  background-color: var(--a-slate);
+  box-shadow: inset 0 1px 0 var(--a-hi);
+  clip-path: var(--a-chamfer-in);
+  pointer-events: none;
+}
+.hud[data-ui-hud='a'] .quest:hover {
+  background: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .chapter-tag {
+  gap: var(--a-s2);
+  font: 400 var(--a-t-caps) / 1.3 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .quest .gold-diamond {
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .quest .gold-diamond svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.hud[data-ui-hud='a'] .quest h2 {
+  margin: 0;
+  font: 600 var(--a-t-body) / 1.25 var(--a-font-title);
+  letter-spacing: 0.04em;
+  color: var(--a-sand);
+}
+.hud[data-ui-hud='a'] .quest p {
+  margin: 0;
+  padding-left: var(--a-s3);
+  border-left: 2px solid var(--a-guanin);
+  font: 500 var(--a-t-small) / 1.4 var(--a-font-data);
+  letter-spacing: 0;
+  color: var(--a-sand);
+  text-shadow: none;
+}
+.hud[data-ui-hud='a'] .quest p b {
+  margin-left: var(--a-s2);
+  color: var(--a-guanin);
+  font-variant-numeric: tabular-nums;
+}
+.hud[data-ui-hud='a'] .quest-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a-s1) var(--a-s3);
+  margin-top: var(--a-s1);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+}
+.hud[data-ui-hud='a'] .quest-keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--a-s1);
+}
+.hud[data-ui-hud='a'] kbd {
+  min-width: calc(var(--a-t-caps) * 2);
+  height: calc(var(--a-t-caps) * 2);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-data);
+  color: var(--a-sand);
+  border-color: var(--a-bronze);
+  background: var(--a-obsidian-800);
+  text-shadow: none;
+}
+
+/* ---- compass strip: place + clock above the bearings ---- */
+.hud[data-ui-hud='a'] .compass-bar {
+  top: var(--a-mt);
+  width: min(32vw, calc(var(--u) * 27));
+  height: var(--a-strip);
+  isolation: isolate;
+}
+.hud[data-ui-hud='a'] .compass-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: rgba(7, 15, 15, 0.8);
+  pointer-events: none;
+}
+.hud[data-ui-hud='a'] .place {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--a-place);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--a-s3);
+  padding: 0 var(--a-s4);
+  white-space: nowrap;
+}
+.hud[data-ui-hud='a'] .place h3 {
+  margin: 0;
+  font: 600 var(--a-t-body) / 1 var(--a-font-title);
+  letter-spacing: 0.08em;
+  color: var(--a-sand);
+}
+.hud[data-ui-hud='a'] .hud-clock {
+  margin: 0;
+  font: 500 var(--a-t-small) / 1 var(--a-font-data);
+  letter-spacing: 0;
+  color: var(--a-muted);
+}
+.hud[data-ui-hud='a'] .hud-clock b {
+  margin: 0 var(--a-s1);
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .place-dist {
+  display: none;
+}
+.hud[data-ui-hud='a'] .bearings {
+  inset: var(--a-place) 0 0 0;
+}
+.hud[data-ui-hud='a'] .bearings::after {
+  bottom: var(--a-s2);
+  background: var(--a-bronze);
+  box-shadow: none;
+}
+.hud[data-ui-hud='a'] .bearings span {
+  bottom: calc(var(--a-s2) + var(--a-s1));
+  font: 600 var(--a-t-small) / 1 var(--a-font-title);
+  color: var(--a-sand);
+}
+.hud[data-ui-hud='a'] .compass-tick {
+  top: var(--a-place);
+  border-top-color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .needle {
+  top: calc(var(--a-place) + var(--a-s1));
+}
+.hud[data-ui-hud='a'] .needle .gold-diamond {
+  background: var(--a-obsidian-800);
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .needle em {
+  font: 700 var(--a-t-small) / 1 var(--a-font-data);
+  color: var(--a-sand);
+  text-shadow: 0 1px 4px rgba(3, 8, 8, 0.95);
+}
+
+/* ---- minimap (square, bronze) with the quick-nav row under it ---- */
+.hud[data-ui-hud='a'] .vitals {
+  top: var(--a-mt);
+  right: var(--a-mr);
+  left: auto;
+  bottom: auto;
+  display: block;
+}
+.hud[data-ui-hud='a'] .hud-map {
+  display: block;
+  width: var(--a-map);
+  border: 3px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background-color: var(--a-obsidian-800);
+  box-shadow:
+    inset 0 0 0 1px rgba(243, 232, 208, 0.18),
+    inset 0 0 18px rgba(0, 19, 18, 0.8),
+    0 4px 14px rgba(3, 8, 8, 0.5);
+  outline: 0 solid transparent;
+  cursor: pointer;
+}
+.hud[data-ui-hud='a'] .hud-map em {
+  font: 600 var(--a-t-caps) / 1 var(--a-font-title);
+  color: var(--a-sand);
+  text-shadow: 0 1px 3px rgba(3, 8, 8, 0.95);
+}
+.hud[data-ui-hud='a'] .quick-nav {
+  top: calc(var(--a-mt) + var(--a-map) + var(--a-s3));
+  right: var(--a-mr);
+  gap: var(--a-s2);
+}
+.hud[data-ui-hud='a'] .race-timer {
+  top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s5));
+  right: var(--a-mr);
+  background: var(--a-slate);
+  border: 1px solid var(--a-bronze);
+  border-right: 2px solid var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .race-timer span {
+  font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .race-timer b {
+  font: 700 var(--a-t-body) / 1 var(--a-font-data);
+}
+
+/* ---- leather wells: quick-nav, bar slots, touch buttons ---- */
+.hud[data-ui-hud='a'] .quick-nav button,
+.hud[data-ui-hud='a'] .powers button,
+.hud[data-ui-hud='a'] .touch-actions button,
+.hud[data-ui-hud='a'] .touch-journal,
+.hud[data-ui-hud='a'] .touch-focus {
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background:
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+  color: var(--a-sand);
+  backdrop-filter: none;
+  transition:
+    translate var(--a-dur-hover) var(--a-ease-out),
+    border-color var(--a-dur-hover);
+}
+.hud[data-ui-hud='a'] .quick-nav button:hover,
+.hud[data-ui-hud='a'] .powers button:hover,
+.hud[data-ui-hud='a'] .touch-actions button:hover {
+  translate: 0 -2px;
+  border-color: var(--a-guanin);
+  color: var(--a-sand);
+}
+.hud[data-ui-hud='a'] .quick-nav button {
+  width: var(--a-touch);
+  height: var(--a-touch);
+  aspect-ratio: auto;
+}
+.hud[data-ui-hud='a'] .quick-nav svg {
+  width: 45%;
+  height: 45%;
+}
+
+/* ---- bottom-centre cluster: life globe | bar | spirit globe ---- */
+.hud[data-ui-hud='a'] .gear-hud {
+  left: 50%;
+  right: auto;
+  bottom: var(--a-mb);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--a-s4);
+  text-align: center;
+}
+.hud[data-ui-hud='a'] .bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--a-s2);
+}
+.hud[data-ui-hud='a'] .gear-title {
+  margin: 0;
+  padding: var(--a-s2) var(--a-s3);
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-sand);
+  text-shadow: none;
+}
+.hud[data-ui-hud='a'] .powers {
+  gap: var(--a-s2);
+  justify-content: center;
+}
+.hud[data-ui-hud='a'] .powers button {
+  width: var(--a-slot);
+  height: var(--a-slot);
+  aspect-ratio: auto;
+  min-height: 0;
+  padding: 0;
+  font: 700 var(--a-t-body) / 1 var(--a-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.hud[data-ui-hud='a'] .powers svg {
+  width: 42%;
+  height: 42%;
+}
+.hud[data-ui-hud='a'] .powers .equipped {
+  margin: 0;
+  border-color: var(--a-guanin);
+  color: var(--a-sand);
+  outline: 1px solid rgba(194, 162, 99, 0.5);
+  outline-offset: 3px;
+}
+.hud[data-ui-hud='a'] .powers .equipped > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.hud[data-ui-hud='a'] .powers .quick-food.low {
+  border-color: var(--a-loss);
+  color: var(--a-sand);
+}
+.hud[data-ui-hud='a'] .slot-art {
+  position: absolute;
+  inset: var(--a-s1);
+  width: calc(100% - var(--a-s1) * 2);
+  height: calc(100% - var(--a-s1) * 2);
+  object-fit: contain;
+  pointer-events: none;
+}
+/* keycap chip in the slot corner */
+.hud[data-ui-hud='a'] .powers em {
+  left: auto;
+  right: var(--a-s1);
+  bottom: var(--a-s1);
+  translate: none;
+  min-width: calc(var(--a-t-caps) * 1.6);
+  padding: 1px 3px;
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: rgba(7, 15, 15, 0.88);
+  font: 700 var(--a-t-caps) / 1.2 var(--a-font-data);
+  color: var(--a-sand);
+  text-shadow: none;
+}
+.hud[data-ui-hud='a'] .powers em svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.hud[data-ui-hud='a'] .buff-row {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--a-s2));
+  display: flex;
+  gap: var(--a-s2);
+}
+.hud[data-ui-hud='a'] .buff {
+  display: grid;
+  place-items: center;
+  width: calc(var(--a-t-lead) * 2);
+  height: calc(var(--a-t-lead) * 2);
+  border: 1px solid var(--a-guanin);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .buff svg {
+  width: 55%;
+  height: 55%;
+}
+
+/* globes: obsidian glass, 3 px bronze ring, liquid that sways for 2.4 s a turn (the level is --fill, 0 to 1) */
+.hud[data-ui-hud='a'] .gauge-0,
+.hud[data-ui-hud='a'] .gauge-1 {
+  position: relative;
+  flex: none;
+  display: block;
+  width: var(--a-globe);
+  aspect-ratio: 1;
+  margin: 0;
+  border: calc(var(--a-bevel) * 1.5) solid var(--a-bronze);
+  border-radius: 50%;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(circle at 35% 28%, #18302f, #071010 72%);
+  box-shadow:
+    inset 0 0 14px rgba(0, 0, 0, 0.75),
+    0 4px 14px rgba(3, 8, 8, 0.55);
+}
+.hud[data-ui-hud='a'] .gauge-0 {
+  --liq: color-mix(in srgb, var(--a-loss) 72%, var(--a-obsidian-900));
+}
+.hud[data-ui-hud='a'] .gauge-1 {
+  --liq: color-mix(in srgb, var(--a-wave) 72%, var(--a-obsidian-900));
+}
+.hud[data-ui-hud='a'] .gauge-0::before,
+.hud[data-ui-hud='a'] .gauge-1::before {
+  content: '';
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  top: calc(100% - var(--fill, 0) * 108%);
+  z-index: -1;
+  border-radius: 42%;
+  background: var(--liq);
+  animation: a-sway var(--a-dur-sway) linear infinite;
+}
+.hud[data-ui-hud='a'] .gauge-0::after,
+.hud[data-ui-hud='a'] .gauge-1::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.2), transparent 38%);
+  pointer-events: none;
+}
+.hud[data-ui-hud='a'] .gauge-0 > svg,
+.hud[data-ui-hud='a'] .gauge-0 > span,
+.hud[data-ui-hud='a'] .gauge-1 > svg,
+.hud[data-ui-hud='a'] .gauge-1 > span {
+  display: none;
+}
+.hud[data-ui-hud='a'] .gauge .num {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  font: 600 var(--a-t-body) / 1 var(--a-font-data);
+  font-variant-numeric: tabular-nums;
+  color: var(--a-sand);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+.hud[data-ui-hud='a'] .gauge .num .max {
+  white-space: nowrap;
+}
+.hud[data-ui-hud='a'] .gauge-0.low {
+  border-color: var(--a-loss);
+  animation: a-shake 0.5s ease-in-out infinite;
+}
+@keyframes a-sway {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes a-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -2px 1px;
+  }
+  75% {
+    translate: 2px -1px;
+  }
+}
+.hud[data-ui-hud='a'] .low-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 calc(var(--u) * 14) rgba(150, 30, 20, 0.55);
+  animation: a-throb 1.3s ease-in-out infinite;
+}
+@keyframes a-throb {
+  50% {
+    opacity: 0.55;
+  }
+}
+/* stamina rail (under the bar) and the 2 px XP rail under it */
+.hud[data-ui-hud='a'] .gauge-2 {
+  display: block;
+  width: 100%;
+  margin: 0;
+  --color: var(--a-guanin);
+}
+.hud[data-ui-hud='a'] .gauge-2 > svg {
+  display: none;
+}
+.hud[data-ui-hud='a'] .gauge-2 > span {
+  display: block;
+  height: calc(var(--a-s1) * 1.5);
+  border: 1px solid var(--a-bronze);
+  background: var(--a-obsidian-900);
+  box-shadow: none;
+}
+.hud[data-ui-hud='a'] .gauge-2.short {
+  --color: var(--a-loss);
+}
+.hud[data-ui-hud='a'] .gauge-2.short > span {
+  box-shadow: none;
+  border-color: var(--a-loss);
+}
+.hud[data-ui-hud='a'] .xp-rail {
+  width: 100%;
+  height: 2px;
+  background: rgba(243, 232, 208, 0.16);
+}
+.hud[data-ui-hud='a'] .xp-rail i {
+  display: block;
+  height: 100%;
+  background: var(--a-verdigris);
+}
+
+/* ---- prompts, tips, toast: solid slate plates stacked upward from the cluster ---- */
+.hud[data-ui-hud='a'] .hints {
+  bottom: var(--a-hud-stack);
+  gap: var(--a-s5);
+  font: 600 var(--a-t-caps) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+  text-shadow: 0 1px 6px rgba(3, 8, 8, 0.95);
+}
+.hud[data-ui-hud='a'] .hints kbd {
+  font-size: var(--a-t-caps);
+  height: calc(var(--a-t-caps) * 2);
+  background: var(--a-obsidian-800);
+}
+.hud[data-ui-hud='a'] .hints.tip {
+  bottom: calc(var(--a-hud-stack) + var(--a-s6) * 1.5);
+  padding: var(--a-s2) var(--a-s4);
+  border: 1px solid var(--a-guanin);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  font: 600 var(--a-t-small) / 1.3 var(--a-font-data);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--a-sand);
+  text-shadow: none;
+}
+.hud[data-ui-hud='a'] .use-prompt,
+.hud[data-ui-hud='a'] .game-toast {
+  padding: var(--a-s3) var(--a-s5);
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate);
+  color: var(--a-sand);
+  font: 600 var(--a-t-lead) / 1.25 var(--a-font-title);
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 16px rgba(3, 8, 8, 0.5);
+}
+.hud[data-ui-hud='a'] .use-prompt {
+  left: 50%;
+  bottom: calc(var(--a-hud-stack) + var(--a-s6) * 3);
+  min-height: var(--a-touch);
+  gap: var(--a-s3);
+}
+.hud[data-ui-hud='a'] .use-prompt kbd {
+  border-color: var(--a-guanin);
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font-weight: 700;
+}
+/* toast: bottom-right, rarity-edge capable (border-left), clear of the cluster */
+.hud[data-ui-hud='a'] .game-toast {
+  left: auto;
+  right: var(--a-mr);
+  top: auto;
+  bottom: var(--a-hud-stack);
+  translate: none;
+  width: clamp(280px, calc(var(--u) * 18.75), 360px);
+  max-width: none;
+  min-height: calc(var(--u) * 3.33);
+  justify-content: flex-start;
+  border-left: 3px solid var(--a-guanin);
+  padding-inline: var(--a-s4);
+  text-align: left;
+  white-space: normal;
+  text-wrap: pretty;
+}
+@media (max-width: 1100px) {
+  .hud[data-ui-hud='a'] .game-toast {
+    bottom: calc(var(--a-hud-stack) + var(--a-s6) * 5);
+  }
+}
+
+/* ---- touch layout (phones, tablets, narrow windows) ---- */
+@media (pointer: coarse), (max-width: 680px) {
+  .hud[data-ui-hud='a'] {
+    --a-pad: var(--a-gutter-panel);
+    --a-map: calc(var(--a-touch) * 1.64);
+    --a-stick: clamp(88px, 26.7vw, 104px);
+    --a-act: clamp(44px, 13.4vw, 52px);
+    --a-globe: clamp(52px, 15.9vw, 62px);
+    --a-slot: var(--a-touch);
+    --a-slot-col: calc(var(--a-touch) + var(--a-s3)); /* slot row + rails */
+    --a-bar-y: calc(var(--a-mb) + max(var(--a-stick), calc(var(--a-globe) + var(--a-act) + var(--a-s3) * 2)) + var(--a-s3));
+  }
+  /* quest = one-line pill; compass = place name only */
+  .hud[data-ui-hud='a'] .quest {
+    top: var(--a-mt);
+    left: var(--a-ml);
+    width: calc(100vw - var(--a-ml) - var(--a-mr) - var(--a-map) - var(--a-s3));
+    max-width: none;
+    min-height: var(--a-touch);
+    padding: 0 var(--a-s3);
+    justify-content: center;
+  }
+  .hud[data-ui-hud='a'] .quest .chapter-tag,
+  .hud[data-ui-hud='a'] .quest h2,
+  .hud[data-ui-hud='a'] .quest-keys,
+  .hud[data-ui-hud='a'] .bearings,
+  .hud[data-ui-hud='a'] .compass-tick,
+  .hud[data-ui-hud='a'] .needle,
+  .hud[data-ui-hud='a'] .hud-clock,
+  .hud[data-ui-hud='a'] .gear-title {
+    display: none;
+  }
+  .hud[data-ui-hud='a'] .quest p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hud[data-ui-hud='a'] .compass-bar {
+    top: calc(var(--a-mt) + var(--a-touch) + var(--a-s2));
+    left: var(--a-ml);
+    right: auto;
+    width: max-content;
+    max-width: calc(100vw - var(--a-ml) - var(--a-mr) - var(--a-map) - var(--a-s3));
+    height: var(--a-place);
+    transform: none;
+  }
+  .hud[data-ui-hud='a'] .place {
+    position: static;
+    height: 100%;
+    padding: 0 var(--a-s3);
+  }
+  .hud[data-ui-hud='a'] .place h3 {
+    font-size: var(--a-t-small);
+  }
+  .hud[data-ui-hud='a'] .place-dist {
+    display: inline;
+    font: 700 var(--a-t-small) / 1 var(--a-font-data);
+    color: var(--a-guanin);
+  }
+  .hud[data-ui-hud='a'] .race-timer {
+    top: calc(var(--a-mt) + var(--a-touch) + var(--a-place) + var(--a-s3) * 2);
+    left: var(--a-ml);
+    right: auto;
+  }
+  .hud[data-ui-hud='a'] .quick-nav {
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-s2));
+  }
+  .hud[data-ui-hud='a'] .quick-nav button {
+    width: var(--a-touch);
+    min-height: var(--a-touch);
+  }
+  .hud[data-ui-hud='a'] .game-toast {
+    left: 50%;
+    right: auto;
+    top: calc(var(--a-mt) + var(--a-map) + var(--a-touch) + var(--a-s3) * 4);
+    bottom: auto;
+    translate: -50% 0;
+    width: min(360px, calc(100vw - var(--a-ml) - var(--a-mr)));
+    min-height: var(--a-touch);
+    font-size: var(--a-t-body);
+    text-align: center;
+    justify-content: center;
+    padding: var(--a-s3);
+  }
+  /* stick, actions, focus */
+  .hud[data-ui-hud='a'] .stick {
+    width: var(--a-stick);
+    left: var(--a-ml);
+    bottom: var(--a-mb);
+    border: 2px solid var(--a-bronze);
+    background: radial-gradient(rgba(10, 18, 17, 0.6), rgba(7, 15, 15, 0.35));
+    box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.6);
+  }
+  .hud[data-ui-hud='a'] .stick i {
+    border-color: var(--a-sand);
+    background: rgba(194, 162, 99, 0.55);
+  }
+  .hud[data-ui-hud='a'] .touch-actions {
+    right: var(--a-mr);
+    bottom: var(--a-mb);
+    grid-template-columns: repeat(2, var(--a-act));
+    gap: var(--a-s3);
+  }
+  .hud[data-ui-hud='a'] .touch-actions button {
+    width: var(--a-act);
+    height: var(--a-act);
+    aspect-ratio: auto;
+    border-radius: 50%;
+    border-color: var(--a-bronze);
+  }
+  .hud[data-ui-hud='a'] .touch-actions button:last-child {
+    border-color: var(--a-guanin);
+    background: var(--a-guanin);
+    color: var(--a-obsidian-900);
+  }
+  .hud[data-ui-hud='a'] .touch-focus {
+    left: calc(var(--a-ml) + var(--a-stick) + var(--a-s3) + (var(--a-globe) * 2 + var(--a-s2) - var(--a-act)) / 2);
+    right: auto;
+    bottom: calc(var(--a-mb) + var(--a-globe) + var(--a-s3));
+    width: var(--a-act);
+    height: var(--a-act);
+    aspect-ratio: auto;
+    border-radius: 50%;
+    border-color: var(--a-loss);
+    color: var(--a-loss);
+  }
+  .hud[data-ui-hud='a'] .coach {
+    bottom: calc(var(--a-bar-y) + var(--a-slot-col) + var(--a-touch) + var(--a-s3) * 2);
+    min-height: var(--a-touch);
+    padding: var(--a-s3) var(--a-s4);
+    border: 1px solid var(--a-guanin);
+    border-radius: var(--a-radius-well);
+    background: var(--a-slate);
+    font: 600 var(--a-t-small) / 1.3 var(--a-font-data);
+    color: var(--a-sand);
+    text-shadow: none;
+  }
+  .hud[data-ui-hud='a'] .coach b {
+    font-size: var(--a-t-small);
+    color: var(--a-guanin);
+  }
+  .hud[data-ui-hud='a'] .use-prompt {
+    bottom: calc(var(--a-bar-y) + var(--a-slot-col) + var(--a-touch) * 2 + var(--a-s3) * 3);
+    max-width: calc(100vw - var(--a-ml) - var(--a-mr));
+    width: max-content;
+    font-size: var(--a-t-body);
+    padding: var(--a-s3) var(--a-s4);
+    white-space: normal;
+  }
+  .hud[data-ui-hud='a'] .gauge .num .max {
+    display: none;
+  }
+  .hud[data-ui-hud='a'] .gauge .num {
+    font-size: var(--a-t-caps);
+  }
+  .hud[data-ui-hud='a'] .powers {
+    gap: var(--a-s1);
+    flex-wrap: nowrap;
+    max-width: none;
+  }
+  .hud[data-ui-hud='a'] .powers button {
+    width: var(--a-slot);
+    min-height: var(--a-slot);
+  }
+}
+/* stacked: portrait phones and tablets. The bar sits above the stick/globes/actions row so nothing shares a line with the thumbs. */
+@media (max-aspect-ratio: 1/1) and ((max-width: 680px) or (pointer: coarse)) {
+  .hud[data-ui-hud='a'] .gear-hud {
+    display: contents;
+  }
+  .hud[data-ui-hud='a'] .bar-col {
+    position: absolute;
+    left: 50%;
+    bottom: var(--a-bar-y);
+    translate: -50% 0;
+    width: max-content;
+  }
+  .hud[data-ui-hud='a'] .gauge-0,
+  .hud[data-ui-hud='a'] .gauge-1 {
+    position: absolute;
+    bottom: var(--a-mb);
+  }
+  .hud[data-ui-hud='a'] .gauge-0 {
+    left: calc(var(--a-ml) + var(--a-stick) + var(--a-s3));
+  }
+  .hud[data-ui-hud='a'] .gauge-1 {
+    left: calc(var(--a-ml) + var(--a-stick) + var(--a-s3) + var(--a-globe) + var(--a-s2));
+  }
+  .hud[data-ui-hud='a'] .buff-row {
+    left: var(--a-ml);
+    bottom: calc(var(--a-bar-y) + var(--a-slot-col) + var(--a-s2));
+  }
+}
+/* short landscape: the minimap goes (023 hid it too) and the quick-nav takes its corner */
+@media (max-height: 475px) {
+  .hud[data-ui-hud='a'] .quick-nav {
+    top: var(--a-mt);
+  }
+}
+
+/* large-text keeps winning on the readable lines (023 sets these with .large-text .hud) */
+.large-text .hud[data-ui-hud='a'] .quest p {
+  font-size: max(var(--a-t-small), 17px);
+}
+.large-text .hud[data-ui-hud='a'] .game-toast,
+.large-text .hud[data-ui-hud='a'] .use-prompt {
+  font-size: max(var(--a-t-lead), 20px);
+}
+.large-text .hud[data-ui-hud='a'] .hints {
+  font-size: max(var(--a-t-caps), 15px);
+}
+.large-text .hud[data-ui-hud='a'] .coach {
+  font-size: max(var(--a-t-small), 16px);
+}
+
+/* ---- focus rings (after the rules above that reset outlines, same specificity) ---- */
+.hud[data-ui-hud='a'] .hud-map:focus-visible,
+.hud[data-ui-hud='a'] .quick-nav button:focus-visible,
+.hud[data-ui-hud='a'] .powers button:focus-visible,
+.hud[data-ui-hud='a'] .powers .equipped:focus-visible,
+.hud[data-ui-hud='a'] .touch-actions button:focus-visible,
+.hud[data-ui-hud='a'] .use-prompt:focus-visible,
+.hud[data-ui-hud='a'] .coach:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+.hud[data-ui-hud='a'] .quest:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: -4px;
+}
+
+/* ===================================================================================================================
+   touch targets and motion (both surfaces)
+   =================================================================================================================== */
+@media (pointer: coarse) {
+  .front[data-ui-title='a'] .choice,
+  .front[data-ui-title='a'] .tool,
+  .front[data-ui-title='a'] .vista-control > button,
+  .front[data-ui-title='a'] .vista-dots button,
+  .front[data-ui-title='a'] .campaign-hub-link,
+  .hud[data-ui-hud='a'] .quick-nav button,
+  .hud[data-ui-hud='a'] .powers button,
+  .hud[data-ui-hud='a'] .quest,
+  .hud[data-ui-hud='a'] .use-prompt {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .front[data-ui-title='a'] .vista-dots {
+    height: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-ui-hud='a'] .gauge-0::before,
+  .hud[data-ui-hud='a'] .gauge-1::before,
+  .hud[data-ui-hud='a'] .gauge-0.low,
+  .hud[data-ui-hud='a'] .low-vignette {
+    animation: none;
+  }
+  .hud[data-ui-hud='a'] .quick-nav button,
+  .hud[data-ui-hud='a'] .powers button,
+  .hud[data-ui-hud='a'] .touch-actions button {
+    transition: none;
+  }
+  .hud[data-ui-hud='a'] .quick-nav button:hover,
+  .hud[data-ui-hud='a'] .powers button:hover,
+  .hud[data-ui-hud='a'] .touch-actions button:hover {
+    translate: none;
+  }
+}

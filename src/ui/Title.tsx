@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BookOpen,
   ChevronLeft,
@@ -15,8 +17,13 @@ import {
   VolumeX,
   ShipWheel,
 } from 'lucide-react'
-import { CompassRose, Key, Rule, Sun } from './Ornaments'
+import { CompassRose, Frame, Key } from './Ornaments'
+import { Wordmark } from './Wordmark'
+import { uiAttr } from './direction'
+import './shell-a.css'
 import { islands } from '@/game/world'
+import { duration, readSlot } from '@/game/journey'
+import { defaults } from '@/game/catalog'
 import { BUILD_NAME, VERSION } from '@/game/version'
 import { devChrome } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
@@ -26,18 +33,10 @@ export type MenuCommand = Panel | 'continue' | 'new'
 const vistas = [0, 3, 5, 6]
 export function Emblem() {
   return (
-    <div className="emblem" aria-label="Tideborn: Sovereign Isles">
-      <div className="crest">
-        <span />
-        <Sun />
-        <span />
-      </div>
-      <h1 aria-hidden="true">Tideborn</h1>
-      <div className="subbrand">
-        <Rule />
-        <span>Sovereign Isles</span>
-        <Rule reverse />
-      </div>
+    <div className="emblem">
+      <h1>
+        <Wordmark />
+      </h1>
       <small className="build">
         {VERSION}
         {devChrome(process.env.NODE_ENV) && ` · ${BUILD_NAME}`}
@@ -48,7 +47,7 @@ export function Emblem() {
 export function Fireflies() {
   return (
     <div className="fireflies" aria-hidden="true">
-      {Array.from({ length: 45 }, (_, n) => (
+      {Array.from({ length: 36 }, (_, n) => (
         <i
           key={n}
           style={{
@@ -99,6 +98,9 @@ export function Front({
   const front = useRef<HTMLDivElement>(null)
   const [mx, setMx] = useState(0),
     [my, setMy] = useState(0)
+  // The saved character for the Continue plate (the page passes only savedAt). Wire can hand the journey down instead of re-reading the slot.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- savedAt marks a fresh autosave, so the line re-reads the slot
+  const save = useMemo(() => (hasJourney ? readSlot(defaults).journey : null), [hasJourney, savedAt])
   const entries: { command: MenuCommand; label: string; icon: typeof ShipWheel | typeof CompassRose }[] = [
     ...(hasJourney ? [{ command: 'continue' as const, label: 'Continue', icon: ShipWheel }] : []),
     { command: 'new', label: 'New Journey', icon: CompassRose },
@@ -138,12 +140,13 @@ export function Front({
   const scene = islands[vistas[vista]]
   return (
     <section
+      {...uiAttr('title')}
       className={'front ' + (hasJourney ? 'returning' : '')}
       ref={front}
       onPointerMove={(e) => {
         if (e.pointerType === 'mouse' && active) {
-          setMx((e.clientX / innerWidth - 0.5) * -8)
-          setMy((e.clientY / innerHeight - 0.5) * -6)
+          setMx((e.clientX / innerWidth - 0.5) * -16)
+          setMy((e.clientY / innerHeight - 0.5) * -12)
         }
       }}
     >
@@ -164,38 +167,40 @@ export function Front({
       <Fireflies />
       <div className="title-column">
         <Emblem />
-        <nav className="choices" aria-label="Main menu">
-          {entries.map(({ command, label, icon: Icon }, idx) => (
-            <button
-              key={command}
-              type="button"
-              onMouseEnter={() => set(idx)}
-              onFocus={() => set(idx)}
-              onClick={() => action(command)}
-              className={'choice' + (idx === selection ? ' chosen' : '')}
-            >
-              <span className="brush" />
-              <span className="choice-icon">
-                <Icon />
-              </span>
-              <span className="choice-label">
-                {label}
-                {command === 'continue' && savedAt > 0 && (
-                  <small className="last-saved">
-                    Last saved {stamp(savedAt)}
-                  </small>
-                )}
-              </span>
-              <span className="choice-arrow">
-                <i />
-              </span>
-            </button>
-          ))}
-        </nav>
+        <Frame className="menu-plate">
+          <nav className="choices" aria-label="Main menu">
+            {entries.map(({ command, label, icon: Icon }, idx) => (
+              <button
+                key={command}
+                type="button"
+                onMouseEnter={() => set(idx)}
+                onFocus={() => set(idx)}
+                onClick={() => action(command)}
+                className={'choice' + (idx === selection ? ' chosen' : '') + (idx === 0 ? ' lead a-btn primary' : '')}
+              >
+                <span className="choice-icon">
+                  <Icon />
+                </span>
+                <span className="choice-label">
+                  {label.split(' · ')[0]}
+                  {label.includes(' · ') && <small className="choice-sub"> {label.split(' · ')[1]}</small>}
+                  {command === 'continue' && save && (
+                    <small className="save-line">
+                      Amana · Lv {save.level} · {islands[save.home]?.name} · {duration(save.playtimeMs)}
+                    </small>
+                  )}
+                  {command === 'continue' && savedAt > 0 && (
+                    <small className="last-saved">Last saved {stamp(savedAt)}</small>
+                  )}
+                </span>
+              </button>
+            ))}
+          </nav>
+        </Frame>
       </div>
       <div className="front-tools">
         <button
-          className="circle"
+          className="tool a-well"
           aria-label={soundOn && volume ? 'Mute sound' : 'Enable sound'}
           title={soundOn && volume ? 'Mute sound' : 'Enable sound'}
           onClick={toggle}
@@ -204,7 +209,7 @@ export function Front({
         </button>
         <button
           type="button"
-          className="circle"
+          className="tool a-well"
           title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
           aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
           onClick={full}
@@ -229,6 +234,15 @@ export function Front({
             <CornerDownLeft />
           </Key>
           Select
+        </span>
+        <span>
+          <Key>
+            <ArrowLeft />
+          </Key>
+          <Key>
+            <ArrowRight />
+          </Key>
+          Vista
         </span>
       </div>
       <div className="vista-control" aria-label="Island vistas">

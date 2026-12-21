@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import {
   Anchor,
   Apple,
@@ -25,7 +25,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
-import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
+import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp, xpTarget } from '@/game/journey'
 import { angle, clamp, delta, dist } from '@/game/world'
 import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
@@ -34,6 +34,9 @@ import { FOODS, items, weapons } from '@/game/catalog'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
+import { gearArt, stackArt } from './armory/art'
+import { uiAttr } from './direction'
+import './shell-a.css'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -174,6 +177,49 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     return () => clearTimeout(h)
   }, [tip])
   const hints = s.time - s.recentMove > 5 || j.playtimeMs < 75000 || s.sailing || s.swimming
+  // Mockup A: painted art for the Eat slot and the equipped weapon (lucide icons stay where no painting exists)
+  const foodArt = food ? stackArt(food) : null,
+    weaponArt = j.equipped.weapon ? gearArt(j.equipped.weapon) : null
+  const xpMax = xpTarget(j),
+    xpRatio = Number.isFinite(xpMax) ? clamp(j.xp / xpMax) : 1,
+    lowHp = j.hp < maxHp(j) * 0.25
+  const gauges = [
+    { icon: <Heart key="hp" />, now: j.hp, max: maxHp(j), name: 'Vitality' },
+    { icon: <Waves key="mp" />, now: j.spirit, max: maxSpirit(j), name: 'Spirit' },
+    { icon: <Wind key="stamina" />, now: j.stamina, max: maxStamina(j), name: 'Stamina' },
+  ]
+  // life and spirit are numeric globes flanking the bar; stamina is the rail under it. --fill drives the liquid level.
+  const gauge = (idx: number) => {
+    const { icon, now, max, name } = gauges[idx]
+    return (
+      <div
+        className={
+          'gauge gauge-' +
+          idx +
+          (idx === 0 && now < max * 0.25 ? ' low' : '') +
+          (idx === 2 && now < DODGE_COST && j.settings.difficulty !== 'Story' ? ' short' : '')
+        }
+        style={{ '--fill': clamp(now / max) } as CSSProperties}
+        role="meter"
+        aria-label={name}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(max)}
+        aria-valuenow={Math.round(now)}
+        title={`${name} ${Math.round(now)} / ${Math.round(max)}`}
+      >
+        {icon}
+        <span>
+          <i style={{ width: 100 * clamp(now / max) + '%' }} />
+        </span>
+        {idx < 2 && (
+          <strong className="num">
+            {Math.round(now)}
+            <span className="max"> / {Math.round(max)}</span>
+          </strong>
+        )}
+      </div>
+    )
+  }
   // Where a point sits on the round map: 1.73 m to a percent, held at the rim beyond 71 m
   const spot = (p: { x: number; z: number }) => {
     const a = angle(j, p), d = Math.min(41, dist(j, p) / 1.73)
@@ -187,6 +233,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
 
   return (
     <div
+      {...uiAttr('hud')}
       className={
         'hud' +
         (s.inBattle ? ' fighting' : '') +
@@ -196,7 +243,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     >
       <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
       <div className="sky-shade" />
-      <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
+      {lowHp && <div className="low-vignette" />}
+      <button className="quest a-frame" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
           {j.roam ? `Expedition · ${TIDE_TIERS[j.tide.tier].name} Tide` : m ? acts[m.act] : 'Epilogue'}
@@ -210,8 +258,26 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             </b>
           )}
         </p>
+        <span className="quest-keys" aria-hidden="true">
+          <span>
+            <Key>{s.key('atlas')}</Key> Atlas
+          </span>
+          <span>
+            <Key>{s.key('inventory')}</Key> Pack
+          </span>
+          <span>
+            <Key>{s.key('journal')}</Key> Journal
+          </span>
+        </span>
       </button>
       <div className="compass-bar">
+        <div className="place">
+          <h3>{s.landName}</h3>
+          <span className="hud-clock">
+            {timeStamp(j)} <b>·</b> {s.weather}
+          </span>
+          {active && <em className="place-dist">{Math.round(dist(j, active))} m</em>}
+        </div>
         <div className="bearings">
           {Array.from({ length: 11 }, (_, k) => {
             const n = heading + (k - 5) * 15
@@ -302,41 +368,45 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             </>
           )}
         </button>
-        <div className="player-stats">
-          <h3>{s.landName}</h3>
-          <div className="hud-clock">
-            {timeStamp(j)} <b>·</b> {s.weather}
-          </div>
-          {[
-            [<Heart key="hp" />, j.hp, maxHp(j), 'Vitality'],
-            [<Waves key="mp" />, j.spirit, maxSpirit(j), 'Spirit'],
-            [<Wind key="stamina" />, j.stamina, maxStamina(j), 'Stamina'],
-          ].map(([icon, now, max, name], idx) => (
-            <div
-              key={idx}
-              className={
-                'gauge gauge-' +
-                idx +
-                (idx === 0 && Number(now) < Number(max) * 0.25 ? ' low' : '') +
-                (idx === 2 && Number(now) < DODGE_COST && j.settings.difficulty !== 'Story' ? ' short' : '')
-              }
-              role="meter"
-              aria-label={String(name)}
-              aria-valuemin={0}
-              aria-valuemax={Math.round(Number(max))}
-              aria-valuenow={Math.round(Number(now))}
-              title={`${name} ${Math.round(Number(now))} / ${Math.round(Number(max))}`}
-            >
-              {icon}
-              <span>
-                <i style={{ width: 100 * clamp(Number(now) / Number(max)) + '%' }} />
-              </span>
-            </div>
-          ))}
-        </div>
       </div>
       <div className="gear-hud">
-        <div className="powers">
+        {(c.shield > 0 || c.counter > 0 || c.vision > 0) && (
+          <div className="buff-row">
+            {c.shield > 0 && (
+              <span className="buff" role="img" aria-label="Shielded" title="Shielded">
+                <Shield />
+              </span>
+            )}
+            {c.counter > 0 && (
+              <span className="buff" role="img" aria-label="Riposte ready" title="Riposte ready">
+                <Sword />
+              </span>
+            )}
+            {c.vision > 0 && (
+              <span className="buff" role="img" aria-label="Spirit vision" title="Spirit vision">
+                <Eye />
+              </span>
+            )}
+          </div>
+        )}
+        {gauge(0)}
+        <div className="bar-col">
+        <div className="gear-title">
+          {s.sailing
+            ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
+            : s.swimming
+              ? s.diving
+                ? 'Breath · ' + Math.ceil(s.breath) + ' s'
+                : 'Swimming'
+              : s.climb
+                ? 'Climbing'
+                : c.guard
+                  ? 'Guarding'
+                  : j.weapon === 0 && c.chain
+                    ? 'Stormsong'
+                    : weapons[j.weapon].name}
+        </div>
+          <div className="powers">
           {food && (
             <Hold
               input={input}
@@ -344,7 +414,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               label={`Eat · ${items[food].name} ×${j.inventory[food]}`}
               className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
             >
-              <Apple />
+              {foodArt ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a static painted webp from /public
+                <img className="slot-art" src={foodArt.src} alt="" draggable={false} />
+              ) : <Apple />}
               <em>
                 <span className="key-hint">{s.key('eat')} · </span>×{j.inventory[food]}
               </em>
@@ -359,7 +432,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             }}
           >
             <span>
-              <WeaponIcon />
+              {weaponArt ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a static painted webp from /public
+                <img className="slot-art" src={weaponArt.src} alt="" draggable={false} />
+              ) : <WeaponIcon />}
             </span>
             <em>{s.sailing ? <Anchor size={18} /> : String(j.weapon + 1)}</em>
           </button>
@@ -400,21 +476,20 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <em>{s.key('inventory')}</em>
           </button>
         </div>
-        <div className="gear-title">
-          {s.sailing
-            ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
-            : s.swimming
-              ? s.diving
-                ? 'Breath · ' + Math.ceil(s.breath) + ' s'
-                : 'Swimming'
-              : s.climb
-                ? 'Climbing'
-                : c.guard
-                  ? 'Guarding'
-                  : j.weapon === 0 && c.chain
-                    ? 'Stormsong'
-                    : weapons[j.weapon].name}
+          {gauge(2)}
+          <div
+            className="xp-rail"
+            role="progressbar"
+            aria-label="Experience"
+            aria-valuemin={0}
+            aria-valuemax={Number.isFinite(xpMax) ? xpMax : 1}
+            aria-valuenow={Number.isFinite(xpMax) ? j.xp : 1}
+            title={`Level ${j.level}`}
+          >
+            <i style={{ width: 100 * xpRatio + '%' }} />
+          </div>
         </div>
+        {gauge(1)}
       </div>
       {s.prompt && !s.paused && (
         s.prompt.hold ? (
