@@ -4,6 +4,7 @@ import { Simulation, type Overlay } from './simulation'
 import { Input, type Control } from './input'
 import { createCast } from './actors'
 import { makeFX } from './particles'
+import { makeWake } from './sea'
 import { createLootBeams } from './loot-beam'
 import { buildCourt, type Court } from './sanctum'
 import { buildChamber } from './temple'
@@ -116,6 +117,15 @@ export class SlotRuntime {
   private beams: ReturnType<typeof createLootBeams> | null = null
   private courtFx: Court | null = null
   private cave: ReturnType<typeof buildChamber> | null = null
+  // Each slot owns its water state (keels, wake trail, impact rings); renderSlot copies it into the one shared ocean shader.
+  private keels = Array.from({ length: 4 }, () => new T.Vector4(3000, 3000, 0, 0))
+  private wake: ReturnType<typeof makeWake>
+  private wakeBoats: { x: number; z: number }[] = []
+  private foeBoats = () => {
+    this.wakeBoats.length = 0
+    for (const m of this.sim.combat.live) if (m.boat) this.wakeBoats.push(m)
+    return this.wakeBoats
+  }
   private anchor = new T.Vector3()
   private lookAhead = new T.Vector3()
   private _tmpV1 = new T.Vector3()
@@ -134,6 +144,7 @@ export class SlotRuntime {
     this.slot = slot
     this.world = world
     this.onChange = onChange
+    this.wake = makeWake(world.compact)
     this.slotGroup.visible = false
     this.slotGroup.name = `tide-slot-${slot}`
     this.world.scene.add(this.slotGroup)
@@ -156,6 +167,7 @@ export class SlotRuntime {
     seedArmory?: boolean
   }) {
     this.clearGroup()
+    this.wake = makeWake(this.world.compact)
     this.mode = opts.mode || 'duel'
     this.quality = opts.quality || 'Balanced'
     this.width = opts.width || 1280
@@ -225,7 +237,7 @@ export class SlotRuntime {
     this.sim.emit = (e) => {
       this.effects?.pulse(e)
       if ((e.kind === 'wave' || e.kind === 'spray') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || this.sim.swimming)) {
-        this.world.terrain.wake.ripple(e.p.x, e.p.z, this.sim.time, 0.35 + e.radius * 0.04)
+        this.wake.ripple(e.p.x, e.p.z, this.sim.time, 0.35 + e.radius * 0.04)
       }
     }
     this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim.time)
@@ -356,6 +368,7 @@ export class SlotRuntime {
       this.sim.update(dt)
       this.sim.input.clean()
       this.effects?.tick(this.sim, dt)
+      this.wake.sample(this.sim.time, this.sim.j.x, this.sim.j.z, this.sim.sailing ? this.sim.speed : 0, this.foeBoats)
     }
     this.updateCamera(dt * n)
     if (!this.sim.below) {
@@ -367,7 +380,7 @@ export class SlotRuntime {
       this.cave.hall.visible = this.sim.below
       if (this.sim.below) this.cave.update(this.sim)
     }
-    this.cast?.(this.sim, dt * n, this.world.terrain.keels)
+    this.cast?.(this.sim, dt * n, this.keels)
     this.courtFx?.update(this.sim.time)
     this.beams?.sync(this.sim.groundItems)
     if (doRender) this.render()
@@ -394,6 +407,8 @@ export class SlotRuntime {
       this.quality,
       this.underwaterBlend,
       this.impactBlend,
+      this.keels,
+      this.wake,
     )
     this.lastRenderMs = +ms.toFixed(2)
     if (this.displayCanvas && this.ctx2d) {

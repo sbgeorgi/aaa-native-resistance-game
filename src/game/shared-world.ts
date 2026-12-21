@@ -145,7 +145,6 @@ export class SharedWorld {
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private _tmpCol = new T.Color()
   private _ray = new T.Vector3()
-  private _wakeBoats: { x: number; z: number }[] = []
   private _noPlants = new Set<number>()
   private _curW = 0
   private _curH = 0
@@ -362,6 +361,8 @@ export class SharedWorld {
     quality: LabQuality,
     underwaterBlend: number,
     impactBlend: number,
+    keels: T.Vector4[],
+    wake: { trail: T.Vector4[]; ripples: T.Vector4[] },
   ): number {
     const t0 = performance.now()
     if (this._curW !== w || this._curH !== h) {
@@ -395,7 +396,9 @@ export class SharedWorld {
     ;(this.scene.background as T.Color).setHex(water ? 0x144b5a : inside ? 0x15272a : 0x98c7cd)
     this.terrain.sky.visible = !water && !inside
     this.sea.visible = !inside
-    this.terrain.keels.forEach((b) => (b.w = 0))
+    this.terrain.keels.forEach((k, i) => k.copy(keels[i]))
+    this.terrain.wake.trail.forEach((v, i) => v.copy(wake.trail[i]))
+    this.terrain.wake.ripples.forEach((v, i) => v.copy(wake.ripples[i]))
 
     this.ambient.color.setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : early ? 0xffe6cc : 0xdcecff).lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
     this.ambient.intensity = inside ? 1.02 : water ? 2.4 : 0.95 * light + 0.52
@@ -437,10 +440,6 @@ export class SharedWorld {
       this.fire.position.set(p.x, ground(p) + 1.08, p.z)
       this.fire.intensity = (6.2 + dim * 8.5) * (1 + 0.16 * Math.cos(sim.time * 17.3) + 0.09 * Math.sin(sim.time * 29.1))
     }
-
-    this._wakeBoats.length = 0
-    for (let i = 0; i < sim.combat.live.length; i++) if (sim.combat.live[i].boat) this._wakeBoats.push(sim.combat.live[i])
-    this.terrain.wake.sample(sim.time, sim.j.x, sim.j.z, sim.sailing ? sim.speed : 0, () => this._wakeBoats)
 
     // Toggle only this slot's dynamic group visible while rendering
     slotGroup.visible = true
