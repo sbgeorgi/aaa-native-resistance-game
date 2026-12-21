@@ -15,7 +15,7 @@ const { ZONES } = require('../src/game/zones.ts')
 const { enemies, bosses } = require('../src/game/catalog.ts')
 const { maxHp, courtFlags } = require('../src/game/journey.ts')
 const P = require('../src/game/progression.ts')
-const { STAT_KEYS, rollItem, recordDrop, pityForce, SLOTS, RARITIES_ORDER, computeStats, itemPower } = require('../src/game/items/index.ts')
+const { STAT_KEYS, rollItem, recordDrop, pityForce, SLOTS, RARITIES_ORDER, computeStats, itemPower, UNIQUE_BY_ID } = require('../src/game/items/index.ts')
 const { campaign } = require('../src/game/missions.ts')
 
 // mulberry32: one seed per fight, so every number below reproduces
@@ -172,6 +172,7 @@ for (const al of ALS) {
 // 3b. Story drops (scripted kills only): every fight step of the campaign rolled through the real generator with pity carried across missions, mean of 20 runs
 {
   const RUNS = 20, tot = { items: 0, legendary: 0, setUnique: 0, ancestral: 0 }
+  let uniques = 0, forced = 0
   for (let run = 0; run < RUNS; run++) {
     const rng = seeded(9000 + run), j = { pity: { elite: 0 }, foundUniques: [] }
     for (const m of campaign) {
@@ -180,7 +181,9 @@ for (const al of ALS) {
         if (b.kind !== 'fight') continue
         const boss = !!bosses[b.enemy], kind = foeKind(b.enemy, boss), ilvl = row.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0)
         for (let c = 0; c < (b.count || 1); c++) {
-          const item = rollItem({ ilvl, slot: SLOTS[Math.floor(rng() * SLOTS.length)], kind, magicFind: 0, rng, forceRarity: pityForce(j.pity, kind, band, ilvl), band, al: row.al, level: row.lv, pity: j.pity, seen: j.foundUniques })
+          const force = pityForce(j.pity, kind, band, ilvl)
+          const item = rollItem({ ilvl, slot: SLOTS[Math.floor(rng() * SLOTS.length)], kind, magicFind: 0, rng, forceRarity: force, band, al: row.al, level: row.lv, pity: j.pity, seen: j.foundUniques })
+          if (item?.rarity === 'unique') { uniques++; if (force === 'unique') forced++ }
           recordDrop(j, kind, item, band, ilvl)
           if (!item) continue
           tot.items++
@@ -192,6 +195,8 @@ for (const al of ALS) {
     }
   }
   report.story = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, +(v / RUNS).toFixed(1)]))
+  report.storyForced = +(uniques ? forced / uniques : 0).toFixed(4)
+  if (report.storyForced >= 0.1) report.out.push(`pity forces ${(report.storyForced * 100).toFixed(1)}% of story uniques, band under 10%`)
   // shortcut: reported, not gated. Only the scripted fight steps are counted; the spec's 250-350 items / 12-20 legendaries / 9-16 sets
   // plus uniques are for a whole story with free-roam kills, which nothing here models. Read it as a floor.
 }
@@ -209,6 +214,29 @@ for (const al of ALS) {
   }
   report.pity = { eliteKills: N, threshold: P.PITY.unique[P.pityGroup(band)], uniques, forced, forcedShare: +(forced / uniques).toFixed(4), killsPerUnique: stat(gaps) }
   if (report.pity.forcedShare >= 0.1) report.out.push(`pity forces ${(report.pity.forcedShare * 100).toFixed(1)}% of uniques, band under 10%`)
+  // Legendary pity on the story kill mix (Act II, foot 150 : elite 10 : boss 3 an hour, the loot model's rates): spec 12 sim item 4
+  const story = { pity: { elite: 0 }, foundUniques: [] }, mfA2 = expectedStats(12).magicFind
+  let legendaries = 0, forcedLegendaries = 0
+  for (let k = 0; k < 600000; k++) {
+    const x = rng() * 163, kind = x < 150 ? 'foot' : x < 160 ? 'elite' : 'boss', ilvl = 12 + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0)
+    const due = (story.pity.legendary ?? 0) >= P.PITY.legendary[P.pityGroup('A2')]
+    const item = rollItem({ ilvl, slot: SLOTS[Math.floor(rng() * SLOTS.length)], kind, magicFind: mfA2, rng, forceRarity: pityForce(story.pity, kind, 'A2', ilvl), band: 'A2', al: 12, level: 12, pity: story.pity, seen: story.foundUniques })
+    recordDrop(story, kind, item, 'A2', ilvl)
+    if (item?.rarity === 'legendary') { legendaries++; if (due) forcedLegendaries++ }
+  }
+  report.pity.legendaryForcedShare = +(forcedLegendaries / legendaries).toFixed(4)
+  // Abyssal boss kills per Mythic (ilvl 73, band E3, pity carried): spec 12 sim item 4
+  const BOSS_KILLS = 100000, m = { pity: { elite: 0 }, foundUniques: [] }, mfE3 = expectedStats(70).magicFind
+  let mythics = 0
+  for (let k = 0; k < BOSS_KILLS; k++) {
+    const item = rollItem({ ilvl: 73, slot: SLOTS[Math.floor(rng() * SLOTS.length)], kind: 'boss', magicFind: mfE3, rng, forceRarity: pityForce(m.pity, 'boss', 'E3', 73), band: 'E3', al: 70, level: 60, pity: m.pity, seen: m.foundUniques })
+    recordDrop(m, 'boss', item, 'E3', 73)
+    if (item?.uniqueId && UNIQUE_BY_ID[item.uniqueId]?.mythic) mythics++
+  }
+  report.pity.bossKillsPerMythic = +(BOSS_KILLS / mythics).toFixed(1)
+  const { legendaryForcedShare: lf, bossKillsPerMythic: km } = report.pity
+  if (lf < 0.03 || lf > 0.08) report.out.push(`pity forces ${(lf * 100).toFixed(1)}% of legendaries, band 3-8%`)
+  if (km < 28 || km > 36) report.out.push(`${km} Abyssal boss kills per Mythic, band 28-36`)
 }
 
 // 5. Campaign end level (tools/campaign.cjs pays mission XP and story kill XP through xp())
@@ -297,6 +325,7 @@ console.log(`best in slot AL70: ${report.bis.bisSeconds}s against ${report.bis.o
 console.log(`builds AL56 boss seconds ${JSON.stringify(report.builds)} spread x${report.buildSpread} (band 0.7-1.4 pairwise)`)
 const p = report.pity
 console.log(`pity: ${p.eliteKills} elite kills, ${p.uniques} uniques, ${p.forced} forced at ${p.threshold} (${(p.forcedShare * 100).toFixed(1)}%), kills per unique mean ${p.killsPerUnique.mean} p90 ${p.killsPerUnique.p90}`)
+console.log(`pity: legendaries forced ${(p.legendaryForcedShare * 100).toFixed(1)}% (3-8%), ${p.bossKillsPerMythic} Abyssal boss kills per Mythic (28-36), story uniques forced ${(report.storyForced * 100).toFixed(1)}% (under 10%)`)
 const c = report.campaign
 console.log(`campaign: missions ${c.missions} + kills ${c.kills} = ${c.total} XP, level ${c.level} (MISSION_XP_MULT ${c.missionXpMult}; target 25-30, tolerance 24-31) ${c.ok ? 'ok' : 'OUT'}`)
 console.log(report.out.length ? `OUT OF BAND (${report.out.length}):\n  ${report.out.join('\n  ')}` : 'all bands met')

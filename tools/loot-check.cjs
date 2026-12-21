@@ -523,6 +523,26 @@ check('tenets: two copies give the higher roll only; bridges never read another 
   const d = (x) => x.stats.skillDmg - plain.stats.skillDmg
   assert.ok(d(alone1) > 0 && d(alone2) > 0 && Math.abs(d(sk) - d(alone1) - d(alone2)) < 0.02, 'two bridges into one stat add what each makes alone')
 })
+check('a Mythic drops only from a boss in band E3 at ilvl 60+; each pity counter resets on its own target', () => {
+  const rng = mulberry32(12)
+  for (const kind of ['foot', 'elite', 'boss'])
+    for (const band of ['P', 'A1', 'A4', 'E1', 'E2', 'E3'])
+      for (const ilvl of [30, 59, 60, 73]) {
+        const allowed = kind === 'boss' && band === 'E3' && ilvl >= 60
+        const weight = P.rarityWeights(kind, 300, ilvl, band).mythic
+        assert.equal(weight > 0, allowed, `${kind} ${band} ${ilvl}`)
+        if (!allowed) for (let i = 0; i < 300; i++) assert.notEqual(G.rollRarity(kind, 300, ilvl, 'weapon', rng, undefined, band), 'mythic')
+        const held = { elite: 999, legendary: 999, set: 999, ancestral: 999, mythic: 999 }
+        assert.equal(C.pityForce(held, kind, band, ilvl) === 'mythic', allowed, `forced ${kind} ${band} ${ilvl}`)
+      }
+  const myth = D.UNIQUES.find((u) => u.mythic)
+  const drop = (rarity, uniqueId) => ({ uid: 'p', baseId: 'w_macana', ilvl: 73, rarity, affixes: [], ...(uniqueId ? { uniqueId } : {}) })
+  for (const [field, hit] of [['legendary', drop('legendary')], ['elite', drop('unique', 'feintmaster_sabre')], ['set', drop('set')], ['ancestral', drop('ancestral')], ['mythic', drop('unique', myth.id)]]) {
+    const j = { pity: { elite: 5, legendary: 5, set: 5, ancestral: 5, mythic: 5 }, foundUniques: [] }
+    C.recordDrop(j, 'boss', hit, 'E3', 73)
+    assert.equal(j.pity[field], 0, field)
+  }
+})
 
 console.log(`loot-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
