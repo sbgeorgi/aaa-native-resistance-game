@@ -16,6 +16,7 @@ import { makeFX } from './particles'
 import { createLootBeams } from './loot-beam'
 import { maskKey } from './scars'
 import { landscape } from './village'
+import { wildSites } from './wilds'
 import { buildChamber } from './temple'
 import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
@@ -774,7 +775,7 @@ export class Engine {
       for (const island of islands) {
         const d = dist(island, j) - Math.max(island.rx, island.rz)
         if (!this.biomes.has(island.id) && d < (island.id < 8 ? 76 : 38)) {
-          const land = landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing ?? this.sim.field?.glade, { list: j.scars?.[island.id] ?? [], mask: j.scars?.[maskKey(island.id)] ?? [] })
+          const land = landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing ?? this.sim.field?.glade, { list: j.scars?.[island.id] ?? [], mask: j.scars?.[maskKey(island.id)] ?? [] }, j.roam && !this.sim.field ? wildSites(island.id) : undefined)
           this.biomes.set(island.id, land)
           if (this.courtFx && this.sim.field?.clearing && dist(island, this.sim.field.clearing) < Math.max(island.rx, island.rz)) land.barriers.push(...this.courtFx.barriers) // the bowls are solid
           for (const scar of land.built) this.effects.debris(scar) // saved damage leaves the same rubble it did

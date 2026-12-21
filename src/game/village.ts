@@ -20,6 +20,8 @@ import { nativeGrove } from './flora-runtime'
 import { barrierId, cutKeys, states, subKey, type Kind, type ScarEvent } from './scars'
 import { campfire, market, markers } from './places'
 import type { Barrier } from './simulation'
+import { wildCuts, wildProps } from './wild-scenery'
+import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
 
 export function install(
@@ -132,7 +134,7 @@ export function batch(group: T.Group, watch: Set<T.Object3D> = new Set()) {
   const edit = (o: T.Object3D, change: (m: T.Matrix4) => void) => owned.get(o)?.forEach((f) => f(change))
   return Object.assign(cull, { edit })
 }
-export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point, scars?: { list: number[]; mask: number[] }) {
+export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point, scars?: { list: number[]; mask: number[] }, wild?: readonly WildSite[]) {
   const { textures: tx, models: m, legacy } = assets,
     i = a.id,
     main = i < 8,
@@ -425,6 +427,27 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     keep(palms); keep(boulders); leaves.forEach(keep)
     for (let k=barriers.length-1;k>=0;k--) if (dist(barriers[k], clearing) < 19) barriers.splice(k,1)
   }
+  // Free roam (0.20): every site is a clearing with its own props (wild-scenery.ts). Trees, palms, bananas and boulders give way,
+  // ferns only near the middle. The story's islands are built without `wild` and stay as they were.
+  const camps: { at: Point; g: T.Group }[] = []
+  if (wild?.length) {
+    const source = (n: string) => (n === 'bohio' ? m.bohio : n === 'fire' ? m.fire : n === 'pots' ? old('pots') : assets.frontier?.getObjectByName(n))
+    // pad: a boulder is metres wide, so one that only stands near a clearing still lies in it
+    const cuts = wild.flatMap(wildCuts), inside = (p: Point, part = 1, pad = 0) => cuts.some((c) => dist(p, c) < c.r * part + pad)
+    const keep = (points: Scatter[], part = 1, pad = 0) => { let n = 0; for (const point of points) if (!inside(point, part, pad)) points[n++] = point; points.length = n }
+    keep(palms); keep(boulders, 1, 5); keep(leaves[0]); keep(leaves[1]); keep(leaves[2], 0.7)
+    for (let k = barriers.length - 1; k >= 0; k--) if (barriers[k].k === 'palm' ? inside(barriers[k]) : barriers[k].k === 'boulder' && inside(barriers[k], 1, 5)) barriers.splice(k, 1)
+    for (const w of wild) {
+      const g = new T.Group()
+      for (const o of wildProps(w)) {
+        const src = source(o.name)
+        if (!src) continue
+        install(g, src, o, bare(o, a) - (o.name === 'bohio' ? 0.18 : 0), o.yaw, o.size)
+        for (const b of o.bars) mark(b, b.r, 0, undefined, true)
+      }
+      if (g.children.length) { parent.add(g); camps.push({ at: w, g }) }
+    }
+  }
   // The forest (0.20): a real tree stands at every tree plate that keeps `gap` from the last one, off the paths and the map's points.
   // Chosen after the scatter with no rng draw, so nothing above moves. Its circle is 0 until the model is in (flora-runtime sets it).
   const forest: Scatter[] = []
@@ -598,6 +621,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       parent.visible = d < 245
       if (!parent.visible) return
       hill.visible = d < 212
+      for (const c of camps) c.g.visible = dist(c.at, p) < (fast ? 120 : 170)
       town.visible = main && dist(place(i, 0, 40), p) < (fast ? 149 : 228)
       if (clock.value - last < (fast ? 0.114 : 0.045)) return
       last = clock.value

@@ -174,6 +174,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     return () => clearTimeout(h)
   }, [tip])
   const hints = s.time - s.recentMove > 5 || j.playtimeMs < 75000 || s.sailing || s.swimming
+  // Where a point sits on the round map: 1.73 m to a percent, held at the rim beyond 71 m
+  const spot = (p: { x: number; z: number }) => {
+    const a = angle(j, p), d = Math.min(41, dist(j, p) / 1.73)
+    return { left: `${50 + Math.sin(a) * d}%`, top: `${50 - Math.cos(a) * d}%` }
+  }
   const mapStyle = {
     backgroundImage: 'url(/art/chart.webp)',
     backgroundSize: '1560% 1560%',
@@ -287,15 +292,13 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               <em>N</em>
               <i style={{ rotate: `${j.yaw}rad` }} />
               {active && (
-                <span
-                  style={{
-                    left: `${50 + Math.sin(angle(j, active)) * Math.min(41, dist(j, active) / 1.73)}%`,
-                    top: `${50 - Math.cos(angle(j, active)) * Math.min(41, dist(j, active) / 1.73)}%`,
-                  }}
-                >
+                <span style={spot(active)}>
                   <GoldDiamond size={12} />
                 </span>
               )}
+              {s.wilds.nearby.map((w) => (
+                <b key={w.id} className={w.kind + (s.wilds.state(w.id) === 'spent' ? ' spent' : '')} style={spot(w)} />
+              ))}
             </>
           )}
         </button>

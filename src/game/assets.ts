@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { grain } from './materials'
 
 const models = [
   'sovereign',
@@ -55,6 +56,13 @@ const surfaces = [
 type ModelName = (typeof models)[number]
 type ImageName = (typeof cutouts)[number] | (typeof surfaces)[number]
 export type Textures = Record<ImageName, T.Texture>
+// frontier-kit material -> texture, tiles per metre, depth of the grain (0..1), and a darker colour for cloth that burns out white in the sun
+const DRESS: Record<string, readonly [ImageName, number, number, number?]> = {
+  CampWood: ['bark', 1.7, 1], CampBark: ['bark', 1.3, 1], Stave: ['bark', 2.2, 1], Walnut: ['bark', 2.6, 0.8], ChestWood: ['bark', 2.4, 1],
+  Thatch: ['bark', 1.5, 0.9], ThatchDark: ['bark', 1.5, 0.9], YucaStem: ['bark', 3, 0.7],
+  DenRock: ['rock', 0.33, 1], Limestone: ['rock', 0.7, 1], LimestoneDark: ['rock', 0.7, 1], Soil: ['rock', 0.9, 0.8], Clay: ['rock', 1.6, 0.5],
+  Canvas: ['woven', 3, 0.9, 0x9a8c6e], TentShade: ['woven', 3, 0.9, 0x6f654f], FlagWhite: ['woven', 3.4, 0.7, 0xb5ad98], Crimson: ['woven', 3.4, 0.7], Rope: ['woven', 5, 0.6],
+}
 export type Assets = {
   models: Record<ModelName, T.Group>
   textures: Textures
@@ -64,6 +72,9 @@ export type Assets = {
   // 0.18 troop kit (Crossbow, Arquebus, Rodela, Montante, Drum, Quiver, Flask, Leash, Pavise; grip at the origin, tip along -Z).
   // Undefined when the file failed: troops then carry their foe-arm
   kit?: T.Group
+  // 0.20 site props (Palisade, Gate, Tent, Watchtower, Strongbox, Cairn, Den, ...; each stands on its origin).
+  // Undefined when the file failed: the free-roam sites then keep only their huts and fires
+  frontier?: T.Group
   legacy: T.Group
   house: T.Group
   compact: boolean
@@ -122,9 +133,9 @@ export async function loadAssets(
   const meshes = {} as Assets['models'],
     textures = {} as Textures
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 8
+  const total = models.length + surfaces.length + cutouts.length + 9
   const done = () => progress(++count / total)
-  let kit: T.Group | undefined
+  let kit: T.Group | undefined, frontier: T.Group | undefined
   let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   let courtBrazier!: T.Group, courtStele!: T.Group
   await Promise.all([
@@ -153,6 +164,16 @@ export async function loadAssets(
         })
       })
       .catch((e) => console.warn('troop-kit not loaded; troops keep their foe-arms', e))
+      .finally(done),
+    gltf
+      .loadAsync('/models/frontier-kit.glb')
+      .then((f) => {
+        frontier = f.scene
+        frontier.traverse((m) => {
+          if (m instanceof T.Mesh) m.castShadow = m.receiveShadow = true
+        })
+      })
+      .catch((e) => console.warn('frontier-kit not loaded; the free-roam sites keep only their huts and fires', e))
       .finally(done),
     gltf.loadAsync('/models/araya.glb').then((f) => {
       legacy = f.scene
@@ -431,7 +452,16 @@ export async function loadAssets(
       }
     }
   })
-  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, legacy, house, compact })
+  // The site props come flat-coloured and without UVs: the game's own bark, rock and woven textures give them a surface
+  const dressed = new Set<T.Material>()
+  frontier?.traverse((o) => {
+    const mat = o instanceof T.Mesh ? (o.material as T.MeshStandardMaterial) : undefined, d = mat && DRESS[mat.name]
+    if (!mat || !d || dressed.has(mat)) return
+    dressed.add(mat)
+    grain(mat, textures[d[0]], d[1], d[2])
+    if (d[3]) mat.color.setHex(d[3])
+  })
+  return (assets = { models: meshes, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, frontier, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

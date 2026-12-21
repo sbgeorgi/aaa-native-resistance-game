@@ -66,6 +66,7 @@ import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
 import { creatureGate } from './bestiary'
 import { patrolsOf } from './patrols'
+import { Wilds } from './wilds'
 import type { ScenarioId } from '@/lib/trials'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
@@ -132,6 +133,7 @@ export class Simulation {
   readonly marine = new Marine()
   readonly field?: FieldTrial
   readonly patrolled = new Set<string>() // free-roam patrol spots already fired this run (never j.flags)
+  readonly wilds = new Wilds(this) // 0.20 wild sites, in memory for the run
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
@@ -1091,6 +1093,11 @@ export class Simulation {
       )
       return
     }
+    const wild = this.wilds.prompt()
+    if (wild) {
+      offer(wild.label, wild.use)
+      return
+    }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
       offer('Call your vessel', () => this.board(j.moored?.type ?? j.ship.type, j, j.yaw, !!j.moored))
   }
@@ -1481,7 +1488,9 @@ export class Simulation {
     }
     // 0.18 patrols (SPEC section 8): expedition land only, out of any fight; each spot fires once a run. The renderer answers
     // through creatureGate (models loaded and warmed); a 'failed' spot is dropped
-    if (j.roam && !this.field && !this.below && !this.inBattle && !this.combat.mobs.length && !this.sailing && !this.swimming && this.location < 8)
+    const free = j.roam && !this.field && !this.below && !this.sailing && !this.swimming && this.location < 8
+    this.wilds.update(free)
+    if (free && !this.inBattle && !this.combat.mobs.length && !this.wilds.busy)
       for (const p of patrolsOf(this.location, j.tide.tier)) {
         const d = dist(j, p)
         if (d > 60 || this.patrolled.has(p.key)) continue

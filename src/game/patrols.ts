@@ -9,7 +9,8 @@ export type Patrol = Point & { key: string; kind: 'inland' | 'shore'; squad: str
 
 let camps: Point[] | undefined
 // A patrol keeps off the story: on land, 40 m from the landing, 25 m from every POI, watch, camp and village point of its site
-function clear(site: number, p: Point) {
+// (a loot pickup keeps `loot` metres: the 0.20 wild sites would otherwise have no ground left among the 100 pickups of an island)
+export function clear(site: number, p: Point, loot = 25) {
   populateMap()
   camps ??= campaign.flatMap((m) =>
     m.steps.filter((b) => b.kind === 'touch' && /logging camps|salt pans|terraces/.test(b.label)).flatMap((b) => b.points),
@@ -20,7 +21,7 @@ function clear(site: number, p: Point) {
     far(place(site, 0, 40), 40) &&
     far(village(site), 25) &&
     camps.every((q) => far(q, 25)) &&
-    markers.every((m) => m.site !== site || far(m, 25)) &&
+    markers.every((m) => m.site !== site || far(m, m.kind === 'loot' ? loot : 25)) &&
     (site >= 6 || far(outpost(site, 0), 25) && far(outpost(site, 1), 25)) &&
     (site !== 7 || far(place(7, 0, 24), 25)) // found_77's Sentinels
   )

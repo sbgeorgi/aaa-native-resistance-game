@@ -385,6 +385,25 @@
   translate: -50% -50%;
   font-size: 9px;
 }
+/* Free-roam sites within 90 m: a hamlet gold, a grove green, a fight red; dim until it is ready again */
+.hud-map > b {
+  position: absolute;
+  translate: -50% -50%;
+  width: 7%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #d9674f;
+  border: 1px solid #101819;
+}
+.hud-map > b.hamlet {
+  background: #e7c789;
+}
+.hud-map > b.grove {
+  background: #8fcf7e;
+}
+.hud-map > b.spent {
+  opacity: 0.35;
+}
 .hud-map > svg {
   width: 74%;
   margin: auto;
