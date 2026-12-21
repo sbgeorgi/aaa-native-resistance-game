@@ -90,6 +90,11 @@
   color: var(--b-teal);
 }
 
+/* integration: the Equipped badge sits top right; the eyebrow (which wraps on a phone) keeps clear of it */
+.campaign-theme[data-ui-tooltip='b'] .fgt:has(.fgt-worn) .fgt-type {
+  padding-right: 88px;
+}
+
 /* body and headline */
 .campaign-theme[data-ui-tooltip='b'] .fgt .fgt-body {
   padding: 0 var(--b-s3) var(--b-s2);
