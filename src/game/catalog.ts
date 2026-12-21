@@ -89,7 +89,7 @@ export const items: Record<
   orb_transmute: { name: 'Tideglass Etching', sell: 0, buy: 0, kind: 'Material' },
   orb_augment: { name: 'Tideglass Mending', sell: 0, buy: 0, kind: 'Material' },
   orb_alchemy: { name: 'Sunstone Seal', sell: 0, buy: 0, kind: 'Material' },
-  orb_regal: { name: 'Guanin Inlay', sell: 0, buy: 0, kind: 'Material' },
+  orb_regal: { name: 'Guanín Inlay', sell: 0, buy: 0, kind: 'Material' },
   orb_exalt: { name: 'Master’s Etch', sell: 0, buy: 0, kind: 'Material' },
   orb_chaos: { name: 'Riptide', sell: 0, buy: 0, kind: 'Material' },
   orb_annul: { name: 'Obsidian Shard', sell: 0, buy: 0, kind: 'Material' },

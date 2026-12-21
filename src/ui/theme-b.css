@@ -597,3 +597,11 @@
     min-width: 44px;
   }
 }
+
+/* touch: controls are at least 44 x 44 on phones and coarse pointers; the doubled class outranks the lane sizes */
+@media (max-width: 560px), (pointer: coarse) {
+  .campaign-theme.campaign-theme :is(.b-tab, .b-chip, .b-btn, .b-seg > button, .chr-btn, .chr-chip, .chr-plus, .chr-search input) {
+    min-width: var(--b-touch);
+    min-height: var(--b-touch);
+  }
+}

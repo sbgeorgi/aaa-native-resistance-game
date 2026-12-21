@@ -172,7 +172,7 @@ export const SETS: readonly SetDef[] = [
   { id: 'sovereign_tide', name: 'Sovereign Tide', allowedBases: ['o_tideshield', 'h_helm', 'c_mail'], twoPiece: [{ stat: 'lifeInc', value: 8 }], threePiece: [{ stat: 'dmgRed', value: 4 }, { stat: 'lifeOnHit', value: 3 }] },
   { id: 'sunline', name: 'Sunline', allowedBases: ['h_crown', 'a_pearl', 'r_ember'], twoPiece: [{ stat: 'spirit', value: 10 }], threePiece: [{ stat: 'spiritCostRed', value: 12 }, { stat: 'dmgInc', value: 6 }] },
   { id: 'reef_runner', name: 'Reef Runner', allowedBases: ['b_sea_leather', 'c_coat', 'r_coral'], twoPiece: [{ stat: 'moveSpeed', value: 8 }], threePiece: [{ stat: 'staminaRegen', value: 20 }] },
-  { id: 'drowned_rite', name: 'Drowned Rite', allowedBases: ['g_grip', 'o_buckler', 'a_tooth'], twoPiece: [{ stat: 'attackSpeed', value: 6 }], threePiece: [{ stat: 'goldFind', value: 15 }, { stat: 'critChance', value: 4 }] },
+  { id: 'drowned_rite', name: 'Drowned Rite', allowedBases: ['g_grip', 'o_buckler', 'a_tooth'], twoPiece: [{ stat: 'attackSpeed', value: 6 }], threePiece: [{ stat: 'goldFind', value: 15 }, { stat: 'critChance', value: 4 }] },
   ...NEW_SETS,
 ]
 export const SET_BY_ID: Readonly<Record<string, SetDef>> = byId(SETS)
@@ -185,7 +185,7 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'orb_transmute', name: 'Tideglass Etching' },
   { id: 'orb_augment', name: 'Tideglass Mending' },
   { id: 'orb_alchemy', name: 'Sunstone Seal' },
-  { id: 'orb_regal', name: 'Guanin Inlay' },
+  { id: 'orb_regal', name: 'Guanín Inlay' },
   { id: 'orb_exalt', name: 'Master’s Etch' },
   { id: 'orb_chaos', name: 'Riptide' },
   { id: 'orb_annul', name: 'Obsidian Shard' },

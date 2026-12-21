@@ -10,6 +10,9 @@
   flex-basis: 100%;
 }
 .campaign-theme .sx-awk li {
+  display: grid;
+  grid-template-columns: 2.2em minmax(0, 1fr); /* threshold number as a hanging column */
+  margin-top: var(--b-s1);
   color: var(--b-muted);
 }
 .campaign-theme .sx-awk li.lit {

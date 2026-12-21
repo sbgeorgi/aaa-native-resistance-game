@@ -464,6 +464,13 @@
   border-radius: var(--b-r);
 }
 
+/* the two side columns scroll: the cut edge fades, so it reads as more below (no box under display: contents on phones) */
+.campaign-theme[data-ui-inventory='b'] .chr .chr-left,
+.campaign-theme[data-ui-inventory='b'] .chr .chr-hero-side {
+  padding-bottom: var(--b-s5);
+  mask-image: linear-gradient(#000 calc(100% - var(--b-s5)), transparent);
+}
+
 /* the pinned detail card */
 .campaign-theme[data-ui-inventory='b'] .chr-detail {
   display: flex;
@@ -783,6 +790,10 @@
   }
   .campaign-theme[data-ui-inventory='b'] .chr-search {
     flex-basis: 40%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr-chips {
+    padding-right: var(--b-s5);
+    mask-image: linear-gradient(90deg, #000 calc(100% - var(--b-s5)), transparent);
   }
   .campaign-theme[data-ui-inventory='b'] .chr-top {
     flex-wrap: wrap;

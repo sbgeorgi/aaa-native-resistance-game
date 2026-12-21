@@ -41,8 +41,9 @@
   overflow: hidden;
   font: 600 var(--b-t-body) / 1.25 var(--b-display);
   letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* a long relic name takes a second line before it is cut */
 }
 .campaign-theme[data-ui-inventory='b'] .eq-empty {
   font-style: normal;
@@ -160,10 +161,16 @@
   width: 1.2em;
   height: 1.2em;
 }
-.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab {
-  padding: 0 var(--b-s2);
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab:not(.on) span {
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab {
+  padding: 0 var(--b-s1);
+}
+/* the narrow column keeps the four group names and drops the glyphs */
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-tab svg,
+.campaign-theme[data-ui-inventory='b'] .lg.compact .lg-tabs .b-glyph {
   display: none;
 }
 .campaign-theme[data-ui-inventory='b'] .lg-rows {
@@ -248,7 +255,7 @@
   grid-template-areas:
     'head tabs'
     'attrs rows'
-    'sets rows'
+    'attrs sets'
     'sheet sheet';
   gap: var(--b-s4) var(--b-s5);
   align-content: start;
@@ -280,7 +287,7 @@
 .campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-head .b-hero-num {
   font-size: var(--b-t-h1);
 }
-/* integration: in a column of fewer than ~300 px the attribute list must not wrap into a second flex column (the points line landed on the rows), and only the open stat tab keeps its label so the four tabs fit */
+/* integration: in a column of fewer than ~300 px the attribute list must not wrap into a second flex column (the points line landed on the rows); the stat tabs drop their glyphs so the four names fit */
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-attrs {
   flex-wrap: nowrap;
 }
@@ -291,8 +298,13 @@
   .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab {
     padding: 0 var(--b-s2);
   }
-  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab:not(.on) span {
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab svg,
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-glyph {
     display: none;
+  }
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 }
 @media (max-width: 899px), (max-height: 500px) {
