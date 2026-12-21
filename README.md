@@ -68,6 +68,15 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 - **Cairn blessing**: foraging a grove lends one of four blessings for 150 s (`BOONS` in `wilds.ts`): +25% damage, +15% damage reduction, +60% magic find, or +10% move and attack speed. It outlasts a fight's reset and a note tells when it fades.
 - **Wildlife**: 14 forest animals (were 5), 20 shore crabs (were 9) per island, and a school of 80 reef fish (was 48); phones get 6, 8 and 28.
 
+## Surface detail (0.21.0)
+
+No new texture files and no added download: the three layers below reuse the photos the game already loads, and each lays a photo's light and dark over a colour against the photo's own average (its smallest mip), so it adds detail and never tints. Phones (compact mode) skip all three. Draw calls are unchanged (beach 532 before, 534 after; meadow 132 both).
+
+- **Ground** (`src/game/terrain.ts`): within 24 m of the camera (whole inside 6 m) sand, grass and rock gain a second, finer layer in colour and relief (photo tiles of 1 m on sand, 0.7 m on grass and 1.9 m on rock). Ripples fade to 30% on the wet strand and thin out in drifts, so a beach is not combed from end to end.
+- **Leaves** (`src/game/flora-runtime.ts`): the forest trees' leaf cards carry no UVs and were one flat green each; the grass photo is laid on from three sides in the tree's own space, which breaks a card into leaf-sized light and dark.
+- **Worn gear** (`src/game/gear-visual.ts`): the main surface of every armour piece and shield takes the same treatment in the piece's own space, per weight: plate from the rock photo (hammered metal), cloth from the weave, hide from the rock photo at a larger scale. It shows on the hero in the world and in the inventory.
+- **Not taken from the three texture runs** (all cut from 0.16.0, each viewed in the running game): run 1's 2048 px court stone (paler floor, gold inlay washed out, 4.8 MB against 0.7 MB), its rock and bark set (no visible gain, 3.8 MB against 1.1 MB), its sand, grass, limestone and sea maps and its generated cloth, hair and metal maps; run 2's reef wiring (the reef has no UVs) and three-sided rock roughness (no visible gain); run 3's five re-textured models (generated maps, +17 MB). Re-cut relief maps from this pass were dropped too: no visible change on sand, softer boulders.
+
 ## Checks
 
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
@@ -78,6 +87,7 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 - `node tools/bestiary-check.cjs`, `node tools/creature-assets-check.cjs [--only <id>]`, `node tools/creature-pose-check.cjs` and `node tools/spawn-check.cjs` (0.18): enemy stats, dash, lurk, aura and squad rules on the real simulation; creature and kit budgets, clips and sidecar; animation rules and the caught kit load; trial and patrol spawns.
 - `node tools/armory-check.cjs --strict`, `node tools/armory-combat-check.cjs`, `node tools/loot-check.cjs`, `node tools/forge-check.cjs` and `node tools/armory-save-check.cjs` (0.19): item data integrity and stat math; combat effects of stats, procs and conditions on the real simulation; drop tables; bench operations; save migration and catalog rows.
 - `node tools/wilds-check.cjs` and `node tools/forest-check.cjs` (0.20): site placement on every island (spacing, slope, off villages, roads, temples and outposts), each prop and its collision circle, fights, pay, cooldowns and the cairn blessing on the real simulation; the tree-plate fade computed from the shader text the game emits, and the forest wiring.
+- `node tools/texture-check.cjs` (0.21): the fine ground layer stays near the camera and off the phone shader, leaves and gear use the shared grain rule, gear wear stays light, and no test knob or trial texture folder ships.
 - `npx next typegen`, `npm exec tsc -- --noEmit --pretty false`, and `npm run build`: production checks.
 
 Tideborn depicts an invented archipelago inspired by early Caribbean and Mesoamerican maritime environments. It is not a depiction of sacred practices or a historical reconstruction; cultural review and human playtesting remain important before a public release.

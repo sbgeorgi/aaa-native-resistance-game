@@ -1,4 +1,4 @@
-export const VERSION = '0.20.0'
+export const VERSION = '0.21.0'
 export const BUILD_NAME = 'Lasting Mark'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
@@ -6,6 +6,7 @@ export const LINEAGE = [
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.21.0: surface detail: within 24 m of the camera sand, grass and rock gain a finer layer in colour and relief, with wind ripples in patches on the beach; forest leaf cards break into leaf-sized light and dark; plate, cloth and hide gear take a worn surface on the hero and in the inventory. No new texture files; phones are unchanged.',
   '0.20.0: living isles: tree plates fade within 30 m of the camera and about 750 real trees per island stand in their place, so the hero stays in view under the forest; free roam gains 28 sites on each main island (hamlets, strongholds, camps, caches, groves, hunts and patrol trails) with their own clearings and props, minimap dots, a 150 s cairn blessing from groves, and more wildlife. The story islands are unchanged.',
   '0.19.0: inventory and armory: a character screen with four attributes, ten slots round the hero and a tabbed bag; 147 bases, 57 uniques, 10 sets, legendary aspects, gems, rites and invocations; a crafting bench for sockets, aspects, tempering and masterwork; armor now reduces hits.',
   '0.18.0: enemies: eleven new foes, six Castilian troop types (ballestero, espingardero, rodelero, montantero, perrero, atambor) with period kit, and five creatures (alano war dog, feral hog, Old Tusker, American crocodile, Tierra Firme jaguar) that charge, circle, lurk and pounce; handlers and drummers quicken the attacks around them; meet them in the Lab 05 Bestiary trials and as free-roam patrols away from the story.',
