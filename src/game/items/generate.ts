@@ -25,6 +25,7 @@ export interface RollOpts {
   ilvl: number; slot: Slot; kind: Kind; magicFind: number; rng: () => number; forceRarity?: Rarity | 'mythic'
   band?: Band; school?: number; pity?: PityState; seen?: readonly string[]; al?: number; level?: number
   boss?: string // a Tide trial boss: its ledger (BOSS_LEDGER) weighs the chase ids
+  sure?: boolean // no drop roll: War Cache, vendor and scripted drops
 }
 // What rollRarity can answer: a Mythic is a unique def with mythic: true, so it is never a stored rarity
 export type RolledRarity = Rarity | 'mythic'
@@ -218,7 +219,7 @@ function newUid(rng: () => number): string {
 // Per-kill drop roll (DROP_CHANCE, §6.2, §15.4): null = no drop. Callers must not roll the drop again. forceRarity does not bypass it.
 export function rollItem(opts: RollOpts): ItemInstance | null {
   const { rng } = opts
-  if (rng() >= (opts.al === undefined ? DROP_CHANCE[opts.kind] : dropChance(opts.kind, opts.al, opts.level ?? LEVEL_CAP))) return null
+  if (!opts.sure && rng() >= (opts.al === undefined ? DROP_CHANCE[opts.kind] : dropChance(opts.kind, opts.al, opts.level ?? LEVEL_CAP))) return null
   const ilvl = clampIlvl(opts.ilvl)
   const forced = opts.forceRarity
   const ledger = opts.boss === undefined ? undefined : BOSS_LEDGER[opts.boss]

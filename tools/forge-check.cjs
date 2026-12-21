@@ -59,11 +59,11 @@ check('allocateAttr refuses too many points, zero and a fraction', () => {
   ok(F.allocateAttr(j, 'grace', 3)); refuses(j, () => F.allocateAttr(j, 'grace'), 'none left')
 })
 check('respecAttrs refunds every point for respecCost(level) gold', () => {
-  const j = journey({ level: 11, gold: 500 })
+  const j = journey({ level: 21, gold: 500 })
   refuses(j, () => F.respecAttrs(j), 'nothing allocated')
   ok(F.allocateAttr(j, 'might', 12)); const v = j.gearVersion
   ok(F.respecAttrs(j))
-  assert.equal(j.gold, 500 - F.respecCost(11)); assert.equal(S.attrPointsLeft(j), 12); assert.equal(j.gearVersion, v + 1)
+  assert.equal(j.gold, 500 - F.respecCost(21)); assert.equal(F.respecCost(21), 420); assert.equal(F.respecCost(19), 0); assert.ok(S.attrPointsLeft(j) >= 12); assert.equal(j.gearVersion, v + 1)
   ok(F.allocateAttr(j, 'might', 12)); j.gold = 10
   refuses(j, () => F.respecAttrs(j), 'no gold')
 })

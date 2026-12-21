@@ -198,7 +198,9 @@ export interface JourneyLike {
   // 0.24 wave 3 (spec 6, 8, 10); optional so a 0.23 save loads
   currents?: number[]              // owned path nodes of the Currents board (skills.ts BOARD ids 17-63)
   seats?: Partial<Record<SkillId, SkillSeat>>
-  firstRun?: string[]              // open one-time rewards of the first-run script and the save migration
+  firstRun?: string[]              // first-run script steps done (fr_*), and the open reward mig_weapon of the save migration
+  cache?: ItemInstance[]           // War Cache cards waiting to be picked, three to a cache (forge.ts claimCache)
+  vendor?: VendorState
   armoryRev?: 2                    // set once migrateArmory2 has processed the save
   weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
   gold?: number                    // guanín: the 0.24 crafts charge a fee (forge.ts ForgeJourney carries it as a number)
@@ -260,6 +262,8 @@ export type MaterialId = (typeof MATERIAL_IDS)[number]
 // Every dmgMore source carries a class. Only the highest active positive entry of each class counts; negative entries always count.
 export type MoreClass = 'weapon' | 'gear' | 'set' | 'board' | 'skill' | 'attr'
 export type SkillId = 'surge' | 'sunburst' | 'call' | 'storm' | 'vision'
+// restocks and caches bought since the last mission, the rack slots sold, and the rack's own seed
+export interface VendorState { restocks: number; caches: number; taken: number[]; seed?: number }
 export interface SkillSeat { v: 0 | 1 | 2; own: (1 | 2)[]; sup: [string | null, string | null] }
 export interface MoreEntry { cls: MoreClass; source: string; value: number; when?: CondId; skill?: SkillId }
 

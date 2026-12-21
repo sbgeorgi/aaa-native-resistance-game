@@ -2,9 +2,12 @@
 // Same rules as craft.ts: a mutator never edits an item in place. It replaces the item object (and the equipped map or the
 // stash array that holds it), bumps gearVersion, and returns Ok. A locked item refuses every change except toggleJunk.
 // Every mutator checks everything first and changes nothing when it refuses.
-import { salvageItem } from './craft'
+import { fee, hash32, mulberry32, salvageItem } from './craft'
+import { rollItem, rollRarity } from './generate'
+import { bandOf, type Band } from '../progression'
 import {
-  ASPECT_BY_ID, aspectSlots, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX,
+  ASPECT_BY_ID, aspectSlots, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SALVAGE_TIDESTONES, SOCKET_MAX, TEMPER_CHARGES,
+  TEMPER_MAX,
 } from './data'
 import { STASH_MAX } from './migrate'
 import { MW_MAX_RANK, attrPointsLeft } from './stats'
@@ -14,7 +17,7 @@ export type Ok = { ok: true } | { ok: false; reason: string }
 export type ForgeJourney = JourneyLike & { gearVersion?: number; gold: number }
 
 export const GEAR_VAULT_MAX = 200
-export const respecCost = (level: number) => 20 * level
+export const respecCost = (level: number) => (level < 20 ? 0 : 20 * level) // free while the build is being learned (spec 6.4)
 export const GEM_COMBINE_COUNT = 3
 export const GEM_MAX_GRADE = 5
 export const EXTRACT_ESSENCE = 3                                                       // essence an extracted aspect gives
@@ -273,5 +276,94 @@ export function moveFromVault(j: ForgeJourney, uid: string): Ok {
   if (j.stash.length >= STASH_MAX) return fail('the stash is full')
   j.gearVault = (j.gearVault as ItemInstance[]).filter((i) => i.uid !== uid)
   j.stash.push(hit.item)
+  return OK
+}
+
+// ---- War Cache and vendor (spec 4.4) ----
+export const CACHE_CARDS = 3
+export const RACK_SIZE = 6
+const VENDOR_ILVL_CAP = 73
+// Anything bought counts as crafted: it gets no salvage bonus
+const bought = (item: ItemInstance): ItemInstance => ({ ...item, cx: { pol: 0, foc: 0, enc: 0, n: 1 } })
+const vendorIlvl = (level: number, rng: () => number) => Math.min(VENDOR_ILVL_CAP, level + Math.floor(rng() * 4))
+
+// Three cards on three different slots. A boss cache is rare or better with `legendary` cards forced legendary; a vendor cache rolls
+// the elite row, which holds no Mythic and no guaranteed legendary. The caller passes the item level.
+export function openCache(
+  source: 'boss' | 'vendor', ilvl: number, band: Band, magicFind: number, school: number, rng: () => number, legendary = source === 'boss' ? 1 : 0,
+): ItemInstance[] {
+  const open: Slot[] = SLOTS.filter((s) => s !== 'ring2'), // a ring base rolls as ring1
+    used = new Set<Slot>(),
+    cards: ItemInstance[] = []
+  while (cards.length < CACHE_CARDS && open.length) {
+    const slot = open.splice(Math.floor(rng() * open.length), 1)[0]
+    const card = rollItem({
+      ilvl, slot, kind: source === 'boss' ? 'boss' : 'elite', magicFind, rng, band, school, sure: true,
+      forceRarity: cards.length < legendary ? 'legendary' : undefined,
+    })!
+    const at = BASE_BY_ID[card.baseId].slot // a rarity with no base in the slot moves the roll, so check where it landed
+    if (used.has(at)) continue
+    used.add(at)
+    cards.push(card)
+  }
+  return cards
+}
+
+const vendorOf = (j: ForgeJourney) => (j.vendor ??= { restocks: 0, caches: 0, taken: [] })
+const rareFee = (level: number) => Math.ceil((20 + 6 * level) * 1.5)
+export const rackPrice = (item: ItemInstance) => 6 * fee(item)
+export const restockCost = (j: ForgeJourney) => Math.round(2 * rareFee(j.level) * 1.5 ** vendorOf(j).restocks)
+export const cachePrice = (j: ForgeJourney) => Math.round(20 * rareFee(j.level) * 1.5 ** vendorOf(j).caches)
+// Six items, rare at most, the same for the same save and restock count: the seed is kept on the journey
+export function vendorRack(j: ForgeJourney, restocks: number, band: Band = bandOf(j.level)): ItemInstance[] {
+  const seed = (vendorOf(j).seed ??= Math.floor(Math.random() * 0x100000000))
+  const rng = mulberry32(hash32(`rack:${seed}:${restocks}`))
+  return Array.from({ length: RACK_SIZE }, () => {
+    const slot = SLOTS[Math.floor(rng() * SLOTS.length)],
+      ilvl = vendorIlvl(j.level, rng),
+      r = rollRarity('foot', 0, ilvl, slot, rng, undefined, band)
+    return bought(rollItem({
+      ilvl, slot, kind: 'foot', magicFind: 0, rng, band, school: j.weapon, sure: true, forceRarity: r === 'normal' || r === 'magic' ? r : 'rare',
+    })!)
+  })
+}
+export function buyRack(j: ForgeJourney, index: number, band?: Band): Ok {
+  const v = vendorOf(j), item = vendorRack(j, v.restocks, band)[index]
+  if (!item || v.taken.includes(index)) return fail('sold')
+  const price = rackPrice(item)
+  if (j.gold < price) return fail(`this costs ${price} guanín`)
+  if (j.stash.length >= STASH_MAX) return fail('the bag is full')
+  j.gold -= price
+  j.stash.push(item)
+  v.taken.push(index)
+  return OK
+}
+export function restockVendor(j: ForgeJourney): Ok {
+  const cost = restockCost(j)
+  if (j.gold < cost) return fail(`a restock costs ${cost} guanín`)
+  const v = vendorOf(j)
+  j.gold -= cost
+  v.restocks++
+  v.taken = []
+  return OK
+}
+export function buyCache(j: ForgeJourney, rng: () => number, band: Band = bandOf(j.level)): Ok {
+  if (j.cache?.length) return fail('open the waiting War Cache first')
+  const price = cachePrice(j)
+  if (j.gold < price) return fail(`a War Cache costs ${price} guanín`)
+  j.gold -= price
+  j.cache = openCache('vendor', vendorIlvl(j.level, rng), band, 0, j.weapon ?? 1, rng).map(bought)
+  vendorOf(j).caches++
+  return OK
+}
+// Pick one card of the first waiting cache; the other two become tidestones
+export function claimCache(j: ForgeJourney, index: number): Ok {
+  const cards = (j.cache ?? []).slice(0, CACHE_CARDS), pick = cards[index]
+  if (!pick) return fail('no such card')
+  if (j.stash.length >= STASH_MAX) return fail('the bag is full')
+  j.stash.push(pick)
+  if (pick.uniqueId && !j.foundUniques?.includes(pick.uniqueId)) j.foundUniques = [...(j.foundUniques ?? []), pick.uniqueId]
+  for (const card of cards) if (card !== pick) give(j, 'tidestone', SALVAGE_TIDESTONES[card.rarity])
+  j.cache = (j.cache ?? []).slice(CACHE_CARDS)
   return OK
 }

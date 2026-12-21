@@ -3,10 +3,10 @@ import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } fr
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
-  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, moreMult, newProcState, pityForce, recordDrop, resolveStats, weaponPower, wearsUnique,
+  activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, moreMult, newProcState, pityForce, recordDrop, resolveStats, weaponPower, wearsUnique, openCache, BOSS_LEDGER,
   rollItem, SLOTS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
 } from './items'
-import { rollStackDrops } from './items/loot'
+import { EMBER_MIN_LEVEL, rollStackDrops } from './items/loot'
 import { ownsNode, resolveSeat, SKILL_GATE } from './skills'
 import { bandOf, CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale } from './progression'
 import { sound } from './sound'
@@ -47,6 +47,8 @@ export const REAR_ARC = 2.25, REAR_MULT = 1.3
 const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_ELITES]
 export const foeKind = (name: string, boss: boolean): Kind => (boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
+// The story bosses that drop a War Cache: the Prologue's and each act's last one (spec 4.4); every Tide trial boss does too
+const WAR_CACHE_BOSSES = ['Captain Vela', 'The Ash Warden', 'The Salt Baron', 'Captain Ibarra', 'Governor Valderrama']
 export type Mob = Point & {
   index: number
   name: string
@@ -738,11 +740,40 @@ export class Combat {
     const ilvl = this.al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0),
       band = bandOf(this.al)
     const forceRarity = pityForce(j.pity, kind, band, ilvl)
-    const item = rollItem({
+    const trial = this.reward.startsWith('tide_trial_') && m.boss
+    const opts = {
       ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al: this.al, level: j.level,
-    })
+      boss: trial ? m.name : undefined,
+    }
+    let item = rollItem(opts)
+    // The first 30 minutes (spec 8), once per save: a rare weapon and an Etching from the first elite, then nothing below magic in the first three drops
+    const done = (j.firstRun ??= []),
+      open = (id: string) => !done.includes(id)
+    if (kind === 'elite' && open('fr_elite')) {
+      item = rollItem({ ...opts, slot: 'weapon', forceRarity: 'rare', sure: true })
+      add(j.inventory, 'orb_transmute')
+      done.push('fr_elite', 'fr_orb')
+    }
+    const step = ['fr_drop1', 'fr_drop2', 'fr_drops3'].find(open)
+    if (item && step) {
+      if (item.rarity === 'normal') item = rollItem({ ...opts, forceRarity: 'magic', sure: true })
+      done.push(step)
+    }
     recordDrop(j, kind, item, band, ilvl)
     if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
+    if (m.boss && (trial || (this.mode === 'quest' && WAR_CACHE_BOSSES.includes(m.name)))) {
+      // the Prologue's cache is three legendary cards at item level 6
+      j.cache = [...(j.cache ?? []), ...openCache('boss', Math.max(6, this.al + 3), band, magicFind, j.weapon, this.rng, m.name === 'Captain Vela' ? 3 : 1)]
+      s.brief('War Cache · choose one card', 2.4)
+    }
+    // A migrated save's one-time weapon at its own level (spec 10.2)
+    if (kind === 'boss' && !open('mig_weapon')) {
+      const owed = rollItem({ ...opts, ilvl: this.al + 3, slot: 'weapon', forceRarity: undefined, sure: true })
+      if (owed) s.groundItems.push({ item: owed, x: m.x, z: m.z, age: 0 })
+      j.firstRun = done.filter((id) => id !== 'mig_weapon')
+    }
+    const shard = trial ? (BOSS_LEDGER[m.name]?.emberShard ?? 0) : 0
+    if (shard && j.level >= EMBER_MIN_LEVEL && this.rng() < shard) add(j.inventory, 'ember_shard')
     // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
     if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, pickCurrency(this.al, ilvl, this.rng))
     // 0.19: stackable drops (gems, glyphs, manuals, materials) at the player's level

@@ -5,6 +5,7 @@ import { tidePath } from './catalog'
 import { GEM_BY_ID } from './items/data'
 import type { CondId, GemKind, JourneyLike, Proc, SkillId, SkillSeat, StatKey, StatMod } from './items/types'
 import { pathPointsTotal } from './progression'
+import { respecCost } from './items/forge'
 
 export type { SkillId, SkillSeat } from './items/types'
 export type CurrentId = 'Wave' | 'Sun' | 'Storm' | 'Sea'
@@ -201,10 +202,9 @@ export function chooseVariation(j: Holder, skill: SkillId, index: 0 | 1 | 2): Ok
 }
 
 // Camp or Forge bench only (the screen's rule). Clears the path nodes and variation ownership, never the sunstone nodes or seated gems.
-export const respecPrice = (level: number): number => (level < 20 ? 0 : 20 * level)
 export function respecCurrents(j: Holder & { gold: number }): Ok {
   if (!pathPointsSpent(j)) return fail('nothing to refund')
-  const cost = respecPrice(j.level)
+  const cost = respecCost(j.level)
   if (j.gold < cost) return fail('not enough guanín')
   j.gold -= cost
   j.currents = []

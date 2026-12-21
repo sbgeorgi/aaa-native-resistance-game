@@ -469,6 +469,7 @@ export function advance(j: Journey, choice = '') {
   xp(j, gain)
   j.beat = 0
   j.mission++
+  j.vendor = { restocks: 0, caches: 0, taken: [] } // a finished mission restocks the trader at the base price
   if (campaign[j.mission])
     j.missionTimes[campaign[j.mission].id] = { startedAt: j.playtimeMs, finishedAt: 0, deaths: 0 }
   switch (m.id) {
