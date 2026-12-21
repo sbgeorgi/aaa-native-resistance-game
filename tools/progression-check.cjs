@@ -396,7 +396,11 @@ check('more layer: no affix family has stat dmgMore, every authored entry is ins
   const authored = [] // [class, value]: Ember lines are weapon (a weapon) or gear (any other slot); an Awakening is attr; sets and uniques use their own more flags
   for (const l of D.EMBER_LINES) for (const m of l.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
   for (const k of Object.keys(S24.AWAKENINGS)) for (const a of S24.AWAKENINGS[k]) for (const m of a.mods) if (m.more) authored.push(['attr', m.value])
-  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
+  // a unique's or an aspect's class is its slot's: weapon, else gear
+  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push([D.BASE_BY_ID[u.baseId].slot === 'weapon' ? 'weapon' : 'gear', m.hi ?? m.value])
+  for (const a of D.ASPECTS) for (const m of a.mods ?? []) if (m.more) for (const slot of D.aspectSlots(a)) authored.push([slot === 'weapon' ? 'weapon' : 'gear', m.hi])
+  for (const n of require(abs('src/game/skills.ts')).BOARD) if (n.skill?.mod.dmgMore > 0) authored.push(['board', n.skill.mod.dmgMore, n.skill.skill])
+  authored.push(['skill', require(abs('src/game/skills.ts')).supportMod('gem_guanin_5', 'storm').dmgMore, 'storm'])
   for (const s of D.SETS) for (const m of [...s.twoPiece, ...s.threePiece, ...(s.fivePiece ?? [])]) if (m.more) authored.push(['set', m.value])
   assert.ok(authored.length >= 4, 'Ember lines and Awakenings author more entries')
   for (const [cls, v] of authored) assert.ok(v <= S24.MORE_CLASS_CAP[cls], `${cls} ${v}`)
@@ -407,7 +411,7 @@ check('more layer: no affix family has stat dmgMore, every authored entry is ins
   assert.ok(Math.abs(S24.moreMult(two, new Set()) - 1.2) < 1e-9)
   assert.ok(Math.abs(S24.moreMult([...two, { cls: 'gear', source: 'c', value: -20 }], new Set()) - 0.96) < 1e-9)
   const best = {}
-  for (const [cls, v] of authored) best[cls] = Math.max(best[cls] ?? 0, v)
+  for (const [cls, v, skill] of authored) if (!skill) best[cls] = Math.max(best[cls] ?? 0, v) // a plain strike: skill-bound entries do not count
   const prod = Object.values(best).reduce((p, v) => p * (1 + v / 100), 1)
   assert.ok(prod <= 2.0, `best authored strike product ${prod.toFixed(3)}`)
 })
@@ -419,6 +423,24 @@ const MATERIAL_IDS = D.MATERIALS.map((m) => m.id)
 const materialsInCatalog = MATERIAL_IDS.every((id) => Object.hasOwn(catalog.items, id))
 checkWhenLanded('every crafting material id exists in catalog items (lead H1)', materialsInCatalog, 'T2 catalog.ts material ids', () => {
   assert.deepEqual(MATERIAL_IDS.filter((id) => !Object.hasOwn(catalog.items, id)), [])
+})
+
+// ---------- 0.24 spec 12.6: the Currents board is one consistent graph ----------
+check('board: 64 nodes with ids 0-63, 0-16 mirror catalog.tidePath, new costs sum to 85, each Current 16, requirements exist without a cycle, excl is symmetric', () => {
+  const { BOARD, CURRENTS } = require(abs('src/game/skills.ts'))
+  assert.deepEqual(BOARD.map((n) => n.id), [...Array(64).keys()])
+  catalog.tidePath.forEach(([name, , cost], i) => assert.deepEqual([BOARD[i].name, BOARD[i].cost, BOARD[i].pool], [name, cost, 'stones']))
+  assert.equal(BOARD.filter((n) => n.pool === 'path').reduce((s, n) => s + n.cost, 0), 85)
+  for (const c of CURRENTS) assert.equal(BOARD.filter((n) => n.current === c).length, 16, c)
+  const done = new Set()
+  const walk = (id, seen) => { assert.ok(BOARD[id], `missing node ${id}`); assert.ok(!seen.has(id), `cycle through ${id}`); if (done.has(id)) return; BOARD[id].req.forEach((r) => walk(r, new Set([...seen, id]))); done.add(id) }
+  for (const n of BOARD) {
+    walk(n.id, new Set())
+    if (n.excl !== undefined) assert.equal(BOARD[n.excl].excl, n.id, `${n.name} excl`)
+    for (const m of n.mods ?? []) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat) && (m.when === undefined || T.COND_IDS.includes(m.when)), `${n.name} ${m.stat}`)
+    if (n.proc) assert.ok(T.EVENT_IDS.includes(n.proc.on) && T.EFFECT_IDS.includes(n.proc.effect), `${n.name} proc`)
+  }
+  for (const id of [17, 18, 25, 28, 29, 39, 51, 52]) assert.deepEqual(BOARD[id].req, [], `first-tier node ${id} needs a sunstone node`)
 })
 
 // ---------- §11.5 layering grep ----------

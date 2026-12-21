@@ -9,11 +9,12 @@ import { ASPECTS } from './data/aspects'
 import { BASE_FAMILIES, BASE_PATCH, NEW_BASES } from './data/bases'
 import { GEMS, INVOCATIONS, RITES } from './data/socketables'
 import { TEMPER_MANUALS } from './data/tempers'
-import { NEW_SETS, NEW_UNIQUES } from './data/uniques'
+import { ARMORY2_UNIQUES, MYTHIC_UNIQUES, NEW_SETS, NEW_UNIQUES, patchUnique } from './data/uniques'
 
 // 0.19: the data/ files hold the Armory content. This file keeps the 0.17 tables (ids are save data: never rename or remove one)
 // and joins both, so every consumer still imports from './data'.
-export { ASPECTS, ASPECT_SLOTS } from './data/aspects'
+export { ASPECTS, ASPECT_SLOTS, aspectSlots } from './data/aspects'
+export { BOSS_LEDGER } from './data/uniques'
 export { BASE_FAMILIES } from './data/bases'
 export { GEMS, INVOCATIONS, RITES, SOCKET_MAX, socketKind } from './data/socketables'
 export { MW_COST, TEMPER_CHARGES, TEMPER_MANUALS, TEMPER_MAX } from './data/tempers'
@@ -160,7 +161,9 @@ export const UNIQUES: readonly UniqueDef[] = [
   // H15 additions. No fixed numbers exist in the spec: modifiers are empty and the hook carries the effect (open item).
   { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [], hook: 'feint_refund_crit' },
   { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [], hook: 'tide_grapple_pulse' },
-  ...NEW_UNIQUES,
+  ...NEW_UNIQUES.map((u) => patchUnique(u, BASE_BY_ID[u.baseId].slot)),
+  ...ARMORY2_UNIQUES,
+  ...MYTHIC_UNIQUES,
 ]
 export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
 

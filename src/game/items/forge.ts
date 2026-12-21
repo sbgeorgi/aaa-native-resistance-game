@@ -4,7 +4,7 @@
 // Every mutator checks everything first and changes nothing when it refuses.
 import { salvageItem } from './craft'
 import {
-  ASPECT_BY_ID, ASPECT_SLOTS, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX,
+  ASPECT_BY_ID, aspectSlots, BASE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, MW_COST, RITE_BY_ID, SOCKET_MAX, TEMPER_CHARGES, TEMPER_MAX,
 } from './data'
 import { STASH_MAX } from './migrate'
 import { MW_MAX_RANK, attrPointsLeft } from './stats'
@@ -163,7 +163,7 @@ export function imprintAspect(j: ForgeJourney, uid: string, aspectId: string): O
   const roll = j.codex?.[aspectId]
   if (!def || roll === undefined) return fail('that aspect is not in your codex')
   if (hit.item.rarity !== 'rare' && hit.item.rarity !== 'legendary') return fail('only a rare or legendary item takes an aspect')
-  if (!ASPECT_SLOTS[def.category].includes(slotOf(hit))) return fail(`${def.name} does not fit this slot`)
+  if (!aspectSlots(def).includes(slotOf(hit))) return fail(`${def.name} does not fit this slot`)
   const cost = imprintCost(hit.item)
   if (!have(j, 'essence', cost.essence)) return fail(`an imprint needs ${cost.essence} essence`)
   if (j.gold < cost.gold) return fail(`an imprint costs ${cost.gold} guanín`)

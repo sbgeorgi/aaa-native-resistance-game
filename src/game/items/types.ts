@@ -195,6 +195,11 @@ export interface JourneyLike {
   level: number
   pity: PityState
   foundUniques?: string[]          // 0.24: every unique id ever found (the spec calls it `seen`, but journey.seen already lists islands)
+  // 0.24 wave 3 (spec 6, 8, 10); optional so a 0.23 save loads
+  currents?: number[]              // owned path nodes of the Currents board (skills.ts BOARD ids 17-63)
+  seats?: Partial<Record<SkillId, SkillSeat>>
+  firstRun?: string[]              // open one-time rewards of the first-run script and the save migration
+  armoryRev?: 2                    // set once migrateArmory2 has processed the save
   weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
   gold?: number                    // guanín: the 0.24 crafts charge a fee (forge.ts ForgeJourney carries it as a number)
   // 0.19 (sanitizeGear fills these on a 0.18 save)
@@ -223,6 +228,8 @@ export interface UniqueDef {
   procs?: readonly Proc[]          // 0.19 uniques use procs and conditional mods instead of a bespoke hook
   text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
   mythic?: true                    // 0.24: a Mythic is a unique of this kind (a display tier, not a rarity id)
+  minIlvl?: number                 // lowest item level it drops at (absent: the base's reqLevel decides)
+  signature?: string               // a Mythic's special rule, shown as written (combat.ts implements it)
 }
 
 export interface SetDef {
@@ -253,6 +260,7 @@ export type MaterialId = (typeof MATERIAL_IDS)[number]
 // Every dmgMore source carries a class. Only the highest active positive entry of each class counts; negative entries always count.
 export type MoreClass = 'weapon' | 'gear' | 'set' | 'board' | 'skill' | 'attr'
 export type SkillId = 'surge' | 'sunburst' | 'call' | 'storm' | 'vision'
+export interface SkillSeat { v: 0 | 1 | 2; own: (1 | 2)[]; sup: [string | null, string | null] }
 export interface MoreEntry { cls: MoreClass; source: string; value: number; when?: CondId; skill?: SkillId }
 
 // ---------- 0.19 Armory definitions ----------
@@ -279,7 +287,8 @@ export interface AspectDef {
   id: string
   name: string                     // "Aspect of ..." or "...'s Aspect"
   category: AspectCategory         // decides the slots (ASPECT_SLOTS in data)
-  mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId }[]
+  slots?: readonly Slot[]          // overrides the category's slots (data aspectSlots)
+  mods?: readonly { stat: StatKey; lo: number; hi: number; when?: CondId; more?: true }[]
   proc?: { on: EventId; effect: EffectId; lo: number; hi: number; chance?: number; cooldown?: number }
   text?: string                    // optional flavour line. The effect text is generated from mods and proc (labels.ts), never typed here
 }

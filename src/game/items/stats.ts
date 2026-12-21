@@ -3,6 +3,7 @@
 // 0.19: attributes convert into stats (ATTR_RULES), armour reduces hits (armorReduction), and a modifier may be conditional
 // (StatMod.when): aggregateStats keeps those apart and resolveStats adds the ones whose condition holds right now.
 import { weapons } from '../catalog'
+import { BOARD } from '../skills'
 import { MAGIC_FIND_CAP, WEAPON_ILVL_SCALE } from '../progression'
 import {
   AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, EMBER_LINE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SETS, UNIQUE_BY_ID,
@@ -187,7 +188,7 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
   const asp = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined
   if (asp && item.aspect) {
     const vals = aspectValues(asp, item.aspect.roll, slot)
-    ;(asp.mods ?? []).forEach((m, i) => out.push({ stat: m.stat, value: vals[i], ...(m.when ? { when: m.when } : {}), label: asp.name }))
+    ;(asp.mods ?? []).forEach((m, i) => out.push({ stat: m.stat, value: vals[i], ...(m.when ? { when: m.when } : {}), ...(m.more ? { more: true as const } : {}), label: asp.name }))
   }
   for (const id of item.sockets ?? []) {
     const gem = id ? GEM_BY_ID[id] : undefined // a glyph in a socket gives no modifier; it acts through its word
@@ -198,7 +199,8 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
 }
 
 // Pure, uncached. Used directly by compareItemWithEquipped so it never sees a stale memo.
-export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?: number): Aggregate {
+// currents: the owned path nodes of the Currents board (their mods and procs count like gear; their more entries are class board).
+export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?: number, currents: readonly number[] = []): Aggregate {
   const sum = Object.fromEntries(Object.keys(STAT_KEYS).map((k) => [k, 0])) as Record<StatKey, number>
   const sources: Partial<Record<StatKey, StatSource[]>> = {}
   const hooks = new Set<HookId>()
@@ -244,12 +246,14 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
       procs.push({ key: `${slot}:t:${fam.id}`, name, proc })
     }
   })
+  const worn1 = new Set<string>() // unique ids already counted: a unique's rule applies once, even worn twice
   for (const slot of SLOTS) {
     const item = equipped[slot]
     if (!item || !BASE_BY_ID[item.baseId]) continue
     for (const m of itemMods(item, slot)) add(m, m.label, slot === 'weapon' ? 'weapon' : 'gear')
     const uniq = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined
-    if (uniq) {
+    if (uniq && !worn1.has(uniq.id)) {
+      worn1.add(uniq.id)
       if (uniq.hook) hooks.add(uniq.hook)
       ;(uniq.procs ?? []).forEach((proc, i) => procs.push({ key: `${slot}:u${i}`, name: uniq.name, proc }))
     }
@@ -263,7 +267,8 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
     if (item.setId) (worn[item.setId] ??= new Set()).add(item.baseId)
   }
   for (const set of SETS) {
-    const n = worn[set.id]?.size ?? 0
+    const pieces = worn[set.id]?.size ?? 0
+    const n = pieces && pieces + Number(worn1.has('m_firstcanoe')) // Ring of the First Canoe: one more piece of every set worn
     if (n >= 2) for (const m of set.twoPiece) add(m, `${set.name} (2)`, 'set')
     if (n >= 3) for (const m of set.threePiece) add(m, `${set.name} (3)`, 'set') // cumulative with twoPiece (data.ts)
     if (n >= 5) for (const m of set.fivePiece ?? []) add(m, `${set.name} (5)`, 'set')
@@ -273,6 +278,13 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
   tenetRolls.forEach((t, i) => {
     if (tenets[i].active && t.fam.stat && !t.fam.proc && !t.fam.bridge) add({ stat: t.fam.stat, value: t.value }, t.fam.label ?? t.fam.id)
   })
+  for (const id of currents) {
+    const n = BOARD[id]
+    if (!n || n.pool !== 'path') continue
+    for (const m of n.mods ?? []) add(m, n.name, 'board')
+    if (n.proc) procs.push({ key: `node:${id}`, name: n.name, proc: n.proc })
+    if (n.skill?.mod.dmgMore) more.push({ cls: 'board', source: n.name, value: n.skill.mod.dmgMore, skill: n.skill.skill })
+  }
   // Attributes: allocated points plus gear, then converted. An attribute modifier is never conditional (armory-check).
   const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Math.max(0, Math.floor(allocated[k] ?? 0)) + sum[k]])) as Record<AttrKey, number>
   for (const k of ATTR_KEYS) {
@@ -324,13 +336,13 @@ export function resolveStats(agg: Aggregate, flags: ReadonlySet<CondId>, buffs: 
 
 // Memo keyed on the journey object. A hit needs the same equipped-map object AND the same gearVersion AND weapon school.
 // Mutators replace the equipped map (never edit an item in place) and bump gearVersion (attribute allocation included).
-type Memoable = { equipped: Equipped; level: number; gearVersion: number; attrs?: Attrs; weapon?: number }
+type Memoable = { equipped: Equipped; level: number; gearVersion: number; attrs?: Attrs; weapon?: number; currents?: number[] }
 const memo = new WeakMap<object, { equipped: Equipped; gearVersion: number; weapon: number | undefined; result: Aggregate }>()
 
 export function aggregateStats(j: Memoable): Aggregate {
   const hit = memo.get(j)
   if (hit && hit.equipped === j.equipped && hit.gearVersion === j.gearVersion && hit.weapon === j.weapon) return hit.result
-  const result = computeStats(j.equipped, j.attrs, j.weapon)
+  const result = computeStats(j.equipped, j.attrs, j.weapon, j.currents)
   memo.set(j, { equipped: j.equipped, gearVersion: j.gearVersion, weapon: j.weapon, result })
   return result
 }
@@ -345,12 +357,12 @@ export function targetSlot(equipped: Equipped, item: ItemInstance): Slot {
 // Port of B stats.ts:215 compareItemWithEquipped: stat deltas if `item` replaced what `slot` holds (default: the slot it would take,
 // pass ring2 to compare against the second ring). Never reads .affixes in combat. Conditional modifiers are not in the deltas.
 export function compareItemWithEquipped(
-  j: { equipped: Equipped; attrs?: Attrs; weapon?: number },
+  j: { equipped: Equipped; attrs?: Attrs; weapon?: number; currents?: number[] },
   item: ItemInstance,
   slot: Slot = targetSlot(j.equipped, item),
 ): Array<{ stat: StatKey; delta: number }> {
-  const before = computeStats(j.equipped, j.attrs, j.weapon).stats
-  const after = computeStats({ ...j.equipped, [slot]: item }, j.attrs, j.weapon).stats
+  const before = computeStats(j.equipped, j.attrs, j.weapon, j.currents).stats
+  const after = computeStats({ ...j.equipped, [slot]: item }, j.attrs, j.weapon, j.currents).stats
   return (Object.keys(STAT_KEYS) as StatKey[])
     .map((stat) => ({ stat, delta: round2(after[stat] - before[stat]) }))
     .filter((d) => d.delta !== 0)
