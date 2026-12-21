@@ -91,7 +91,7 @@ check('attrs: invalid entries become 0, valid ones stay; exactly the points of t
   assert.deepEqual(load(s).journey.attrs, { might: 3, grace: 0, lore: 0, resolve: 0 })
   s.level = 5; s.attrs = { might: 2, grace: 2, lore: 0, resolve: 0 }
   assert.deepEqual(load(s).journey.attrs, { might: 2, grace: 2, lore: 0, resolve: 0 })
-  s.attrs = { might: 2, grace: 2, lore: 1, resolve: 0 }
+  s.attrs = { might: 2, grace: 2, lore: 2, resolve: 0 }
   assert.deepEqual(load(s).journey.attrs, { might: 0, grace: 0, lore: 0, resolve: 0 })
   s.attrs = 'many'; assert.deepEqual(load(s).journey.attrs, { might: 0, grace: 0, lore: 0, resolve: 0 })
 })
@@ -153,7 +153,7 @@ check('an item that fails the old rules is still quarantined, not repaired by th
 })
 check('validJourney refuses a present but bad attrs, gearVault, codex or manuals', () => {
   const base = () => { const j = J.fresh(); j.level = 5; return j }
-  const bad = [['attrs', { might: 5, grace: 0, lore: 0, resolve: 0 }], ['attrs', { might: 1, grace: 0, lore: 0 }], ['gearVault', Array.from({ length: F.GEAR_VAULT_MAX + 1 }, () => mk('h_cap', { ilvl: 3 }))],
+  const bad = [['attrs', { might: 6, grace: 0, lore: 0, resolve: 0 }], ['attrs', { might: 1, grace: 0, lore: 0 }], ['gearVault', Array.from({ length: F.GEAR_VAULT_MAX + 1 }, () => mk('h_cap', { ilvl: 3 }))],
     ['gearVault', [{ x: 1 }]], ['codex', { nope: 0.5 }], ['codex', { [asp3[0]]: 2 }], ['manuals', [man2[0], man2[0]]], ['manuals', ['nope']]]
   for (const [k, v] of bad) { const j = base(); j[k] = v; assert.equal(J.validJourney(j), false, `${k} ${JSON.stringify(v).slice(0, 40)}`) }
   const j = base(); j.attrs = { might: 4, grace: 0, lore: 0, resolve: 0 }; j.codex = { [asp3[0]]: 1 }; j.manuals = [man2[0]]; j.gearVault = [mk('h_cap', { ilvl: 3 })]
@@ -247,7 +247,7 @@ check('forceRarity legendary: a legendary with a legal aspect whenever one fits 
   } finally { D.ASPECTS.length = 0; D.ASPECTS.push(...saved) }
   assert.equal(roll({ ilvl: 30, slot: 'weapon', kind: 'boss', rng: rng(5), forceRarity: 'rare' }).rarity, 'rare')
 })
-check('legendary is a sub-roll of rare: none below ilvl 12, about LEGENDARY_CHANCE x (1 + MF/100) above, capped at 0.75', () => {
+check('legendary is a sub-roll of rare: none below LEGENDARY_MIN_ILVL, about LEGENDARY_CHANCE x (1 + MF/100) above, capped at 0.75', () => {
   const share = (ilvl, magicFind, N = 4000) => {
     let rare = 0, leg = 0
     for (let i = 0; i < N; i++) { const it = roll({ ilvl, slot: 'amulet', kind: 'boss', magicFind, rng: rng(i * 7 + 1) }); if (it?.rarity === 'rare') rare++; else if (it?.rarity === 'legendary') leg++ }
@@ -255,7 +255,7 @@ check('legendary is a sub-roll of rare: none below ilvl 12, about LEGENDARY_CHAN
   }
   assert.equal(share(P.LEGENDARY_MIN_ILVL - 1, 0).leg, 0)
   const s0 = share(30, 0).share, s1 = share(30, 100).share, s2 = share(30, 900).share
-  assert.ok(Math.abs(s0 - P.LEGENDARY_CHANCE.boss) < 0.05, `mf 0: ${s0}`); assert.ok(Math.abs(s1 - 2 * P.LEGENDARY_CHANCE.boss) < 0.05, `mf 100: ${s1}`)
+  assert.ok(Math.abs(s0 - P.LEGENDARY_CHANCE.boss) < 0.05, `mf 0: ${s0}`); assert.ok(Math.abs(s1 - Math.min(0.75, 2 * P.LEGENDARY_CHANCE.boss)) < 0.05, `mf 100: ${s1}`)
   assert.ok(s2 > 0.68 && s2 < 0.82, `mf 900 is capped at 0.75: ${s2}`)
 })
 check('5,000 rolls: sockets never exceed the cap, drops are empty, and the field is omitted at 0', () => {

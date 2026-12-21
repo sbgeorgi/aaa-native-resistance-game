@@ -20,7 +20,7 @@ const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.011, `${what ?? ''} $
 const uniq = (rows, what) => { const ids = rows.map((r) => r.id); assert.equal(new Set(ids).size, ids.length, `${what} ids repeat: ${ids.filter((x, i) => ids.indexOf(x) !== i)}`) }
 const statOk = (s) => s in T.STAT_KEYS
 // Stats that describe the player alone: a condition about the target makes no sense on them (SPEC "Numbers already fixed").
-const TARGET_OK = new Set(['dmgInc', 'critChance', 'critDamage', 'poiseDmg', 'skillDmg'])
+const TARGET_OK = new Set(['dmgInc', 'dmgMore', 'critChance', 'critDamage', 'poiseDmg', 'skillDmg']) // combat.ts hit() reads these again per target
 function modOk(m, where) {
   assert.ok(statOk(m.stat), `${where}: unknown stat ${m.stat}`)
   if (m.when !== undefined) {
@@ -93,7 +93,8 @@ check('147 bases: every grid cell exists with the pinned id, the armour of its w
 check('affix families: unique, valid stat and condition, a conditional id differs from its stat', () => {
   uniq(D.AFFIX_FAMILIES, 'affix family')
   for (const f of D.AFFIX_FAMILIES) {
-    modOk({ stat: f.stat, when: f.when }, f.id)
+    // 0.24 tenets (group 'tenet') are behaviours: most carry a proc or a bridge and no stat; the stat ones are checked in loot-check
+    if (f.stat || f.group !== 'tenet') modOk({ stat: f.stat, when: f.when }, f.id)
     assert.ok(f.scale > 0, `${f.id}: scale`); assert.ok(f.slots.length > 0 && f.slots.every((s) => T.SLOTS.includes(s)), `${f.id}: slots`)
     assert.ok(D.AFFIX_TIER_RANGES[f.kind], `${f.id}: kind ${f.kind}`)
     if (f.when) assert.notEqual(f.id, f.stat, `${f.id}: conditional family needs its own id`)
@@ -105,7 +106,8 @@ check('at least 60 affix families; every stat has an unconditional family; 4 or 
   assert.ok(D.AFFIX_FAMILIES.length >= 60, `${D.AFFIX_FAMILIES.length} families`)
   for (const slot of T.SLOTS) for (const side of ['prefix', 'suffix'])
     assert.ok(D.AFFIX_FAMILIES.filter((f) => f.side === side && f.slots.includes(slot)).length >= 4, `${slot} has fewer than 4 ${side} families`)
-  for (const k of Object.keys(T.STAT_KEYS)) assert.ok(D.AFFIX_FAMILIES.some((f) => f.stat === k && !f.when), `no unconditional family for ${k}`)
+  // dmgMore is the 0.24 'more' layer: it comes only from weapons, sets, awakenings and the board, never from an affix family
+  for (const k of Object.keys(T.STAT_KEYS)) if (k !== 'dmgMore') assert.ok(D.AFFIX_FAMILIES.some((f) => f.stat === k && !f.when), `no unconditional family for ${k}`)
 }, D.AFFIX_FAMILIES.length > 20)
 
 // ---------- uniques, sets, aspects ----------
@@ -116,7 +118,7 @@ check('uniques: unique ids, known base, non-zero modifiers, a hook or procs or a
     assert.ok(D.BASE_BY_ID[u.baseId] || !basesLanded, `${u.id}: base ${u.baseId}`)
     for (const m of u.mods) { modOk(m, u.id); assert.ok(m.value !== 0, `${u.id}: zero modifier`) }
     for (const p of u.procs ?? []) { procOk(p, u.id); assert.ok(p.value > 0, `${u.id}: proc value`) }
-    assert.ok(u.hook || (u.procs ?? []).length || u.mods.some((m) => m.when), `${u.id}: no power`)
+    assert.ok(u.hook || (u.procs ?? []).length || u.mods.some((m) => m.when) || u.signature, `${u.id}: no power`)
   }
   const perBase = {}
   for (const u of D.UNIQUES) perBase[u.baseId] = (perBase[u.baseId] ?? 0) + 1
@@ -224,11 +226,11 @@ check('a 0.18 item gives the same stats as before; only armour is new', () => {
 })
 check('attributes convert by ATTR_RULES and the weapon school main attribute adds damage', () => {
   const a = S.computeStats({}, { might: 50, grace: 10, lore: 20, resolve: 30 }, 1).stats
-  near(a.armor, 50); near(a.poiseDmg, 2.5); near(a.critChance, 0.2); near(a.parryWindow, 0.4)
-  near(a.spirit, 4); near(a.skillDmg, 3); near(a.lifeInc, 3); near(a.healInc, 4.5)
+  near(a.armor, 55, 'Ironwood Frame (Might 20) adds 10% armour'); near(a.poiseDmg, 2.5); near(a.critChance, 0.2); near(a.parryWindow, 0.4)
+  near(a.spirit, 34, 'Deep Well (Lore 20) adds 30'); near(a.skillDmg, 3); near(a.lifeInc, 3); near(a.healInc, 16.5, 'Sea Legs (Resolve 20) adds 12')
   near(a.dmgInc, 4, 'macana uses might') // 50 x 0.08
   near(S.computeStats({}, { might: 50 }, 0).stats.dmgInc, 0, 'the staff uses lore')
-  assert.equal(S.attrPointsLeft({ level: 10, attrs: { might: 4, grace: 2 } }), 3)
+  assert.equal(S.attrPointsLeft({ level: 10, attrs: { might: 4, grace: 2 } }), 5)
 })
 check('armour reduction rises with armour, falls with area level and stops at 50%', () => {
   assert.equal(S.armorReduction(0, 1), 0)
@@ -292,8 +294,8 @@ check('60,000 drop rolls: every item validates; legs, legendaries, sockets and e
     if (it.affixes.some((a) => a.tier === 8)) { greater++; assert.ok(ilvl >= 60, `greater affix at ilvl ${ilvl}`) }
     if (it.rarity === 'legendary') {
       const asp = D.ASPECT_BY_ID[it.aspect?.id]
-      assert.ok(asp && ilvl >= 12 && it.aspect.roll >= 0 && it.aspect.roll <= 1, `legendary without a legal aspect at ilvl ${ilvl}`)
-      assert.ok(D.ASPECT_SLOTS[asp.category].includes(base.slot === 'ring1' ? 'ring1' : base.slot), `${asp.id} on ${base.slot}`)
+      assert.ok(asp && ilvl >= 6 && it.aspect.roll >= 0 && it.aspect.roll <= 1, `legendary without a legal aspect at ilvl ${ilvl}`)
+      assert.ok(D.aspectSlots(asp).includes(base.slot === 'ring1' ? 'ring1' : base.slot), `${asp.id} on ${base.slot}`)
     } else assert.equal(it.aspect, undefined, `${it.rarity} with an aspect`)
   }
   assert.ok(legs > made * 0.05, `legs ${legs} of ${made}`); assert.ok(socketed > made * 0.04, `socketed ${socketed} of ${made}`)

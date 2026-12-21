@@ -97,6 +97,10 @@ Ported from the water run (`refine-water-mechanics-and-assets`); each piece was 
 - **Both ship models** (`src/game/assets.ts`, `src/game/actors.ts`): your own fleet sails the run's refit: a caravel with linen sails bent to their yards, standing rigging and twelve separate guns that each kick .45 m inboard as they fire, and a lateen rig on the canoe and the launch. Rivals, traffic, expedition ships and phones keep the original models. Sails belly with the wind, furl to the yard when moored and tear in long rips below 65% hull; hulls take a wet sheen above the waterline. +3.16 MB, desktop only (the run shipped the same models at +27 MB). The linen maps and the rig parts come from the run's own refit script.
 - **Not taken from the run**: its hull damping (the swell here has periods of 5 to 9 s, so there is nothing to smooth, and it would leave the hull off the water by up to 0.11 m moored and 0.70 m in a storm); its swell of 2.1 times (inside the game's own range of 1 to 4); its anchor key (the ship already stops when you let go and stays where it was left); its handling constants (rudder rate 4.6 to 3.2, acceleration .82 to .52: slower to answer the helm); its damage split over six rounds (on-hit effects would fire six times); its point light per shot; its 40-point trail and six rival wakes (they shorten your own trail); its whole-bank recoil and its sheen and roughness maps on the hulls.
 
+## Armory 2 (0.24.0)
+
+Level-banded drops with pity, a capped multiplier layer, crafting orbs and Ember Brand, the Currents board beside the sunstone Tide Path, skill variations and support seats, Mythics, War Caches and the trader (`src/game/skills.ts`, `src/game/items/`). Saves from 0.23 migrate on load.
+
 ## Checks
 
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.

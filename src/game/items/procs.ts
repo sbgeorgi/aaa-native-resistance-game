@@ -55,10 +55,10 @@ export function fireEvent(agg: Aggregate, st: ProcState, ev: EventId, now: numbe
 }
 
 // Start or refresh a timed buff. The same effect does not stack: the larger value stays and the timer restarts.
-export function addBuff(st: ProcState, effect: Buff, value: number, now: number): void {
+export function addBuff(st: ProcState, effect: Buff, value: number, now: number, seconds = BUFF_SECONDS): void {
   const cur = st.buffs.find((b) => b.effect === effect)
-  if (cur) { cur.value = Math.max(cur.value, value); cur.until = now + BUFF_SECONDS }
-  else st.buffs.push({ effect, value, until: now + BUFF_SECONDS })
+  if (cur) { cur.value = Math.max(cur.value, value); cur.until = now + seconds }
+  else st.buffs.push({ effect, value, until: now + seconds })
 }
 // The stat modifiers of the buffs still running (expired ones are dropped).
 export function activeBuffs(st: ProcState, now: number): StatMod[] {

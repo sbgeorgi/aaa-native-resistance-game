@@ -50,10 +50,10 @@ export const TEMPER_MANUALS: readonly TemperManualDef[] = [
   { id: 'manual_trader_eye', name: 'Trader’s Eye', category: 'utility', slots: ['helm', 'amulet', 'ring1', 'ring2', 'gloves'], pool: [
     { stat: 'goldFind', lo: 28, hi: 40 }, { stat: 'magicFind', lo: 14, hi: 20 }, { stat: 'xpGain', lo: 14, hi: 20 },
   ] },
-  { id: 'manual_cemi_whisper', name: 'Cemí Whisper', category: 'utility', slots: ['helm', 'chest', 'amulet', 'ring1', 'ring2', 'offhand'], pool: [
+  { id: 'manual_cemi_whisper', name: 'Reef Whisper', category: 'utility', slots: ['helm', 'chest', 'amulet', 'ring1', 'ring2', 'offhand'], pool: [
     { stat: 'cooldownRed', lo: 7, hi: 10 }, { stat: 'offeringGain', lo: 14, hi: 20 }, { stat: 'spiritCostRed', lo: 9, hi: 12 }, { stat: 'shieldDur', lo: 14, hi: 20 },
   ] },
-  { id: 'manual_behique_lore', name: 'Behique’s Lore', category: 'utility', slots: ['helm', 'chest', 'gloves', 'boots', 'amulet', 'ring1', 'ring2'], pool: [
+  { id: 'manual_behique_lore', name: 'Healer’s Lore', category: 'utility', slots: ['helm', 'chest', 'gloves', 'boots', 'amulet', 'ring1', 'ring2'], pool: [
     { stat: 'might', lo: 18, hi: 24 }, { stat: 'grace', lo: 18, hi: 24 }, { stat: 'lore', lo: 18, hi: 24 }, { stat: 'resolve', lo: 18, hi: 24 },
   ] },
   // mobility

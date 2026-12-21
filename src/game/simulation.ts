@@ -1214,8 +1214,8 @@ export class Simulation {
     this.crouch = i.holding('crouch') && !this.swimming
     if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
       c.pending = null
-      c.dodge = 0.36
-      c.safe = Math.max(0.3, c.safe)
+      c.dodge = 0.36 * (1 + gear.dodgeWindow / 100) // dodgeWindow stretches the roll and its safe window together
+      c.safe = Math.max(0.3 * (1 + gear.dodgeWindow / 100), c.safe)
       this.dodgeAngle = norm ? dir : j.yaw
       c.stormGain(6)
       c.onDodge()

@@ -2,6 +2,7 @@ import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from 
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
+import type { SkillId, SkillSeat } from './items/types'
 import {
   attrsOk,
   codexOk,
@@ -10,6 +11,8 @@ import {
   manualsOk,
   migrate,
   sanitizeGear,
+  migrateArmory2,
+  armory2Ok,
   starterWeapon,
   STASH_MAX,
   syncWeapon,
@@ -17,7 +20,7 @@ import {
   zeroAttrs,
   type Quarantined,
 } from './items/migrate'
-import { LEVEL_CAP, MISSION_TABLE, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
+import { LEVEL_CAP, MISSION_TABLE, PITY, PITY_UNIQUE_HEAD_START, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
 
 export const key = 'tideborn:sovereign:journey:4'
 export const keyV3 = 'tideborn:sovereign:journey:3'
@@ -55,9 +58,12 @@ export const unity = (j: Journey) =>
     100,
   )
 // Gear stats (SPEC2 §4): lifeInc is a percent of the base, spirit and stamina are flat additions.
-export const maxHp = (j: Journey) =>
-  (120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0)) *
-  (1 + aggregateStats(j).stats.lifeInc / 100)
+// 0.24: `life` is flat, `lifeInc` a percent of base plus flat. Past 150% the percent counts half (spec 2.3), so stacking it stays worth less than each point of life.
+export const softLife = (x: number) => (x <= 150 ? x : 150 + (x - 150) * 0.5)
+export const maxHp = (j: Journey) => {
+  const st = aggregateStats(j).stats
+  return (120 + (j.level - 1) * 18 + 20 * courtFlags.filter((f) => has(j, f)).length + 5 * (j.inventory.knot || 0) + st.life) * (1 + softLife(st.lifeInc) / 100)
+}
 export const maxSpirit = (j: Journey) =>
   100 +
   (j.level - 1) * 12 +
@@ -67,9 +73,10 @@ export const maxSpirit = (j: Journey) =>
 export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(5)) + aggregateStats(j).stats.stamina
 export const xpTarget = (j: Journey) => xpToNext(j.level)
 // Every XP source goes through here (SPEC2 §3.5, H17): callers pass raw kill or mission XP; xpGain and the overlevel factor apply once.
-export const xp = (j: Journey, n: number) => {
+// xpGainPct: the xpGain sampled earlier (a kill pays on what was worn when the foe was first hit); absent reads the gear now
+export const xp = (j: Journey, n: number, xpGainPct?: number) => {
   const { stats, hooks } = aggregateStats(j)
-  const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + stats.xpGain / 100)
+  const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + (xpGainPct ?? stats.xpGain) / 100)
   j.xp += Math.round(n * gain * overlevelMult(j.level, areaLevel(j)))
   while (j.xp >= xpTarget(j) && j.level < LEVEL_CAP) {
     j.xp -= xpTarget(j)
@@ -159,7 +166,15 @@ export function fresh(settings: Settings = defaults) {
     gearVault: [] as ItemInstance[],
     codex: {} as Record<string, number>,
     manuals: [] as string[],
-    pity: { elite: 0 },
+    pity: { elite: Math.round(PITY.unique[0] * PITY_UNIQUE_HEAD_START) },
+    // 0.24 (spec 6, 8, 10): owned path nodes, skill seats, first-run steps done, the pending War Cache and the vendor's state
+    currents: [] as number[],
+    seats: {} as Partial<Record<SkillId, SkillSeat>>,
+    firstRun: [] as string[],
+    armoryRev: 2 as const,
+    cache: [] as ItemInstance[],
+    vendor: { restocks: 0, caches: 0, taken: [] as number[] },
+    foundUniques: [] as string[],
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
     quarantinedItems: [] as Quarantined[],
@@ -212,6 +227,12 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     codex: from ? { ...from.codex } : j.codex,
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
+    foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
+    currents: from ? [...(from.currents ?? [])] : j.currents,
+    seats: from ? structuredClone(from.seats ?? {}) : j.seats,
+    firstRun: from ? [...(from.firstRun ?? [])] : j.firstRun,
+    cache: from ? structuredClone(from.cache ?? []) : j.cache,
+    vendor: from?.vendor ? structuredClone(from.vendor) : j.vendor,
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -245,13 +266,15 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
   if (from) {
     // The Tide ladder state rides along (H7): the tier selector reads campaign_complete and the trial flags
     j.flags.push(...from.flags.filter((f) => f === 'campaign_complete' || f.startsWith('tide_trial_')))
-    for (const id of MATERIALS) if (from.inventory[id]) j.inventory[id] = from.inventory[id]
+    for (const id of CARRIED) if (from.inventory[id]) j.inventory[id] = from.inventory[id]
   }
   syncWeapon(j)
   restore(j)
   return j
 }
-const MATERIALS = Object.keys(items).filter((id) => items[id].kind === 'Material')
+// What goes out with an expedition and comes home: materials, and the gems and glyphs that move between the pack, sockets and support
+// seats. Left at camp, a gem taken out of its place on an expedition would be lost at settle.
+const CARRIED = Object.keys(items).filter((id) => ['Material', 'Gem', 'Glyph'].includes(items[id].kind))
 // After the campaign an expedition is the endgame (SPEC2 §3.4, H7): what it earned comes home to the campaign journey. Story
 // state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox and changes nothing.
 export function settleExpedition(camp: Journey, run: Journey) {
@@ -264,8 +287,14 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.codex = { ...run.codex }
   camp.manuals = [...run.manuals]
   camp.pity = { ...run.pity }
+  camp.foundUniques = [...(run.foundUniques ?? [])]
+  camp.currents = [...(run.currents ?? [])]
+  camp.seats = structuredClone(run.seats ?? {})
+  camp.firstRun = [...(run.firstRun ?? [])]
+  camp.cache = structuredClone(run.cache ?? [])
+  camp.vendor = structuredClone(run.vendor ?? { restocks: 0, caches: 0, taken: [] })
   camp.tide = { ...run.tide }
-  for (const id of MATERIALS) {
+  for (const id of CARRIED) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
     else delete camp.inventory[id]
   }
@@ -454,6 +483,7 @@ export function advance(j: Journey, choice = '') {
   xp(j, gain)
   j.beat = 0
   j.mission++
+  j.vendor = { restocks: 0, caches: 0, taken: [] } // a finished mission restocks the trader at the base price
   if (campaign[j.mission])
     j.missionTimes[campaign[j.mission].id] = { startedAt: j.playtimeMs, finishedAt: 0, deaths: 0 }
   switch (m.id) {
@@ -550,6 +580,12 @@ export function validSettings(t: unknown): t is Settings {
 }
 // A parsed v3 slot becomes v4 in place (SPEC2 §8.4, M7: migrate() runs only on 3). In place so a caller that validates a
 // v3 backup or export (Panels restore, the voyage route) then holds a real v4 journey.
+// 0.24: a 0.23 save has no foundUniques; the uniques it holds right now are the ones it has found
+function ownedUniqueIds(o: Record<string, unknown>): string[] {
+  const all = [...Object.values((o.equipped ?? {}) as Record<string, unknown>), ...(Array.isArray(o.stash) ? o.stash : []), ...(Array.isArray(o.gearVault) ? o.gearVault : [])]
+  const ids = all.map((it) => (it as { uniqueId?: unknown } | null)?.uniqueId).filter((u): u is string => typeof u === 'string')
+  return [...new Set(ids)]
+}
 function upgrade<T extends object>(v: T): T {
   const o = v as Record<string, unknown>
   // 0.19: a 0.18 save has no attrs, gearVault, codex or manuals; they default in place. A present but bad value stays for validJourney to refuse.
@@ -557,10 +593,13 @@ function upgrade<T extends object>(v: T): T {
   if (o.gearVault === undefined) o.gearVault = []
   if (o.codex === undefined) o.codex = {}
   if (o.manuals === undefined) o.manuals = []
-  if (o.schemaVersion !== 3) return v
-  const done = Number(o.mission) >= campaign.length
-  Object.assign(o, migrate(o, done))
-  if (done && Array.isArray(o.flags) && !o.flags.includes('campaign_complete')) o.flags.push('campaign_complete')
+  if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
+  if (o.schemaVersion === 3) {
+    const done = Number(o.mission) >= campaign.length
+    Object.assign(o, migrate(o, done))
+    if (done && Array.isArray(o.flags) && !o.flags.includes('campaign_complete')) o.flags.push('campaign_complete')
+  }
+  if (o.armoryRev === undefined) Object.assign(o, migrateArmory2(o)) // after v3, which may raise the level it reads
   return v
 }
 // Accepts schema 3 (upgraded to 4 first) and 4 (SPEC2 §8.6, M7). Stock ids stay strict (storage.cjs:43).
@@ -584,9 +623,14 @@ export function validJourney(value: unknown): value is Journey {
     !gearVaultOk(j.gearVault) ||
     !codexOk(j.codex) ||
     !manualsOk(j.manuals) ||
+    !armory2Ok(j as unknown as Record<string, unknown>) ||
     !pity ||
     typeof pity !== 'object' ||
     !integer(pity.elite as number) ||
+    !['legendary', 'set', 'ancestral', 'mythic'].every((k) => pity[k] === undefined || integer(pity[k] as number)) ||
+    !Array.isArray(j.foundUniques) ||
+    j.foundUniques.length > 400 ||
+    !j.foundUniques.every((u) => typeof u === 'string' && u.length < 64) ||
     !tide ||
     typeof tide !== 'object' ||
     typeof tide.unlocked !== 'boolean' ||

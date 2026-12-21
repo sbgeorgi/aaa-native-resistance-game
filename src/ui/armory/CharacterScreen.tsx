@@ -11,7 +11,7 @@ import {
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, salvageItem,
+  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, weaponPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -64,7 +64,10 @@ const describe = (id: string) => {
 }
 
 // Search matches the name, base, rarity and affix names of a piece (highlight, never filter: the grid keeps its shape).
-const affixLabel = (family: string) => (AFFIX_FAMILY_BY_ID[family] ? STAT_LABEL[AFFIX_FAMILY_BY_ID[family].stat] : family)
+const affixLabel = (family: string) => {
+  const f = AFFIX_FAMILY_BY_ID[family]
+  return f ? (f.stat ? STAT_LABEL[f.stat] : f.label ?? family) : family
+}
 const itemHay = (it: ItemInstance) =>
   [itemName(it), BASE_BY_ID[it.baseId]?.name, RARITY_COLORS[it.rarity].label, ...it.affixes.map((a) => affixLabel(a.family))].join(' ')
 // "/" jumps to the search box from anywhere on the screen except a text field or an open overlay.
@@ -394,7 +397,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const spacer = (k: string) => <div key={k} className="chr-slot chr-gap" aria-hidden />
 
   const w = weapons[j.weapon],
-    head = headline(aggregateStats(j).stats, w.power, maxHp(j)),
+    head = headline(aggregateStats(j).stats, weaponPower(j.equipped.weapon, j.weapon), maxHp(j)),
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
     xpPct = Math.min(100, Math.round((j.xp / Math.max(1, xpTarget(j))) * 100))

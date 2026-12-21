@@ -8,7 +8,8 @@ export const AL_CAP = 70 as const
 export const ILVL_CAP = 73 as const
 export const ANCESTRAL_MIN_ILVL = 60 as const // Ancestral rarity gate and Greater (tier 8) affix gate
 export const MAGIC_FIND_CAP = 60 as const
-export const PITY_UNIQUE_KILLS = 300 as const
+export const K_GEAR = 0.93 as const // share of the expected-gear table a character on the curve really wears (tools/progression-sim.cjs gear)
+export const WEAPON_ILVL_SCALE = 0.008 as const // weapon power grows this much a level above item level 1 (items/stats.ts weaponPower)
 export const MISSION_XP_MULT = 5 as const // C2 tuning knob: 4 ended the campaign at L24, 5 lands L26 (target L25-30)
 export const REFERENCE_POWER = 42 as const // expected-strike base = Macana power (catalog weapons[1].power)
 const STRIKE_LEVEL_PER = 0.075 as const // combat.ts:536 per-level strike term
@@ -122,32 +123,79 @@ export function expeditionAl(tier: 0 | 1 | 2 | 3, siteIndex: number, depth: numb
 }
 
 // ---------- drops (§6.2) ----------
-export const DROP_CHANCE = { foot: 0.32, elite: 0.78, boss: 1 } as const
+export const DROP_CHANCE = { foot: 0.24, elite: 0.85, boss: 1 } as const
+// Foot kills drop more while the character is new (level < 5) and less once the Tide tiers start (AL 26+, where a kill is cheap)
+export function dropChance(kind: Kind, al: number, level: number): number {
+  if (kind !== 'foot') return DROP_CHANCE[kind]
+  return level < 5 ? 0.4 : al >= 26 ? 0.1 : DROP_CHANCE.foot
+}
 export const CURRENCY_CHANCE = { foot: 0.05, elite: 0.28, boss: 0.9 } as const
 export const RARITY_WEIGHT = { normal: 1000, magic: 340, rare: 110, set: 11, unique: 9, ancestral: 1 } as const
 export const TIER_MULT = { foot: 1, elite: 3, boss: 8 } as const
 // 0.19: a legendary is a rare that also carries an aspect. It is a sub-roll of the rare weight, so the table above is unchanged:
 // a rolled rare at ilvl >= LEGENDARY_MIN_ILVL becomes legendary with this chance (magic find multiplies it, capped like the weights).
-export const LEGENDARY_MIN_ILVL = 12 as const
-export const LEGENDARY_CHANCE = { foot: 0.12, elite: 0.22, boss: 0.4 } as const
+export const LEGENDARY_MIN_ILVL = 6 as const
+export const LEGENDARY_CHANCE = { foot: 0.1, elite: 0.22, boss: 0.42 } as const
+// 0.24: a Mythic is a unique def with mythic: true. Its weight sits next to the unique weight on boss kills in band E3 at ilvl 60+ only (before TIER_MULT).
+export const MYTHIC_WEIGHT = 10 as const
+// Kills (or drops) without a hit that force one. Index = pityGroup(band): story, Rising, Storm and Abyssal. ancestral and mythic do not vary.
+export const PITY = { legendary: [14, 20, 20], set: [90, 140, 140], unique: [110, 160, 220], ancestral: 10, mythic: 60 } as const
+export const PITY_UNIQUE_HEAD_START = 0.2 as const // a new save starts the unique counter at this share of the story threshold
+
+// ---------- bands (0.24): the area level decides how rich a kill is. Edges match MISSION_TABLE and TIDE_TIERS ----------
+export type Band = 'P' | 'A1' | 'A2' | 'A3' | 'A4' | 'E1' | 'E2' | 'E3'
+export function bandOf(al: number): Band {
+  return al <= 3 ? 'P' : al <= 8 ? 'A1' : al <= 15 ? 'A2' : al <= 21 ? 'A3' : al <= 25 ? 'A4' : al <= 40 ? 'E1' : al <= 55 ? 'E2' : 'E3'
+}
+export const pityGroup = (band: Band): 0 | 1 | 2 => (band === 'E1' ? 1 : band === 'E2' || band === 'E3' ? 2 : 0)
+type RarityRow = Readonly<Record<'normal' | 'magic' | 'rare' | 'set' | 'unique' | 'ancestral', number>>
+export const BAND_MULT: Readonly<Record<Band, RarityRow>> = {
+  P: { normal: 1, magic: 1, rare: 1, set: 1, unique: 1, ancestral: 0 },
+  A1: { normal: 0.8, magic: 1, rare: 1.3, set: 1.2, unique: 1.2, ancestral: 0 },
+  A2: { normal: 0.6, magic: 1, rare: 1.6, set: 1.6, unique: 1.5, ancestral: 0 },
+  A3: { normal: 0.45, magic: 0.8, rare: 1.9, set: 2, unique: 1.9, ancestral: 0 },
+  A4: { normal: 0.35, magic: 0.8, rare: 2.2, set: 2.4, unique: 2.2, ancestral: 0 },
+  E1: { normal: 0, magic: 0.8, rare: 2.6, set: 1.8, unique: 1.6, ancestral: 0 },
+  E2: { normal: 0, magic: 0.8, rare: 3, set: 1.8, unique: 1.4, ancestral: 0 },
+  E3: { normal: 0, magic: 0.8, rare: 3.4, set: 1.8, unique: 1.2, ancestral: 1.5 },
+}
+
+// ---------- currency (0.24): the currency roll (CURRENCY_CHANCE) picks its id by weight, gated by area level ----------
+// 0.24 wave 2: orb_divine (weight 1.5, AL 20+) joins with the Divine craft. sigil_shard left the pool: the salvage bonus of sets and uniques
+// pays the shards the Polish craft spends (spec 4.4).
+export const CURRENCY_WEIGHT = {
+  orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_divine: 1.5, orb_ancestral: 0.5,
+} as const
+export const CURRENCY_MIN_AL: Readonly<Record<string, number>> = { orb_exalt: 12, orb_annul: 12, orb_chaos: 16, orb_divine: 20 }
+export function pickCurrency(al: number, ilvl: number, rng: () => number): string {
+  const rows: [string, number][] = Object.entries(CURRENCY_WEIGHT)
+  const open = rows.filter(([id]) => al >= (CURRENCY_MIN_AL[id] ?? 0) && (id !== 'orb_ancestral' || ilvl >= ANCESTRAL_MIN_ILVL))
+  let x = rng() * open.reduce((s, [, w]) => s + w, 0)
+  for (const [id, w] of open) { x -= w; if (x < 0) return id }
+  return open[open.length - 1][0]
+}
 // 0.19: each socket an item's slot could hold appears on a drop independently with this chance (empty sockets; gems come from the forge)
 export const SOCKET_CHANCE = { foot: 0.14, elite: 0.22, boss: 0.32 } as const
 
 // Weights per rarity for one kill. Normal is untiered; magic/rare/set/unique/ancestral scale by TIER_MULT.
 // Boss is rare-or-better (normal and magic weight 0). Magic find multiplies set, unique, ancestral only, capped at 1.6x.
 // Reproduces tables.json rarityDrop (foot_mf0, elite_mf0, boss_mf0_rareplus).
-export function rarityWeights(kind: Kind, magicFind: number, ilvl: number): Record<'normal' | 'magic' | 'rare' | 'set' | 'unique' | 'ancestral', number> {
+// 0.24: band (optional; absent = every multiplier 1, the 0.23 table) scales each RARITY_WEIGHT first. mythic is its own weight, 0 outside
+// boss kills in E3 at ilvl 60+; a caller with no Mythic def rolls it as a plain unique.
+export function rarityWeights(kind: Kind, magicFind: number, ilvl: number, band?: Band): Record<'normal' | 'magic' | 'rare' | 'set' | 'unique' | 'ancestral' | 'mythic', number> {
   const mf = Math.min(Math.max(magicFind, 0), MAGIC_FIND_CAP)
   const mfMult = Math.min(1.6, 1 + mf / 100)
   const t = TIER_MULT[kind]
   const boss = kind === 'boss'
+  const b: RarityRow = band ? BAND_MULT[band] : { normal: 1, magic: 1, rare: 1, set: 1, unique: 1, ancestral: 1 }
   return {
-    normal: boss ? 0 : RARITY_WEIGHT.normal,
-    magic: boss ? 0 : RARITY_WEIGHT.magic * t,
-    rare: RARITY_WEIGHT.rare * t,
-    set: RARITY_WEIGHT.set * t * mfMult,
-    unique: RARITY_WEIGHT.unique * t * mfMult,
-    ancestral: ilvl >= ANCESTRAL_MIN_ILVL ? RARITY_WEIGHT.ancestral * t * mfMult : 0,
+    normal: boss ? 0 : RARITY_WEIGHT.normal * b.normal,
+    magic: boss ? 0 : RARITY_WEIGHT.magic * t * b.magic,
+    rare: RARITY_WEIGHT.rare * t * b.rare,
+    set: RARITY_WEIGHT.set * t * mfMult * b.set,
+    unique: RARITY_WEIGHT.unique * t * mfMult * b.unique,
+    ancestral: ilvl >= ANCESTRAL_MIN_ILVL ? RARITY_WEIGHT.ancestral * t * mfMult * b.ancestral : 0,
+    mythic: boss && band === 'E3' && ilvl >= ANCESTRAL_MIN_ILVL ? MYTHIC_WEIGHT * t * mfMult : 0,
   }
 }
 
@@ -165,10 +213,15 @@ export function strikeBase(power: number, level: number): number {
   return power * (1 + STRIKE_LEVEL_PER * (level - 1))
 }
 
+// 0.24: weapons grow with item level, so a character on the curve (weapon at item level = AL) hits W(al) harder than at AL 1, and the
+// foes follow. K_GEAR is the share of the expected-gear table a character really wears (the sim's gear section fits it).
+const weaponLevelMult = (a: number) => 1 + WEAPON_ILVL_SCALE * (a - 1)
 export function expectedStrike(al: number): number {
   const a = clampAl(al)
-  return strikeBase(REFERENCE_POWER, Math.min(a, LEVEL_CAP)) * (1 + EXPECTED_GEAR_DMG_INC[a - 1] / 100)
+  return strikeBase(REFERENCE_POWER, Math.min(a, LEVEL_CAP)) * (1 + (K_GEAR * EXPECTED_GEAR_DMG_INC[a - 1]) / 100) * weaponLevelMult(a)
 }
+// Attribute points are derived from level (items/stats.ts attrPointsTotal); path points likewise, one a level after the first
+export const pathPointsTotal = (level: number): number => Math.max(0, level - 1)
 
 // Courts term (lead H5): 0 below AL10, 2 from AL10, 4 from AL15, 7 from AL20.
 export function courtsAt(al: number): number {
@@ -179,7 +232,7 @@ export function courtsAt(al: number): number {
 export function expectedMaxHp(al: number): number {
   const a = clampAl(al)
   const lvl = Math.min(a, LEVEL_CAP)
-  return (HP_BASE + (lvl - 1) * HP_PER_LEVEL + courtsAt(a) * HP_PER_COURT) * (1 + EXPECTED_GEAR_LIFE_INC[a - 1] / 100)
+  return (HP_BASE + (lvl - 1) * HP_PER_LEVEL + courtsAt(a) * HP_PER_COURT) * (1 + (K_GEAR * EXPECTED_GEAR_LIFE_INC[a - 1]) / 100)
 }
 
 // Story foes (AL <= STORY_AL; §5.1, lead C3/H6). 0.17 levels the player about twice as fast as 0.16, so each mission's foes get

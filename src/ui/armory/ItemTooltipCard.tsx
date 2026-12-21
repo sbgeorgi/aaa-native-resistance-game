@@ -22,6 +22,8 @@ import {
   glyphWord,
   itemArmor,
   itemPower,
+  familyText,
+  weaponPower,
   modText,
   mwMult,
   procText,
@@ -284,7 +286,7 @@ export function ItemTooltipCard({
             {imp && (
               <Line tag={<Tag>Base</Tag>}>
                 {imp.kind === 'weaponPower'
-                  ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
+                  ? `${Math.round(weaponPower(item, imp.weaponIndex))} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
                   : modText(imp)}
               </Line>
             )}
@@ -334,7 +336,7 @@ export function ItemTooltipCard({
                     </>
                   }
                 >
-                  {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
+                  {f ? familyText(f, value) : a.family}
                 </Line>
               )
             })}
