@@ -46,7 +46,7 @@ function pack(habitat: Habit) {
 }
 // wood: the forest you walk under. spots: where its trees stand; plateNear: raised once they do, so the tree plates around the camera give way; bark: their trunk texture
 export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean,
-  wood?: { spots: Scatter[]; plateNear: T.IUniform<number>; bark: T.Texture }) {
+  wood?: { spots: Scatter[]; plateNear: T.IUniform<number>; bark: T.Texture; leaf: T.Texture }) {
   let alive = true, loaded = false
   const root = new T.Group(), draw: { far: number; show: ReturnType<typeof grove> }[] = []
   // Every drawn instance with its position, so a felled or cut original can take its twin with it (also before the pack has loaded)
@@ -77,6 +77,18 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           ${bend ? touchGlsl('smoothstep(.1,1.2,height)', 'floraclock', false) : ''}`)
           if (gain > 0.18) {
+            // The leaves are flat-coloured cards without UVs: a photo's light and dark, laid on from three sides in the tree's own space,
+            // breaks each card into leaf-sized patches (0.21). Only its brightness against its own average is used, so the leaf keeps its green.
+            if (grain) {
+              shader.uniforms.barkMap = { value: grain }
+              shader.fragmentShader = `${vary}uniform sampler2D barkMap;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `
+                #include <color_fragment>
+                vec3 lw = pow(abs(normalize(barkAxis)), vec3(4.0)); lw /= max(.0001, lw.x + lw.y + lw.z);
+                vec3 lp = barkPoint * 1.8;
+                vec3 lt = texture2D(barkMap, lp.yz).rgb * lw.x + texture2D(barkMap, lp.xz).rgb * lw.y + texture2D(barkMap, lp.yx).rgb * lw.z;
+                diffuseColor.rgb *= mix(1., dot(lt, vec3(.333)) / max(.02, dot(textureLod(barkMap, vec2(.5), 12.).rgb, vec3(.333))), .9);
+              `)
+            }
             shader.fragmentShader = clearLens(shader.fragmentShader, 5.5).replace('#include <lights_fragment_end>', `
               #include <lights_fragment_end>
               float sss = pow(1.0 - max(0.0, abs(dot(normalize(normal), normalize(vViewPosition)))), 2.1);
@@ -99,7 +111,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
         }
         material.customProgramCacheKey = () => `flora-${gain}-${bend}-${grain ? 1 : 0}`
       }
-      flutter(leaf, .195, !compact); flutter(bark, .16, false, wood?.bark) // understory leaves part for the hero (desktop)
+      flutter(leaf, .195, !compact, compact ? undefined : wood?.leaf); flutter(bark, .16, false, wood?.bark) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
       const offset = Math.floor(rng() * models.length)
       const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))

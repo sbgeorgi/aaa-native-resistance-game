@@ -79,6 +79,10 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
       `uniform float currentClock;
        uniform sampler2D forest, sandMap, grassMap, rockMap, limeMap, sandN, rockN, grassN, sandR, rockR, caustMap, cloudMap;
        float tWet = 1.0; float tMixG = 0.0; float tMixR = 0.0; vec3 tTriW = vec3(0.0, 1.0, 0.0);
+       // A photo's light and dark against its own average (its smallest mip): laid over a colour it adds the photo's detail, not its tone.
+       float landGrain(sampler2D photo, vec2 uv, vec2 dx, vec2 dy) {
+         return dot(textureGrad(photo, uv, dx, dy).rgb, vec3(0.333)) / max(0.02, dot(textureLod(photo, vec2(0.5), 12.0).rgb, vec3(0.333)));
+       }
       ` +
       s.fragmentShader.replace(
         '#include <map_fragment>',
@@ -151,6 +155,23 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
    // Volcanic basalt on Ceniza (biome.w)
    soil = mix(soil, rock * vec3(0.26, 0.24, 0.25), biome.w);
 
+   ${fast ? '' : `
+   // Close-range detail (0.21): within 24 m each ground photo is laid on again about five times smaller, so sand shows grain,
+   // turf shows blades and the cliff rock (one photo over 8.7 m) shows its cracks. Only the pixels near the camera pay for it.
+   float nearD = 1.0 - smoothstep(6.0, 24.0, vDepth);
+   if (nearD > 0.0) {
+     vec3 px = dFdx(gPos), py = dFdy(gPos);
+     float wR = max(tMixR, biome.w), wS = (1.0 - tMixG) * (1.0 - wR), wG = tMixG * (1.0 - wR), fineD = 0.0;
+     // wind ripples: fainter on the wet strand and in drifts of trodden sand, so a beach is not combed from end to end
+     float rip = mix(0.3, 1.0, tWet) * mix(0.4, 1.0, smoothstep(0.34, 0.6, textureLod(cloudMap, gWorld.xz * 0.031, 0.0).r));
+     if (wS > 0.02) fineD += wS * rip * (landGrain(sandMap, gPos.xz * 0.97, px.xz * 0.97, py.xz * 0.97) - 1.0) * 3.0;
+     if (wG > 0.02) fineD += wG * (landGrain(grassMap, gPos.xz * 1.37, px.xz * 1.37, py.xz * 1.37) - 1.0) * 0.8;
+     if (wR > 0.02) fineD += wR * (landGrain(rockMap, gPos.zy * 0.53, px.zy * 0.53, py.zy * 0.53) * tTriW.x
+       + landGrain(rockMap, gPos.xz * 0.53, px.xz * 0.53, py.xz * 0.53) * tTriW.y
+       + landGrain(rockMap, gPos.xy * 0.53, px.xy * 0.53, py.xy * 0.53) * tTriW.z - 1.0);
+     soil *= 1.0 + clamp(fineD * 1.3, -0.5, 0.6) * nearD;
+   }`}
+
    // Drifting cloud shadows across island slopes
    float cShadow = smoothstep(0.46, 0.76, texture2D(cloudMap, gWorld.xz * 0.0018 + vec2(currentClock * 0.0042, currentClock * 0.0019)).r);
    soil *= 1.0 - cShadow * 0.22 * smoothstep(-0.2, 1.5, gPos.y);
@@ -191,7 +212,21 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
      }
      nrm = mix(mix(nSand, nGrass, tMixG), nRock, tMixR);
    }
-   vec3 change = vec3(-nrm.x, nrm.z - 1.0, nrm.y) * mix(mix(0.48, 0.62, tMixG), 1.05, tMixR) * nFade;
+   vec3 change = vec3(-nrm.x, nrm.z - 1.0, nrm.y) * mix(mix(0.6, 0.62, tMixG), 1.05, tMixR) * nFade;
+   // the same close-range layer for the relief, so the grain and cracks catch the sun
+   float nearN = 1.0 - smoothstep(6.0, 24.0, vDepth);
+   if (nearN > 0.0) {
+     vec3 px = dFdx(gPos), py = dFdy(gPos);
+     float wR = max(tMixR, biome.w), wS = (1.0 - tMixG) * (1.0 - wR), wG = tMixG * (1.0 - wR);
+     vec2 fineN = vec2(0.0);
+     float rip = mix(0.3, 1.0, tWet) * mix(0.4, 1.0, smoothstep(0.34, 0.6, textureLod(cloudMap, gWorld.xz * 0.031, 0.0).r));
+     if (wS > 0.02) fineN += wS * rip * 0.55 * (textureGrad(sandN, gPos.xz * 0.97, px.xz * 0.97, py.xz * 0.97).xy * 2.0 - 1.0);
+     if (wG > 0.02) fineN += wG * 0.45 * (textureGrad(grassN, gPos.xz * 1.37, px.xz * 1.37, py.xz * 1.37).xy * 2.0 - 1.0);
+     if (wR > 0.02) fineN += wR * 0.8 * ((textureGrad(rockN, gPos.zy * 0.53, px.zy * 0.53, py.zy * 0.53).xy * 2.0 - 1.0) * tTriW.x
+       + (textureGrad(rockN, gPos.xz * 0.53, px.xz * 0.53, py.xz * 0.53).xy * 2.0 - 1.0) * tTriW.y
+       + (textureGrad(rockN, gPos.xy * 0.53, px.xy * 0.53, py.xy * 0.53).xy * 2.0 - 1.0) * tTriW.z);
+     change += vec3(-fineN.x, 0.0, fineN.y) * nearN * 1.3;
+   }
    normal = normalize(normal + mat3(viewMatrix) * change);`,
       )
       s.fragmentShader = s.fragmentShader.replace(
@@ -206,7 +241,7 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
       )
     }
   }
-  mat.customProgramCacheKey = () => (fast ? 'islandLO-v2' : 'islandPBR-v2')
+  mat.customProgramCacheKey = () => (fast ? 'islandLO-v3' : 'islandPBR-v3')
   return mat
 }
 

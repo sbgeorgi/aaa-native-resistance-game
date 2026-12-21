@@ -32,7 +32,7 @@ ok(/clearLens\(shader\.fragmentShader, near \? 'plateNear' : 1\.58\)/.test(folia
 // Wiring
 ok(/const plateNear = \{ value: 1\.58 \}/.test(village), 'the fade starts at the lens')
 ok(/if \(rooted\.size && wood\) wood\.plateNear\.value = PLATE_NEAR/.test(flora), 'the fade widens only once the real trees stand')
-ok(/nativeGrove\([^\n]*\{ spots: forest, plateNear, bark: tx\.bark \}\)/.test(village), 'the island hands its forest spots to the flora pack')
+ok(/nativeGrove\([^\n]*\{ spots: forest, plateNear, bark: tx\.bark, leaf: tx\.grass \}\)/.test(village), 'the island hands its forest spots to the flora pack')
 ok(/tree\.bar = Object\.assign\(mark\(p, 0, 0, undefined, true\), \{ tree: true \}\)/.test(village), 'a forest trunk is a solid, marked barrier')
 ok(/p\.bar\.r = Math\.max\(\.34, entry\.model\.trunk \* scale\)/.test(flora), 'the barrier takes the trunk radius of the tree that grew there')
 ok(/!w\.tree &&/.test(engine), 'the camera boom passes forest trunks (they fade at the lens instead)')
