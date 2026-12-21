@@ -292,11 +292,13 @@ check('legendary pity: a held counter makes every rare legendary; a forced uniqu
   let leg0 = 0, plain0 = 0
   for (let i = 0; i < 4000; i++) { const it = G.rollItem({ ilvl: 12, slot: 'weapon', kind: 'boss', magicFind: 0, rng, pity: { elite: 0, legendary: 0 } }); if (it?.rarity === 'legendary') leg0++; else if (it?.rarity === 'rare') plain0++ }
   assert.ok(plain0 > 0 && leg0 < plain0, 'without the counter most rares stay plain')
-  const ids = D.UNIQUES.filter((u) => !u.mythic && u.baseId === 'w_macana').map((u) => u.id)
-  if (ids.length > 1) {
-    const rng2 = mulberry32(22), got = new Set()
-    for (let i = 0; i < 400; i++) { const it = G.rollItem({ ilvl: 30, slot: 'weapon', kind: 'boss', magicFind: 0, rng: rng2, forceRarity: 'unique', seen: [ids[0]] }); if (it && it.baseId === 'w_macana') got.add(it.uniqueId) }
-    assert.ok(!got.has(ids[0]) || got.size === 1, 'an unseen unique wins over the seen one')
+  // every unique but one is seen: a forced unique in any slot is the unseen one, never a repeat (the slot moves when its ids are all seen)
+  const all = D.UNIQUES.filter((u) => !u.mythic).map((u) => u.id)
+  for (const hold of [all[0], all[Math.floor(all.length / 2)], all[all.length - 1]]) {
+    const rng2 = mulberry32(22), seen = all.filter((id) => id !== hold)
+    let n = 0
+    for (let i = 0; i < 600; i++) { const it = G.rollItem({ ilvl: 73, slot: T.SLOTS[i % T.SLOTS.length], kind: 'boss', magicFind: 0, rng: rng2, forceRarity: 'unique', seen }); if (it) { n++; assert.equal(it.uniqueId, hold, `${it.uniqueId} repeated while ${hold} is unseen`) } }
+    assert.ok(n > 300, `${n} forced uniques rolled`)
   }
 })
 

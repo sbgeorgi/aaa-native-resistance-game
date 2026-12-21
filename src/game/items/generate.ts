@@ -235,11 +235,15 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     }
   }
   // No unique fits boots and no set the weapon: such a roll moves to a slot that has a base for it instead of becoming rare
-  const slot = candidatesFor(rarity, opts.slot, ilvl, mythic).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl, mythic).length > 0), rng)
+  let slot = candidatesFor(rarity, opts.slot, ilvl, mythic).length ? opts.slot : pick(SLOTS.filter((s) => candidatesFor(rarity, s, ilvl, mythic).length > 0), rng)
+  // A forced unique and every Mythic prefer an id never found, in any slot: a slot whose ids are all seen moves to one that has a fresh id
+  const preferFresh = rarity === 'unique' && opts.seen !== undefined && (mythic || forced === 'unique')
+  const hasFresh = (s: Slot) => candidatesFor(rarity, s, ilvl, mythic).some((c) => c.uniqueId && !opts.seen?.includes(c.uniqueId))
+  if (preferFresh && !hasFresh(slot)) { const open = SLOTS.filter(hasFresh); if (open.length) slot = pick(open, rng) }
   let choices = candidatesFor(rarity, slot, ilvl, mythic)
   if (choices.length === 0) return null // only reachable for a slot with no bases (unknown slot)
-  // A forced unique and every Mythic prefer an id never found; with all of them seen the pick is uniform again
-  if (rarity === 'unique' && opts.seen && (mythic || forced === 'unique')) {
+  // with all ids seen the pick is uniform again
+  if (preferFresh) {
     const fresh = choices.filter((c) => c.uniqueId && !opts.seen?.includes(c.uniqueId))
     if (fresh.length) choices = fresh
   }
