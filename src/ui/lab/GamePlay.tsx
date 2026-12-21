@@ -199,8 +199,10 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
     </div></div>}
     {ready && panel && <div className="lab-game-overlay" role="dialog" aria-modal="true" aria-label={panel.type === 'defeat' ? 'Trial ended' : 'Playtest paused'}><div className="lab-pause-card">
       <span className="lab-eyebrow"><i />{r?.done ? 'RUN COMPLETE' : 'TIDEBORN PLAYTEST'}</span>
+      <span className="lab-pause-field">{chart ? 'TACTICAL CHART' : `FIELD TEST ${trial.number}`}</span>
       <h2>{panel.type === 'defeat' ? 'Trial Ended' : panel.title || 'Playtest Paused'}</h2>
       <p>{panel.lines?.[0]?.split('|').at(-1) || (panel.type === 'defeat' ? 'Relaunch this scenario to try another approach.' : `${scenario.name} · ${r?.elapsed ?? 0}s in the field`)}</p>
+      {r && <p className="lab-pause-tip"><b>{r.done ? 'Objective complete.' : `Field objective: ${r.objective || scenario.name}.`}</b> {r.done ? 'Keep exploring or record this run from the pause menu.' : gameTips[mode]}{!r.sail && ` ${r.water ? 'In the water' : r.glide ? 'Gliding' : r.region} · ${r.pace.toFixed(1)} m/s.`}</p>}
       {reportSummary && <div className="lab-report-summary"><b>{reportSummary.meters} m</b> traveled · <b>{reportSummary.actions}</b> actions · <b>{reportSummary.parries}</b> parries</div>}
       <div className="lab-pause-actions">
         {panel.type !== 'defeat' && <button autoFocus className="lab-btn lab-btn-gold" onClick={() => { panel.finish?.(); resume() }}><Play size={15} fill="currentColor" />Resume</button>}
