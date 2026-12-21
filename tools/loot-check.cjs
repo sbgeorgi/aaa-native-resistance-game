@@ -413,6 +413,38 @@ check('Enchant charges before the reveal, shows 3 distinct same-side candidates,
   const r2 = C.enchantReveal(j, it.uid, fam); assert.ok(r2.ok); assert.equal(j.gold, 1e9 - cost - Math.ceil(cost * 1.6))
   assert.ok(C.enchantPick(j, it.uid, 2).ok); assert.deepEqual(stashOf(j, it.uid).affixes[0], r2.candidates[2])
 })
+check('an open enchant offer blocks every other craft, so a brand or a chaos cannot move the offer (review fix)', () => {
+  const it = freshRare(40), j = jour([it]), fam = it.affixes[0].family
+  assert.ok(C.enchantReveal(j, it.uid, fam).ok)
+  const before = JSON.stringify(stashOf(j, it.uid))
+  assert.equal(C.applyOrb(j, it.uid, 'orb_chaos').ok, false); assert.equal(C.brandItem(j, it.uid).ok, false)
+  assert.equal(C.polishAffix(j, it.uid, fam).ok, false); assert.equal(C.focusAffix(j, it.uid, 'off').ok, false); assert.equal(C.sealAffix(j, it.uid, fam).ok, false)
+  assert.equal(JSON.stringify(stashOf(j, it.uid)), before, 'nothing moved')
+  assert.ok(C.enchantPick(j, it.uid, 'keep').ok); assert.ok(C.applyOrb(j, it.uid, 'orb_chaos').ok, 'crafts work again once the offer closes')
+})
+// Mutation review: these constants were each changed in a scratch copy and no check failed, so each has one assertion now
+check('more layer: one class stops at its cap, six classes multiply but stop at MORE_CAP 3.0', () => {
+  const e = (cls, value) => ({ cls, source: cls, value }), none = new Set()
+  assert.ok(Math.abs(S.moreMult([e('weapon', 90)], none) - 1.4) < 1e-9, 'weapon 90 counts as 40')
+  const six = [e('weapon', 40), e('gear', 25), e('set', 20), e('board', 45), e('skill', 12), e('attr', 5)].map((x) => (x.cls === 'skill' ? { ...x, skill: 'sunburst' } : x))
+  assert.equal(S.moreMult(six, none, 'sunburst'), 3.0)
+})
+check('stat caps hold: execute 15 and skillCrit 60 whatever is stacked', () => {
+  const agg = S.computeStats({}, { might: 0, grace: 0, lore: 0, resolve: 0 }, 1)
+  const r = S.resolveStats(agg, new Set(), [{ stat: 'execute', value: 90 }, { stat: 'skillCrit', value: 90 }])
+  assert.equal(r.execute, 15); assert.equal(r.skillCrit, 60)
+})
+check('Polish and Focus cost grow x1.35 a use, Focus stops at 3, and the craft roll moves with the craft count', () => {
+  const it = freshRare(40), j = jour([it]), fam = it.affixes[0].family
+  const cost = Math.ceil(C.fee(it) * 1.35)
+  const g0 = j.gold; assert.ok(C.polishAffix(j, it.uid, fam).ok); assert.equal(g0 - j.gold, C.fee(it)) // first use: x1
+  const g1 = j.gold; assert.ok(C.polishAffix(j, it.uid, fam).ok); assert.equal(g1 - j.gold, cost, 'second use: x1.35')
+  const f3 = { ...freshRare(40), uid: 'f3' }, f2 = { ...freshRare(40), uid: 'f2' }
+  f3.cx = { pol: 0, foc: 3, enc: 0, n: 3 }; f2.cx = { pol: 0, foc: 2, enc: 0, n: 2 }
+  const jf = jour([f3, f2]); assert.equal(C.focusAffix(jf, 'f3', 'off').ok, false, 'a fourth focus'); assert.ok(C.focusAffix(jf, 'f2', 'off').ok, 'the third')
+  const seq = (n) => { const r = C.craftRng({ ...it, cx: { pol: 0, foc: 0, enc: 0, n } }); return [r(), r(), r()].join() }
+  assert.notEqual(seq(0), seq(1)); assert.equal(seq(1), seq(1))
+})
 check('a craft is a pure function of the item and its craft count; Annul, Scour and Chaos respect the seal; unsealing is free', () => {
   const it = freshRare(40), a = jour([it]), b = jour([JSON.parse(JSON.stringify(it))])
   assert.ok(C.applyOrb(a, it.uid, 'orb_chaos').ok && C.applyOrb(b, it.uid, 'orb_chaos').ok)

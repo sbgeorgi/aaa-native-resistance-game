@@ -177,6 +177,7 @@ export class Combat {
   procState: ProcState = newProcState()
   last = { parry: -99, dodge: -99, kill: -99, skill: -99, hurt: -99 }
   inProc = 0 // above 0 while a proc deals damage: its hits fire no events, so procs never chain
+  blowCrit = false // true while hit() lands a blow that already crit, so riposteCrit never rolls a second crit on it
   tickT = 0
   procBrief = -99
   // A cairn's blessing (wilds.ts), free roam only. Kept apart from procState, which every reset() empties
@@ -589,7 +590,7 @@ export class Combat {
     if (master) {
       amount *= applyHook('riposte_x3', g, 2.1) * (1 + S.riposteDmg / 100) // H12: the unique replaces 2.1, never adds
       // 0.24 riposteCrit: extra crit chance on this blow alone (a roll of its own; a swing that already crit is not rolled again)
-      if (S.riposteCrit > 0 && byPlayer && this.rng() < S.riposteCrit / 100) amount *= 1.5 + S.critDamage / 100
+      if (S.riposteCrit > 0 && byPlayer && !this.blowCrit && this.rng() < S.riposteCrit / 100) amount *= 1.5 + S.critDamage / 100
       this.counter = 0
     } else if (m.stun > 0.65) {
       amount *= 1.35
@@ -863,14 +864,17 @@ export class Combat {
       } else if (guardCov > 0) amount *= HALF_MULT
       m.hitZone = melee ? MIRROR[fz] : undefined
       if (guardCov > 0) m.blockFx = 0.35
-      this.hit(
-        m,
-        amount,
-        guardCov === 1 ? knock * 0.5 : knock,
-        angle(j, m) + (surge && j.tidePath.includes(1) ? Math.PI : 0),
-        energy,
-        poise,
-      )
+      this.blowCrit = critOf(T) > 1
+      try {
+        this.hit(
+          m,
+          amount,
+          guardCov === 1 ? knock * 0.5 : knock,
+          angle(j, m) + (surge && j.tidePath.includes(1) ? Math.PI : 0),
+          energy,
+          poise,
+        )
+      } finally { this.blowCrit = false }
       if (named) {
         this.impact = Math.max(this.impact, 0.09)
         if (named.kd && m.hp > 0) { m.stun = Math.max(m.stun, named.kd); m.wind = 0 }
@@ -968,13 +972,16 @@ export class Combat {
           const T = this.gear(m).stats // this foe's own conditions: dmgInc and skillDmg
           // skillCrit plus half the strike crit chance, rolled once a foe; crit damage as for a strike
           const crit = Math.min(60, T.skillCrit + 0.5 * T.critChance) > 0 && this.rng() * 100 < Math.min(60, T.skillCrit + 0.5 * T.critChance)
-          this.hit(
+          this.blowCrit = crit
+          try {
+            this.hit(
             m,
             (storm ? 225 : applyHook('sunburst_power_plus', g, m.name === 'Cage Shade' ? 174 : 58)) * (1 + T.dmgInc / 100) * (1 + T.dmgMore / 100) * (1 + T.skillDmg / 100) * (crit ? 1.5 + T.critDamage / 100 : 1),
             14,
             angle(j, m),
             true,
-          )
+            )
+          } finally { this.blowCrit = false }
         }
     }
     this.last.skill = s.time

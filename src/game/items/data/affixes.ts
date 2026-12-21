@@ -103,7 +103,7 @@ export const NEW_AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   // 0.24 (spec 3.4): ten new families. dmgMore is never one of them: it comes only from Ember lines, Awakenings, sets and the board.
   u('life', P, 'flatLife', 1.0, ['helm', 'chest', 'legs', 'boots', 'gloves', 'offhand']),
   u('skillCrit', S, 'pct', 0.6, WPN_OFF),
-  u('areaInc', P, 'pct', 1.0, WPN_OFF),
+  u('areaInc', P, 'pct', 1.0, [...WPN_OFF, 'helm']), // spec 3.4 lists the helm too
   u('dodgeWindow', S, 'pct', 0.7, ['gloves', 'legs', 'boots']),
   u('spiritRegen', S, 'pct', 1.0, ['helm', 'chest', 'offhand', ...JEW]),
   c('dmgInc', 'vsMarked', P, 1.6, WPN_OFF),

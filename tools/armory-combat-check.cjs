@@ -350,6 +350,14 @@ check('riposteCrit: a riposte crits at once with 100 added chance and not with n
   const blow = (spec) => { const d = make(spec); d.c.counter = 1; const hp = d.foe.hp; d.c.hit(d.foe, 100, 0, 0, false); return hp - d.foe.hp }
   near(blow(ring({ stat: 'riposteCrit', value: 100 })) / blow({}), 1.5, 'x1.5 with no crit damage')
 })
+check('riposteCrit: a riposte swing that already crit is not rolled a second time (review fix)', () => {
+  const ripo = (mods) => { const d = make(ring(...mods)); d.c.rng = () => 0; const { c, j, foe, s } = d
+    Object.assign(foe, step(j, s.facing, 2.0)); foe.yaw = angle(foe, j); c.stamp = -100; c.zoneHist = []; c.counter = 1; c.strikeDelay = 0; c.safe = 0; j.stamina = 100
+    const hp = foe.hp; c.action(false, false, true, 'top'); return hp - foe.hp }
+  const crit = { stat: 'critChance', value: 75 }, rc = { stat: 'riposteCrit', value: 100 }
+  near(ripo([crit, rc]) / ripo([crit]), 1, 'a swing that crit takes no second crit')
+  near(ripo([rc]) / ripo([]), 1.5, 'a swing that did not crit still gets the riposte crit')
+})
 check('areaInc: Sunburst reaches a foe at 14 m only with +20% area; spiritRegen speeds the regeneration', () => {
   const reach = (spec) => { const d = make(spec); Object.assign(d.foe, step(d.j, d.s.facing, 14)); d.c.cool.sunburst = 0; const hp = d.foe.hp; d.c.power('sunburst', true); return hp - d.foe.hp }
   assert.equal(reach({}), 0); assert.ok(reach(ring({ stat: 'areaInc', value: 20 })) > 0)

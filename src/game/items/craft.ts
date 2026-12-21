@@ -73,6 +73,7 @@ const heat = (item: ItemInstance): CraftHeat => item.cx ?? { pol: 0, foc: 0, enc
 const RICH = new Set<Rarity>(['rare', 'legendary', 'set', 'unique', 'ancestral']) // "rare and better" for Focus, Enchant, Seal
 const branded = (item: ItemInstance) => !!item.brand
 const REFUSED = 'a branded item cannot be crafted'
+const OPEN_OFFER = 'resolve the open enchant offer first' // a craft bumps cx.n, which re-rolls the offer, so every craft but the pick waits
 const sealedOf = (item: ItemInstance) => item.affixes.findIndex((a) => a.family === item.sealed)
 // Most affixes this item can hold: its rarity's maximum (validateItem), clamped to what its slot can carry
 const maxAffixes = (item: ItemInstance) =>
@@ -192,6 +193,7 @@ export function applyOrb(j: JourneyLike, uid: string, orb: OrbId, _rng?: () => n
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (branded(hit.item)) return fail(REFUSED)
+  if (hit.item.cx?.pend) return fail(OPEN_OFFER)
   if (orb === 'orb_annul' && hit.item.locked) return fail('locked items cannot be annulled')
   if ((j.inventory[orb] ?? 0) < 1) return fail(`no ${orb} in inventory`)
   const crafted = craftOrb(hit.item, orb, craftRng(hit.item), j.weapon)
@@ -214,6 +216,7 @@ export function polishAffix(j: JourneyLike, uid: string, family: AffixFamilyId):
   if (!hit) return fail('item not found')
   const item = hit.item
   if (branded(item)) return fail(REFUSED)
+  if (item.cx?.pend) return fail(OPEN_OFFER)
   const idx = item.affixes.findIndex((a) => a.family === family)
   if (idx < 0) return fail(`no ${family} affix on this item`)
   const c = heat(item)
@@ -239,6 +242,7 @@ export function focusAffix(j: JourneyLike, uid: string, tag: AffixTag): Ok {
   if (!hit) return fail('item not found')
   const item = hit.item
   if (branded(item)) return fail(REFUSED)
+  if (item.cx?.pend) return fail(OPEN_OFFER)
   if (!RICH.has(item.rarity)) return fail('focus needs a rare or better item')
   const c = heat(item)
   if (c.foc >= CRAFT_LIMIT.foc) return fail(`an item takes at most ${CRAFT_LIMIT.foc} focuses`)
@@ -341,6 +345,7 @@ export function sealAffix(j: JourneyLike, uid: string, family: AffixFamilyId | n
   if (!hit) return fail('item not found')
   const item = hit.item
   if (branded(item)) return fail(REFUSED)
+  if (item.cx?.pend) return fail(OPEN_OFFER)
   if (family === null) {
     if (!item.sealed) return fail('nothing is sealed')
     const { sealed: _gone, ...rest } = item
@@ -373,6 +378,7 @@ export function brandItem(j: JourneyLike, uid: string): Ok & { outcome?: BrandOu
   if (!hit) return fail('item not found')
   const item = hit.item
   if (branded(item)) return fail('the item is branded already')
+  if (item.cx?.pend) return fail(OPEN_OFFER)
   if (!(['rare', 'legendary', 'set', 'unique'] as Rarity[]).includes(item.rarity)) return fail('only a rare, legendary, set or unique item takes a brand')
   if (isMythic(item)) return fail('a Mythic cannot be branded')
   const cost = 2 * fee(item)
