@@ -28,14 +28,17 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
     setStatus('loading')
 
     async function init(container: HTMLDivElement) {
-      const [T, gv] = await Promise.all([import('three'), import('@/game/gear-visual')])
+      const [T, gv, ui] = await Promise.all([import('three'), import('@/game/gear-visual'), import('@/game/ui-renderer')])
       if (!alive) return
+      ui.acquireUiRenderer()
+      const canvas = document.createElement('canvas'),
+        ctx2d = canvas.getContext('2d')
+      if (!ctx2d) {
+        ui.releaseUiRenderer()
+        return
+      }
       const scene = new T.Scene(),
-        camera = new T.PerspectiveCamera(34, 1, 0.02, 40),
-        renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-      renderer.toneMapping = T.ACESFilmicToneMapping
-      renderer.toneMappingExposure = 1.24
+        camera = new T.PerspectiveCamera(34, 1, 0.02, 40)
       const key = new T.DirectionalLight(0xffe6c2, 3.2)
       key.position.set(3.8, 5.2, 4.4)
       const rim = new T.DirectionalLight(RARITY_COLORS[rarity].beam, 2.8)
@@ -43,9 +46,9 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
       const fill = new T.DirectionalLight(0x7beee0, 1.4)
       fill.position.set(0.6, -2.8, 3.2)
       scene.add(key, rim, fill, new T.HemisphereLight(0xd9f2ea, 0x3b352c, 2.2))
-      renderer.domElement.style.width = renderer.domElement.style.height = '100%'
-      renderer.domElement.setAttribute('aria-label', `3D view of ${base.name}`)
-      container.replaceChildren(renderer.domElement)
+      canvas.style.width = canvas.style.height = '100%'
+      canvas.setAttribute('aria-label', `3D view of ${base.name}`)
+      container.replaceChildren(canvas)
       camera.position.set(0, 0.35, 3.25)
       camera.lookAt(0, 0, 0)
 
@@ -76,17 +79,17 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
         pivot.add(obj)
         setStatus(got instanceof T.Group ? 'forged' : 'procedural')
       }
+      let cw = Math.max(1, container.clientWidth || 180),
+        ch = Math.max(1, container.clientHeight || height)
       const ro = new ResizeObserver(() => {
-        const w = Math.max(1, container.clientWidth),
-          h = Math.max(1, container.clientHeight)
-        camera.aspect = w / h
+        cw = Math.max(1, container.clientWidth)
+        ch = Math.max(1, container.clientHeight)
+        camera.aspect = cw / ch
         camera.updateProjectionMatrix()
-        renderer.setSize(w, h, false)
       })
       ro.observe(container)
       const abort = new AbortController(),
-        sig = { signal: abort.signal },
-        canvas = renderer.domElement
+        sig = { signal: abort.signal }
       canvas.addEventListener(
         'pointerdown',
         (e) => {
@@ -113,7 +116,7 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
         if (!placed) place()
         if (last && !dragging) pivot.rotation.y += Math.min(40, now - last) * 0.00065
         last = now
-        renderer.render(scene, camera)
+        ui.renderUiPreview(scene, camera, canvas, ctx2d, cw, ch, 1.24)
         frame = requestAnimationFrame(loop)
       }
       frame = requestAnimationFrame(loop)
@@ -127,8 +130,7 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
             for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose()
           }
         })
-        renderer.dispose()
-        renderer.forceContextLoss()
+        ui.releaseUiRenderer()
         canvas.remove()
       }
     }

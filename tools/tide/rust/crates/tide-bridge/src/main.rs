@@ -210,6 +210,7 @@ struct Bridge {
     slots: SlotPool,
     host: Arc<HostLink>,
     cdp: Mutex<Option<Arc<CdpClient>>>,
+    dom_shot_lock: Mutex<()>,
     next_child: Mutex<Option<Child>>,
     #[allow(dead_code)]
     job: Option<win::JobGuard>,
@@ -422,7 +423,8 @@ impl Bridge {
         let format = if is_png { "png" } else { "jpeg" };
 
         if dom {
-            // Ensure slot is rendered and read its DOM tile rect, then clip CDP screenshot
+            // Serialize DOM clip scroll+capture so parallel agents never fight over window scroll offset.
+            let _guard = self.dom_shot_lock.lock().unwrap();
             let rect_rep = match self.host.request(Some(slot), "rect", json!({}), Duration::from_secs(20)) {
                 Ok(HostReply::Json(v)) => v,
                 Ok(_) => return PipeResponse::err("unexpected binary reply for rect"),
@@ -699,6 +701,7 @@ fn main() {
         slots: SlotPool::new(slot_count),
         host,
         cdp: Mutex::new(cdp_client),
+        dom_shot_lock: Mutex::new(()),
         next_child: Mutex::new(managed_next),
         job,
         shutdown: AtomicBool::new(false),

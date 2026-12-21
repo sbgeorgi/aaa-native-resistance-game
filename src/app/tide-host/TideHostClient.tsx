@@ -2,10 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { SharedWorld } from '@/game/shared-world'
-import { TideHost, type SlotView } from '@/game/tide-host'
+import { TideHost, type SlotRuntime, type SlotView } from '@/game/tide-host'
 import { ZoneStar } from '@/ui/ZoneStar'
+import { Panels } from '@/ui/Panels'
 import { VERSION } from '@/game/version'
 import { clamp } from '@/game/world'
+import type { Engine } from '@/game/engine'
+import type { Overlay } from '@/game/simulation'
+import '@/app/campaign/campaign-theme.css'
+import '@/app/campaign/play.css'
+import '@/app/campaign/panels.css'
 
 function MeterBar({ label, value, color }: { label: string; value: number; color: string }) {
   return (
@@ -21,12 +27,27 @@ function MeterBar({ label, value, color }: { label: string; value: number; color
   )
 }
 
+function slotEngineAdapter(sr: SlotRuntime): Engine {
+  return {
+    sim: sr.sim,
+    pause: () => {
+      sr.panel = { type: 'pause' }
+      sr.sim.paused = true
+      sr.emitViewPublic()
+    },
+    resume: () => sr.closePanel(),
+    project: (p: { x: number; z: number }, h: number) => sr.project(p, h),
+  } as unknown as Engine
+}
+
 export function TideHostClient() {
   const [status, setStatus] = useState('Loading shared Tideborn world…')
   const [progress, setProgress] = useState(0)
   const [gpu, setGpu] = useState('')
   const [slotCount, setSlotCount] = useState(8)
   const [views, setViews] = useState<Record<number, SlotView>>({})
+  const [revisions, setRevisions] = useState<Record<number, number>>({})
+  const [notes, setNotes] = useState<Record<number, string>>({})
   const hostRef = useRef<TideHost | null>(null)
   const canvasRefs = useRef<(HTMLCanvasElement | null)[]>([])
   const tileRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -88,13 +109,15 @@ export function TideHostClient() {
           const w = v?.width ?? 1280
           const h = v?.height ?? 720
           const sr = hostRef.current?.slots[i]
+          const bump = () => setRevisions((prev) => ({ ...prev, [i]: (prev[i] ?? 0) + 1 }))
+          const setNote = (msg: string) => setNotes((prev) => ({ ...prev, [i]: msg }))
           return (
             <div
               key={i}
               ref={(el) => { tileRefs.current[i] = el }}
               data-slot={i}
               className="tide-slot"
-              style={{ position: 'relative', width: w, height: h, background: '#040a0c', overflow: 'hidden', border: '1px solid #1b3840' }}
+              style={{ position: 'relative', width: w, height: h, minWidth: w, minHeight: h, flex: 'none', background: '#040a0c', overflow: 'hidden', border: '1px solid #1b3840' }}
             >
               <canvas
                 ref={(el) => { canvasRefs.current[i] = el }}
@@ -112,19 +135,21 @@ export function TideHostClient() {
                       {v.lastRenderMs} ms ({v.frame.fps} fps) · seq {v.frameSeq}
                     </span>
                   </div>
-                  {v.objective && (
+                  {!v.panel && v.objective && (
                     <aside style={{ position: 'absolute', top: 38, left: 8, maxWidth: 260, background: 'rgba(8,20,24,0.74)', padding: '6px 10px', borderRadius: 4, fontSize: 11, pointerEvents: 'none' }}>
                       <div style={{ fontSize: 9, color: '#f0c45a', letterSpacing: 1 }}>OBJECTIVE</div>
                       <strong>{v.objective}</strong>
                       {v.distance !== null && <span style={{ marginLeft: 8, color: '#7ee6dc' }}>{v.distance} m</span>}
                     </aside>
                   )}
-                  <aside style={{ position: 'absolute', bottom: 8, right: 8, width: 160, background: 'rgba(8,20,24,0.74)', padding: 8, borderRadius: 4, display: 'flex', flexDirection: 'column', gap: 5, pointerEvents: 'none' }}>
-                    <MeterBar label="Vitality" value={v.hp} color="#e25d4f" />
-                    <MeterBar label="Stamina" value={v.stamina} color="#45c4b0" />
-                    <MeterBar label="Spirit" value={v.spirit} color="#54a6f2" />
-                  </aside>
-                  {v.frame.labels.map((l, li) => (
+                  {!v.panel && (
+                    <aside style={{ position: 'absolute', bottom: 8, right: 8, width: 160, background: 'rgba(8,20,24,0.74)', padding: 8, borderRadius: 4, display: 'flex', flexDirection: 'column', gap: 5, pointerEvents: 'none' }}>
+                      <MeterBar label="Vitality" value={v.hp} color="#e25d4f" />
+                      <MeterBar label="Stamina" value={v.stamina} color="#45c4b0" />
+                      <MeterBar label="Spirit" value={v.spirit} color="#54a6f2" />
+                    </aside>
+                  )}
+                  {!v.panel && v.frame.labels.map((l, li) => (
                     <div
                       key={`${l.name}-${li}`}
                       style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, transform: 'translate(-50%, -100%)', fontSize: 10, color: '#fff', background: 'rgba(0,0,0,0.6)', padding: '1px 5px', borderRadius: 3, pointerEvents: 'none' }}
@@ -132,18 +157,32 @@ export function TideHostClient() {
                       {l.name}
                     </div>
                   ))}
-                  {v.inBattle && sr?.sim?.combat && <ZoneStar c={sr.sim.combat} />}
-                  {v.notice && (
+                  {!v.panel && v.inBattle && sr?.sim?.combat && <ZoneStar c={sr.sim.combat} />}
+                  {!v.panel && (v.notice || notes[i]) && (
                     <div style={{ position: 'absolute', bottom: 16, left: '50%', transform: 'translateX(-50%)', background: 'rgba(8,20,24,0.85)', padding: '4px 12px', borderRadius: 4, fontSize: 12, pointerEvents: 'none' }}>
-                      {v.notice}
+                      {notes[i] || v.notice}
                     </div>
                   )}
-                  {v.panel && (
-                    <div role="dialog" style={{ position: 'absolute', inset: 0, background: 'rgba(4,12,16,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <div style={{ background: '#0c1f24', border: '1px solid #3c6970', padding: '18px 28px', borderRadius: 8, textAlign: 'center' }}>
-                        <div style={{ fontSize: 10, color: '#f0c45a', letterSpacing: 1.5 }}>TIDEBORN PANEL</div>
-                        <h2 style={{ margin: '6px 0 0', textTransform: 'capitalize' }}>{v.panel.type}</h2>
-                      </div>
+                  {v.panel && sr?.sim && (
+                    <div className="campaign-theme" style={{ position: 'absolute', inset: 0, zIndex: 50 }}>
+                      <Panels
+                        panel={v.panel}
+                        game={slotEngineAdapter(sr)}
+                        j={sr.sim.j}
+                        options={sr.sim.j.settings}
+                        configure={(o) => { sr.sim.configure(o); bump() }}
+                        open={(p: Overlay) => { sr.panel = p; sr.sim.paused = true; sr.emitViewPublic() }}
+                        close={() => sr.closePanel()}
+                        finish={(ans) => { const cb = sr.panel?.finish; sr.closePanel(); cb?.(ans); bump() }}
+                        home={() => sr.closePanel()}
+                        recover={() => bump()}
+                        refresh={bump}
+                        fullscreen={() => {}}
+                        fs={false}
+                        note={setNote}
+                        explore={(id, cave) => { sr.open({ mode: cave ? 'wilds' : 'campaign', pos: undefined }); void id }}
+                        version={revisions[i] ?? 0}
+                      />
                     </div>
                   )}
                 </>

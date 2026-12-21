@@ -68,6 +68,20 @@ Raw local logs (git-ignored): `.scratch/tide/check-baseline.txt`, `.scratch/tide
 - `slot-3-volcano.jpg`: Volcanic basalt terrain, glowing embers, hero silhouette.
 - `slot-7-campaign-dom.jpg`: 390×844 mobile portrait Aroa beach, caravels, villagers, compact HUD (`14.1 ms / 71 fps`).
 
+## Inventory / Armory WebGL OOM Root Cause & Fix (2026-12-21)
+- **Root cause**: Opening Inventory mounted `HeroDoll.tsx` (probe WebGL2 context + 2nd `WebGLRenderer` with `powerPreference: 'low-power'` + `PMREMGenerator` + `RoomEnvironment`), and inspecting an item mounted `Item3DViewer.tsx` (3rd `WebGLRenderer`). Across 7 parallel `web.exe` tabs (`--renderer-process-limit=4`, `--disable-gpu` CPU WARP), that created **14–21 active WebGL2 contexts** + 7 full 3D worlds, exhausting memory and crashing every tab simultaneously.
+- **Fix (`src/game/ui-renderer.ts`)**: Replaced per-mount renderers in `HeroDoll.tsx` and `Item3DViewer.tsx` with **one shared pooled WebGL2 UI preview context** + **one cached `RoomEnvironment` PMREM texture**, blitting to lightweight 2D `<canvas>` elements (`isCompactDevice()` cached once). Wired real `<Panels />` (`inventory`, `atlas`, `journal`, `settings`, etc.) inside `/tide-host` with `--seed-armory`, skipped background 3D world renders behind opaque full-screen panels, added `flex: none` to `.tide-slot`, serialized `dom_shot_lock` + enabled `captureBeyondViewport: true` in `cdp.rs`.
+- **8-Slot Simultaneous Inventory + `HeroDoll` + `Item3DViewer` Verification (`node tools/tide/bench-inventory.cjs`)**:
+  - Merged `0.21.0: surface detail` (`a4c2d00`); **`tide.exe test`: 25/25 passed in 7,557 ms** (incl. `texture-check.cjs` in 64 ms).
+  - `assetsLoadMs`: **164 ms**; `OPEN 8 slots (--seed-armory)`: **2,652 ms, `fails=0`**.
+  - `INVENTORY OPEN 8 simultaneous`: **173 ms, `fails=0`**.
+  - `INVENTORY DOM SHOTS (8 simultaneous)`: **1,397 ms, `fails=0`** (`105–117 KB` per 1280×720 slot, `57.2 KB` on 390×844 mobile).
+  - Active WebGL2 contexts: **2 total** (`1 SharedWorld` + `1 ui-renderer.ts`, `refCount=8`, `programs=10`, `hasEnv=true`) instead of **14–21**!
+  - `BROWSER_LOGS: {"logs":[]}` — 0 console errors, 0 lost contexts, 0 crashes.
+  - Memory: `bridgeRssMB=6 MB (1 MB priv)`, `browserProcs=5`, `browserWsMB=1,289 MB (2,059 MB priv)` for ALL 8 worlds + 8 live `HeroDoll` Inventory screens!
+  - `HERODOLL_CANVAS_PIXELS`: all 7 desktop slots 0..6 drew **3,931–4,072 opaque pixels** (`323×517`, `ok: true`); slot 7 (`390×844` mobile) is a `27×267` CSS layout sliver in Tideborn's existing mobile Inventory CSS (not a renderer issue).
+  - Visual QC (`read_file`): `inv-slot-0.jpg` (`558/180/732` blue cuirass + morion helm), `inv-slot-1.jpg` (`240/0/572` Tidecall Staff + green helm), and `inv-slot-6.jpg` (`420/177/825` green cuirass + golden scroll offhand) all rendered crisply with distinct isolated loadouts and transparent alpha.
+
 ## Quick Usage
 ```powershell
 .\tools\tide\tide.exe up --slots 8

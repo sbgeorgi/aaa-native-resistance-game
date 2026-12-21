@@ -381,6 +381,9 @@ fn build_request(slot: Option<usize>, tokens: &[String]) -> Result<PipeRequest, 
             if let Some(wth) = parse_flag_val(rest, "--weather") {
                 args["weather"] = json!(wth);
             }
+            if rest.iter().any(|a| a == "--seed-armory") {
+                args["seedArmory"] = json!(true);
+            }
             Ok(PipeRequest { slot, cmd: "open".into(), args })
         }
         "step" => {

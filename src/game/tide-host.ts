@@ -15,6 +15,9 @@ import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, step, type Point } from './world'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
 import type { Frame, ScreenMarker } from './engine'
+import { rollItem, SLOTS, type Rarity } from './items'
+import { uiRendererStats } from './ui-renderer'
+import { rand } from './world'
 
 export type SlotView = {
   slot: number
@@ -150,6 +153,7 @@ export class SlotRuntime {
     pos?: [number, number]
     hour?: number
     weather?: string
+    seedArmory?: boolean
   }) {
     this.clearGroup()
     this.mode = opts.mode || 'duel'
@@ -166,6 +170,22 @@ export class SlotRuntime {
 
     const j = isScenario(this.mode) ? fieldJourney(this.mode as ScenarioId, this.quality) : fresh()
     j.settings.quality = this.quality
+    if (opts.seedArmory) {
+      j.level = Math.max(j.level, 25)
+      const rng = rand(4060 + this.slot * 97)
+      const rarities: Rarity[] = ['legendary', 'rare', 'unique', 'set', 'magic']
+      SLOTS.forEach((sl, idx) => {
+        const it = rollItem({ ilvl: 25, slot: sl, kind: 'boss', magicFind: 1, rng, forceRarity: rarities[idx % rarities.length] })
+        if (it) j.equipped[sl] = it
+      })
+      for (let k = 0; k < 10; k++) {
+        const sl = SLOTS[k % SLOTS.length]
+        const it = rollItem({ ilvl: 25, slot: sl, kind: 'elite', magicFind: 1, rng, forceRarity: rarities[(k + 1) % rarities.length] })
+        if (it) j.stash.push(it)
+      }
+      j.inventory.tide_stone = (j.inventory.tide_stone || 0) + 50
+      j.inventory.coral_shard = (j.inventory.coral_shard || 0) + 25
+    }
     if (opts.pos) {
       j.x = opts.pos[0]
       j.z = opts.pos[1]
@@ -356,6 +376,11 @@ export class SlotRuntime {
 
   render() {
     if (!this.active) return 0
+    // Skip re-rendering the 3D world behind opaque full-screen panels (e.g., Inventory/Atlas/Journal).
+    if (this.panel && ['inventory', 'atlas', 'journal', 'settings', 'codex', 'controls', 'credits', 'backup'].includes(this.panel.type)) {
+      this.emitView()
+      return 0
+    }
     this.world.ensureBiomes(this.sim, this.eye, this.quality)
     const water = !this.sim.below && this.sim.diving && this.eye.position.y < this.sim.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051
     this.underwaterBlend = water ? 1 : 0
@@ -384,7 +409,7 @@ export class SlotRuntime {
     return ms
   }
 
-  private project(p: Point, h: number): ScreenMarker {
+  project(p: Point, h: number): ScreenMarker {
     const q = this._ray.set(p.x, h, p.z).project(this.eye)
     return {
       x: (q.x + 1) * 0.5,
@@ -465,7 +490,6 @@ export class SlotRuntime {
   domRect() {
     const el = this.rootEl ?? this.displayCanvas
     if (!el) return { x: 0, y: 0, width: 0, height: 0 }
-    el.scrollIntoView({ behavior: 'instant', block: 'start', inline: 'start' } as ScrollIntoViewOptions)
     const r = el.getBoundingClientRect()
     return {
       x: Math.max(0, Math.round(r.left + window.scrollX)),
@@ -505,6 +529,7 @@ export class SlotRuntime {
       frameSeq: this.frameSeq,
       lastRenderMs: this.lastRenderMs,
       gl: this.world.glInfo(),
+      ui: uiRendererStats(),
       errors: this.errors.slice(-10),
     }
   }
@@ -605,6 +630,7 @@ export class TideHost {
             pos: Array.isArray(args.pos) && args.pos.length === 2 ? [Number(args.pos[0]), Number(args.pos[1])] : undefined,
             hour: typeof args.hour === 'number' ? args.hour : undefined,
             weather: typeof args.weather === 'string' ? args.weather : undefined,
+            seedArmory: Boolean(args.seedArmory),
           })
           break
         case 'step':
@@ -661,11 +687,12 @@ export class TideHost {
           if (action === 'close') {
             sr.panel = null
             sr.sim.paused = false
+            sr.render()
           } else {
             sr.panel = { type: name as Overlay['type'] }
             sr.sim.paused = true
+            sr.emitViewPublic()
           }
-          sr.render()
           data = sr.snapshot()
           break
         }
@@ -728,6 +755,7 @@ export class TideHost {
             p99Ms: +times[Math.floor(times.length * 0.99)].toFixed(2),
             jsHeapMB: mem ? Math.round(mem.usedJSHeapSize / 1048576) : -1,
             gl: this.world.glInfo(),
+            ui: uiRendererStats(),
           }
           break
         }
@@ -754,8 +782,18 @@ export class TideHost {
 declare module './tide-host' {
   interface SlotRuntime {
     activeOrInit(): boolean
+    emitViewPublic(): void
+    closePanel(): void
   }
 }
 SlotRuntime.prototype.activeOrInit = function (this: SlotRuntime) {
   return Boolean(this.sim && this.slotGroup && (this as unknown as { active: boolean }).active)
+}
+SlotRuntime.prototype.emitViewPublic = function (this: SlotRuntime) {
+  ;(this as unknown as { emitView: () => void }).emitView()
+}
+SlotRuntime.prototype.closePanel = function (this: SlotRuntime) {
+  this.panel = null
+  if (this.sim) this.sim.paused = false
+  this.emitViewPublic()
 }

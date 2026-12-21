@@ -33,46 +33,40 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       cleanup: (() => void) | undefined
 
     async function init(container: HTMLDivElement) {
-      const [T, assets, gv, { Actor }, { RoomEnvironment }] = await Promise.all([
+      const [T, assets, gv, { Actor }, ui] = await Promise.all([
         import('three'),
         import('@/game/assets'),
         import('@/game/gear-visual'),
         import('@/game/actor'),
-        import('three/addons/environments/RoomEnvironment.js'),
+        import('@/game/ui-renderer'),
       ])
       if (!alive) return
-      // The engine's own compact test (engine.ts Engine.make), so loadAssets answers from its cache during a run
-      const probe = document.createElement('canvas').getContext('webgl2'),
-        info = probe?.getExtension('WEBGL_debug_renderer_info'),
-        slow = !!info && /swiftshader|llvmpipe|software/i.test(String(probe!.getParameter(info.UNMASKED_RENDERER_WEBGL)))
-      probe?.getExtension('WEBGL_lose_context')?.loseContext()
-      const compact = slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px), (pointer:coarse)').matches
+      const compact = ui.isCompactDevice()
       const a = await assets.loadAssets(() => {}, compact)
       if (!alive) return
 
-      const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' }),
-        canvas = renderer.domElement,
-        scene = new T.Scene(),
-        camera = new T.PerspectiveCamera(28, 1, 0.1, 30),
-        pm = new T.PMREMGenerator(renderer)
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-      renderer.setClearColor(0x000000, 0)
-      renderer.toneMapping = T.ACESFilmicToneMapping
-      renderer.toneMappingExposure = 1.12
+      ui.acquireUiRenderer()
+      const canvas = document.createElement('canvas'),
+        ctx2d = canvas.getContext('2d')
+      if (!ctx2d) {
+        ui.releaseUiRenderer()
+        return
+      }
+      const scene = new T.Scene(),
+        camera = new T.PerspectiveCamera(28, 1, 0.1, 30)
       canvas.className = 'av-doll-canvas'
       canvas.setAttribute('role', 'img')
       canvas.setAttribute('aria-label', 'Your hero wearing the equipped gear. Drag to turn, double-click to face front.')
       container.replaceChildren(canvas)
 
-      // Character-screen light: warm key from the front left, cool rim from behind, soft fill, a little environment for the metal.
+      // Character-screen light: warm key from the front left, cool rim from behind, soft fill, shared cached environment.
       const key = new T.DirectionalLight(0xffd9a8, 3.1),
         rim = new T.DirectionalLight(0x78c4ff, 3.4),
         fill = new T.HemisphereLight(0xcfe6e0, 0x2a2218, 1.05)
       key.position.set(-2.4, 3.6, -3.4)
       rim.position.set(2.8, 2.4, 3.2)
-      scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture
+      scene.environment = ui.getRoomEnvironment()
       scene.environmentIntensity = 0.32
-      pm.dispose()
       scene.add(key, rim, fill)
 
       // Dark stage disc with a thin gold rim; the actor adds its own soft contact shadow.
@@ -141,12 +135,13 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       wear.current(latest.current.equipped, latest.current.weapon)
 
       // Frame the whole body with headroom; the distance also fits the width of a narrow container.
+      let cw = 1,
+        ch = 1
       const fit = () => {
-        const w = Math.max(1, container.clientWidth),
-          h = Math.max(1, container.clientHeight),
-          th = Math.tan((camera.fov / 2) * (Math.PI / 180))
-        renderer.setSize(w, h, false)
-        camera.aspect = w / h
+        cw = Math.max(1, container.clientWidth)
+        ch = Math.max(1, container.clientHeight)
+        const th = Math.tan((camera.fov / 2) * (Math.PI / 180))
+        camera.aspect = cw / ch
         camera.updateProjectionMatrix()
         camera.position.set(0, 1.15, -Math.max(1.04 / th, 0.7 / (th * camera.aspect)))
         camera.lookAt(0, 0.9, 0)
@@ -208,7 +203,7 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
         }
         hero.root.rotation.y = yaw
         hero.pose(dt, clock, 0, 0)
-        renderer.render(scene, camera)
+        ui.renderUiPreview(scene, camera, canvas, ctx2d, cw, ch, 1.12)
         if (!shown) {
           shown = true
           setReady(true)
@@ -245,9 +240,8 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
         for (const o of [stage, stageRim]) o.geometry.dispose()
         stageMat.dispose()
         rimMat.dispose()
-        scene.environment?.dispose()
-        renderer.dispose()
-        renderer.forceContextLoss()
+        // Shared RoomEnvironment texture is owned by ui-renderer.ts and must not be disposed here.
+        ui.releaseUiRenderer()
         canvas.remove()
       }
     }

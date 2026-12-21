@@ -323,6 +323,7 @@ impl CdpClient {
         let mut params = json!({
             "format": format,
             "fromSurface": true,
+            "captureBeyondViewport": true,
             "clip": { "x": x, "y": y, "width": w, "height": h, "scale": 1 }
         });
         if format == "jpeg" {
