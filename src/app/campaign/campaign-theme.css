@@ -48,8 +48,13 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
-  outline: 1px solid var(--pale);
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[role='tab']:focus-visible,
+[tabindex='0']:focus-visible {
+  outline: 2px solid var(--pale);
   outline-offset: 4px;
 }
 a {
@@ -320,7 +325,7 @@ kbd svg {
 .build {
   display: block;
   margin-top: 0.6em;
-  font: 500 calc(var(--lw) * 0.014) / 1.2 var(--brand);
+  font: 500 max(12px, calc(var(--lw) * 0.014)) / 1.2 var(--brand);
   color: #b9a06a;
   letter-spacing: 0.16em;
   text-transform: uppercase;
@@ -328,7 +333,7 @@ kbd svg {
   text-align: center;
 }
 .subbrand {
-  font: 600 calc(var(--lw) * 0.041) / 1.1 var(--brand);
+  font: 600 max(12px, calc(var(--lw) * 0.041)) / 1.1 var(--brand);
   color: #eac17d;
   letter-spacing: 0.283em;
   text-transform: uppercase;
@@ -424,7 +429,7 @@ kbd svg {
     transform 0.2s ease-out;
   transform: scaleX(0.8);
   transform-origin: 27% center;
-  background: linear-gradient(93deg,#cf9a50ca,#b87832b6 63%,#94602502 100%);
+  background: linear-gradient(93deg,#d8a458f0,#c88a3ee0 70%,#94602502 100%);
   clip-path: polygon(1% 10%,78% 0%,100% 24%,97% 83%,73% 98%,0% 90%,2% 52%);
   filter: drop-shadow(0 3px 9px #1608002b);
 }
@@ -433,7 +438,10 @@ kbd svg {
   transform: scaleX(1);
 }
 .choice:focus-visible {
-  outline: none;
+  outline-offset: -2px;
+}
+.choice.chosen .last-saved {
+  opacity: 1;
 }
 .choice-arrow {
   margin-left: auto;
@@ -538,14 +546,14 @@ kbd svg {
   position: absolute; z-index: 7; left: clamp(14px, 3.6vw, 75px); top: max(16px,env(safe-area-inset-top));
   display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
   border: 1px solid #d9bd8461; border-radius: 4px; color: var(--pale); background: #071112b5;
-  font: 700 11px/1.25 var(--ui); text-decoration: none;
+  font: 700 12px/1.25 var(--ui); text-decoration: none;
 }
 .campaign-hub-link:hover { border-color: var(--gold); }
 .front-hints {
   position: absolute;
   bottom: 4.72%;
   left: var(--edge);
-  font: 600 clamp(11px, 0.88vw, 16px) / 1 var(--ui);
+  font: 600 clamp(12px, 0.88vw, 16px) / 1 var(--ui);
   letter-spacing: 0.045em;
   gap: clamp(16px, 1.75vw, 35px);
   color: #f0ebdaa8;
@@ -707,7 +715,7 @@ kbd svg {
     background-position: 58% center;
   }
   .choice {
-    font-size: 1.84vw;
+    font-size: max(12px, 1.84vw);
     min-height: min(7.05vh, 6.1vw);
   }
   .front-veil {
@@ -733,7 +741,7 @@ kbd svg {
     margin-top: 4.8vh;
   }
   .front-hints {
-    font-size: 10px;
+    font-size: 12px;
   }
   .title-column {
     top: 46.4%;
@@ -749,7 +757,7 @@ kbd svg {
     gap: 4px;
   }
   .vista-text {
-    font-size: 10px;
+    font-size: 12px;
   }
   .vista-dots i {
     width: 4px;
@@ -839,7 +847,7 @@ kbd svg {
     gap: 5px;
   }
   .vista-text {
-    font-size: 11px;
+    font-size: 12px;
   }
   .vista-control > button svg {
     width: 18px;
@@ -866,6 +874,43 @@ kbd svg {
   .front-hints {
     display: none;
   }
+  .choice,
+  .returning .choice,
+  .circle,
+  .campaign-hub-link,
+  .vista-control > button,
+  .vista-dots button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .vista-dots {
+    height: auto;
+  }
+}
+/* Short landscape phones: five 44px rows fit once the emblem spacing is trimmed; the dev link moves beside the tools */
+@media (pointer: coarse) and (max-height: 630px) and (orientation: landscape) {
+  .title-column {
+    top: 50%;
+  }
+  .choices,
+  .returning .choices {
+    margin-top: 2vh;
+    gap: 0;
+  }
+  .build {
+    margin-top: 0.2em;
+  }
+  .campaign-hub-link {
+    left: auto;
+    right: calc(var(--edge) + 112px);
+  }
+}
+@media (pointer: coarse) and (max-width: 430px), (pointer: coarse) and (max-height: 630px) {
+  .vista-dots:after,
+  .vista-dots:before {
+    width: 24px;
+    margin-inline: 2px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -888,7 +933,8 @@ kbd svg {
     flex: none;
   }
   .choice-label {
-    font-size: min(1em, 4.28vw);
+    /* 4.1vw: the longest row ("World Atlas · Free roam") ends 15 px inside a 390 px screen; 4.28vw ran it to the edge */
+    font-size: max(12px, min(1em, 4.1vw));
   }
 }
 

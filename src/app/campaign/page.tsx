@@ -287,6 +287,7 @@ function Campaign() {
             />}
           {(!game || error) && (
             <div
+              inert={!!current}
               className="loading"
               style={{
                 backgroundImage: `linear-gradient(0deg,#031415fc 0%,#051213cc 22%,#03141411 86%),url(${islands[mission?.site ?? playing.home].image})`,

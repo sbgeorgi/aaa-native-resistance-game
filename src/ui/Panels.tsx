@@ -27,6 +27,7 @@ import { Pack } from './Pack'
 import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
+import { useModalFocus } from './useModalFocus'
 import { add, areaLevel, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
 import { TIDE_TIERS } from '@/game/progression'
 import { dialogueNames, options } from '@/game/missions'
@@ -72,8 +73,8 @@ const headings: Record<Panel, [string, string]> = {
   sail: ['Boatyard', 'Set sail'],
   dialogue: ['', ''],
   puzzle: ['', ''],
-  shipName: ['', ''],
-  defeat: ['', ''],
+  shipName: ['', 'Name your ship'],
+  defeat: ['', 'Defeated'],
   pause: ['', ''],
   confirm: ['', ''],
 }
@@ -556,8 +557,10 @@ function Dialogue({ panel, finish, options: settings }: PanelProps) {
       window.removeEventListener('keyup', up)
     }
   })
+  const box = useRef<HTMLDivElement>(null)
+  useModalFocus(box)
   return (
-    <div className="dialogue-layer" role="dialog" aria-label="Conversation">
+    <div ref={box} tabIndex={-1} className="dialogue-layer" role="dialog" aria-modal="true" aria-label="Conversation">
       {still && (
         <div
           className="memory-still"
@@ -635,8 +638,10 @@ function Dialogue({ panel, finish, options: settings }: PanelProps) {
 }
 function Pause({ j, game, close, open, home }: PanelProps) {
   const saved = game?.sim.savedAt
+  const box = useRef<HTMLDivElement>(null)
+  useModalFocus(box)
   return (
-    <div className="pause-layer" role="dialog" aria-label="Game paused">
+    <div ref={box} tabIndex={-1} className="pause-layer" role="dialog" aria-modal="true" aria-label="Game paused">
       <nav>
         <Sun />
         <p className="eyebrow">Tideborn · Sovereign Isles</p>
@@ -746,9 +751,11 @@ function PromptPanel(props: PanelProps) {
     [name, setName] = useState('Free Tide'),
     type = panel.type
   const ship = j?.ship
+  const box = useRef<HTMLElement>(null)
+  useModalFocus(box)
   return (
     <div className="prompt-layer">
-      <section className="prompt-card" role="dialog" aria-label={panel.title || headings[type][1]}>
+      <section ref={box} tabIndex={-1} className="prompt-card" role="dialog" aria-modal="true" aria-label={panel.title || headings[type][1]}>
         {type !== 'defeat' && <Close onClick={close} />}
         {type === 'puzzle' ? (
           <StoneDial {...props} />
@@ -932,13 +939,19 @@ function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | '
 }
 
 export function Panels(props: PanelProps) {
-  const { panel, j, close } = props,
-    p = panel.type
+  const p = props.panel.type
   if (p === 'dialogue') return <Dialogue {...props} />
   if (p === 'pause') return <Pause {...props} />
   if (['rest', 'sail', 'defeat', 'confirm', 'puzzle', 'shipName'].includes(p))
     return <PromptPanel {...props} />
-  const [tag, title] = headings[p]
+  return <PanelFrame {...props} />
+}
+function PanelFrame(props: PanelProps) {
+  const { panel, j, close } = props,
+    p = panel.type,
+    [tag, title] = headings[p],
+    box = useRef<HTMLElement>(null)
+  useModalFocus(box)
   return (
     <div
       className="panel-scrim"
@@ -947,7 +960,7 @@ export function Panels(props: PanelProps) {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <section className={'panel panel-' + p} role="dialog" aria-label={title} aria-modal>
+      <section ref={box} tabIndex={-1} className={'panel panel-' + p} role="dialog" aria-label={title} aria-modal>
         <Heading tag={tag} title={title}>
           <div className="head-actions">
             {p === 'atlas' && (
@@ -977,7 +990,7 @@ export function Panels(props: PanelProps) {
           <Codex {...props} />
         )}
         <footer className="panel-foot">
-          <button onClick={close}>
+          <button aria-label="Back" onClick={close}>
             <Key>Esc</Key>Back
           </button>
           {p === 'atlas' ? (
