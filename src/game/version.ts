@@ -1,11 +1,12 @@
-export const VERSION = '0.23.0'
-export const BUILD_NAME = 'Plain Sight'
+export const VERSION = '0.24.0'
+export const BUILD_NAME = 'Deep Currents'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
   'd22c643 Replace the four iterations with two Tideborn: Sovereign Isles builds',
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.24.0: armory 2: drops follow level bands with a tier window, roll quality and legendary, set, unique, ancestral and Mythic pity; attributes, a separate capped damage-multiplier layer, tenets and eight new stats; crafting with polish, focus, enchant, seal and Ember Brand; a Currents board of 47 new nodes bought with level points beside the sunstone Tide Path, three variations and two support seats for each of the four skills, 12 new uniques, 6 Mythics and 5 aspects; bosses leave a War Cache, the first half hour hands out its first upgrades, and a trader sells racks and caches. Saves from 0.23 carry over with every item. The board, trader and War Cache have game rules here; their screens are separate interface work.',
   '0.23.0: living water: the sea mirrors hulls, islands and sky in rippling bands; a broadside fires six guns from stern to bow with flash, powder smoke and splash columns, and each gun kicks back as it fires; bow spray follows the hull, and rivals and paddled canoes leave wakes; your own fleet sails refitted models with linen sails that belly, furl at anchor and tear, beside the original hulls the rivals keep. Damage and reload are unchanged; phones keep the plain sea and the original models.',
   '0.22.0: interface sweep: no text under 12 px on any screen, every touch control at least 44 px, a visible focus mark on every control, and every dialog named, modal and returning focus to what opened it; tabs scroll on one row, the purse takes its own line on narrow phones, and the inventory, forge and gear vault fit short and tablet screens without clipped or overlapping pieces. Nothing was removed and the game view keeps its share of the screen.',
   '0.21.0: surface detail: within 24 m of the camera sand, grass and rock gain a finer layer in colour and relief, with wind ripples in patches on the beach; forest leaf cards break into leaf-sized light and dark; plate, cloth and hide gear take a worn surface on the hero and in the inventory. No new texture files; phones are unchanged.',
