@@ -567,7 +567,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         v = range(8, 57)
       if (road(a, u, v - a.rz) > 1.94) put(kit('Flowers'), u, v, tau * rng(), range(0.65, 1.49))
     }
-  const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast, { spots: forest, plateNear, bark: tx.bark })
+  const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast, { spots: forest, plateNear, bark: tx.bark, leaf: tx.grass })
   const fallen = [...felled]
   if (fallen.length) regionalPlants.hideWhere((t) => fallen.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
   if (lopped.length) regionalPlants.hideWhere((t) => t.crown && lopped.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
