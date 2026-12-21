@@ -11,6 +11,8 @@ import {
   manualsOk,
   migrate,
   sanitizeGear,
+  migrateArmory2,
+  armory2Ok,
   starterWeapon,
   STASH_MAX,
   syncWeapon,
@@ -226,6 +228,11 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
     foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
+    currents: from ? [...(from.currents ?? [])] : j.currents,
+    seats: from ? structuredClone(from.seats ?? {}) : j.seats,
+    firstRun: from ? [...(from.firstRun ?? [])] : j.firstRun,
+    cache: from ? structuredClone(from.cache ?? []) : j.cache,
+    vendor: from?.vendor ? structuredClone(from.vendor) : j.vendor,
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -279,6 +286,11 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.manuals = [...run.manuals]
   camp.pity = { ...run.pity }
   camp.foundUniques = [...(run.foundUniques ?? [])]
+  camp.currents = [...(run.currents ?? [])]
+  camp.seats = structuredClone(run.seats ?? {})
+  camp.firstRun = [...(run.firstRun ?? [])]
+  camp.cache = structuredClone(run.cache ?? [])
+  camp.vendor = structuredClone(run.vendor ?? { restocks: 0, caches: 0, taken: [] })
   camp.tide = { ...run.tide }
   for (const id of MATERIALS) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
@@ -580,10 +592,12 @@ function upgrade<T extends object>(v: T): T {
   if (o.codex === undefined) o.codex = {}
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
-  if (o.schemaVersion !== 3) return v
-  const done = Number(o.mission) >= campaign.length
-  Object.assign(o, migrate(o, done))
-  if (done && Array.isArray(o.flags) && !o.flags.includes('campaign_complete')) o.flags.push('campaign_complete')
+  if (o.schemaVersion === 3) {
+    const done = Number(o.mission) >= campaign.length
+    Object.assign(o, migrate(o, done))
+    if (done && Array.isArray(o.flags) && !o.flags.includes('campaign_complete')) o.flags.push('campaign_complete')
+  }
+  if (o.armoryRev === undefined) Object.assign(o, migrateArmory2(o)) // after v3, which may raise the level it reads
   return v
 }
 // Accepts schema 3 (upgraded to 4 first) and 4 (SPEC2 §8.6, M7). Stock ids stay strict (storage.cjs:43).
@@ -607,6 +621,7 @@ export function validJourney(value: unknown): value is Journey {
     !gearVaultOk(j.gearVault) ||
     !codexOk(j.codex) ||
     !manualsOk(j.manuals) ||
+    !armory2Ok(j as unknown as Record<string, unknown>) ||
     !pity ||
     typeof pity !== 'object' ||
     !integer(pity.elite as number) ||

@@ -8,7 +8,7 @@ export {
   pityForce, polishAffix, recordDrop, salvageItem, sealAffix, unequipItem, BRAND_ODDS, RARITY_FEE,
 } from './craft'
 export { BRAND_OUTCOMES, CRAFT_LIMIT, OVERFLOW_MULT } from './generate'
-export { itemOk } from './migrate'
+export { itemOk, CACHE_MAX, FIRST_RUN_FLAGS } from './migrate'
 export { applyHook, hookActive } from './uniques'
 export type { HookCtx } from './uniques'
 export {
