@@ -1,9 +1,10 @@
 import * as T from 'three'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Actor } from './actor'
-import { ITEM_MODEL_NAMES, itemModelUrl, loadedTextures, type Textures } from './assets'
+import { CATALOG_MODELS, ITEM_MODEL_NAMES, itemModelUrl, loadedTextures, type Textures } from './assets'
 import { grain } from './materials'
-import { BASE_BY_ID, FAMILY_BY_ID, RARITY_COLORS, SLOTS, type ArmorWeight, type BaseDef, type ItemInstance, type Slot } from './items'
+import { BASE_BY_ID, RARITY_COLORS, SLOTS, type ArmorWeight, type BaseDef, type ItemInstance, type Slot } from './items'
 
 type Equipped = Partial<Record<Slot, ItemInstance>>
 type Rarity = ItemInstance['rarity']
@@ -18,25 +19,16 @@ const FORGED_RETRY_MS = 30_000
 type Forged = T.Group | 'loading' | { failedAt: number }
 const forged = new Map<string, Forged>()
 const halves = new Map<string, T.Group>()
-const bounds = new Map<string, T.Box3>()
-const loader = new GLTFLoader()
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 // Actors whose last attach waited on a forged model; re-run when that load settles.
 const worn = new WeakMap<Actor, { equipped: Equipped; weapon: number }>()
 const waiting = new Set<Actor>()
 
-// The ITEM_MODEL_NAMES key an item draws with: its unique's model first, then its base's (assets.ts), then its family's `model`, and
-// for a weapon its school's tier-1 model (family id = the tier-1 base id), so tiers 2..5 reuse the school's shape. undefined = procedural.
+// The ITEM_MODEL_NAMES key an item draws with: its unique's model first, then its base's (assets.ts). undefined = procedural.
 export function itemModelKey(item: Pick<ItemInstance, 'baseId' | 'uniqueId'>): string | undefined {
   if (item.uniqueId && Object.hasOwn(ITEM_MODEL_NAMES, item.uniqueId)) return item.uniqueId
-  if (Object.hasOwn(ITEM_MODEL_NAMES, item.baseId)) return item.baseId
-  const base = BASE_BY_ID[item.baseId],
-    model = base?.family ? FAMILY_BY_ID[base.family]?.model : undefined
-  if (model && Object.hasOwn(ITEM_MODEL_NAMES, model)) return model
-  return base?.slot === 'weapon' && base.family && Object.hasOwn(ITEM_MODEL_NAMES, base.family) ? base.family : undefined
+  return Object.hasOwn(ITEM_MODEL_NAMES, item.baseId) ? item.baseId : undefined
 }
-// Tier of the trim a forged weapon shows: only when it draws with its family's model instead of its own (tier 1 and uniques wear none).
-const trimTier = (item: Pick<ItemInstance, 'baseId' | 'uniqueId'>, base: BaseDef, key: string | undefined) =>
-  base.slot === 'weapon' && key && key !== item.baseId && key !== item.uniqueId ? (base.tier ?? 1) : 1
 
 // The cached scene of a model key, requesting it when absent (or failed longer ago than FORGED_RETRY_MS). 'loading' until it settles.
 export function requestForged(key: string): T.Group | 'loading' | 'failed' {
@@ -678,32 +670,6 @@ export function procedural(slot: Slot, base: BaseDef, rarity: ItemInstance['rari
   return g
 }
 
-// Tier trim for a weapon drawn with its school's model: a ring or two, a bead and a stone hanging from the butt cap, richer a tier up.
-// Built once per model and tier in the model's own space (grip at the origin, tip along +Y).
-const trims = new Map<string, T.Group>()
-function weaponTrim(name: string, scene: T.Group, tier: number, rarity: Rarity): T.Group {
-  const key = `${name}|${tier}|${rarity}`
-  const cached = trims.get(key)
-  if (cached) return cached
-  let box3 = bounds.get(name)
-  if (!box3) {
-    scene.updateMatrixWorld(true)
-    box3 = new T.Box3().setFromObject(scene)
-    bounds.set(name, box3)
-  }
-  const g = new T.Group(),
-    y = box3.min.y,
-    k = Math.min(1, (box3.max.y - box3.min.y) / 1.1),
-    metal = [0x9b6a3a, 0x8a939c, 0xaab6c3, 0xd0a84c][Math.min(3, tier - 2)],
-    rc = RARITY_COLORS[rarity]
-  g.add(mesh(band(0.03 * k, 0.008 * k), mat(metal, 0.6, 0.35), [0, y + 0.035 * k, 0]))
-  if (tier >= 3) g.add(mesh(band(0.032 * k, 0.006 * k), mat(0xe0b455, 0.6, 0.35), [0, y + 0.07 * k, 0]))
-  if (tier >= 4) g.add(mesh(gemG(0.02 * k), mat(rarity === 'normal' ? GEM_TIER[tier - 1] : rc.hex, 0.2, 0.25, 0.6), [0, y - 0.015 * k, 0]))
-  if (tier >= 5) g.add(mesh(cone(0.012 * k, 0.12 * k, 5), mat(0x2fb5a3, 0, 0.7), [0, y - 0.08 * k, 0], [Math.PI, 0, 0]), mesh(band(0.034 * k, 0.006 * k), mat(0xfff0b0, 0.6, 0.3, 0.5), [0, y + 0.1 * k, 0]))
-  trims.set(key, g)
-  return g
-}
-
 // Candidate bones per object; the first one the figure has wins. Gloves and boots take one piece per side (right first), legs a thigh and
 // a shin per side plus the waist (the Foot<side> bone's origin is the knee: actor.ts attaches it to the knee joint).
 // The weapon mounts inside actors.ts's loadout group of its school (`Weapon<i>`), so it draws and stows with it.
@@ -757,41 +723,82 @@ function dispose(o: T.Object3D) {
   })
 }
 
-// A forged piece placed for its bone; paired models give each side its half. trim (weapons of tier 2+) rides along in model space.
-function forgedPiece(name: string, scene: T.Group, side: 1 | -1 | 0, trim?: T.Object3D): T.Object3D {
-  const piece = (side && PAIRED.has(name) ? half(name, scene, side) : scene).clone(true)
-  const m = MOUNT[name]
+// Catalogue models are built where they are worn: only what a hand holds (its school's or the targe's grip) and a ring, which turns from
+// standing up for a picture to lying round the forearm, need a mount.
+function mountOf(name: string, base: BaseDef, side: 1 | -1 | 0): Mount | undefined {
+  if (MOUNT[name]) return MOUNT[name]
+  if (base.slot === 'weapon' && base.family) return MOUNT[ITEM_MODEL_NAMES[base.family]]
+  if (base.slot === 'offhand') return MOUNT['shield-chimalli']
+  if (base.slot === 'ring1') return { p: [side * 0.016, -0.085, -0.012], r: [-Math.PI / 2, 0, 0], s: 1 }
+  return undefined
+}
+
+// The node of a catalogue model one bone takes: gloves and boots R or L, legs a thigh, a shin or the waist; the whole scene otherwise.
+function partOf(scene: T.Group, slot: Slot, side: 1 | -1 | 0, part = 0): T.Object3D | undefined {
+  if (slot !== 'gloves' && slot !== 'boots' && slot !== 'legs') return scene
+  const hand = side > 0 ? 'R' : 'L'
+  return scene.getObjectByName(slot !== 'legs' ? hand : part === 2 ? 'waist' : (part ? 'shin' : 'thigh') + hand)
+}
+
+// Catalogue models name two materials for the rarity to colour: acc (trim) and gem. A normal item keeps the model's own, and so does a unique.
+function tint(piece: T.Object3D, item: Pick<ItemInstance, 'uniqueId' | 'rarity'>) {
+  if (item.uniqueId || !GLOW[item.rarity]) return
+  const { hex } = RARITY_COLORS[item.rarity]
+  piece.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return
+    const name = (o.material as T.Material).name
+    if (name === 'acc') o.material = mat(hex, 0.3, 0.4, GLOW[item.rarity])
+    else if (name === 'gem') o.material = mat(hex, 0.2, 0.25, 0.7)
+  })
+}
+
+// A forged piece placed for its bone; the older paired models are cut in half per side.
+function forgedPiece(name: string, scene: T.Group, item: ItemInstance, base: BaseDef, { side, part }: Mounting): T.Object3D | undefined {
+  const catalog = CATALOG_MODELS.has(name),
+    src = catalog ? partOf(scene, base.slot, side, part) : side && PAIRED.has(name) ? half(name, scene, side) : scene
+  if (!src) return undefined
+  const piece = src.clone(true)
+  piece.position.set(0, 0, 0) // a part stands at its place in the picture; worn, the bone holds that place
+  const m = mountOf(name, base, side)
   if (m) {
     piece.position.set(...m.p)
     piece.rotation.set(...m.r)
     piece.scale.setScalar(m.s)
   }
-  if (trim) piece.add(trim.clone())
+  if (catalog) tint(piece, item)
   piece.userData.forged = true
   return piece
 }
 
-// A display copy of an item's model for the icon renderer: the forged scene when loaded, else the procedural piece (the whole pair or
-// outfit for gloves, boots and legs), turned to face +Z (weapons stand slanted), centred and scaled into a unit box. 'loading' while a
-// forged model is still on its way (ask again later). Geometries and materials are shared with the caches: never dispose them.
-export function itemThumbGroup(item: Pick<ItemInstance, 'baseId' | 'uniqueId' | 'rarity'>): T.Group | 'loading' {
+// A display copy of an item's model: the forged scene when loaded, else the procedural piece (the whole pair or outfit for gloves, boots
+// and legs), turned to face +Z. 'loading' while a forged model is still on its way (ask again later). Geometries and materials are shared
+// with the caches: never dispose them.
+export function itemDisplay(item: Pick<ItemInstance, 'baseId' | 'uniqueId' | 'rarity'>): T.Group | 'loading' {
   const base = BASE_BY_ID[item.baseId],
-    out = new T.Group()
-  if (!base) return out
+    turn = new T.Group()
+  if (!base) return turn
   const key = itemModelKey(item),
-    got = key ? requestForged(key) : 'failed'
+    got = key ? requestForged(key) : 'failed',
+    catalog = !!key && got instanceof T.Group && CATALOG_MODELS.has(ITEM_MODEL_NAMES[key])
   if (got === 'loading') return 'loading'
-  let obj: T.Object3D
-  if (got instanceof T.Group && base.slot !== 'legs') {
-    obj = got.clone(true)
-    const tier = trimTier(item, base, key)
-    if (tier > 1 && key) obj.add(weaponTrim(ITEM_MODEL_NAMES[key], got, tier, item.rarity).clone())
-  } else obj = procedural(base.slot, base, item.rarity)
-  const turn = new T.Group()
+  const obj = got instanceof T.Group ? got.clone(true) : procedural(base.slot, base, item.rarity)
+  if (catalog) {
+    obj.getObjectByName('back')?.removeFromParent() // the cord behind the neck shows only when worn
+    tint(obj, item)
+  }
   turn.add(obj)
-  if (base.slot === 'weapon') turn.rotation.z = -Math.PI / 4
-  else if (base.slot !== 'offhand') turn.rotation.y = Math.PI // the figure's front is -Z; the icon camera sits on +Z
-  if (base.slot === 'gloves') turn.rotation.z = Math.PI // fingers up
+  // The figure's front is -Z, the viewer sits on +Z; what a hand holds and the catalogue rings are built facing the viewer
+  if (base.slot !== 'weapon' && base.slot !== 'offhand' && !(catalog && base.slot === 'ring1')) turn.rotation.y = Math.PI
+  if (base.slot === 'gloves' && !catalog) turn.rotation.z = Math.PI // fingers up
+  return turn
+}
+
+// The same for the icon renderer: weapons slanted, centred and scaled into a unit box.
+export function itemThumbGroup(item: Pick<ItemInstance, 'baseId' | 'uniqueId' | 'rarity'>): T.Group | 'loading' {
+  const out = new T.Group(),
+    turn = itemDisplay(item)
+  if (turn === 'loading') return turn
+  if (BASE_BY_ID[item.baseId]?.slot === 'weapon') turn.rotation.z = -Math.PI / 4
   const box = new T.Box3().setFromObject(turn)
   if (box.isEmpty()) return out
   const size = box.getSize(new T.Vector3()),
@@ -840,20 +847,15 @@ export function attachGear(actor: Actor, equipped: Equipped, weapon: number): vo
     const item = equipped[slot]
     const base = item && BASE_BY_ID[item.baseId]
     if (!item || !base) continue
-    // No forged leg model exists: legs are three procedural parts per side
-    const key = slot === 'legs' ? undefined : itemModelKey(item),
+    const key = itemModelKey(item),
       name = key && ITEM_MODEL_NAMES[key]
     const scene = key ? requestForged(key) : 'failed'
     if (scene === 'loading') pending = true
     if (slot === 'weapon' && !(scene instanceof T.Group)) continue // the loadout mesh stays
-    const tier = trimTier(item, base, key)
     for (const m of mountsOf(slot, weapon, base.weaponSchool)) {
       const bone = m.bones.map((n) => figure.getObjectByName(n)).find((b) => b !== undefined)
       if (!bone) continue
-      const piece =
-        name && scene instanceof T.Group
-          ? forgedPiece(name, scene, m.side, tier > 1 ? weaponTrim(name, scene, tier, item.rarity) : undefined)
-          : procedural(slot, base, item.rarity, { side: m.side, part: m.part })
+      const piece = (name && scene instanceof T.Group && forgedPiece(name, scene, item, base, m)) || procedural(slot, base, item.rarity, { side: m.side, part: m.part })
       if (slot === 'weapon') bone.children.forEach((c) => (c.visible = false))
       piece.userData.slot = slot
       bone.add(piece)

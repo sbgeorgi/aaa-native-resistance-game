@@ -42,7 +42,7 @@ def export(ids):
         bpy.ops.object.select_all(action='DESELECT')
         for o in kids:
             o.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False, export_yup=True, export_skins=False, export_morph=False)
+        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_texcoords=False, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_animations=False, export_yup=True, export_skins=False, export_morph=False, export_meshopt_compression_enable=True, export_meshopt_extension='EXT_meshopt_compression')
         out[i] = (sum(len(p.vertices) - 2 for m in {o.data for o in kids} for p in m.polygons), os.path.getsize(path))
     return out
 
@@ -73,9 +73,12 @@ def stage(ortho=None, bg='#5d666f', strength=0.8):
 
 def pose(i, r, size=1.0, at=(0, 0, 0), yaw=None):
     """Stand a built model up the way the inventory shows it: weapons slanted, worn pieces facing the viewer, scaled into a unit box."""
+    for o in [o for o in r.children if o.name.split('.')[0] == 'back']:  # the cord behind the neck shows only when worn
+        bpy.data.objects.remove(o)
+    bpy.context.view_layer.update()  # matrix_local of a part made this frame is stale until then
     kind = 'weapon' if i in WEAPONS else 'other'
     face = 0 if kind == 'weapon' or i in OFFHANDS or i in RINGS else PI
-    y = (0.45 if kind != 'weapon' else 0.35) if yaw is None else yaw
+    y = (0.35 if kind == 'weapon' else 0.25 if SLOT[i] == 'amulet' else 0.45) if yaw is None else yaw
     tilt = Matrix.Rotation(-0.16, 4, 'X') @ Matrix.Rotation(y, 4, 'Z')
     bows = kind == 'weapon' and i in BOWS
     turn = tilt @ Matrix.Rotation(face, 4, 'Z')

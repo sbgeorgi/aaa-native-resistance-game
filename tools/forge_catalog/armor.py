@@ -70,7 +70,7 @@ class Wall:
             for k, (_, a) in enumerate(ring_pts(n, 1, 0, a0=a0 + j * 0.11, a1=a1 + j * 0.11)):
                 with m.at(self.at(a, y - j * step, out)):
                     with m.at(along((0, 0, 0), (0.25 * math.sin(k * 2.3), -down, 1 - down * 0.5), (0, 1, 0))):
-                        m.tube([(0, 0, 0), (0, L * 0.55, 0), (0, L, 0)], [r, r * 0.75, 0.001], cols[(k + j) % len(cols)], 'soft', 4)
+                        m.tube([(0, 0, 0), (0, L * 0.55, 0), (0, L, 0)], [r, r * 0.75, 0.001], cols[(k + j) % len(cols)], 'soft', 3)
 
     def spots(self, m, y0, y1, n, r, col='#2a1a10', a0=0.0, a1=TAU, seed=1):
         rng, pts = random.Random(seed), []
