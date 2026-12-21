@@ -50,11 +50,11 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     }
     return {obj,legs,head:undefined,tail:undefined}
   }
-  const critters = [...Array.from({length:compact?3:5},(_,i)=>({ ...mammal(i%3===0), type:'forest' as const })), ...Array.from({length:compact?4:9},()=>({ ...crab(),type:'shore' as const }))]
+  const critters = [...Array.from({length:compact?6:14},(_,i)=>({ ...mammal(i%3===0), type:'forest' as const })), ...Array.from({length:compact?8:20},()=>({ ...crab(),type:'shore' as const }))]
     .map((c,i)=>({ ...c, anchor:{x:0,z:0}, p:{x:0,z:0}, seed:i*2.399, lastYaw:0, live:false, scare:0, base:c.obj.scale.x }))
   for (const c of critters) { scene.add(c.obj); c.obj.visible=false }
   const fishGeo=new T.SphereGeometry(1,compact?8:12,7), fishMat=new T.MeshStandardMaterial({color:0x96c9c6,roughness:.32,metalness:.18}), finGeo=new T.ConeGeometry(.07,.19,4).rotateX(-Math.PI/2)
-  const count = compact ? 18 : 48
+  const count = compact ? 28 : 80
   const school = new T.InstancedMesh(fishGeo,fishMat,count), fins = new T.InstancedMesh(finGeo,fishMat,count)
   for (const m of [school,fins]) { m.frustumCulled=false; m.instanceMatrix.setUsage(T.DynamicDrawUsage); scene.add(m) }
   const o = new T.Object3D(), tint = new T.Color(), rng=rand(7243)
