@@ -1,0 +1,316 @@
+/* Item tooltip, mockup B "Navigator's Ledger" (MOCKUP_B.md Tooltip): a 300 px flat card. Eyebrow, Cinzel name, Item power headline, implicit above a hairline,
+   explicit rows with a right column (tier badge, then roll %; Alt adds tier range and a roll bar), section labels in 11 px caps, socket dots, flavour last.
+   Everything is scoped to data-ui-tooltip='b' (ui-attrs-b.ts); the 023 card is the base and keeps its class names. Tokens: theme-b.css. Owner: cards lane. */
+
+.campaign-theme[data-ui-tooltip='b'] .fgt {
+  --fg-gold: var(--b-gold);
+  --fg-line: var(--b-border);
+  --fg-mute: var(--b-muted);
+  --fg-cream: var(--b-text);
+  --fg-pale: var(--b-teal);
+  --fg-ink: var(--b-bg);
+  --fg-bad: var(--b-loss);
+  --fg-good: var(--b-gain);
+  --fgt-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+  position: relative;
+  width: clamp(280px, calc(var(--unit) * 15.625), 420px); /* 300 at 1920 */
+  max-width: 100%;
+  border: 1px solid var(--rb, var(--b-border));
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  color: var(--b-text);
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  overflow: clip;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt[data-rarity='unique'],
+.campaign-theme[data-ui-tooltip='b'] .fgt[data-rarity='ancestral'] {
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.5),
+    inset 0 0 0 2px var(--b-raised),
+    inset 0 0 0 3px var(--rb);
+}
+
+/* the floating holder from the character screen: it sizes to the card (or the compare table), no second panel behind it */
+.campaign-theme[data-ui-tooltip='b'] .chr-tip:has(.fgt-stack) {
+  width: max-content;
+  max-width: 96%;
+  background: transparent;
+  box-shadow: none;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt-stack {
+  animation: b-fade var(--b-m-hover) linear both; /* 120 ms fade, no slide */
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt-stack[data-pinned='true'] {
+  pointer-events: auto; /* a pinned card takes the pointer (tabs, text selection) */
+}
+
+/* head: eyebrow on top (order), name, aspect name */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s1);
+  padding: var(--b-s3) var(--b-s3) var(--b-s2);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-type {
+  order: -1;
+  margin: 0;
+  font: 700 var(--b-t-caps) / 1.4 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-type .fgt-low {
+  color: var(--b-loss);
+  font-weight: 700;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-name {
+  font: 600 var(--b-t-lead) / 1.25 var(--b-display);
+  letter-spacing: 0.02em;
+  color: var(--rc);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-sub {
+  font: 600 var(--b-t-body) / 1.3 var(--b-sans);
+  opacity: 1;
+  color: var(--rc);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-worn {
+  position: absolute;
+  top: var(--b-s3);
+  right: var(--b-s3);
+  display: inline-block;
+  padding: 1px var(--b-s2);
+  border: 1px solid var(--b-teal);
+  border-radius: var(--b-r);
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-teal);
+}
+
+/* body and headline */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-body {
+  padding: 0 var(--b-s3) var(--b-s2);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--b-s1) var(--b-s4);
+  padding: var(--b-s1) 0 var(--b-s3);
+  font: 700 var(--b-t-caps) / 1.2 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-big > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-big b {
+  margin: 0;
+  font: 600 var(--b-t-lead) / 1 var(--b-display);
+  letter-spacing: 0;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-pow b {
+  font-size: var(--b-t-h2);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-pow .bx {
+  display: inline-flex;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* groups: hairline above each; implicit group first, labelled Inherent */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-g {
+  padding: var(--b-s2) 0;
+  border-top: 1px solid var(--b-border);
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-sec {
+  display: block;
+  margin: 0 0 var(--b-s1);
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-dots {
+  display: inline-flex;
+  gap: var(--b-s1);
+  margin-left: var(--b-s1);
+  vertical-align: middle;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-dots i {
+  width: var(--b-s2);
+  height: var(--b-s2);
+  border: 1px solid var(--b-chrome);
+  border-radius: 50%;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-dots i.on {
+  background: var(--b-chrome);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-well {
+  display: none; /* the dot row in the label replaces the per-line wells */
+}
+
+/* rows: text left, tier badge then roll % in the right column. The Greater star sits beside the value */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-line {
+  flex-wrap: wrap;
+  gap: 0 var(--b-s2);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-txt {
+  flex: 0 1 auto;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-line > .fgt-star {
+  order: 1;
+  color: var(--b-chrome);
+  align-self: center;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-line > .fgt-tag {
+  order: 2;
+  margin-left: auto;
+  font: 600 var(--b-t-caps) / 1.2 var(--fgt-mono);
+  letter-spacing: 0;
+  color: var(--b-soft);
+  text-align: right;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-gw {
+  display: none; /* the star says Greater */
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-base > .fgt-tag,
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-fixed > .fgt-tag {
+  display: none; /* the Inherent and Unique labels say it */
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-line > .fgt-roll {
+  display: inline;
+  order: 3;
+  min-width: 3.2em;
+  font: 700 var(--b-t-caps) / 1.2 var(--fgt-mono);
+  color: var(--b-muted);
+  text-align: right;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-line > .fgt-alt {
+  display: flex;
+  order: 4;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: var(--b-s2);
+  padding: var(--b-s1) 0 var(--b-s1);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-alt .b-meter {
+  flex: 1;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-range {
+  font: 600 var(--b-t-caps) / 1 var(--fgt-mono);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-accent,
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-accent b {
+  color: var(--rc);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-temper .fgt-txt {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-mwcrit .fgt-txt {
+  color: var(--b-gold);
+  text-shadow: none;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-anvil {
+  color: var(--b-chrome);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-word {
+  padding: var(--b-s1) var(--b-s2);
+  border-left: 2px solid var(--rc);
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .b-pips {
+  display: flex;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-pieces {
+  opacity: 1;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-pieces .on {
+  color: var(--rc);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-dim {
+  color: var(--b-soft);
+  opacity: 1;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-meta {
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-flav {
+  font-style: italic;
+  color: var(--b-muted);
+}
+
+/* "If equipped" on an empty slot: labelled gains and losses, arrow only on a gain */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-cmp {
+  gap: var(--b-s1) var(--b-s3);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-cmp .fgt-tag {
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-cmp .up::before {
+  content: '\25B2\00a0';
+  font-size: 0.75em;
+}
+
+/* footer line: key hints, left aligned. Hidden where there is no keyboard */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s4);
+  padding: var(--b-s2) var(--b-s3);
+  border-top: 1px solid var(--b-border);
+  font: 600 var(--b-t-caps) / 1 var(--b-sans);
+  color: var(--b-soft);
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-foot .b-key {
+  margin-right: var(--b-s1);
+}
+
+/* 390: the card is a bottom sheet (<= 49% of the screen), one column, 12 px floor */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-tooltip='b'] .chr-tip:has(.fgt-stack) {
+    position: fixed !important; /* Floating writes left/top inline */
+    inset: auto 0 0 0 !important;
+    width: auto;
+    max-width: none;
+    max-height: 49vh;
+    max-height: 49dvh;
+    overflow: hidden;
+    padding: 0 var(--b-s2) var(--b-s2);
+    z-index: 30;
+  }
+  .campaign-theme[data-ui-tooltip='b'] .chr-tip:has(.fgt-stack[data-pinned='true']) {
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .campaign-theme[data-ui-tooltip='b'] .fgt {
+    width: 100%;
+  }
+  .campaign-theme[data-ui-tooltip='b'] .fgt .fgt-foot {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .campaign-theme[data-ui-tooltip='b'] .fgt .fgt-foot {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme[data-ui-tooltip='b'] .fgt-stack {
+    animation: none;
+  }
+}

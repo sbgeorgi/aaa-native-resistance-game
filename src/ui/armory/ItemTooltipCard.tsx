@@ -1,5 +1,5 @@
 import { Anvil, Star } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { weapons } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID,
@@ -27,6 +27,7 @@ import {
   procText,
   socketKind,
   statText,
+  type AffixRoll,
   type AspectDef,
   type CondId,
   type HookId,
@@ -35,10 +36,14 @@ import {
   type Slot,
   type StatKey,
 } from '@/game/items'
+import { valueRange } from '@/game/items/generate'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
+import { DeltaPill } from '../Ornaments'
+import { CompareCard, wornFor } from './CompareCard'
 import './overlay.css'
 import './tooltip.css'
+import './tooltip-b.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
 export { STAT_LABEL }
@@ -112,12 +117,65 @@ export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: Cond
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
 }
 
-function Line({ mark, tag, className, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; children: ReactNode }) {
+// Where an affix value sits inside its own tier range, 0..1 (an unknown family or tier reads 0). After 0.24 merges this is `rollQuality` in items/stats.
+export function rollPos(a: AffixRoll): number {
+  const f = AFFIX_FAMILY_BY_ID[a.family],
+    r = f ? valueRange(f, a.tier) : null
+  return r && r[1] > r[0] ? Math.min(1, Math.max(0, (a.value - r[0]) / (r[1] - r[0]))) : 0
+}
+const rollRange = (a: AffixRoll): string => {
+  const f = AFFIX_FAMILY_BY_ID[a.family],
+    r = f ? valueRange(f, a.tier) : null
+  return r ? `${Math.round(r[0] * 10) / 10}\u2013${Math.round(r[1] * 10) / 10}` : ''
+}
+// Alt shows tiers and roll bars. The caller may drive it (alt prop); otherwise the card listens for the key itself while it is on screen.
+function useAlt(prop?: boolean): boolean {
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    if (prop !== undefined) return
+    const on = (e: KeyboardEvent) => e.key === 'Alt' && setHeld(e.type === 'keydown'),
+      off = () => setHeld(false)
+    window.addEventListener('keydown', on)
+    window.addEventListener('keyup', on)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('keydown', on)
+      window.removeEventListener('keyup', on)
+      window.removeEventListener('blur', off)
+    }
+  }, [prop])
+  return prop ?? held
+}
+
+function Line({
+  mark,
+  tag,
+  roll,
+  range,
+  className,
+  children,
+}: {
+  mark?: ReactNode
+  tag?: ReactNode
+  roll?: number // 0..1 roll position (mockup B: a percent after the tier badge)
+  range?: string // Alt: the tier's value range, drawn with a roll bar
+  className?: string
+  children: ReactNode
+}) {
   return (
     <div className={'fgt-line' + (className ? ' ' + className : '')}>
       {mark}
       <span className="fgt-txt">{children}</span>
       {tag ? <span className="fgt-tag">{tag}</span> : null}
+      {roll !== undefined ? <span className="fgt-roll bx">{Math.round(roll * 100)}%</span> : null}
+      {roll !== undefined && range !== undefined ? (
+        <span className="fgt-alt bx">
+          <span className="b-meter" aria-hidden="true">
+            <i style={{ '--v': roll } as CSSProperties} />
+          </span>
+          <span className="fgt-range">{range}</span>
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -128,13 +186,21 @@ export function ItemTooltipCard({
   equipped = false,
   slot,
   flash,
+  alt: altProp,
+  layout = 'card',
+  pinned,
 }: {
   item: ItemInstance
   j: Pick<JourneyLike, 'equipped' | 'level'>
   equipped?: boolean
   slot?: Slot // the slot being compared against (ring2), default: the slot the item would take
   flash?: { id: number; rows: readonly number[] } // rows (affixes, then tempers) to flash after a masterwork rank
+  alt?: boolean // Alt held: tier ranges and roll bars (default: the card tracks the key itself)
+  layout?: 'card' | 'table' // 'table' = only the compare table when a worn piece exists
+  pinned?: boolean // the card is held open (Shift): it takes the pointer, and on a phone shows the Item | Compare tabs
 }) {
+  const alt = useAlt(altProp),
+    [tab, setTab] = useState<'item' | 'diff'>('diff')
   const base = BASE_BY_ID[item.baseId],
     c = RARITY_COLORS[item.rarity],
     at: Slot = slot ?? base?.slot ?? 'weapon',
@@ -145,6 +211,7 @@ export function ItemTooltipCard({
     word = glyphWord(item),
     armor = itemArmor(item),
     cmp = equipped || !base ? null : compareItemWithEquipped(j, item, slot),
+    worn = equipped ? undefined : wornFor(j, item, slot),
     imp = base?.implicit,
     crits = item.mw?.crits ?? [],
     tempers = item.tempers ?? [],
@@ -166,17 +233,35 @@ export function ItemTooltipCard({
       ] as const).filter(([, mods]) => mods.length)
     : []
   const lowLevel = !!base && j.level < base.reqLevel
-  return (
-    <div className="fgt" style={{ '--c': c.hex, '--cb': c.border } as CSSProperties}>
+  const power = itemPower(item),
+    hasMeta = (item.mw && item.mw.rank > 0) || tempers.length > 0 || item.temperLeft !== undefined
+  const card = (
+    <div
+      className="fgt"
+      data-rarity={item.rarity}
+      data-alt={alt ? 'on' : 'off'}
+      style={{ '--c': c.hex, '--cb': c.border, '--rc': c.hex, '--rb': c.border, '--rbg': c.bg } as CSSProperties}
+    >
       <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
         <h3 className="fgt-name">{itemName(item)}</h3>
         {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
-        <div className="fgt-type">{type}</div>
+        <div className="fgt-type">
+          {type}
+          {' · '}
+          <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
+        </div>
+        {equipped && <span className="fgt-worn bx">Equipped</span>}
       </header>
       <div className="fgt-body">
         <div className="fgt-big">
-          <span>
-            <b>{itemPower(item)}</b> Item power
+          <span className="fgt-pow">
+            <b>{power}</b> Item power
+            {worn && (
+              <span className="bx">
+                {' '}
+                <DeltaPill delta={power - itemPower(worn)} />
+              </span>
+            )}
           </span>
           {armor > 0 && (
             <span>
@@ -186,15 +271,16 @@ export function ItemTooltipCard({
         </div>
         {(imp || base?.extra?.length) && (
           <div className="fgt-g">
+            <div className="fgt-sec bx">Inherent</div>
             {imp && (
-              <Line tag="Base">
+              <Line className="fgt-base" tag="Base">
                 {imp.kind === 'weaponPower'
                   ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
                   : modText(imp)}
               </Line>
             )}
             {base?.extra?.map((m, i) => (
-              <Line key={i} tag="Base">
+              <Line key={i} className="fgt-base" tag="Base">
                 {modText(m)}
               </Line>
             ))}
@@ -202,8 +288,9 @@ export function ItemTooltipCard({
         )}
         {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
           <div className="fgt-g">
+            {unique?.mods.length ? <div className="fgt-sec bx">Unique</div> : null}
             {unique?.mods.map((m, i) => (
-              <Line key={'u' + i} className="fgt-accent" tag="Fixed">
+              <Line key={'u' + i} className="fgt-accent fgt-fixed" tag="Fixed">
                 {modText(m)}
               </Line>
             ))}
@@ -216,7 +303,15 @@ export function ItemTooltipCard({
                   key={fkey(i)}
                   className={(crit ? 'fgt-mwcrit' : '') + glow(i)}
                   mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
-                  tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
+                  tag={
+                    <>
+                      {`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}`}
+                      {a.tier >= 8 && <span className="fgt-gw"> greater</span>}
+                      {crit ? ` MW +${MW_CRIT_PCT * crits.filter((x) => x === i).length}%` : ''}
+                    </>
+                  }
+                  roll={rollPos(a)}
+                  range={alt ? rollRange(a) : undefined}
                 >
                   {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
                 </Line>
@@ -241,6 +336,14 @@ export function ItemTooltipCard({
         )}
         {sockets.length > 0 && (
           <div className="fgt-g">
+            <div className="fgt-sec bx">
+              Sockets{' '}
+              <span className="fgt-dots" aria-hidden="true">
+                {sockets.map((id, i) => (
+                  <i key={i} className={id ? 'on' : ''} />
+                ))}
+              </span>
+            </div>
             {sockets.map((id, i) => (
               <Line key={i} mark={<span className={'fgt-well' + (id ? ' on' : '')} aria-hidden />} className={id ? '' : 'fgt-dim'}>
                 {id ? (
@@ -261,6 +364,7 @@ export function ItemTooltipCard({
         )}
         {aspect && aspectFx && item.aspect && (
           <div className="fgt-g fgt-accent">
+            <div className="fgt-sec bx">Power</div>
             <div className="fgt-gh">
               {aspect.name} <span className="fgt-tag">roll {Math.round(item.aspect.roll * 100)}%</span>
             </div>
@@ -272,6 +376,7 @@ export function ItemTooltipCard({
         )}
         {unique && (unique.procs?.length || unique.hook) && (
           <div className="fgt-g fgt-accent">
+            <div className="fgt-sec bx">Unique power</div>
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}
@@ -282,6 +387,11 @@ export function ItemTooltipCard({
           <div className="fgt-g">
             <div className="fgt-gh fgt-accent">
               {set.name} ({wornIds.size}/{set.allowedBases.length})
+            </div>
+            <div className="b-pips bx" aria-hidden="true">
+              {set.allowedBases.map((id) => (
+                <i key={id} className={wornIds.has(id) ? 'on' : ''} />
+              ))}
             </div>
             <div className="fgt-pieces">
               {set.allowedBases.map((id) => (
@@ -302,19 +412,20 @@ export function ItemTooltipCard({
             ) : null}
           </div>
         )}
-        <div className="fgt-g fgt-meta">
-          {item.mw && item.mw.rank > 0 && (
-            <span>
-              Masterwork rank <b>{item.mw.rank}</b> / {MW_MAX_RANK}
-            </span>
-          )}
-          {(tempers.length > 0 || item.temperLeft !== undefined) && (
-            <span>
-              Temper charges <b>{item.temperLeft ?? TEMPER_CHARGES}</b> / {TEMPER_CHARGES}
-            </span>
-          )}
-          <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
-        </div>
+        {hasMeta && (
+          <div className="fgt-g fgt-meta">
+            {item.mw && item.mw.rank > 0 && (
+              <span>
+                Masterwork rank <b>{item.mw.rank}</b> / {MW_MAX_RANK}
+              </span>
+            )}
+            {(tempers.length > 0 || item.temperLeft !== undefined) && (
+              <span>
+                Temper charges <b>{item.temperLeft ?? TEMPER_CHARGES}</b> / {TEMPER_CHARGES}
+              </span>
+            )}
+          </div>
+        )}
         {(unique?.text || set?.text) && <div className="fgt-g fgt-flav">{unique?.text ?? set?.text}</div>}
         {cmp && (
           <div className="fgt-g fgt-cmp">
@@ -331,6 +442,33 @@ export function ItemTooltipCard({
           </div>
         )}
       </div>
+      <footer className="fgt-foot bx">
+        <span>
+          <kbd className="b-key">Alt</kbd> tiers
+        </span>
+        {pinned !== undefined && (
+          <span>
+            <kbd className="b-key">Shift</kbd> pin
+          </span>
+        )}
+      </footer>
+    </div>
+  )
+  const diff = worn ? <CompareCard item={item} worn={worn} j={j} slot={slot} alt={alt} /> : null
+  if (layout === 'table' && diff) return diff
+  return (
+    <div className="fgt-stack" data-pinned={pinned ? 'true' : undefined} data-tab={pinned && worn ? tab : undefined}>
+      {pinned && worn && (
+        <div className="fgt-tabs bx" role="tablist" aria-label="Item or comparison">
+          {(['item', 'diff'] as const).map((t) => (
+            <button key={t} type="button" role="tab" className="b-tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+              {t === 'item' ? 'Item' : 'Compare'}
+            </button>
+          ))}
+        </div>
+      )}
+      {card}
+      {diff}
     </div>
   )
 }

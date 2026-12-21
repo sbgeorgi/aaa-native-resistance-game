@@ -8,6 +8,7 @@ import {
   WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { BASE_BY_ID, GEM_KINDS, INVOCATION_BY_ID, MANUAL_BY_ID, MATERIAL_IDS, RARITY_COLORS, RITE_BY_ID, type ItemInstance } from '@/game/items'
+import { gearArt, stackArt, type ArtRef } from './art'
 import './armory-visual.css'
 
 // ---------- gear thumbnails ----------
@@ -140,11 +141,25 @@ function watch(key: string, shape: Shape, cb: () => void) {
   }
 }
 
+// Painted art (Armory 2, art.ts) is alpha-matted: the frame carries the rarity. A tile over 128 px takes the 512 px twin when there is one.
+function Painted({ art, size, data }: { art: ArtRef; size: number; data: Record<string, string> }) {
+  return (
+    <span className="av-icon" style={{ width: size, height: size }} {...data}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a static webp already sized for its tile */}
+      <img src={size > 128 && art.hero ? art.hero : art.src} width={size} height={size} alt="" draggable={false} loading="lazy" decoding="async" />
+    </span>
+  )
+}
+const noSub = () => () => {}
+
 export function ItemIcon({ item, size = 56 }: { item: ItemInstance; size?: number }) {
   const { baseId, uniqueId, rarity } = item,
     key = `${uniqueId ?? ''}|${baseId}|${rarity}`,
-    url = useSyncExternalStore((cb) => watch(key, { baseId, uniqueId, rarity }, cb), () => cache.get(key), () => undefined),
+    art = gearArt(item),
+    // a painted base never queues a 3D snapshot: the hook still runs, on a subscription that does nothing
+    url = useSyncExternalStore(art ? noSub : (cb) => watch(key, { baseId, uniqueId, rarity }, cb), () => (art ? undefined : cache.get(key)), () => undefined),
     Icon = ICONS[BASE_BY_ID[baseId]?.icon] ?? Gem
+  if (art) return <Painted art={art} size={size} data={{ 'data-base': baseId, 'data-art': art.name }} />
   return (
     <span className="av-icon" style={{ width: size, height: size }} data-base={baseId}>
       {url ? (
@@ -439,6 +454,7 @@ function MaterialArt({ id, u }: { id: string; u: string }): ReactNode {
 }
 
 export function hasStackArt(id: string): boolean {
+  if (stackArt(id)) return true
   const m = GEM_RE.exec(id)
   if (m) return (GEM_KINDS as readonly string[]).includes(m[1])
   return id.startsWith('glyph_r_') || id.startsWith('glyph_i_') || id.startsWith('manual_') || (MATERIAL_IDS as readonly string[]).includes(id)
@@ -447,6 +463,8 @@ export function hasStackArt(id: string): boolean {
 export function StackIcon({ id, size = 56 }: { id: string; size?: number }) {
   const u = useId().replace(/\W/g, '')
   if (!hasStackArt(id)) return null
+  const painted = stackArt(id)
+  if (painted) return <Painted art={painted} size={size} data={{ 'data-id': id, 'data-art': painted.name }} />
   const gem = GEM_RE.exec(id)
   let art: ReactNode
   if (gem) art = <GemArt kind={gem[1]} grade={+gem[2]} u={u} />

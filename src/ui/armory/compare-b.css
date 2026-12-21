@@ -1,0 +1,326 @@
+/* Compare, mockup B "Navigator's Ledger" (MOCKUP_B.md Compare): ONE diff table instead of two cards. Rows = stat families, columns Equipped | Candidate | Delta
+   (labelled, coloured, a strict arrow only when better), a headline row for Item power with a green/red pill, an "Upgrade +x%" bar at the top, lost lines struck
+   through, "-" where one side has none. Scoped to data-ui-compare='b'. The table replaces the item card while it is on (the card is still in the DOM for the a-side).
+   Focus element: the table. 1920: 560 x 520. 390: bottom sheet 55% with the column header sticky. Owner: cards lane. */
+
+.campaign-theme[data-ui-compare='b'] .fgt-stack:has(> .cmp-b) > .fgt {
+  display: none;
+}
+.campaign-theme[data-ui-compare='b'] .fgt-stack > .cmp-b {
+  display: block;
+}
+.campaign-theme[data-ui-compare='b'] .fgt-stack:has(> .cmp-b) {
+  animation: b-fade var(--b-m-hover) linear both;
+}
+.campaign-theme[data-ui-compare='b'] .chr-tip:has(> .fgt-stack > .cmp-b) {
+  width: max-content;
+  max-width: 96%;
+  background: transparent;
+  box-shadow: none;
+}
+
+.campaign-theme[data-ui-compare='b'] .cmp-b {
+  --cmp-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+  position: relative;
+  width: clamp(480px, calc(var(--unit) * 29.167), 760px); /* 560 at 1920 */
+  max-width: 100%;
+  border: 1px solid var(--rb, var(--b-border));
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  color: var(--b-text);
+  font: 500 var(--b-t-body) / 1.35 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  overflow: clip;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-b[data-rarity='unique'],
+.campaign-theme[data-ui-compare='b'] .cmp-b[data-rarity='ancestral'] {
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.5),
+    inset 0 0 0 2px var(--b-raised),
+    inset 0 0 0 3px var(--rb);
+}
+
+/* header: eyebrow, name, what it replaces, the upgrade bar */
+.campaign-theme[data-ui-compare='b'] .cmp-top {
+  display: grid;
+  gap: var(--b-s1);
+  padding: var(--b-s3) var(--b-s3) var(--b-s2);
+  background: linear-gradient(180deg, var(--rbg), transparent);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-eye {
+  font: 700 var(--b-t-caps) / 1.4 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-eye .fgt-low {
+  color: var(--b-loss);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-name {
+  margin: 0;
+  font: 600 var(--b-t-lead) / 1.25 var(--b-display);
+  letter-spacing: 0.02em;
+  color: var(--rc);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-vs {
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-vs b {
+  font-weight: 600;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-up {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: var(--b-s2);
+  margin-top: var(--b-s1);
+  --cu: var(--b-muted);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-up[data-dir='up'] {
+  --cu: var(--b-gain);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-up[data-dir='down'] {
+  --cu: var(--b-loss);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-up b {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--cu);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-pct {
+  font: 700 var(--b-t-body) / 1 var(--b-sans);
+  color: var(--cu);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-up .b-meter > i {
+  background: var(--cu);
+}
+
+/* the table */
+.campaign-theme[data-ui-compare='b'] .cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table th:first-child {
+  width: 40%;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--b-s2) var(--b-s2);
+  border-block: 1px solid var(--b-border);
+  background: var(--b-raised);
+  font: 700 var(--b-t-caps) / 1.2 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+  text-align: right;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table thead th:first-child,
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody th {
+  padding-left: var(--b-s3);
+  text-align: left;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table thead th:last-child {
+  padding-right: var(--b-s3);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody th,
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody td {
+  padding: var(--b-s1) var(--b-s2);
+  border-bottom: 1px solid var(--b-border);
+  vertical-align: baseline;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody th {
+  font-weight: 500;
+  color: var(--b-text);
+  overflow-wrap: anywhere;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody td {
+  text-align: right;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tbody td:last-child {
+  padding-right: var(--b-s3);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-v {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-none {
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-q {
+  display: block;
+  font: 600 var(--b-t-caps) / 1.2 var(--cmp-mono);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-tag {
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-gain);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-d {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--b-s1);
+  font-size: var(--b-t-body); /* the delta column is the one to scan: bold */
+  font-weight: 800;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-d > svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-d[data-dir='up'] {
+  color: var(--b-gain);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-d[data-dir='down'] {
+  color: var(--b-loss);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tr[data-dir='up'] td:last-child {
+  background: rgb(95 208 138 / 0.07);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-table tr[data-dir='down'] td:last-child {
+  background: rgb(224 112 90 / 0.07);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-head th,
+.campaign-theme[data-ui-compare='b'] .cmp-head td {
+  padding-block: var(--b-s2);
+  border-bottom-color: var(--b-chrome);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-head th {
+  font: 700 var(--b-t-caps) / 1.2 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-head .cmp-v {
+  font: 600 var(--b-t-h3) / 1 var(--b-display);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-head .b-delta {
+  justify-content: flex-end;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-empty {
+  padding: var(--b-s3);
+  color: var(--b-soft);
+  text-align: left;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-wells {
+  display: inline-flex;
+  gap: var(--b-s1);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-wells i {
+  width: var(--b-s2);
+  height: var(--b-s2);
+  border: 1px solid var(--b-chrome);
+  border-radius: 50%;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-wells i.on {
+  background: var(--b-chrome);
+}
+
+/* aspect and unique power as a text diff, then flavour, then the key hints */
+.campaign-theme[data-ui-compare='b'] .cmp-pow {
+  padding: var(--b-s2) var(--b-s3);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-sec {
+  margin-bottom: var(--b-s1);
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-pcol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--b-s3);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-pcol b {
+  display: block;
+  font-weight: 700;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-pcol .cmp-cand b {
+  color: var(--rc);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-flav {
+  padding: var(--b-s2) var(--b-s3);
+  font-style: italic;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-compare='b'] .cmp-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s4);
+  padding: var(--b-s2) var(--b-s3);
+  font: 600 var(--b-t-caps) / 1 var(--b-sans);
+  color: var(--b-soft);
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-compare='b'] .cmp-foot .b-key {
+  margin-right: var(--b-s1);
+}
+
+/* 390: a bottom sheet, 55% of the screen, one table, column header sticky. Pinned (the card is held open) adds the Item | Compare tabs */
+.campaign-theme[data-ui-compare='b'] .fgt-stack > .fgt-tabs {
+  display: none;
+}
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-compare='b'] .chr-tip:has(> .fgt-stack > .cmp-b) {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    width: auto;
+    max-width: none;
+    max-height: 55vh;
+    max-height: 55dvh;
+    overflow: hidden;
+    padding: 0 var(--b-s2) var(--b-s2);
+    z-index: 30;
+  }
+  .campaign-theme[data-ui-compare='b'] .chr-tip:has(> .fgt-stack[data-pinned='true'] > .cmp-b) {
+    overflow-y: auto;
+    pointer-events: auto;
+  }
+  .campaign-theme[data-ui-compare='b'] .cmp-b {
+    width: 100%;
+  }
+  .campaign-theme[data-ui-compare='b'] .cmp-foot {
+    display: none;
+  }
+  .campaign-theme[data-ui-compare='b'] .cmp-table th:first-child {
+    width: 36%;
+  }
+  .campaign-theme[data-ui-compare='b'] .fgt-stack[data-pinned='true'] > .fgt-tabs {
+    display: flex;
+    gap: var(--b-s2);
+    padding: var(--b-s1) 0 var(--b-s2);
+  }
+  .campaign-theme[data-ui-compare='b'] .fgt-stack[data-pinned='true'] > .fgt-tabs .b-tab {
+    flex: 1;
+    min-height: var(--b-touch);
+  }
+  /* Item tab: the card instead of the table */
+  .campaign-theme[data-ui-compare='b'] .fgt-stack[data-tab='item']:has(> .cmp-b) > .fgt {
+    display: block;
+  }
+  .campaign-theme[data-ui-compare='b'] .fgt-stack[data-tab='item'] > .cmp-b {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .campaign-theme[data-ui-compare='b'] .cmp-foot {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-theme[data-ui-compare='b'] .fgt-stack:has(> .cmp-b) {
+    animation: none;
+  }
+}

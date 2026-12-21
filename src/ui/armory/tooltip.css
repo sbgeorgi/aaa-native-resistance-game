@@ -205,3 +205,9 @@
     max-width: none;
   }
 }
+/* Mockup B extras (roll %, section labels, footer hints, compare table): off in the 023 look, switched on by tooltip-b.css / compare-b.css */
+.fgt .bx,
+.fgt-stack > .bx,
+.fgt-stack > .cmp-b {
+  display: none;
+}
