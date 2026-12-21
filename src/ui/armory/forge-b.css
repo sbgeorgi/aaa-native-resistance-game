@@ -1,0 +1,936 @@
+/* Crafting bench, mockup B "Navigator's Ledger" (MOCKUP_B.md Forge). Owner: forge lane. Scope: .campaign-theme[data-ui-forge='b'] only; every rule beats the 023 .fg-* rules by
+   specificity. Layout at 1920: header line (title | five tabs | Guanín | close), satchel strip, then operation (26%) | workpiece card (40%) | craft history (34%), one footer line.
+   Focus element = the workpiece column. Card 76 x 43 units = 1459 x 826 px at 1920 x 1080 (58% of the viewport, under the 70% cap); full screen on a phone (<= 560 px wide).
+   Sizes come from --b-* tokens (theme-b.css); no literal font-size under 12 px. */
+
+/* ---- palette: the same overrides .b-skin makes, so the 023 rules that read --gold/--muted/--fg-* land on the B palette ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim {
+  --gold: var(--b-gold);
+  --sand: var(--b-text);
+  --cream: var(--b-text);
+  --pale: var(--b-teal);
+  --muted: var(--b-muted);
+  --mutegold: var(--b-soft);
+  --ink: var(--b-bg);
+  --teal: var(--b-teal);
+  --line: var(--b-border);
+  --fg-gold: var(--b-gold);
+  --fg-line: var(--b-border);
+  --fg-mute: var(--b-muted);
+  --fg-cream: var(--b-text);
+  --fg-pale: var(--b-text);
+  --fg-ink: var(--b-bg);
+  --fg-bad: var(--b-loss);
+  --fg-good: var(--b-gain);
+  background: var(--b-scrim);
+  backdrop-filter: none;
+  font-family: var(--b-sans);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fgt {
+  --fg-bad: var(--b-loss);
+  --fg-good: var(--b-gain);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card {
+  width: min(94%, max(calc(var(--unit) * 76), 720px)); /* the floor keeps 13 px text usable on a small desktop window; the 94% / 92% cap wins on anything smaller */
+  height: min(92%, max(calc(var(--unit) * 43), 540px));
+  background: var(--b-noise), var(--b-panel);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  box-shadow: none;
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  color: var(--b-text);
+  overflow: clip;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card h3,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card h4 {
+  margin: 0;
+  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
+  letter-spacing: var(--b-track);
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card h4 small {
+  color: var(--b-soft);
+}
+
+/* ---- header: ONE line ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-top {
+  gap: var(--b-s4);
+  min-height: var(--b-head-h);
+  padding: 0 var(--b-s4);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-top > div {
+  margin-right: 0;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-titlebox {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-eyebrow {
+  display: none; /* the single header line carries the title only */
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-top h2 {
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display);
+  letter-spacing: 0.03em;
+  color: var(--b-gold);
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  align-items: stretch;
+  gap: var(--b-s1);
+  border-bottom: 0;
+  overflow-x: auto;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 0;
+  padding: 0 var(--b-s3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--b-muted);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  transition:
+    background var(--b-m-hover) linear,
+    color var(--b-m-hover) linear;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button:hover {
+  background: var(--b-hover);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button.on {
+  color: var(--b-gold); /* gold: the active tab only */
+  border-bottom-color: var(--b-gold);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button:focus-visible,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item:focus-visible {
+  outline: var(--b-focus);
+  outline-offset: -2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item:focus-visible {
+  outline-offset: 2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gold {
+  flex: none;
+  color: var(--b-muted);
+  font: 500 var(--b-t-data) / 1 var(--b-sans);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gold b {
+  color: var(--b-text);
+  font-weight: 700;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-x {
+  width: var(--b-head-h);
+  height: var(--b-head-h);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-x:hover {
+  border-color: var(--b-teal);
+  color: var(--b-text);
+}
+
+/* ---- satchel strip: worn gear, then the pack; one tile each, the rarity frame carries the colour ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s3);
+  padding: var(--b-s3) var(--b-s4);
+  border-right: 0;
+  border-bottom: 1px solid var(--b-border);
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list h3 {
+  flex: none;
+  margin: 0;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list ul + h3 {
+  margin-left: var(--b-s3);
+  padding-left: var(--b-s4);
+  border-left: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list ul {
+  display: flex;
+  gap: var(--b-s2);
+  flex: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(var(--unit) * 2.917);
+  height: calc(var(--unit) * 2.917);
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: var(--b-r);
+  background: none;
+  box-shadow: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item:hover,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item.sel {
+  background: none;
+  box-shadow: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item.sel {
+  outline: 1px solid var(--b-text);
+  outline-offset: 2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item .fg-tile {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item:hover .fg-tile {
+  --fw: 2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item > svg {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  color: var(--b-text);
+  filter: drop-shadow(0 0 2px #000);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item-t {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap; /* the name stays in the accessible name; the tile is the visual */
+}
+
+/* ---- three columns: operation | workpiece | history ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work {
+  display: grid;
+  grid-template-columns: 26fr 40fr 34fr;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
+  grid-column: 1;
+  grid-row: 1;
+  padding: var(--b-s4);
+  border-right: 1px solid var(--b-border);
+  scrollbar-width: thin;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: var(--b-s4);
+  overflow: hidden;
+  background: var(--b-deep);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol.b-corners {
+  --tl: var(--b-s3);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin {
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
+  max-width: calc(var(--unit) * 23.5);
+  margin: 0 auto;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s3);
+  min-height: 0;
+  padding: var(--b-s4);
+  border-left: 1px solid var(--b-border);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-panel {
+  padding-top: 0;
+}
+
+/* operation column */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hint {
+  margin: var(--b-s2) 0;
+  color: var(--b-muted);
+  font-size: var(--b-t-body);
+  line-height: 1.5;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-live,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-live b,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dl b,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp-t div b {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-note {
+  margin: 0 0 var(--b-s2);
+  padding: var(--b-s2) var(--b-s3);
+  border-left: 3px solid var(--b-loss);
+  background: rgb(224 112 90 / 0.08);
+  color: var(--b-text);
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-msg {
+  margin: 0 0 var(--b-s2);
+  padding: var(--b-s2) var(--b-s3);
+  border-left-width: 3px;
+  border-radius: 0 var(--b-r) var(--b-r) 0;
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-msg.bad {
+  border-color: var(--b-loss);
+  background: rgb(224 112 90 / 0.1);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-msg.good {
+  border-color: var(--b-gain);
+  background: rgb(95 208 138 / 0.08);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-detail {
+  gap: var(--b-s1);
+  margin: var(--b-s2) 0;
+  padding: var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-raised);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dh {
+  color: var(--b-text);
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dh small,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tag,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-from {
+  color: var(--b-muted);
+  font-size: max(12px, var(--b-t-caps));
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dl {
+  font-size: var(--b-t-body);
+  line-height: 1.45;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dl.here {
+  box-shadow: inset 2px 0 var(--b-teal);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-dim {
+  color: var(--b-muted);
+  opacity: 1;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-warn {
+  color: var(--b-text);
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-anvil {
+  color: var(--b-teal);
+}
+
+/* buttons: primary = teal on a 12% fill, quiet = hairline; cost under the label, a short cost in red and underlined */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini {
+  border: 1px solid var(--b-teal);
+  border-radius: var(--b-r);
+  background: rgb(128 200 171 / 0.12);
+  background-image: none;
+  color: var(--b-text);
+  font: 600 var(--b-t-body) / 1.2 var(--b-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act {
+  min-height: 44px;
+  padding: var(--b-s2) var(--b-s4);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini {
+  min-height: 32px;
+  padding: var(--b-s1) var(--b-s3);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act.secondary,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini.secondary {
+  border-color: var(--b-border);
+  background: transparent;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act:hover:not(:disabled),
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini:hover:not(:disabled) {
+  background: rgb(128 200 171 / 0.2);
+  border-color: var(--b-teal);
+  color: var(--b-text);
+  filter: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act:disabled,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini:disabled {
+  border-color: var(--b-border);
+  background: transparent;
+  color: var(--b-soft);
+  opacity: 1;
+  filter: none;
+  cursor: not-allowed;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act .btn-two small {
+  font: 500 var(--b-t-body) / 1.3 var(--b-sans);
+  opacity: 1;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-cost {
+  gap: 0 var(--b-s3);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-cost .gold .fg-own {
+  display: none; /* Guanín is in the header (the pouch): a cost shows only what is needed */
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .short,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .primary .short,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .secondary .short,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .primary:disabled .short,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .secondary:disabled .short {
+  color: var(--b-loss);
+  font-weight: 700;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-cost .short {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* sockets */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-wells {
+  gap: var(--b-s2);
+  padding: var(--b-s2) 0;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well {
+  width: calc(var(--unit) * 2.917);
+  height: calc(var(--unit) * 2.917);
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px dashed var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-deep);
+  box-shadow: none;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well.on {
+  border: 1px solid var(--b-chrome);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well.sel {
+  border-color: var(--b-teal);
+  box-shadow: inset 0 0 0 1px var(--b-teal);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well.locked {
+  opacity: 0.4;
+  border-style: dotted;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well:focus-visible,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gem:focus-visible,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man:focus-visible,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt:focus-visible {
+  outline: var(--b-focus);
+  outline-offset: 2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-addrow {
+  margin: var(--b-s2) 0;
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-addrow b {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opts {
+  gap: var(--b-s1);
+  max-height: calc(var(--unit) * 15);
+  scrollbar-width: thin;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt {
+  gap: var(--b-s3);
+  padding: var(--b-s2) var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: transparent;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt:hover:not(:disabled) {
+  border-color: var(--b-teal);
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt:disabled {
+  opacity: 0.6;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt-t {
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt-t i {
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt-t small {
+  font-size: var(--b-t-body);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt-t small b {
+  color: var(--b-text);
+}
+
+/* gems: a 7 x 5 grid, count under each icon, Combine under it */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gemrow {
+  grid-template-columns: 4em repeat(5, minmax(0, 1fr));
+  gap: var(--b-s1);
+  padding: var(--b-s1) 0;
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gemkind {
+  padding-top: var(--b-s3);
+  font-size: var(--b-t-body);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gem {
+  gap: 0;
+  padding: var(--b-s1) 0;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  font-size: var(--b-t-body);
+  background: transparent;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gem.none {
+  opacity: 0.5;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gem.sel {
+  border-color: var(--b-teal);
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-top-grade {
+  color: var(--b-soft);
+  font-size: var(--b-t-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gcell .fg-mini {
+  padding: var(--b-s1) 0;
+  font-size: var(--b-t-body);
+}
+
+/* aspects: codex rows with a roll bar */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-codexhead {
+  margin: var(--b-s4) 0 var(--b-s1);
+  color: var(--b-muted);
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-codexhead b {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-cat {
+  margin-top: var(--b-s4);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-cat h4 {
+  padding-bottom: var(--b-s1);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp {
+  gap: var(--b-s3);
+  padding: var(--b-s2) 0;
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp-t {
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp-t > b {
+  color: var(--b-text);
+  font-family: var(--b-display);
+  font-weight: 600;
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp.on {
+  box-shadow: inset 2px 0 var(--b-teal);
+  padding-left: var(--b-s2);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp.unknown {
+  color: var(--b-soft);
+  opacity: 1;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-asp.unknown b {
+  font: 600 var(--b-t-data) var(--b-display);
+  letter-spacing: 0.3em;
+  filter: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-roll {
+  display: block;
+  width: calc(var(--unit) * 6);
+  margin: var(--b-s1) 0;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-learn {
+  font-size: var(--b-t-body);
+}
+
+/* temper */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-pips {
+  gap: var(--b-s1);
+  margin-left: var(--b-s2);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-pips i {
+  width: var(--b-s4);
+  height: var(--b-s1);
+  border: 0;
+  border-radius: 1px;
+  background: var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-pips i.on {
+  background: var(--b-teal);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-manuals {
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--unit) * 7), 1fr));
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man {
+  padding: var(--b-s2) var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: transparent;
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man:hover:not(:disabled) {
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man small {
+  font-size: max(12px, var(--b-t-caps));
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man.sel {
+  border-color: var(--b-teal);
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man:disabled {
+  opacity: 0.55;
+}
+
+/* masterwork: rank bar, 12 steps; crit ranks wear a chrome tick and their bonus under the step */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track {
+  gap: 2px;
+  margin: var(--b-s3) 0 var(--b-s2);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li {
+  gap: var(--b-s1);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li > span {
+  max-width: none;
+  aspect-ratio: auto;
+  height: calc(var(--unit) * 1.5);
+  min-height: 26px;
+  border: 1px solid var(--b-border);
+  border-radius: 2px;
+  background: var(--b-deep);
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li.crit > span {
+  border-color: var(--b-border);
+  box-shadow: inset 0 -3px 0 var(--b-chrome);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li.done > span {
+  background: var(--b-teal);
+  border-color: var(--b-teal);
+  color: var(--b-bg);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li.next > span {
+  border-color: var(--b-teal);
+  box-shadow: none;
+  color: var(--b-teal);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li.crit.next > span,
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li.crit.done > span {
+  box-shadow: inset 0 -3px 0 var(--b-chrome);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-track li small {
+  font-size: var(--b-t-body);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mwrow {
+  padding: var(--b-s1) var(--b-s2);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mwrow.crit {
+  box-shadow: inset 2px 0 var(--b-chrome);
+}
+
+/* ---- craft history ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--b-s3);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-h small {
+  color: var(--b-soft);
+  font: 500 var(--b-t-body) / 1.3 var(--b-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: transparent;
+  color: var(--b-soft);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t::after {
+  content: '+';
+  margin-left: var(--b-s3);
+  color: var(--b-text);
+  font: 600 var(--b-t-lead) / 1 var(--b-sans);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t[aria-expanded='true']::after {
+  content: '\2212';
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t:focus-visible {
+  outline: var(--b-focus);
+  outline-offset: 2px;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-body {
+  display: grid;
+  gap: var(--b-s3);
+  align-content: start;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-sum {
+  margin: 0;
+  color: var(--b-muted);
+  font-size: var(--b-t-data);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-sum b {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--b-s3);
+  padding: var(--b-s2) 0;
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t1 {
+  color: var(--b-text);
+  font-size: var(--b-t-data);
+  font-weight: 600;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-cost {
+  color: var(--b-muted);
+  font-size: var(--b-t-body);
+  text-align: right;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-item {
+  grid-column: 1 / -1;
+  color: var(--b-soft);
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-odds {
+  grid-column: 1 / -1;
+  color: var(--b-muted);
+  font-size: max(12px, var(--b-t-caps));
+}
+
+/* ---- footer: ONE line of key hints ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s4);
+  flex: none;
+  min-height: calc(var(--b-head-h) * 0.8);
+  padding: 0 var(--b-s4);
+  border-top: 1px solid var(--b-border);
+  color: var(--b-soft);
+  font-size: var(--b-t-body);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-foot .fg-legend {
+  margin-left: auto;
+}
+
+/* ---- empty state ---- */
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-empty {
+  padding: var(--b-s5);
+}
+
+/* ---- mid widths: operation and workpiece side by side, history under them ---- */
+@media (max-width: 1000px) {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 32%);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
+    grid-column: 1;
+    grid-row: 1;
+    overflow-y: auto; /* 023's phone rule makes it visible: it is a column here */
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    border-left: 0;
+    border-top: 1px solid var(--b-border);
+  }
+}
+
+/* ---- phone (<= 560 px): full screen, one column: workpiece, then the operation, then the history collapsed ---- */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-top {
+    flex-wrap: wrap;
+    gap: 0 var(--b-s3);
+    padding: 0 max(var(--b-s3), env(safe-area-inset-right)) 0 max(var(--b-s3), env(safe-area-inset-left));
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-titlebox {
+    flex: 1;
+    min-height: var(--b-head-h);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-x {
+    width: 44px;
+    height: 44px;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    min-height: 44px;
+    margin: 0 calc(var(--b-s3) * -1);
+    padding: 0 var(--b-s3);
+    border-top: 1px solid var(--b-border);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-bench {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list {
+    flex: none;
+    padding: var(--b-s2) var(--b-s3);
+    gap: var(--b-s2);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-list ul + h3 {
+    margin-left: 0;
+    padding-left: var(--b-s3);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item {
+    width: 48px;
+    height: 48px;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
+    flex: none;
+    overflow: visible;
+    border: 0;
+    padding: var(--b-s3);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
+    order: 1;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
+    order: 2;
+    border-top: 1px solid var(--b-border);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
+    order: 3;
+    border-top: 1px solid var(--b-border);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin {
+    max-height: none;
+    overflow: visible;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
+    max-width: none;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-body {
+    padding-top: var(--b-s2);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gemrow {
+    grid-template-columns: 3.4em repeat(5, minmax(0, 1fr));
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-roll {
+    width: 100%;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-foot {
+    padding: 0 max(var(--b-s3), env(safe-area-inset-left));
+    min-height: 40px;
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-foot > span:not(.fg-legend) {
+    display: none; /* key hints mean nothing on a phone; the cost legend stays */
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-foot .fg-legend {
+    margin-left: 0;
+  }
+}
+@media (min-width: 561px) {
+  /* the history row carries the result of a craft; the green message would say it twice (a phone keeps it: history is collapsed there) */
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-msg.good {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+  }
+}
+
+/* ---- touch: 44 x 44 on every control ---- */
+@media (pointer: coarse) {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-act,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-mini,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-opt,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-gem,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-man,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-well,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-item,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-x,
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-t {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

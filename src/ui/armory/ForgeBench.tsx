@@ -1,7 +1,7 @@
 'use client'
 // The Armory bench (0.19): sockets and gems, aspects and the codex, tempering, masterwork.
 import { Anvil, Lock, Plus, X } from 'lucide-react'
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   AFFIX_FAMILY_BY_ID,
   ASPECTS,
@@ -54,8 +54,10 @@ import {
 import { MW_CRIT_PCT, MW_RANK_PCT } from '@/game/items/stats'
 import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
+import { ForgeHistory, type HistoryEntry } from './forge/History'
 import './overlay.css'
 import './forge.css'
+import './forge-b.css'
 
 export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
 const TABS: readonly { id: ForgeTab; label: string }[] = [
@@ -78,8 +80,9 @@ export function CostLine({ j, cost }: { j: ForgeJourney; cost: Cost }) {
   return (
     <span className="fg-cost">
       {costEntries(cost).map(([id, n]) => (
-        <span key={id} className={owned(j, id) < n ? 'short' : ''}>
-          {MAT_NAME[id] ?? id} {owned(j, id)} / {n}
+        <span key={id} className={(owned(j, id) < n ? 'short' : '') + (id === 'gold' ? ' gold' : '')}>
+          {MAT_NAME[id] ?? id} <span className="fg-own">{owned(j, id)} / </span>
+          {n}
         </span>
       ))}
     </span>
@@ -104,7 +107,7 @@ type Ctx = {
   item: ItemInstance
   at: Slot
   worn: boolean
-  run: (r: Ok, ok?: string) => boolean
+  run: (r: Ok, ok?: string, cost?: Cost) => boolean
   fresh: () => ItemInstance | undefined
   setFlash: (f: Flash) => void
   flash?: Flash
@@ -165,14 +168,14 @@ function SocketsTab({ c }: { c: Ctx }) {
           quiet
           cost={{ mats: { prism: 1 } }}
           why={sockets.length >= max ? 'At the cap' : undefined}
-          onClick={() => run(addSocket(j, item.uid), 'Socket added')}
+          onClick={() => run(addSocket(j, item.uid), 'Socket added', { mats: { prism: 1 } })}
         />
       </div>
       {here ? (
         <div className="fg-detail">
           <div className="fg-dh">{socketName(here)}</div>
           <div className="fg-dl">{accent(socketEffect(here, at))}</div>
-          <Act j={j} label="Remove" quiet cost={{ gold: unsocketCost(j.level) }} onClick={() => run(unsocket(j, item.uid, idx), `${socketName(here)} returned to the pack`)} />
+          <Act j={j} label="Remove" quiet cost={{ gold: unsocketCost(j.level) }} onClick={() => run(unsocket(j, item.uid, idx), `${socketName(here)} returned to the pack`, { gold: unsocketCost(j.level) })} />
         </div>
       ) : idx >= 0 ? (
         <div className="fg-detail">
@@ -324,9 +327,12 @@ function AspectsTab({ c }: { c: Ctx }) {
                 <div key={a.id} className={'fg-asp' + (item.aspect?.id === a.id ? ' on' : '')}>
                   <div className="fg-asp-t">
                     <b>{a.name}</b> <span className="fg-tag">roll {Math.round(roll * 100)}%</span>
+                    <span className="b-meter fg-roll" aria-hidden style={{ '--v': roll } as CSSProperties}>
+                      <i />
+                    </span>
                     {fx.lines.map((l, i) => <div key={i}>{accent(l)}</div>)}
                   </div>
-                  <button type="button" className="secondary fg-mini" disabled={!!why || lacks(j, cost2)} title={why} onClick={() => run(imprintAspect(j, item.uid, a.id), `${a.name} imprinted`)}>
+                  <button type="button" className="secondary fg-mini" disabled={!!why || lacks(j, cost2)} title={why} onClick={() => run(imprintAspect(j, item.uid, a.id), `${a.name} imprinted`, cost2)}>
                     {why ?? 'Imprint'}
                   </button>
                 </div>
@@ -416,7 +422,11 @@ function TemperTab({ c }: { c: Ctx }) {
           {same >= 0 && <div className="fg-dl fg-dim">Rerolls its {cap(pick.category)} temper.</div>}
         </div>
       )}
-      <Act j={j} label={same >= 0 ? 'Reroll temper' : 'Temper'} cost={{ gold: temperCost(item), mats: { whetstone: 1 } }} why={why} onClick={() => pick && run(temperItem(j, item.uid, pick.id, Math.random), `${pick.name} tempered`)} />
+      <Act j={j} label={same >= 0 ? 'Reroll temper' : 'Temper'} cost={{ gold: temperCost(item), mats: { whetstone: 1 } }} why={why} onClick={() => {
+        if (!pick) return
+        const paid = { gold: temperCost(item), mats: { whetstone: 1 } } // priced before the item changes
+        run(temperItem(j, item.uid, pick.id, Math.random), `${pick.name} tempered`, paid)
+      }} />
     </div>
   )
 }
@@ -439,7 +449,7 @@ function MasterworkTab({ c }: { c: Ctx }) {
   ]
   const upgrade = () => {
     const before = mwValues(item)
-    if (!run(masterwork(j, item.uid, Math.random), `Masterwork rank ${rank + 1}`)) return
+    if (!run(masterwork(j, item.uid, Math.random), `Masterwork rank ${rank + 1}`, next ? { gold: next.gold, mats: next.mats as Record<string, number> } : undefined)) return
     const f = fresh()
     if (f) {
       const after = mwValues(f)
@@ -487,7 +497,7 @@ function MasterworkTab({ c }: { c: Ctx }) {
         />
         {confirm ? (
           <>
-            <Act j={j} label="Confirm reset" quiet cost={{ gold: mwResetCost(item) }} onClick={() => { setConfirm(false); run(resetMasterwork(j, item.uid), 'Masterwork cleared') }} />
+            <Act j={j} label="Confirm reset" quiet cost={{ gold: mwResetCost(item) }} onClick={() => { setConfirm(false); const paid = { gold: mwResetCost(item) }; run(resetMasterwork(j, item.uid), 'Masterwork cleared', paid) }} />
             <button type="button" className="secondary fg-mini" onClick={() => setConfirm(false)}>
               Keep it
             </button>
@@ -521,12 +531,18 @@ export function useDialog(onClose: () => void) {
 }
 
 // ---------- the bench ----------
+const costWords = (c: [string, number][]) => c.map(([id, n]) => `${n} ${MAT_NAME[id] ?? id}`).join(' · ')
+const LOG_MAX = 40
+let seq = 0 // row and message ids: a re-trigger key for the success sweep and a stable key for each history row
 // j is the live journey; onChange is called after every successful mutation so the host re-renders and saves.
+// Layout (mockup B): header line (title | five tabs | Guanín | close), a satchel strip of the gear, then the operation of the open tab,
+// the workpiece card and the craft history side by side (stacked on a phone), and one footer line of key hints.
 export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: ForgeJourney; uid?: string; tab?: ForgeTab; onChange: () => void; onClose: () => void }) {
   const [pickUid, setPickUid] = useState<string | undefined>(undefined)
   const [tabPick, setTabPick] = useState<ForgeTab | undefined>(undefined)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; n: number } | null>(null)
   const [flash, setFlash] = useState<Flash | undefined>(undefined)
+  const [log, setLog] = useState<HistoryEntry[]>([])
   const [, bump] = useReducer((x: number) => x + 1, 0)
   const ref = useDialog(onClose)
   const tab = tabPick ?? tabProp ?? 'sockets'
@@ -536,12 +552,14 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
   const wornSlot = cur ? SLOTS.find((s) => j.equipped[s]?.uid === cur.uid) : undefined
   const at: Slot = wornSlot ?? (cur ? BASE_BY_ID[cur.baseId]?.slot : undefined) ?? 'weapon'
 
-  const run = (r: Ok, ok?: string) => {
+  const run = (r: Ok, ok?: string, cost?: Cost) => {
+    const n = ++seq
     if (!r.ok) {
-      setMsg({ ok: false, text: cap(r.reason) + '.' })
+      setMsg({ ok: false, text: cap(r.reason) + '.', n })
       return false
     }
-    setMsg(ok ? { ok: true, text: ok } : null)
+    setMsg(ok ? { ok: true, text: ok, n } : null)
+    if (ok && cur) setLog((l) => [{ id: n, text: ok, item: itemName(cur), cost: cost ? costEntries(cost) : [] }, ...l].slice(0, LOG_MAX))
     bump()
     onChange()
     return true
@@ -549,26 +567,47 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
   const ctx: Ctx | null = cur
     ? { j, item: cur, at, worn: !!wornSlot, run, fresh: () => [...SLOTS.flatMap((s) => (j.equipped[s] ? [j.equipped[s] as ItemInstance] : [])), ...j.stash].find((i) => i.uid === cur.uid), setFlash, flash }
     : null
-  const row = (it: ItemInstance, label: string): ReactNode => (
-    <li key={it.uid}>
-      <button type="button" title={itemName(it)} className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}>
-        <ItemIcon item={it} size={36} />
-        <span className="fg-item-t">
-          <b style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</b>
-          <small>{label}</small>
-        </span>
-        {it.locked && <Lock size={12} aria-label="Locked" />}
-      </button>
-    </li>
-  )
+  const row = (it: ItemInstance, label: string): ReactNode => {
+    const c = RARITY_COLORS[it.rarity]
+    const sel = cur?.uid === it.uid
+    return (
+      <li key={it.uid}>
+        <button
+          type="button"
+          title={itemName(it)}
+          className={'fg-item' + (sel ? ' sel' : '')}
+          aria-current={sel}
+          onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}
+        >
+          <span className={'fg-tile b-frame' + (sel ? ' on' : '')} data-rarity={it.rarity} style={{ '--rc': c.hex, '--rb': c.border, '--rbg': c.bg } as CSSProperties}>
+            <ItemIcon item={it} size={40} />
+          </span>
+          <span className="fg-item-t">
+            <b style={{ color: c.hex }}>{itemName(it)}</b>
+            <small>{label}</small>
+          </span>
+          {it.locked && <Lock size={12} aria-label="Locked" />}
+        </button>
+      </li>
+    )
+  }
   return (
     <div className="fg-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="fg-card" role="dialog" aria-modal="true" aria-labelledby="fg-bench-title" tabIndex={-1} ref={ref}>
         <header className="fg-top">
-          <div>
+          <div className="fg-titlebox">
             <span className="fg-eyebrow">Armory</span>
             <h2 id="fg-bench-title">Crafting bench</h2>
           </div>
+          {cur && ctx && (
+            <div className="fg-tabs" role="tablist" aria-label="Bench">
+              {TABS.map((t) => (
+                <button key={t.id} type="button" role="tab" id={`fg-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="fg-panel" className={tab === t.id ? 'on' : ''} onClick={() => { setTabPick(t.id); setMsg(null) }}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="fg-gold">
             Guanín <b>{j.gold}</b>
           </span>
@@ -580,25 +619,20 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
           <nav className="fg-list" aria-label="Gear to work on">
             {wornItems.length > 0 && <h3>Worn</h3>}
             <ul>{SLOTS.flatMap((s) => (j.equipped[s] ? [row(j.equipped[s] as ItemInstance, slotName(s) + (s.startsWith('ring') ? ' ' + s.slice(4) : ''))] : []))}</ul>
-            {j.stash.length > 0 && <h3>Stash</h3>}
+            {j.stash.length > 0 && <h3>Pack</h3>}
             <ul>{j.stash.map((it) => row(it, slotName(BASE_BY_ID[it.baseId]?.slot ?? 'weapon')))}</ul>
           </nav>
           {cur && ctx ? (
             <div className="fg-work">
-              <div className="fg-tipcol">
-                <ItemTooltipCard item={cur} j={j} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
+              <div className="fg-tipcol b-corners">
+                <div className="fg-tipin">
+                  <ItemTooltipCard item={cur} j={j} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
+                </div>
               </div>
               <div className="fg-tabcol">
-                <div className="fg-tabs" role="tablist" aria-label="Bench">
-                  {TABS.map((t) => (
-                    <button key={t.id} type="button" role="tab" id={`fg-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="fg-panel" className={tab === t.id ? 'on' : ''} onClick={() => { setTabPick(t.id); setMsg(null) }}>
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
                 {cur.locked && <p className="fg-note">This item is locked: the bench will not change it.</p>}
                 {msg && (
-                  <p className={'fg-msg ' + (msg.ok ? 'good' : 'bad')} role={msg.ok ? 'status' : 'alert'}>
+                  <p key={msg.n} className={'fg-msg ' + (msg.ok ? 'good b-sweep' : 'bad')} role={msg.ok ? 'status' : 'alert'}>
                     {msg.text}
                   </p>
                 )}
@@ -610,11 +644,24 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
                   {tab === 'masterwork' && <MasterworkTab key={cur.uid} c={ctx} />}
                 </div>
               </div>
+              <ForgeHistory entries={log} fmt={costWords} />
             </div>
           ) : (
             <p className="fg-hint fg-empty">No gear to work on. Pick something up first.</p>
           )}
         </div>
+        <footer className="fg-foot">
+          <span>
+            <kbd className="b-key">Esc</kbd> Close
+          </span>
+          <span>
+            <kbd className="b-key">Tab</kbd> Next control
+          </span>
+          <span>
+            <kbd className="b-key">Enter</kbd> Use
+          </span>
+          <span className="fg-legend">A cost in red: not enough yet</span>
+        </footer>
       </div>
     </div>
   )

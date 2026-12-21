@@ -541,3 +541,60 @@
     min-height: 44px;
   }
 }
+
+/* 024b markup (tabs in the header, footer line, craft history, tile frame): the 023 look keeps working; mockup B styles them in forge-b.css */
+.fg-card .fg-top > .fg-tabs {
+  margin-right: 0;
+  align-self: stretch;
+}
+.fg-card .fg-top .fg-tabs button {
+  min-height: 0;
+}
+.fg-card .fg-roll {
+  display: none; /* the roll bar is a mockup B element; the 023 row already prints the percentage */
+}
+.fg-card .fg-tile {
+  display: contents;
+}
+.fg-card .fg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1.2em;
+  padding: 0.5em 1em;
+  border-top: 1px solid var(--fg-line);
+  color: var(--fg-mute);
+  font-size: max(12px, 0.86em);
+}
+.fg-card .fg-foot .fg-legend {
+  margin-left: auto;
+}
+.fg-card .fg-hist {
+  padding: 0.7em 0.8em 1em;
+  border-top: 1px solid var(--fg-line);
+  grid-column: 1 / -1;
+}
+.fg-card .fg-hist-list {
+  list-style: none;
+  margin: 0.4em 0 0;
+  padding: 0;
+}
+.fg-card .fg-hist-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.1em 0.8em;
+  padding: 0.35em 0;
+  border-bottom: 1px solid var(--fg-line);
+}
+.fg-card .fg-hist-item,
+.fg-card .fg-hist-odds {
+  grid-column: 1 / -1;
+  color: var(--fg-mute);
+  font-size: max(12px, 0.86em);
+}
+.fg-card .fg-hist-t {
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  min-height: 44px;
+}
