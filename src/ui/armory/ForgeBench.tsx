@@ -1,5 +1,6 @@
 'use client'
 // The Armory bench (0.19): sockets and gems, aspects and the codex, tempering, masterwork.
+// Mockup A "Cacique's Vault" (forge-a.css, scoped by data-ui-forge): the card sits on an anvil, the gear strip is the satchel, tabs live in the one header line.
 import { Anvil, Lock, Plus, X } from 'lucide-react'
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
@@ -52,9 +53,12 @@ import {
   type Slot,
 } from '@/game/items'
 import { MW_CRIT_PCT, MW_RANK_PCT } from '@/game/items/stats'
+import { HintBar, rarityStyle, wellProps } from '../Ornaments'
+import { uiAttr } from '../direction'
 import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
 import './forge.css'
+import './forge-a.css'
 
 export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
 const TABS: readonly { id: ForgeTab; label: string }[] = [
@@ -519,12 +523,13 @@ export function useDialog(onClose: () => void) {
   return ref
 }
 
+let toastSeq = 0 // a repeated message gets a new id, so its toast replays
 // ---------- the bench ----------
 // j is the live journey; onChange is called after every successful mutation so the host re-renders and saves.
 export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: ForgeJourney; uid?: string; tab?: ForgeTab; onChange: () => void; onClose: () => void }) {
   const [pickUid, setPickUid] = useState<string | undefined>(undefined)
   const [tabPick, setTabPick] = useState<ForgeTab | undefined>(undefined)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; id: number } | null>(null)
   const [flash, setFlash] = useState<Flash | undefined>(undefined)
   const [, bump] = useReducer((x: number) => x + 1, 0)
   const ref = useDialog(onClose)
@@ -537,10 +542,10 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
 
   const run = (r: Ok, ok?: string) => {
     if (!r.ok) {
-      setMsg({ ok: false, text: cap(r.reason) + '.' })
+      setMsg({ ok: false, text: cap(r.reason) + '.', id: ++toastSeq })
       return false
     }
-    setMsg(ok ? { ok: true, text: ok } : null)
+    setMsg(ok ? { ok: true, text: ok, id: ++toastSeq } : null)
     bump()
     onChange()
     return true
@@ -548,26 +553,43 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
   const ctx: Ctx | null = cur
     ? { j, item: cur, at, worn: !!wornSlot, run, fresh: () => [...SLOTS.flatMap((s) => (j.equipped[s] ? [j.equipped[s] as ItemInstance] : [])), ...j.stash].find((i) => i.uid === cur.uid), setFlash, flash }
     : null
-  const row = (it: ItemInstance, label: string): ReactNode => (
-    <li key={it.uid}>
-      <button type="button" title={itemName(it)} className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}>
-        <ItemIcon item={it} size={36} />
-        <span className="fg-item-t">
-          <b style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</b>
+  const row = (it: ItemInstance, label: string): ReactNode => {
+    const w = wellProps(it.rarity)
+    const on = cur?.uid === it.uid
+    return (
+      <li key={it.uid}>
+        <button
+          type="button"
+          title={itemName(it)}
+          aria-label={`${itemName(it)}, ${label}${it.locked ? ', locked' : ''}`}
+          className={'fg-tile ' + w.className + (on ? ' sel' : '')}
+          style={w.style}
+          data-rarity={w['data-rarity']}
+          aria-current={on}
+          onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}
+        >
+          <ItemIcon item={it} size={52} />
           <small>{label}</small>
-        </span>
-        {it.locked && <Lock size={12} aria-label="Locked" />}
-      </button>
-    </li>
-  )
+          {it.locked && <Lock size={12} aria-hidden />}
+        </button>
+      </li>
+    )
+  }
   return (
-    <div className="fg-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="fg-card" role="dialog" aria-modal="true" aria-labelledby="fg-bench-title" tabIndex={-1} ref={ref}>
-        <header className="fg-top">
-          <div>
-            <span className="fg-eyebrow">Armory</span>
-            <h2 id="fg-bench-title">Crafting bench</h2>
-          </div>
+    <div className="fg-scrim" {...uiAttr('forge')} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="fg-card a-frame a-modal" role="dialog" aria-modal="true" aria-labelledby="fg-bench-title" tabIndex={-1} ref={ref}>
+        <header className="fg-top a-modal-head">
+          <i className="a-crest" aria-hidden="true" />
+          <h2 id="fg-bench-title" className="a-title">Crafting bench</h2>
+          {cur && (
+            <div className="fg-tabs" role="tablist" aria-label="Bench">
+              {TABS.map((t) => (
+                <button key={t.id} type="button" role="tab" id={`fg-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="fg-panel" className={tab === t.id ? 'on' : ''} onClick={() => { setTabPick(t.id); setMsg(null) }}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="fg-gold">
             Guanín <b>{j.gold}</b>
           </span>
@@ -575,7 +597,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
             <X size={20} aria-hidden />
           </button>
         </header>
-        <div className="fg-bench">
+        <div className="fg-bench a-modal-body">
           <nav className="fg-list" aria-label="Gear to work on">
             {wornItems.length > 0 && <h3>Worn</h3>}
             <ul>{SLOTS.flatMap((s) => (j.equipped[s] ? [row(j.equipped[s] as ItemInstance, slotName(s) + (s.startsWith('ring') ? ' ' + s.slice(4) : ''))] : []))}</ul>
@@ -584,23 +606,12 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
           </nav>
           {cur && ctx ? (
             <div className="fg-work">
-              <div className="fg-tipcol">
-                <ItemTooltipCard item={cur} j={j} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
+              <div className="fg-tipcol" style={rarityStyle(cur.rarity)} data-rarity={cur.rarity}>
+                <ItemTooltipCard item={cur} j={j} hints={[]} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
+                <div className="fg-slab a-rail" aria-hidden="true" />
               </div>
               <div className="fg-tabcol">
-                <div className="fg-tabs" role="tablist" aria-label="Bench">
-                  {TABS.map((t) => (
-                    <button key={t.id} type="button" role="tab" id={`fg-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="fg-panel" className={tab === t.id ? 'on' : ''} onClick={() => { setTabPick(t.id); setMsg(null) }}>
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
                 {cur.locked && <p className="fg-note">This item is locked: the bench will not change it.</p>}
-                {msg && (
-                  <p className={'fg-msg ' + (msg.ok ? 'good' : 'bad')} role={msg.ok ? 'status' : 'alert'}>
-                    {msg.text}
-                  </p>
-                )}
                 <div id="fg-panel" role="tabpanel" aria-labelledby={`fg-tab-${tab}`} className="fg-panel">
                   {tab === 'sockets' && <SocketsTab key={cur.uid} c={ctx} />}
                   {tab === 'gems' && <GemsTab key={cur.uid} c={ctx} />}
@@ -613,7 +624,13 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
           ) : (
             <p className="fg-hint fg-empty">No gear to work on. Pick something up first.</p>
           )}
+          {msg && (
+            <p key={msg.id} className={'fg-msg ' + (msg.ok ? 'good' : 'bad')} role={msg.ok ? 'status' : 'alert'}>
+              {msg.text}
+            </p>
+          )}
         </div>
+        <HintBar hints={[['Esc', 'Close'], ['Tab', 'Next control'], ['Enter', 'Apply']]} />
       </div>
     </div>
   )

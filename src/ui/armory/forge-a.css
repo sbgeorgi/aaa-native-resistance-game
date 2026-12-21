@@ -1,0 +1,781 @@
+/* Mockup A "Cacique's Vault" (024a), forge lane: the Armory bench as an anvil scene. GENERATED from _tools/forge_a.css.tpl by _tools/forge_a_gen.py.
+   Everything is scoped by data-ui-forge='a' (set by ForgeBench via uiAttr('forge')) so StatSheet, which shares the .fg-scrim/.fg-card chrome in
+   forge.css, keeps its own look. The --fg-* variables of forge.css are re-pointed at the --a-* tokens, so every 023 rule that reads them (cream,
+   gold, line, mute, bad, good) is re-themed without being repeated. Sizes are --a-* / --u tokens. */
+
+.fg-scrim[data-ui-forge='a'] {
+  --fg-gold: var(--a-guanin);
+  --fg-line: color-mix(in srgb, var(--a-guanin) 28%, transparent);
+  --fg-mute: var(--a-muted);
+  --fg-cream: var(--a-sand);
+  --fg-pale: var(--a-sand); /* one chrome gold only: 023's bright pale gold belongs to items */
+  --fg-ink: var(--a-obsidian-900);
+  --fg-bad: var(--a-loss);
+  --fg-good: var(--a-gain);
+  --fg-rail: clamp(300px, calc(var(--u) * 27), 540px); /* workpiece column: 520 at 1920 */
+  background: var(--a-scrim);
+  font-family: var(--a-font-data);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card {
+  width: var(--a-modal-w);
+  height: var(--a-modal-h);
+  display: grid;
+  border: 0;
+  box-shadow: none;
+  background: var(--a-bronze);
+  font-size: var(--a-t-body);
+  font-family: var(--a-font-data);
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card :focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- the one header line: crest, title, tabs, pouch, close ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-top {
+  flex: none;
+  gap: var(--a-s4);
+  padding: 0 calc(var(--a-s4) + var(--a-bevel));
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 35%, transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-top > div {
+  margin-right: 0;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-top h2 {
+  margin: 0;
+  font: 600 var(--a-t-h3) / 1.2 var(--a-font-title);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--a-s2);
+  flex: none;
+  font: 500 var(--a-t-small) / 1 var(--a-font-data);
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gold::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  background: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gold b {
+  color: var(--a-sand);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-x {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  transition: border-color var(--a-dur-hover);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-x:hover {
+  border-color: var(--a-guanin);
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  gap: var(--a-s2);
+  border-bottom: 0;
+  margin-left: var(--a-s3);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0 var(--a-s3);
+  font: 500 var(--a-t-small) / 1 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  text-transform: uppercase;
+  color: var(--a-muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px; /* the active line sits on the header rule */
+  transition:
+    color var(--a-dur-hover),
+    border-color var(--a-dur-hover);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button:hover {
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button.on {
+  color: var(--a-guanin);
+  border-bottom-color: var(--a-guanin);
+}
+
+/* ---------- body: satchel strip on top, anvil scene below ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-bench {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-bench > .fg-empty {
+  grid-row: 2;
+  align-self: center;
+  justify-self: center;
+  text-align: center;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
+  display: flex;
+  align-items: center;
+  gap: var(--a-s3);
+  overflow: auto hidden;
+  padding: var(--a-s3) var(--a-s4);
+  border-right: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 22%, transparent);
+  background: rgba(7, 15, 15, 0.5);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list h3 {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--a-s2);
+  font: 400 var(--a-t-caps) / 1.2 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  color: var(--a-guanin);
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list ul {
+  display: flex;
+  gap: var(--a-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  flex: none;
+  width: max(var(--a-tile-md), 60px);
+  padding: var(--a-s2) 2px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: var(--rb, var(--a-bronze));
+  cursor: pointer;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile[data-rarity='rare'],
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile[data-rarity='legendary'],
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile[data-rarity='set'],
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile[data-rarity='unique'],
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile[data-rarity='ancestral'] {
+  border-width: 2px;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 var(--a-t-small) / 1.2 var(--a-font-data);
+  color: var(--a-muted);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile svg {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  color: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile.sel {
+  outline: 2px solid var(--a-guanin);
+  outline-offset: 2px;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile.sel small {
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile:focus-visible {
+  outline: 2px solid var(--a-focus);
+  outline-offset: 2px;
+}
+
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-work {
+  grid-template-columns: var(--fg-rail) minmax(0, 1fr);
+  min-height: 0;
+}
+/* the anvil: the workpiece card centred on a warm glow keyed to its rarity, a bronze slab under it */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: var(--a-s3);
+  padding: var(--a-s5);
+  border-right: 1px solid color-mix(in srgb, var(--a-guanin) 22%, transparent);
+  background:
+    radial-gradient(ellipse 78% 52% at 50% 44%, color-mix(in srgb, var(--rc, var(--a-guanin)) 20%, transparent), transparent 72%),
+    linear-gradient(rgba(7, 15, 15, 0.4), rgba(7, 15, 15, 0.4));
+  scrollbar-gutter: auto;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-slab {
+  flex: none;
+  width: 84%;
+  height: 12px;
+  border-radius: var(--a-radius-well) var(--a-radius-well) 6px 6px;
+  opacity: 1;
+  box-shadow:
+    0 -1px 0 var(--a-hi),
+    0 16px 36px -10px color-mix(in srgb, var(--rc, var(--a-guanin)) 45%, transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tabcol {
+  padding: var(--a-s4) var(--a-s5);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-panel {
+  max-width: 56rem;
+  padding-top: 0;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-note {
+  margin: 0 0 var(--a-s3);
+  padding: var(--a-s2) var(--a-s3);
+  border-left: 2px solid var(--a-guanin);
+  background: rgba(25, 43, 42, 0.6);
+  color: var(--a-sand);
+  font-size: var(--a-t-small);
+}
+
+/* ---------- toast: inside the modal, over the anvil column, never moves the layout ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-msg {
+  position: absolute;
+  z-index: 3;
+  left: var(--a-s5);
+  bottom: var(--a-s5);
+  width: calc(var(--fg-rail) - 2 * var(--a-s5));
+  margin: 0;
+  padding: var(--a-s3) var(--a-s4);
+  border: 1px solid var(--a-bronze);
+  border-left-width: 3px;
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  font-size: var(--a-t-small);
+  line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  animation: fg-toast-in var(--a-dur-craft) var(--a-ease-out) both;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-msg.good {
+  border-color: var(--a-gain);
+  color: var(--a-sand);
+  background: color-mix(in srgb, var(--a-gain) 10%, var(--a-slate-raised));
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-msg.bad {
+  border-color: var(--a-loss);
+  color: var(--a-sand);
+  background: color-mix(in srgb, var(--a-loss) 12%, var(--a-slate-raised));
+  animation:
+    fg-toast-in var(--a-dur-craft) var(--a-ease-out) both,
+    fg-shake var(--a-dur-fail) linear 2;
+}
+@keyframes fg-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes fg-shake {
+  25% {
+    translate: -3px 0;
+  }
+  75% {
+    translate: 3px 0;
+  }
+}
+@keyframes fg-toast-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+/* a success toast clears itself after 3.6 s (the text stays announced); errors stay until the next action. Reduced motion: it simply stays. */
+@media (prefers-reduced-motion: no-preference) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-msg.good {
+    animation:
+      fg-toast-in var(--a-dur-craft) var(--a-ease-out) both,
+      fg-toast-out 400ms linear 3.6s forwards;
+  }
+}
+
+/* ---------- shared pieces ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card h3,
+.fg-scrim[data-ui-forge='a'] .fg-card h4 {
+  font: 400 var(--a-t-caps) / 1.3 var(--a-font-eyebrow);
+  letter-spacing: var(--a-track-caps);
+  color: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card h4 small,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-dh small {
+  font-size: var(--a-t-small);
+  letter-spacing: 0;
+  font-family: var(--a-font-data);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-hint {
+  font-size: var(--a-t-small);
+  line-height: 1.55;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-detail {
+  gap: var(--a-s2);
+  padding: var(--a-s3) var(--a-s4);
+  margin: var(--a-s3) 0;
+  border: 1px solid color-mix(in srgb, var(--a-guanin) 22%, transparent);
+  border-left: 2px solid var(--a-bronze);
+  background: rgba(25, 43, 42, 0.55);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-dh {
+  font: 600 var(--a-t-lead) / 1.25 var(--a-font-title);
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-dl {
+  font-size: var(--a-t-body);
+  line-height: 1.45;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-dl.here {
+  box-shadow: inset 2px 0 var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-warn {
+  color: var(--a-loss);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-cost {
+  gap: 0 var(--a-s3);
+  font-variant-numeric: tabular-nums;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .short {
+  color: var(--a-loss);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-actions,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-extract,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-addrow {
+  gap: var(--a-s3) var(--a-s4);
+}
+
+/* buttons: the cost button is a solid guanín plate with dark Cinzel caps (.a-btn.primary), the rest are slate with a bronze line */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-mini {
+  border: 1px solid var(--a-bronze);
+  border-radius: var(--a-radius-well);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  letter-spacing: var(--a-track-caps);
+  transition:
+    border-color var(--a-dur-hover),
+    background-color var(--a-dur-hover);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act {
+  padding: var(--a-s2) var(--a-s5);
+  min-height: var(--a-touch);
+  font: 600 var(--a-t-small) / 1.1 var(--a-font-data);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-mini {
+  padding: var(--a-s1) var(--a-s3);
+  font: 600 var(--a-t-small) / 1.1 var(--a-font-data);
+  letter-spacing: 0.02em;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act:hover:not(:disabled),
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-mini:hover:not(:disabled) {
+  border-color: var(--a-guanin);
+  background: var(--a-slate-raised);
+  color: var(--a-sand);
+  filter: none;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary {
+  border-color: var(--a-guanin);
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+  font: 600 var(--a-t-body) / 1.1 var(--a-font-title);
+  text-transform: uppercase;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--a-guanin) 86%, var(--a-sand));
+  color: var(--a-obsidian-900);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary .btn-two small {
+  font-family: var(--a-font-data);
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* unavailable: the plate goes dark and the reason or the missing cost reads in red, never colour alone (owned / needed is printed) */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act:disabled {
+  opacity: 1;
+  filter: none;
+  cursor: default;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary:disabled {
+  border-color: var(--a-bronze);
+  background: var(--a-slate-raised);
+  color: var(--a-muted);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary .short,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.secondary .short {
+  color: var(--a-loss);
+  font-weight: 700;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-act.primary:not(:disabled) .btn-two small {
+  color: var(--a-obsidian-900);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-mini:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---------- sockets ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-wells {
+  gap: var(--a-s4);
+  padding: var(--a-s2) 0;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-well {
+  width: var(--a-tile-md);
+  height: var(--a-tile-md);
+  border: 2px dashed var(--fg-line);
+  background:
+    radial-gradient(circle at 50% 40%, rgba(10, 18, 17, 0.2), rgba(4, 12, 12, 0.85)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+  box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-well.on {
+  border: 2px solid var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-well.sel {
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.6),
+    0 0 0 3px color-mix(in srgb, var(--a-guanin) 55%, transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opts {
+  gap: var(--a-s2);
+  max-height: none;
+  overflow: visible;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gem {
+  border: 1px solid color-mix(in srgb, var(--a-bronze) 80%, transparent);
+  border-radius: var(--a-radius-well);
+  background:
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+  transition:
+    border-color var(--a-dur-hover),
+    translate var(--a-dur-hover) var(--a-ease-out);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt {
+  gap: var(--a-s3);
+  padding: var(--a-s2) var(--a-s3);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt:hover:not(:disabled),
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man:hover:not(:disabled),
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gem:hover {
+  border-color: var(--a-guanin);
+  background:
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+  translate: 0 -2px;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt-t,
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt-t small {
+  font-size: var(--a-t-small);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-opt-t b {
+  font-family: var(--a-font-title);
+  font-weight: 600;
+  font-size: var(--a-t-body);
+}
+
+/* ---------- gems ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gemrow {
+  grid-template-columns: 5.4em repeat(5, minmax(0, 1fr));
+  gap: var(--a-s2);
+  padding: var(--a-s2) 0;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gemkind {
+  padding-top: var(--a-s4);
+  font: 600 var(--a-t-body) / 1.2 var(--a-font-title);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gem {
+  padding: var(--a-s2) 0;
+  font-size: var(--a-t-small);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-gem.sel {
+  border-color: var(--a-guanin);
+  box-shadow: inset 0 0 0 1px var(--a-guanin);
+  background:
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-top-grade {
+  font-size: var(--a-t-small);
+  letter-spacing: var(--a-track-caps);
+}
+
+/* ---------- aspects and the codex ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-codexhead b {
+  color: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-cat h4 {
+  padding-bottom: var(--a-s2);
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 30%, transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp {
+  gap: var(--a-s4);
+  padding: var(--a-s3) var(--a-s2);
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 12%, transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp-t {
+  font-size: var(--a-t-body);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp-t > b {
+  font-family: var(--a-font-title);
+  font-weight: 600;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp.on {
+  background: rgba(25, 43, 42, 0.6);
+  box-shadow: inset 2px 0 var(--a-guanin);
+  padding-left: var(--a-s3);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp.unknown {
+  opacity: 1;
+  color: var(--a-soft);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-asp.unknown b {
+  font-family: var(--a-font-title);
+  filter: none;
+}
+
+/* ---------- temper ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-pips {
+  gap: var(--a-s2);
+  margin-left: var(--a-s3);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-pips i {
+  width: 10px;
+  height: 10px;
+  rotate: 45deg;
+  border: 1px solid var(--a-guanin);
+  border-radius: 0;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-pips i.on {
+  background: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-manuals {
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--a-s2);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man {
+  gap: 2px;
+  padding: var(--a-s2) var(--a-s3);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man b {
+  font-family: var(--a-font-title);
+  font-weight: 600;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man small {
+  font-size: var(--a-t-small);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-man.sel {
+  border-color: var(--a-guanin);
+  box-shadow: inset 0 0 0 1px var(--a-guanin);
+  background:
+    linear-gradient(rgba(10, 18, 17, 0.66), rgba(10, 18, 17, 0.66)),
+    var(--a-tex-leather) 0 0 / 256px 256px;
+  background-color: #0a1211;
+}
+
+/* ---------- masterwork: twelve-step rank bar (crit ranks are notched), done steps are solid guanín ---------- */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track {
+  gap: var(--a-s1);
+  margin: var(--a-s3) 0 var(--a-s2);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track li > span {
+  max-width: none;
+  aspect-ratio: auto;
+  height: 28px;
+  border: 1px solid var(--a-bronze);
+  border-radius: 0;
+  background: var(--a-obsidian-800);
+  color: var(--a-muted);
+  font: 700 var(--a-t-small) / 1 var(--a-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track li.crit > span {
+  box-shadow: inset 0 0 0 1px var(--a-obsidian-800);
+  border-color: var(--a-guanin);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 0 100%, 0 4px);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track li.done > span {
+  border-color: var(--a-guanin);
+  background: var(--a-guanin);
+  color: var(--a-obsidian-900);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track li.next > span {
+  border-color: var(--a-sand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a-guanin) 45%, transparent);
+  color: var(--a-sand);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-track li small {
+  font-size: var(--a-t-caps);
+  color: var(--a-guanin);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-mwrow.crit {
+  box-shadow: inset 2px 0 var(--a-guanin);
+  padding-left: var(--a-s2);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-from {
+  font-size: var(--a-t-small);
+}
+
+/* ---------- 390 and narrow: a full-screen sheet, one column, the strip and the tabs scroll sideways ---------- */
+@media (max-width: 560px) {
+  .fg-scrim[data-ui-forge='a'] {
+    padding: 0;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card {
+    grid-template-rows: auto minmax(0, 1fr) var(--a-modal-foot);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-top {
+    flex-wrap: wrap;
+    gap: 0 var(--a-s3);
+    padding: 0 var(--a-s4);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .a-crest {
+    display: none;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-top h2,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gold,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-x {
+    min-height: var(--a-modal-head);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-top h2 {
+    display: flex;
+    align-items: center;
+    margin-right: auto;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-x {
+    width: var(--a-touch);
+    height: var(--a-touch);
+    align-self: center;
+    min-height: var(--a-touch);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs {
+    order: 10;
+    flex: 1 0 100%;
+    align-self: auto;
+    height: var(--a-modal-head);
+    margin: 0 calc(-1 * var(--a-s4));
+    padding: 0 var(--a-s4);
+    border-top: 1px solid color-mix(in srgb, var(--a-guanin) 22%, transparent);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button {
+    min-width: var(--a-touch);
+    padding: 0 var(--a-s4);
+    margin-bottom: 0;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
+    padding: var(--a-s2) var(--a-s3);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-work {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol {
+    flex: none;
+    overflow: visible;
+    padding: var(--a-s4) var(--a-s4) var(--a-s3);
+    border-right: 0;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabcol {
+    flex: none;
+    overflow: visible;
+    padding: var(--a-s3) var(--a-s4) var(--a-s6);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-msg {
+    left: var(--a-s3);
+    right: var(--a-s3);
+    bottom: var(--a-s3);
+    width: auto;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .a-modal-foot span:nth-child(2) {
+    display: none; /* the Tab hint means nothing on a touch screen */
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gemrow {
+    grid-template-columns: 3.8em repeat(5, minmax(0, 1fr));
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gemkind {
+    font-size: var(--a-t-small);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gcell .fg-mini {
+    padding: var(--a-s1) 2px;
+    letter-spacing: 0;
+    font-size: var(--a-t-small);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-manuals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* phone landscape: the sheet takes the screen, the satchel shrinks to bare tiles */
+@media (max-height: 500px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card {
+    --a-modal-w: calc(100vw - 2 * var(--a-inset));
+    --a-modal-h: calc(100dvh - 2 * var(--a-inset));
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tile small {
+    display: none;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tile {
+    width: max(var(--a-tile-sm), 56px);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
+    padding: var(--a-s2) var(--a-s4);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabcol {
+    padding: var(--a-s3) var(--a-s4);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-msg,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-msg.bad,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-opt,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-man,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gem {
+    animation: none;
+    transition: none;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-opt:hover:not(:disabled),
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-man:hover:not(:disabled),
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gem:hover {
+    translate: none;
+  }
+}
+/* touch: every control is 44 px in both directions (the drawing stays, the box grows) */
+@media (pointer: coarse) {
+  .fg-scrim[data-ui-forge='a'] .fg-card {
+    --a-modal-head: 44px;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-x {
+    width: 44px;
+    height: 44px;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tile,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-opt,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-gem,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-man,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-mini,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-well {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
