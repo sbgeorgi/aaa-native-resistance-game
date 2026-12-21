@@ -502,15 +502,24 @@
 }
 .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-detail > .chr-d-actions {
   margin-top: auto;
-  padding-top: var(--b-s3);
+  padding: var(--b-s3) 0;
   border-top: 1px solid var(--b-border);
   position: sticky;
-  bottom: 0;
+  bottom: calc(var(--b-s3) * -1); /* flush with the panel edge: the column's own padding must not show scrolled rows under the buttons */
   background: var(--b-panel);
 }
 .campaign-theme[data-ui-inventory='b'] .chr-desc {
   font-size: var(--b-t-body);
   color: var(--b-muted);
+}
+
+/* integration: the compare table inside the 300 px pinned column at ~1280: narrower label column, tighter headers so EQUIPPED / CANDIDATE are not cut */
+.campaign-theme[data-ui-inventory='b'] .chr-detail .cmp-table th:first-child {
+  width: 34%;
+}
+.campaign-theme[data-ui-inventory='b'] .chr-detail .cmp-table thead th {
+  padding-inline: var(--b-s1);
+  letter-spacing: 0;
 }
 
 /* ---- the hero view: live doll in a plain frame, the full ledger beside it ---- */

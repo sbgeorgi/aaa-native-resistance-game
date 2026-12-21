@@ -280,6 +280,21 @@
 .campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-head .b-hero-num {
   font-size: var(--b-t-h1);
 }
+/* integration: in a column of fewer than ~300 px the attribute list must not wrap into a second flex column (the points line landed on the rows), and only the open stat tab keeps its label so the four tabs fit */
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-attrs {
+  flex-wrap: nowrap;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .chr-points {
+  flex-basis: auto;
+}
+@media (max-width: 1599px) {
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab {
+    padding: 0 var(--b-s2);
+  }
+  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab:not(.on) span {
+    display: none;
+  }
+}
 @media (max-width: 899px), (max-height: 500px) {
   .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) {
     display: flex;
