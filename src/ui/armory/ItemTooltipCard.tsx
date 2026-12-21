@@ -22,6 +22,7 @@ import {
   glyphWord,
   itemArmor,
   itemPower,
+  familyText,
   modText,
   mwMult,
   procText,
@@ -313,7 +314,7 @@ export function ItemTooltipCard({
                   roll={rollPos(a)}
                   range={alt ? rollRange(a) : undefined}
                 >
-                  {f ? modText({ stat: f.stat, value, ...(f.when ? { when: f.when } : {}) }) : a.family}
+                  {f ? familyText(f, value) : a.family}
                 </Line>
               )
             })}

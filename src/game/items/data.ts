@@ -4,16 +4,17 @@ import type {
   AffixFamilyDef, AffixKind, AspectDef, BaseDef, BaseFamilyDef, BaseId, GemDef, InvocationDef, MaterialId, OrbId, Rarity, RiteDef, SetDef,
   Slot, StatMod, TemperManualDef, UniqueDef,
 } from './types'
-import { NEW_AFFIX_FAMILIES } from './data/affixes'
+import { NEW_AFFIX_FAMILIES, withMeta } from './data/affixes'
 import { ASPECTS } from './data/aspects'
 import { BASE_FAMILIES, BASE_PATCH, NEW_BASES } from './data/bases'
 import { GEMS, INVOCATIONS, RITES } from './data/socketables'
 import { TEMPER_MANUALS } from './data/tempers'
-import { NEW_SETS, NEW_UNIQUES } from './data/uniques'
+import { ARMORY2_UNIQUES, MYTHIC_UNIQUES, NEW_SETS, NEW_UNIQUES, patchUnique } from './data/uniques'
 
 // 0.19: the data/ files hold the Armory content. This file keeps the 0.17 tables (ids are save data: never rename or remove one)
 // and joins both, so every consumer still imports from './data'.
-export { ASPECTS, ASPECT_SLOTS } from './data/aspects'
+export { ASPECTS, ASPECT_SLOTS, aspectSlots } from './data/aspects'
+export { BOSS_LEDGER } from './data/uniques'
 export { BASE_FAMILIES } from './data/bases'
 export { GEMS, INVOCATIONS, RITES, SOCKET_MAX, socketKind } from './data/socketables'
 export { MW_COST, TEMPER_CHARGES, TEMPER_MANUALS, TEMPER_MAX } from './data/tempers'
@@ -106,7 +107,7 @@ export const AFFIX_FAMILIES: readonly AffixFamilyDef[] = [
   fam('staminaRegen', SF, 'pct', 1.0, ['boots', 'legs', 'chest']),
   fam('stormGain', SF, 'pct', 1.5, ['amulet', 'ring1', 'ring2']),
   ...NEW_AFFIX_FAMILIES,
-]
+].map(withMeta)
 export const AFFIX_FAMILY_BY_ID: Readonly<Record<string, AffixFamilyDef>> = byId(AFFIX_FAMILIES)
 
 // Tier gates: tier t is eligible at ilvl >= gate. Tier 8 (Greater) gate equals the Ancestral gate (lead H2).
@@ -120,11 +121,28 @@ export const AFFIX_TIER_RANGES: Record<AffixKind, readonly (readonly [number, nu
   flatKill: [[1, 2], [2, 3], [3, 4], [4, 6], [6, 8], [8, 10], [10, 13]],
   flatAttr: [[2, 4], [4, 7], [7, 10], [10, 14], [14, 19], [19, 25], [25, 32]],
   flatArmor: [[3, 6], [6, 10], [10, 16], [16, 24], [24, 34], [34, 46], [46, 60]],
+  flatLife: [[6, 10], [10, 16], [16, 24], [24, 36], [36, 52], [52, 72], [72, 100]],
+  // tenet kinds (spec 3.5)
+  chance: [[4, 6], [6, 9], [9, 12], [12, 16], [16, 20], [20, 25], [25, 30]],
+  tenths: [[1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 8], [8, 10]],
+  smallPct: [[0.4, 0.7], [0.7, 1.0], [1.0, 1.4], [1.4, 1.9], [1.9, 2.5], [2.5, 3.2], [3.2, 4.0]],
+  bridge: [[0.5, 0.8], [0.8, 1.2], [1.2, 1.7], [1.7, 2.3], [2.3, 3.0], [3.0, 3.8], [3.8, 4.8]],
+  exec: [[2, 3], [3, 4], [4, 5], [5, 6.5], [6.5, 8], [8, 10], [10, 12]],
 }
 // 0.19: any family can roll Greater (tier 8) at the Ancestral gate: its tier-7 range x GREATER_MULT. dmgInc keeps GREATER_DMG_RANGE.
 export const GREATER_MULT = 1.25
 export const GREATER_CHANCE = 0.06 // per affix on a rare or better item at ilvl >= GREATER_TIER_GATE
 export const GREATER_DMG_RANGE: readonly [number, number] = [28, 34]
+
+// Legal value range of a tier (value = tier range x family scale). Tier 8 (Greater): dmgInc keeps GREATER_DMG_RANGE; every other
+// family is its tier-7 range x GREATER_MULT. Null for an unknown tier.
+export function valueRange(fam: AffixFamilyDef, tier: number): readonly [number, number] | null {
+  if (!Number.isInteger(tier) || tier < 1 || tier > 8) return null
+  if (tier === 8 && fam.id === 'dmgInc') return [GREATER_DMG_RANGE[0] * fam.scale, GREATER_DMG_RANGE[1] * fam.scale]
+  const [lo, hi] = AFFIX_TIER_RANGES[fam.kind][tier === 8 ? 6 : tier - 1]
+  const m = tier === 8 ? GREATER_MULT : 1
+  return [lo * m * fam.scale, hi * m * fam.scale]
+}
 
 // ---------- uniques (§6.6, with lead H12/H15/H16 applied; 14 entries) ----------
 export const UNIQUES: readonly UniqueDef[] = [
@@ -143,7 +161,9 @@ export const UNIQUES: readonly UniqueDef[] = [
   // H15 additions. No fixed numbers exist in the spec: modifiers are empty and the hook carries the effect (open item).
   { id: 'feintmaster_sabre', name: 'Feintmaster’s Sabre', baseId: 'w_toledo', mods: [], hook: 'feint_refund_crit' },
   { id: 'tidepath_shell', name: 'Tidepath Shell', baseId: 'a_shell', mods: [], hook: 'tide_grapple_pulse' },
-  ...NEW_UNIQUES,
+  ...NEW_UNIQUES.map((u) => patchUnique(u, BASE_BY_ID[u.baseId].slot)),
+  ...ARMORY2_UNIQUES,
+  ...MYTHIC_UNIQUES,
 ]
 export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
 
@@ -162,23 +182,38 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'tidestone', name: 'Tidestone' },
   { id: 'sigil_shard', name: 'Sigil shard' },
   { id: 'ember_shard', name: 'Ember shard' },
-  { id: 'orb_transmute', name: 'Orb of Transmutation' },
-  { id: 'orb_augment', name: 'Orb of Augmentation' },
-  { id: 'orb_alchemy', name: 'Orb of Alchemy' },
-  { id: 'orb_regal', name: 'Regal Orb' },
-  { id: 'orb_exalt', name: 'Exalted Orb' },
-  { id: 'orb_chaos', name: 'Chaos Orb' },
-  { id: 'orb_annul', name: 'Orb of Annulment' },
-  { id: 'orb_scour', name: 'Orb of Scouring' },
-  { id: 'orb_ancestral', name: 'Ancestral Orb' },
+  { id: 'orb_transmute', name: 'Tideglass Etching' },
+  { id: 'orb_augment', name: 'Tideglass Mending' },
+  { id: 'orb_alchemy', name: 'Sunstone Seal' },
+  { id: 'orb_regal', name: 'Guanin Inlay' },
+  { id: 'orb_exalt', name: 'Master’s Etch' },
+  { id: 'orb_chaos', name: 'Riptide' },
+  { id: 'orb_annul', name: 'Obsidian Shard' },
+  { id: 'orb_scour', name: 'Salt Scour' },
+  { id: 'orb_ancestral', name: 'Forebears’ Pearl' },
+  { id: 'orb_divine', name: 'Pearl of Returning' },
   { id: 'prism', name: 'Tide Prism' },
-  { id: 'essence', name: 'Cemí Essence' },
+  { id: 'essence', name: 'Reef Essence' },
   { id: 'whetstone', name: 'Reef Whetstone' },
   { id: 'mw_coral', name: 'Coral Ingot' },
   { id: 'mw_guanin', name: 'Guanín Leaf' },
   { id: 'mw_sunstone', name: 'Sunstone Core' },
 ]
 export const ORBS: readonly { id: OrbId; name: string }[] = MATERIALS.filter((m) => m.id.startsWith('orb_')) as { id: OrbId; name: string }[]
+
+// Ember Brand lines (spec 5.2): one gain with one cost, or a plain gain. dmgMore is the only place a more entry is authored on an item.
+export interface EmberLine { id: string; name: string; mods: readonly StatMod[] }
+export const EMBER_LINES: readonly EmberLine[] = [
+  { id: 'hunger_reef', name: 'Hunger of the Reef', mods: [{ stat: 'dmgMore', value: 12, more: true }, { stat: 'healInc', value: -25 }] },
+  { id: 'thin_veil', name: 'Thin Veil', mods: [{ stat: 'critDamage', value: 35 }, { stat: 'dmgRed', value: -8 }] },
+  { id: 'heavy_tide', name: 'Heavy Tide', mods: [{ stat: 'armorInc', value: 40 }, { stat: 'moveSpeed', value: -8 }] },
+  { id: 'stormbound', name: 'Stormbound', mods: [{ stat: 'stormGain', value: 35 }, { stat: 'staminaRegen', value: -25 }] },
+  { id: 'hollow_calm', name: 'Hollow Calm', mods: [{ stat: 'cooldownRed', value: 10 }, { stat: 'spiritCostRed', value: -30 }] },
+  { id: 'deep_root', name: 'Deep Root', mods: [{ stat: 'life', value: 60 }] },
+  { id: 'kindled', name: 'Kindled', mods: [{ stat: 'skillCrit', value: 8 }] },
+  { id: 'long_wake', name: 'Long Wake', mods: [{ stat: 'might', value: 3 }, { stat: 'grace', value: 3 }, { stat: 'lore', value: 3 }, { stat: 'resolve', value: 3 }] },
+]
+export const EMBER_LINE_BY_ID: Readonly<Record<string, EmberLine>> = byId(EMBER_LINES)
 
 // Tidestones returned per salvaged item (§7.3, C salvage column).
 export const SALVAGE_TIDESTONES: Readonly<Record<Rarity, number>> = { normal: 1, magic: 2, rare: 5, legendary: 9, set: 12, unique: 14, ancestral: 30 }

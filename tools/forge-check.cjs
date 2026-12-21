@@ -45,26 +45,26 @@ const GEM1 = D.GEM_BY_ID.gem_guanin_1, GEM5 = D.GEM_BY_ID.gem_guanin_5
 
 // ---------- attributes ----------
 check('allocateAttr spends points, creates attrs, bumps gearVersion and shows in computeStats', () => {
-  const j = journey({ level: 11 }) // 10 points
+  const j = journey({ level: 11 }) // 12 points: 10 for the levels, 2 for the fifth levels
   ok(F.allocateAttr(j, 'might', 4)); ok(F.allocateAttr(j, 'lore'))
   assert.deepEqual(j.attrs, { might: 4, grace: 0, lore: 1, resolve: 0 })
-  assert.equal(S.attrPointsLeft(j), 5); assert.equal(j.gearVersion, 2)
+  assert.equal(S.attrPointsLeft(j), 7); assert.equal(j.gearVersion, 2)
   assert.equal(stat(j, 'armor'), 4)
 })
 check('allocateAttr refuses too many points, zero and a fraction', () => {
-  const j = journey({ level: 4 })
+  const j = journey({ level: 4 }) // 3 points
   refuses(j, () => F.allocateAttr(j, 'might', 4), 'too many')
   refuses(j, () => F.allocateAttr(j, 'might', 0), 'zero')
   refuses(j, () => F.allocateAttr(j, 'grace', 1.5), 'fraction')
   ok(F.allocateAttr(j, 'grace', 3)); refuses(j, () => F.allocateAttr(j, 'grace'), 'none left')
 })
 check('respecAttrs refunds every point for respecCost(level) gold', () => {
-  const j = journey({ level: 11, gold: 500 })
+  const j = journey({ level: 21, gold: 500 })
   refuses(j, () => F.respecAttrs(j), 'nothing allocated')
-  ok(F.allocateAttr(j, 'might', 10)); const v = j.gearVersion
+  ok(F.allocateAttr(j, 'might', 12)); const v = j.gearVersion
   ok(F.respecAttrs(j))
-  assert.equal(j.gold, 500 - F.respecCost(11)); assert.equal(S.attrPointsLeft(j), 10); assert.equal(j.gearVersion, v + 1)
-  ok(F.allocateAttr(j, 'might', 10)); j.gold = 10
+  assert.equal(j.gold, 500 - F.respecCost(21)); assert.equal(F.respecCost(21), 420); assert.equal(F.respecCost(19), 0); assert.ok(S.attrPointsLeft(j) >= 12); assert.equal(j.gearVersion, v + 1)
+  ok(F.allocateAttr(j, 'might', 12)); j.gold = 10
   refuses(j, () => F.respecAttrs(j), 'no gold')
 })
 

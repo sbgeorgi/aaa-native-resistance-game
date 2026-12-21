@@ -13,6 +13,9 @@ export const PRISM_RATE: Rates = { foot: none, elite: 0.06, boss: 0.3 }
 export const WHETSTONE_RATE: Rates = { foot: none, elite: 0.12, boss: 0.5 } // 1-3 a drop
 export const ESSENCE_RATE: Rates = { foot: none, elite: 0.05, boss: 0.25 }
 export const MASTERWORK_RATE: Rates = { foot: none, elite: 0.1, boss: 0.6 } // 1-2 a drop
+// 0.24: ember shards (the Mythic-craft stock, spec 4.5) drop only at level 26+ and rarely; a boss kill averages one every 12
+export const EMBER_RATE: Rates = { foot: none, elite: 0.008, boss: 0.08 }
+export const EMBER_MIN_LEVEL = 26
 // Gem grade: the highest grade the level allows, one below it, or any lower one
 export const GEM_GRADE_TOP = 0.6
 export const GEM_GRADE_BELOW = 0.3
@@ -62,5 +65,6 @@ export function rollStackDrops(kind: StackKind, level: number, rng: () => number
   if (roll(WHETSTONE_RATE)) give('whetstone', 1 + Math.floor(rng() * 3))
   if (roll(ESSENCE_RATE)) give('essence')
   if (level >= MASTERWORK_MATERIALS[0].level && roll(MASTERWORK_RATE)) give(masterworkDrop(level, rng), 1 + Math.floor(rng() * 2))
+  if (level >= EMBER_MIN_LEVEL && roll(EMBER_RATE)) give('ember_shard')
   return out
 }

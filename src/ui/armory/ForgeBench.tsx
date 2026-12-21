@@ -288,7 +288,7 @@ function AspectsTab({ c }: { c: Ctx }) {
           <div className="fg-extract">
             {confirm ? (
               <>
-                <span className="fg-warn">Destroys this item. Its aspect and roll go to the codex (+{EXTRACT_ESSENCE} Cemí Essence).</span>
+                <span className="fg-warn">Destroys this item. Its aspect and roll go to the codex (+{EXTRACT_ESSENCE} Reef Essence).</span>
                 <Act j={j} label="Confirm extract" why={extractWhy} onClick={() => { setConfirm(false); run(extractAspect(j, item.uid), 'Aspect stored in the codex') }} />
                 <button type="button" className="secondary fg-mini" onClick={() => setConfirm(false)}>
                   Keep it

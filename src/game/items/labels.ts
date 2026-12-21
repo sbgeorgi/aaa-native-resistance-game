@@ -1,11 +1,11 @@
 // Display text for stats, conditions and procs (0.19 Armory). Pure, no React: the tooltip, the stat sheet and the checks read it.
 import { BUFF_SECONDS } from './procs'
 import { ATTR_KEYS } from './types'
-import type { CondId, EffectId, EventId, Proc, StatKey, StatMod } from './types'
+import type { AffixFamilyDef, CondId, EffectId, EventId, Proc, StatKey, StatMod } from './types'
 
 // Flat stats read as points; every other stat is a percent.
 export const FLAT_STATS: ReadonlySet<StatKey> = new Set<StatKey>([
-  'spirit', 'stamina', 'lifeOnHit', 'might', 'grace', 'lore', 'resolve', 'armor', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'thorns',
+  'spirit', 'stamina', 'lifeOnHit', 'might', 'grace', 'lore', 'resolve', 'armor', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'thorns', 'life',
 ])
 export const STAT_LABEL: Record<StatKey, string> = {
   dmgInc: 'damage',
@@ -45,6 +45,14 @@ export const STAT_LABEL: Record<StatKey, string> = {
   shieldDur: 'tide shield duration',
   offeringGain: 'Offering gained',
   cooldownRed: 'tide skill cooldown reduction',
+  dmgMore: 'damage',
+  skillCrit: 'tide skill critical chance',
+  areaInc: 'area of tide skills',
+  dodgeWindow: 'dodge window',
+  life: 'life',
+  spiritRegen: 'spirit regeneration',
+  execute: 'execute threshold',
+  riposteCrit: 'riposte critical chance',
 }
 // One-line meaning of each stat for the stat sheet.
 export const STAT_HELP: Partial<Record<StatKey, string>> = {
@@ -56,6 +64,14 @@ export const STAT_HELP: Partial<Record<StatKey, string>> = {
   poiseDmg: 'Foes stagger sooner.',
   thorns: 'Damage returned to a foe that hits you in melee.',
   offeringGain: 'Rite glyphs fill their word faster.',
+  dmgMore: 'Multiplies your strike damage. Only the best source of each kind counts, and the product stops at x3.',
+  skillCrit: 'Critical chance of Sunburst and Storm hits. Half of your critical chance counts as well.',
+  areaInc: 'Wider reach for the surge and a larger burst radius for tide skills.',
+  dodgeWindow: 'The dodge keeps you clear of harm for longer.',
+  life: 'Flat life, added before the maximum life percentage.',
+  spiritRegen: 'Spirit comes back faster.',
+  execute: 'A strike finishes a foot foe below this share of its life; elites at half of it; bosses never.',
+  riposteCrit: 'Added critical chance on ripostes.',
 }
 // How a condition reads after a modifier: "+12% damage against elites".
 export const COND_LABEL: Record<CondId, string> = {
@@ -81,6 +97,7 @@ export const COND_LABEL: Record<CondId, string> = {
   rear: 'from behind',
   near: 'against foes within 3 m',
   far: 'against foes beyond 8 m',
+  vsMarked: 'against marked foes',
   school0: 'with a Tidecall Staff',
   school1: 'with a Macana',
   school2: 'with an Azagaya',
@@ -139,6 +156,24 @@ export function statText(stat: StatKey, value: number): string {
   const v = (ATTR_KEYS as readonly string[]).includes(stat) ? Math.round(value) : Math.round(value * 10) / 10 || num(value)
   return `${sign}${v}${FLAT_STATS.has(stat) ? '' : '%'} ${STAT_LABEL[stat]}`
 }
-export const modText = (m: StatMod): string => statText(m.stat, m.value) + (m.when ? ` ${COND_LABEL[m.when]}` : '')
+// A more entry reads "+12% more damage"; a plain one is the stat line.
+export const modText = (m: StatMod): string =>
+  (m.more ? `${m.value >= 0 ? '+' : ''}${num(m.value)}% ${m.value >= 0 ? 'more' : 'less'} damage` : statText(m.stat, m.value)) + (m.when ? ` ${COND_LABEL[m.when]}` : '')
+
+// The line of one rolled affix. A tenet has no stat of its own: a proc reads as its event line, a bridge as "+N% x per M y".
+const BRIDGE_UNIT: Readonly<Record<string, string>> = { armor: 'armor', spirit: 'spirit', critChance: '% critical chance', moveSpeed: '% move speed', topAttr: 'points of your highest attribute' }
+export function familyText(fam: AffixFamilyDef, value: number): string {
+  if (fam.proc) {
+    const t = fam.proc
+    const v = fam.kind === 'tenths' ? value / 10 : value
+    const p: Proc = t.roll === 'chance' ? { on: t.on, effect: t.effect, value: t.fixed, chance: value / 100, cooldown: t.cooldown } : { on: t.on, effect: t.effect, value: v, cooldown: t.cooldown }
+    return procText(p)
+  }
+  if (fam.bridge) {
+    const b = fam.bridge
+    return `+${num(value)} ${STAT_LABEL[b.to]} for every ${b.per} ${BRIDGE_UNIT[b.from] ?? STAT_LABEL[b.from as StatKey]}`
+  }
+  return fam.stat ? modText({ stat: fam.stat, value, ...(fam.when ? { when: fam.when } : {}) }) : fam.id
+}
 // Fill an aspect or unique sentence: {0} {1} ... become the numbers.
 export const fillText = (text: string, values: readonly number[]): string => text.replace(/\{(\d+)\}/g, (_, i) => num(values[Number(i)] ?? 0))

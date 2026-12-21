@@ -1,9 +1,9 @@
 // v3 -> v4 save migration and gear sanitising (SPEC2 §8.3, §8.4, C1, H8). Pure: returns new objects, never mutates its input.
 // Nothing is dropped: an item or stock entry that cannot be kept is copied, raw, into quarantinedItems (C1).
 import { items, WEAPON_BASE_BY_INDEX } from '../catalog'
-import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, MANUAL_BY_ID, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
+import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, GEM_BY_ID, MANUAL_BY_ID, UNIQUE_BY_ID, SET_BY_ID, baseFitsSlot } from './data'
 import { GEAR_VAULT_MAX } from './forge'
-import { EXTRA_FIELDS, extraProblem, validateItem, valueRange } from './generate'
+import { EXTRA_FIELDS, OVERFLOW_MULT, extraProblem, validateItem, valueRange } from './generate'
 import { MISSION_TABLE, xpToNext } from '../progression'
 import { attrPointsTotal } from './stats'
 import { ATTR_KEYS, SLOTS, type AffixRoll, type AttrKey, type ItemInstance, type Slot } from './types'
@@ -28,9 +28,11 @@ export function syncWeapon(j: { equipped: Partial<Record<Slot, ItemInstance>>; w
 }
 
 // An affix value's legal range: its tier range times the family scale (§6.3). Null for an unknown family or tier.
-function affixRange(a: AffixRoll): readonly [number, number] | null {
+// A branded Overflow item may pass its tier maximum by OVERFLOW_MULT (the only way a value leaves its range).
+function affixRange(a: AffixRoll, item?: ItemInstance): readonly [number, number] | null {
   const fam = AFFIX_FAMILY_BY_ID[a.family]
-  return fam ? valueRange(fam, a.tier) : null
+  const r = fam ? valueRange(fam, a.tier) : null
+  return r && item?.brand?.o === 'overflow' ? [r[0], r[1] * OVERFLOW_MULT] : r
 }
 
 // ---- 0.19 journey fields: attrs, gearVault, codex, manuals. A 0.18 save has none; the clean* helpers give the safe default. ----
@@ -58,6 +60,32 @@ function cleanCodex(raw: unknown): Record<string, number> {
 const cleanManuals = (raw: unknown): string[] =>
   Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === 'string' && !!MANUAL_BY_ID[id]))] : []
 
+// ---- 0.24 journey fields (spec 10.2) ----
+export const FIRST_RUN_FLAGS = ['fr_drop1', 'fr_drop2', 'fr_drops3', 'fr_elite', 'fr_orb'] as const
+export const CACHE_MAX = 300 // waiting War Cache cards, far past what a save collects
+// Pure; upgrade() applies it once, when armoryRev is absent. A save past level 1 skips the first-run script and is owed one
+// weapon of its school at the next boss (mig_weapon): foes grew with weapon scaling and its weapon may be old.
+export function migrateArmory2(j: Obj): Obj {
+  return {
+    currents: [], seats: {}, // an absent seat is variation 0 with nothing owned
+    firstRun: Number(j.level) > 1 ? [...FIRST_RUN_FLAGS, 'mig_weapon'] : [],
+    cache: [], vendor: { restocks: 0, caches: 0, taken: [] }, armoryRev: 2,
+  }
+}
+const count = (n: unknown, max: number): boolean => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max
+const distinct = (v: unknown, ok: (e: unknown) => boolean): boolean => Array.isArray(v) && new Set(v).size === v.length && v.every(ok)
+const nodeOk = (n: unknown): boolean => count(n, 63) && (n as number) >= 17 // skills.ts BOARD path nodes; 0-16 are the sunstone Tide Path
+const flagOk = (f: unknown): boolean => f === 'mig_weapon' || (FIRST_RUN_FLAGS as readonly unknown[]).includes(f)
+const seatOk = (s: unknown): boolean =>
+  isObj(s) && count(s.v, 2) && distinct(s.own, (e) => e === 1 || e === 2) &&
+  Array.isArray(s.sup) && s.sup.length === 2 && s.sup.every((g) => g === null || (typeof g === 'string' && Object.hasOwn(GEM_BY_ID, g)))
+const seatsOk = (s: unknown): boolean => isObj(s) && Object.keys(s).length <= 8 && Object.values(s).every(seatOk)
+const vendorOk = (v: unknown): boolean =>
+  isObj(v) && count(v.restocks, 1000) && count(v.caches, 1000) && distinct(v.taken, (e) => count(e, 5)) && (v.seed === undefined || count(v.seed, 0xffffffff))
+export const armory2Ok = (j: Obj): boolean =>
+  j.armoryRev === 2 && distinct(j.currents, nodeOk) && seatsOk(j.seats) && distinct(j.firstRun, flagOk) && vendorOk(j.vendor) &&
+  Array.isArray(j.cache) && j.cache.length <= CACHE_MAX && j.cache.every((it) => itemOk(it))
+
 // Strict item check used by validJourney: shape, the §6.1 rarity rules (validateItem), affix values in range, and the slot.
 export function itemOk(raw: unknown, slot?: string): raw is ItemInstance {
   if (!isObj(raw) || typeof raw.uid !== 'string' || !raw.uid || raw.uid.length > 64 || !Array.isArray(raw.affixes)) return false
@@ -69,7 +97,7 @@ export function itemOk(raw: unknown, slot?: string): raw is ItemInstance {
     return false
   }
   // 0.01: values are stored rounded to 2 decimals
-  if (!it.affixes.every((a) => { const r = affixRange(a); return !!r && a.value >= r[0] - 0.01 && a.value <= r[1] + 0.01 })) return false
+  if (!it.affixes.every((a) => { const r = affixRange(a, it); return !!r && a.value >= r[0] - 0.01 && a.value <= r[1] + 0.01 })) return false
   return slot === undefined || ((SLOTS as readonly string[]).includes(slot) && baseFitsSlot(BASE_BY_ID[it.baseId], slot as Slot))
 }
 
@@ -94,7 +122,7 @@ function repairItem(raw: unknown, q: Quarantined[], where: string): ItemInstance
   }
   const kept = []
   for (const a of fixed.affixes) {
-    const r = Number.isFinite(a.value) ? affixRange(a) : null
+    const r = Number.isFinite(a.value) ? affixRange(a, fixed) : null
     if (!r) {
       touched = true
       continue
@@ -164,10 +192,25 @@ export function sanitizeGear(j: Obj): Obj {
     }
     return out
   }
+  const cache: ItemInstance[] = []
+  for (const raw of Array.isArray(j.cache) ? j.cache : []) {
+    const it = repairItem(raw, q, 'cache')
+    if (!it) continue
+    if (cache.length < CACHE_MAX) cache.push(it)
+    else q.push({ reason: 'cache: over the slot cap', raw })
+  }
+  // A bad 0.24 field goes back to its default; the rest of the save is untouched
+  const list = (v: unknown, ok: (e: unknown) => boolean) => (Array.isArray(v) ? [...new Set(v.filter(ok))] : [])
   return {
     ...j,
     equipped,
     stash,
+    cache,
+    currents: list(j.currents, nodeOk),
+    seats: isObj(j.seats) ? Object.fromEntries(Object.entries(j.seats).filter(([, s]) => seatOk(s)).slice(0, 8)) : {},
+    firstRun: list(j.firstRun, flagOk),
+    vendor: vendorOk(j.vendor) ? j.vendor : { restocks: 0, caches: 0, taken: [] },
+    armoryRev: 2,
     attrs: cleanAttrs(j.attrs, j.level),
     gearVault,
     codex: cleanCodex(j.codex),

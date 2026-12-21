@@ -42,7 +42,7 @@ export const GEMS: readonly GemDef[] = (Object.keys(GEM_STATS) as GemKind[]).fla
 // A rite earns Offering when its event happens (frequent events a little, rare events a lot); an invocation spends it.
 export const RITES: readonly RiteDef[] = [
   { id: 'glyph_r_areito', name: 'Areíto Beat', tier: 1, on: 'hit', gain: 5, cooldown: 0.4 },
-  { id: 'glyph_r_cohoba', name: 'Cohoba Vision', tier: 1, on: 'crit', gain: 8, cooldown: 0.5 },
+  { id: 'glyph_r_cohoba', name: 'Far Vision', tier: 1, on: 'crit', gain: 8, cooldown: 0.5 },
   { id: 'glyph_r_batey', name: 'Batey Tally', tier: 1, on: 'kill', gain: 12 },
   { id: 'glyph_r_cacique', name: 'Cacique’s Due', tier: 2, on: 'eliteKill', gain: 40 },
   { id: 'glyph_r_reed_wall', name: 'Reed Wall', tier: 2, on: 'parry', gain: 30 },
@@ -60,8 +60,8 @@ export const RITES: readonly RiteDef[] = [
 ]
 
 export const INVOCATIONS: readonly InvocationDef[] = [
-  { id: 'glyph_i_atabey_balm', name: 'Atabey’s Balm', tier: 1, cost: 80, effect: 'heal', value: 5, cooldown: 4 },
-  { id: 'glyph_i_zemi_breath', name: 'Zemi’s Breath', tier: 1, cost: 80, effect: 'spirit', value: 18, cooldown: 3 },
+  { id: 'glyph_i_atabey_balm', name: 'Spring Balm', tier: 1, cost: 80, effect: 'heal', value: 5, cooldown: 4 },
+  { id: 'glyph_i_zemi_breath', name: 'Elder’s Breath', tier: 1, cost: 80, effect: 'spirit', value: 18, cooldown: 3 },
   { id: 'glyph_i_cassava_gourd', name: 'Cassava Gourd', tier: 1, cost: 80, effect: 'stamina', value: 20, cooldown: 3 },
   { id: 'glyph_i_batey_tribute', name: 'Batey Tribute', tier: 1, cost: 90, effect: 'gold', value: 26, cooldown: 5 },
   { id: 'glyph_i_surf_burst', name: 'Surf Burst', tier: 2, cost: 120, effect: 'nova', value: 70, cooldown: 4 },
@@ -72,7 +72,7 @@ export const INVOCATIONS: readonly InvocationDef[] = [
   { id: 'glyph_i_ceiba_bark', name: 'Ceiba Bark', tier: 2, cost: 140, effect: 'ward', value: 20, cooldown: 6 },
   { id: 'glyph_i_coral_aegis', name: 'Coral Aegis', tier: 2, cost: 150, effect: 'shield', value: 3.5, cooldown: 12 },
   { id: 'glyph_i_huracan_breath', name: 'Huracán’s Breath', tier: 2, cost: 140, effect: 'storm', value: 7, cooldown: 6 },
-  { id: 'glyph_i_cemi_gaze', name: 'Gaze of the Cemí', tier: 3, cost: 220, effect: 'stun', value: 1.4, cooldown: 10 },
+  { id: 'glyph_i_cemi_gaze', name: 'Stone Gaze', tier: 3, cost: 220, effect: 'stun', value: 1.4, cooldown: 10 },
   { id: 'glyph_i_mother_mercy', name: 'Mercy of the Mother', tier: 3, cost: 240, effect: 'heal', value: 6, cooldown: 6 },
   { id: 'glyph_i_yocahu_wrath', name: 'Yocahú’s Wrath', tier: 3, cost: 260, effect: 'nova', value: 85, cooldown: 8 },
   { id: 'glyph_i_cacique_hunt', name: 'Hunt of the Cacique', tier: 3, cost: 300, effect: 'fury', value: 32, cooldown: 10 },

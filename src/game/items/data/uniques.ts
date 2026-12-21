@@ -1,6 +1,6 @@
 // 0.19 uniques and sets, added to the 14 uniques and 4 sets of data.ts. They use conditional mods and procs, not bespoke hooks.
 // Effect sentences are generated from mods and procs (labels.ts); `text` is flavour only.
-import type { SetDef, UniqueDef } from '../types'
+import type { CondId, Proc, SetDef, Slot, StatKey, UniqueDef, UniqueMod } from '../types'
 
 export const NEW_UNIQUES: readonly UniqueDef[] = [
   // ---------- weapons: school 0 Tidecall Staff ----------
@@ -54,13 +54,13 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'thornback_aegis', name: 'Thornback Aegis', baseId: 'off_shield_3',
     mods: [{ stat: 'thorns', value: 45 }, { stat: 'blockMit', value: 22 }, { stat: 'armorInc', value: 20 }],
     procs: [{ on: 'hurt', effect: 'nova', value: 50, cooldown: 3 }] },
-  { id: 'bulwark_cemi', name: 'Cemí of the Last Bulwark', baseId: 'off_shield_5',
+  { id: 'bulwark_cemi', name: 'Keepsake of the Last Bulwark', baseId: 'off_shield_5',
     mods: [{ stat: 'resolve', value: 20 }, { stat: 'blockMit', value: 28 }, { stat: 'dmgRed', value: 12, when: 'guarding' }],
     procs: [{ on: 'block', effect: 'ward', value: 18, cooldown: 3 }] },
   { id: 'waspsting_buckler', name: 'Wasp-Sting Buckler', baseId: 'off_buckler_3',
     mods: [{ stat: 'grace', value: 14 }, { stat: 'parryWindow', value: 18 }, { stat: 'critChance', value: 10, when: 'afterParry' }],
     procs: [{ on: 'parry', effect: 'haste', value: 14, cooldown: 2 }] },
-  { id: 'whispering_zemi', name: 'Whispering Zemi', baseId: 'off_totem_4',
+  { id: 'whispering_zemi', name: 'Whispering Keepsake', baseId: 'off_totem_4',
     mods: [{ stat: 'lore', value: 18 }, { stat: 'cooldownRed', value: 15 }, { stat: 'spirit', value: 24 }],
     procs: [{ on: 'skill', effect: 'shield', value: 2, cooldown: 12 }] },
 
@@ -82,7 +82,7 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'ceiba_shade_coat', name: 'Shade of the Ceiba', baseId: 'chest_hide_4',
     mods: [{ stat: 'grace', value: 20 }, { stat: 'staminaRegen', value: 25 }, { stat: 'dmgRed', value: 10, when: 'afterDodge' }],
     procs: [{ on: 'dodge', effect: 'haste', value: 15, cooldown: 3 }] },
-  { id: 'behique_mending_robe', name: 'Behique’s Mending Robe', baseId: 'chest_cloth_5',
+  { id: 'behique_mending_robe', name: 'Healer’s Mending Robe', baseId: 'chest_cloth_5',
     mods: [{ stat: 'resolve', value: 22 }, { stat: 'healInc', value: 30 }, { stat: 'lifeOnKill', value: 14 }],
     procs: [{ on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
 
@@ -136,7 +136,7 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'guanin_sun_disc', name: 'Guanín Sun-Disc', baseId: 'a_guanin_disc',
     mods: [{ stat: 'goldFind', value: 70 }, { stat: 'magicFind', value: 30 }, { stat: 'xpGain', value: 15 }],
     procs: [{ on: 'kill', effect: 'gold', value: 18, chance: 0.3 }] },
-  { id: 'cemi_of_whispers', name: 'Cemí of Whispers', baseId: 'a_cemi',
+  { id: 'cemi_of_whispers', name: 'Shell of Whispers', baseId: 'a_cemi',
     mods: [{ stat: 'offeringGain', value: 50 }, { stat: 'lore', value: 20 }, { stat: 'spirit', value: 20 }],
     procs: [{ on: 'hit', effect: 'offering', value: 6, cooldown: 2 }] },
 
@@ -169,7 +169,7 @@ export const NEW_SETS: readonly SetDef[] = [
     fivePiece: [{ stat: 'dmgInc', value: 30, when: 'afterParry' }, { stat: 'dmgRed', value: 8, when: 'afterDodge' }, { stat: 'critDamage', value: 35 }],
     capstone: [{ on: 'parry', effect: 'fury', value: 25 }, { on: 'dodge', effect: 'haste', value: 18, cooldown: 3 }] },
   // cloth behique caster: lore, skill damage, cooldowns, spirit
-  { id: 'behique_vigil', name: 'Behique’s Vigil',
+  { id: 'behique_vigil', name: 'Healer’s Vigil',
     allowedBases: ['w_tidecall_4', 'off_totem_3', 'helm_cloth_5', 'chest_cloth_4', 'gloves_cloth_4'],
     twoPiece: [{ stat: 'skillDmg', value: 20 }],
     threePiece: [{ stat: 'lore', value: 18 }, { stat: 'cooldownRed', value: 10 }],
@@ -197,3 +197,63 @@ export const NEW_SETS: readonly SetDef[] = [
     fivePiece: [{ stat: 'shieldDur', value: 30 }, { stat: 'lifeInc', value: 15 }, { stat: 'dmgRed', value: 8, when: 'shielded' }],
     capstone: [{ on: 'hurt', effect: 'shield', value: 3, cooldown: 12 }, { on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
 ]
+
+// ---------- 0.24 (spec 7): 12 ranged uniques, 6 Mythics, and ranges plus one rule for the 43 uniques above ----------
+// A ranged mod reads item.uRolls; `value` is the centre, so a 0.23 copy (no uRolls) reads the number it always had.
+const r = (stat: StatKey, lo: number, hi: number, when?: CondId): UniqueMod => ({ stat, value: (lo + hi) / 2, lo, hi, ...(when ? { when } : {}) })
+const more = (value: number, when: CondId): UniqueMod => ({ stat: 'dmgMore', value, when, more: true })
+const u2 = (id: string, name: string, baseId: string, mods: UniqueMod[], procs: Proc[]): UniqueDef => ({ id, name, baseId, mods, procs, minIlvl: 12 })
+
+export const ARMORY2_UNIQUES: readonly UniqueDef[] = [
+  u2('u2_heartwood', 'Heartwood of Aroa', 'w_macana', [r('dmgInc', 14, 22), r('riposteDmg', 24, 36), more(20, 'afterParry')], [{ on: 'parry', effect: 'stun', value: 0.8, cooldown: 4 }]),
+  u2('u2_longshadow', 'Longshadow Azagaya', 'w_azagaya', [r('critChance', 8, 12), r('critDamage', 28, 42), more(25, 'vsStaggered')], [{ on: 'crit', effect: 'chain', value: 45 }]),
+  u2('u2_stormguaya', 'Stormcaller’s Guayacán', 'w_guayacan', [r('skillDmg', 24, 36), r('cooldownRed', 9, 14), more(15, 'afterSkill')], [{ on: 'skill', effect: 'storm', value: 12, cooldown: 6 }]),
+  u2('u2_sevencuts', 'Pedernal of Seven Cuts', 'w_pedernal', [r('attackSpeed', 9, 14), r('dmgInc', 11, 17), more(18, 'fullStamina')], [{ on: 'hit', effect: 'haste', value: 10, chance: 0.15, cooldown: 3 }]),
+  u2('u2_noonmaker', 'Noon-Maker Atlatl', 'w_atlatl', [r('dmgInc', 18, 26), more(30, 'far')], [{ on: 'kill', effect: 'nova', value: 80 }]),
+  u2('u2_drownedchoir', 'Choir of the Drowned', 'w_tidecall', [r('lore', 14, 22), r('skillDmg', 20, 30), r('offeringGain', 16, 24)], [{ on: 'skill', effect: 'offering', value: 6 }]),
+  u2('u2_tidecutter', 'Tidecutter’s Oath', 'w_toledo', [r('dmgInc', 18, 26), r('critChance', 4, 7), more(40, 'afterParry')], []),
+  u2('u2_firstbatey', 'Wall of the First Batey', 'o_targe', [r('blockMit', 20, 30), r('thorns', 11, 17), r('resolve', 8, 12)], [{ on: 'block', effect: 'ward', value: 12, cooldown: 5 }]),
+  u2('u2_eldermantle', 'Elder’s Mantle', 'c_breaker', [r('lifeInc', 14, 22), r('healInc', 20, 30)], [{ on: 'lowLife', effect: 'heal', value: 35, cooldown: 45 }]),
+  u2('u2_longcrossing', 'Boots of the Long Crossing', 'b_surf', [r('moveSpeed', 10, 14), r('staminaRegen', 16, 24)], [{ on: 'dodge', effect: 'haste', value: 14, cooldown: 2.5 }]),
+  u2('u2_stormhands', 'Hands that Hold the Storm', 'g_lodestone', [r('spiritCostRed', 16, 24), r('cooldownRed', 8, 12), r('skillDmg', 16, 24)], [{ on: 'storm', effect: 'nova', value: 100, cooldown: 8 }]),
+  u2('u2_gildedvisor', 'Gilded Visor', 'h_crown', [r('spirit', 30, 45), r('offeringGain', 20, 35)], [{ on: 'kill', effect: 'spirit', value: 6, cooldown: 1 }]),
+]
+
+// signature: the part of a Mythic that is neither a modifier nor a proc (combat.ts reads the unique id)
+const mythic = (id: string, name: string, baseId: string, mods: UniqueMod[], signature: string, procs: Proc[] = []): UniqueDef =>
+  ({ id, name, baseId, mods, procs, mythic: true, minIlvl: 60, ...(signature ? { signature } : {}) })
+
+export const MYTHIC_UNIQUES: readonly UniqueDef[] = [
+  mythic('m_conchheart', 'Conch-Heart of the Deep', 'a_shell', [r('skillDmg', 40, 55), r('cooldownRed', 15, 22)], 'A skill cast has a 50% chance to repeat at half power.'),
+  mythic('m_sunbreaker', 'Sunbreaker Macana', 'w_macana_5', [r('dmgInc', 40, 55), { ...r('dmgMore', 30, 40, 'vsBoss'), more: true }], 'Every 5th hit bursts for 150% of the strike.'),
+  mythic('m_stormcrown', 'Crown of the Silent Storm', 'helm_plate_5', [r('spirit', 40, 55), r('stormGain', 30, 45)], 'The Storm lasts twice as long; a kill during it adds 6 storm.'),
+  mythic('m_unbroken', 'The Unbroken Shore', 'chest_plate_5', [r('lifeInc', 30, 40), r('armorInc', 25, 35), r('dmgRed', 8, 12)], 'Once a minute a killing blow leaves you at 1 life and heals 20%.'),
+  mythic('m_tidemaker', 'Tidemaker’s Greaves', 'boots_plate_5', [r('moveSpeed', 25, 30), r('dodgeWindow', 25, 35)], '',
+    [{ on: 'dodge', effect: 'nova', value: 80 }, { on: 'dodge', effect: 'haste', value: 10 }]),
+  mythic('m_firstcanoe', 'Ring of the First Canoe', 'r_serpent', [r('might', 12, 18), r('grace', 12, 18), r('lore', 12, 18), r('resolve', 12, 18), r('magicFind', 10, 15)], 'Counts as one more piece of every set you wear.'),
+]
+
+// The Tide trial bosses' chase lists (spec 4.3): each listed id weighs x3 on that boss. Keys are TIDE_TIERS trialBoss names.
+export const BOSS_LEDGER: Readonly<Record<string, { chase: readonly string[]; weaponBq?: number; emberShard?: number; mythicMult?: number }>> = {
+  'The Ash Warden': { chase: ['u2_heartwood', 'u2_firstbatey', 'u2_eldermantle'], emberShard: 0.12 },
+  'Captain Ibarra': { chase: ['u2_sevencuts', 'u2_longshadow', 'u2_tidecutter'], weaponBq: 0.8 },
+  'Governor Valderrama': { chase: MYTHIC_UNIQUES.map((u) => u.id), mythicMult: 3 },
+}
+
+// Every unique above has a rule: weapons a more entry under the condition their own mods imply, the rest one proc by slot.
+const SLOT_RULE: Readonly<Partial<Record<Slot, Proc>>> = {
+  offhand: { on: 'block', effect: 'ward', value: 8, cooldown: 6 },
+  helm: { on: 'skill', effect: 'spirit', value: 5, cooldown: 3 },
+  chest: { on: 'lowLife', effect: 'heal', value: 20, cooldown: 60 },
+  gloves: { on: 'crit', effect: 'fury', value: 6, cooldown: 6 },
+  legs: { on: 'hurt', effect: 'ward', value: 6, cooldown: 8 },
+  boots: { on: 'dodge', effect: 'haste', value: 8, cooldown: 4 },
+  amulet: { on: 'eliteKill', effect: 'offering', value: 3 },
+  ring1: { on: 'kill', effect: 'storm', value: 2, cooldown: 1 },
+}
+export function patchUnique(u: UniqueDef, slot: Slot): UniqueDef {
+  const mods: UniqueMod[] = u.mods.map((m) => ({ ...m, lo: Math.round(m.value * 80) / 100, hi: Math.round(m.value * 120) / 100 }))
+  if (slot === 'weapon') return { ...u, mods: [...mods, more(10, u.mods.find((m) => m.when)?.when ?? 'vsElite')] }
+  const rule = SLOT_RULE[slot]
+  return { ...u, mods, ...(rule ? { procs: [...(u.procs ?? []), rule] } : {}) }
+}

@@ -1,4 +1,4 @@
-// SPEC2 §11 progression, item-data and balance checks (T0). Usage: node tools/progression-check.cjs [--mutate=xp-l10|strike-l1]
+// SPEC2 §11 progression, item-data and balance checks (T0). Usage: node tools/progression-check.cjs [--mutate=xp-l10|strike-l1|weapon-scale|k-gear]
 // Exit 0: every assertion that is not PENDING passes. PENDING lines name the track that must land first.
 // Mutant runs: exit 1 = mutant killed (expected), 2 = mutant survived, 3 = mutation pattern missing.
 const fs = require('node:fs'), path = require('node:path'), Module = require('node:module')
@@ -23,6 +23,8 @@ function loadTs(rel, source) {
 const MUTANTS = {
   'xp-l10': { from: '120 + (level - 1) * 95', to: '120 + (level - 1) * 150', killedBy: 'cumXp(10) is 4500' },
   'strike-l1': { from: 'export const REFERENCE_POWER = 42 as const', to: 'export const REFERENCE_POWER = 41 as const', killedBy: 'REFERENCE_POWER is the Macana power' },
+  'weapon-scale': { from: 'export const WEAPON_ILVL_SCALE = 0.008 as const', to: 'export const WEAPON_ILVL_SCALE = 0.05 as const', killedBy: 'expectedStrike(al) is the 023 formula' },
+  'k-gear': { from: 'export const K_GEAR = 0.93 as const', to: 'export const K_GEAR = 1 as const', killedBy: 'expectedStrike(1) is 42' },
 }
 const mutateArg = process.argv.find((a) => a.startsWith('--mutate='))?.slice('--mutate='.length)
 let P
@@ -102,7 +104,20 @@ const macana = catalog.weapons[1]
 check('day one: Macana strike at L1 with no gear is 42', () => assert.equal(P.strikeBase(macana.power, 1), 42))
 check('REFERENCE_POWER is the Macana power', () => assert.equal(P.REFERENCE_POWER, macana.power))
 check('strike term at L2 is 42 x 1.075 (level term live, not zero)', () => near(P.strikeBase(macana.power, 2), 45.15, 1e-9))
-check('expectedStrike(1) is 42 x (1 + dmgInc(1)/100)', () => near(P.expectedStrike(1), 42 * (1 + P.EXPECTED_GEAR_DMG_INC[0] / 100), 1e-9))
+// 0.24: the foes follow the weapon. expectedStrike = the 023 formula x W(al) x (1 + K_GEAR g) / (1 + g), W(al) = 1 + 0.008 (al - 1), K_GEAR 0.93.
+// The constants are written out here on purpose: the weapon-scale and k-gear mutants change progression.ts, not this file.
+check('expectedStrike(1) is 42 x (1 + 0.93 dmgInc(1)/100)', () => near(P.expectedStrike(1), 42 * (1 + (0.93 * P.EXPECTED_GEAR_DMG_INC[0]) / 100), 1e-9))
+check('expectedStrike(al) is the 023 formula x W(al) x (1 + 0.93 g)/(1 + g) at AL 1, 26, 41, 56, 70', () => {
+  for (const al of [1, 26, 41, 56, 70]) {
+    const g = P.EXPECTED_GEAR_DMG_INC[al - 1] / 100
+    const old = P.strikeBase(42, Math.min(al, 60)) * (1 + g)
+    near(P.expectedStrike(al), (old * (1 + 0.008 * (al - 1)) * (1 + 0.93 * g)) / (1 + g), 1e-9)
+  }
+})
+check('K_GEAR is 0.93 and WEAPON_ILVL_SCALE is 0.008', () => { assert.equal(P.K_GEAR, 0.93); assert.equal(P.WEAPON_ILVL_SCALE, 0.008) })
+check('expectedMaxHp(al) reads K_GEAR x the life table', () => {
+  for (const al of [1, 26, 70]) near(P.expectedMaxHp(al), (120 + (Math.min(al, 60) - 1) * 18 + P.courtsAt(al) * 20) * (1 + (0.93 * P.EXPECTED_GEAR_LIFE_INC[al - 1]) / 100), 1e-6)
+})
 check('Raider at AL 1: foeHp 70 and foePower 11 (live stats)', () => { assert.equal(P.foeHp(70, 'foot', 1), 70); assert.equal(P.foePower(11, 1), 11) })
 check('Tide tier base AL is 1/26/41/56', () => assert.deepEqual(P.TIDE_TIERS.map((t) => t.base), [1, 26, 41, 56]))
 check('AL(T1, site 0, depth 0) is 26', () => assert.equal(P.expeditionAl(1, 0, 0), 26))
@@ -152,7 +167,7 @@ check('affix tier ranges: 7 tiers per kind, lo <= hi', () => {
     for (const [lo, hi] of rows) assert.ok(lo <= hi, `${kind} ${lo}-${hi}`)
   }
 })
-check('STAT_KEYS: 37 keys (the 21 of 0.18 plus the 16 of the 0.19 Armory spec)', () => assert.equal(Object.keys(T.STAT_KEYS).length, 37))
+check('STAT_KEYS: 45 keys (the 21 of 0.18, the 16 of the 0.19 Armory spec and the 8 of 0.24 itemization), each with a named consumer below', () => assert.equal(Object.keys(T.STAT_KEYS).length, 45))
 // SPEC2 §4 consumer table: stat -> the function that must read it. Checked once T3 and T2 have landed.
 const STAT_CONSUMERS = {
   dmgInc: ['combat.ts', 'action'], critChance: ['combat.ts', 'action'], critDamage: ['combat.ts', 'action'],
@@ -168,6 +183,9 @@ const STAT_CONSUMERS = {
   skillDmg: ['combat.ts', 'power'], poiseDmg: ['combat.ts', 'hit'], lifeOnKill: ['combat.ts', 'hit'], spiritOnKill: ['combat.ts', 'hit'],
   staminaOnKill: ['combat.ts', 'hit'], healInc: ['combat.ts', 'heal'], thorns: ['combat.ts', 'damage'], shieldDur: ['combat.ts', 'power'],
   offeringGain: ['items/procs.ts', 'fireEvent'], cooldownRed: ['combat.ts', 'power'],
+  // 0.24 itemization (spec 2.2): the strike line reads the more layer; skillCrit and areaInc are skill sites; execute and riposteCrit sit in hit()
+  dmgMore: ['combat.ts', 'action'], skillCrit: ['combat.ts', 'power'], areaInc: ['combat.ts', 'power'], dodgeWindow: ['simulation.ts', 'move'],
+  life: ['journey.ts', 'maxHp'], spiritRegen: ['combat.ts', 'update'], execute: ['combat.ts', 'hit'], riposteCrit: ['combat.ts', 'hit'],
 }
 check('every STAT_KEYS entry has a §4 consumer entry, and no consumer names an unknown key', () => {
   assert.deepEqual(Object.keys(STAT_CONSUMERS).sort(), Object.keys(T.STAT_KEYS).sort())
@@ -224,10 +242,73 @@ check('drop shares sum to 1 (±1e-9) for foot, elite, boss at MF 0 and MF 100, i
   }
 })
 check('magic find is capped: MF 100 gives the same weights as MF 60', () => assert.deepEqual(P.rarityWeights('foot', 100, 73), P.rarityWeights('foot', 60, 73)))
-check('pity threshold is 300 elite-or-better kills (lead M2)', () => assert.equal(P.PITY_UNIQUE_KILLS, 300))
-checkWhenLanded('pityForce fires at 300 kills and not at 299 (craft.ts)', srcOf('src/game/items/craft.ts').includes('pityForce'), 'T1 items/craft.ts', () => {
+// ---------- 0.24 drops: bands, drop chance, pity, currency (ITEMIZATION_SPEC 4) ----------
+check('bandOf edges at 3/4, 8/9, 15/16, 21/22, 25/26, 40/41, 55/56', () => {
+  assert.deepEqual([1, 3, 4, 8, 9, 15, 16, 21, 22, 25, 26, 40, 41, 55, 56, 70].map((a) => P.bandOf(a)), ['P', 'P', 'A1', 'A1', 'A2', 'A2', 'A3', 'A3', 'A4', 'A4', 'E1', 'E1', 'E2', 'E2', 'E3', 'E3'])
+})
+check('band edges match MISSION_TABLE (1-1 is AL 4, 1-9 AL 8, 2-9 AL 15, 3-8 AL 21, 4-6 AL 25) and TIDE_TIERS (26, 41, 56)', () => {
+  const al = (id) => P.MISSION_TABLE.find((r) => r.id === id).al
+  assert.deepEqual([al('1-1'), al('1-9'), al('2-9'), al('3-8'), al('4-6')], [4, 8, 15, 21, 25])
+  assert.deepEqual(P.TIDE_TIERS.slice(1).map((t) => P.bandOf(t.base)), ['E1', 'E2', 'E3'])
+})
+check('BAND_MULT is the 4.2 table (normal 0 from E1, ancestral only in E3)', () => {
+  const rows = { P: [1, 1, 1, 1, 1, 0], A1: [0.8, 1, 1.3, 1.2, 1.2, 0], A2: [0.6, 1, 1.6, 1.6, 1.5, 0], A3: [0.45, 0.8, 1.9, 2, 1.9, 0], A4: [0.35, 0.8, 2.2, 2.4, 2.2, 0],
+    E1: [0, 0.8, 2.6, 1.8, 1.6, 0], E2: [0, 0.8, 3, 1.8, 1.4, 0], E3: [0, 0.8, 3.4, 1.8, 1.2, 1.5] }
+  for (const [b, r] of Object.entries(rows)) assert.deepEqual(['normal', 'magic', 'rare', 'set', 'unique', 'ancestral'].map((k) => P.BAND_MULT[b][k]), r, b)
+})
+check('rarityWeights with a band: boss normal and magic are 0; a Mythic weighs 0 outside a boss kill in E3 at ilvl 60+', () => {
+  for (const band of ['P', 'A1', 'A2', 'A3', 'A4', 'E1', 'E2', 'E3']) {
+    const b = P.rarityWeights('boss', 0, 73, band)
+    assert.equal(b.normal, 0, band); assert.equal(b.magic, 0, band)
+    assert.equal(b.mythic, band === 'E3' ? P.MYTHIC_WEIGHT * P.TIER_MULT.boss : 0, band)
+    for (const kind of ['foot', 'elite']) assert.equal(P.rarityWeights(kind, 0, 73, band).mythic, 0, kind + band)
+  }
+  assert.equal(P.rarityWeights('boss', 0, 59, 'E3').mythic, 0, 'no Mythic below ilvl 60')
+  assert.equal(P.rarityWeights('foot', 0, 73, 'E1').normal, 0)
+  assert.ok(P.rarityWeights('foot', 0, 40, 'A2').normal > 0)
+})
+check('drop chance: foot 0.24, elite 0.85, boss 1; foot 0.40 below level 5 and 0.10 from AL 26; legendary from ilvl 6', () => {
+  assert.deepEqual({ ...P.DROP_CHANCE }, { foot: 0.24, elite: 0.85, boss: 1 })
+  assert.equal(P.dropChance('foot', 10, 10), 0.24); assert.equal(P.dropChance('foot', 2, 4), 0.4); assert.equal(P.dropChance('foot', 2, 5), 0.24)
+  assert.equal(P.dropChance('foot', 26, 30), 0.1); assert.equal(P.dropChance('foot', 25, 30), 0.24)
+  for (const lvl of [1, 4, 30]) { assert.equal(P.dropChance('elite', 30, lvl), 0.85); assert.equal(P.dropChance('boss', 30, lvl), 1) }
+  assert.equal(P.LEGENDARY_MIN_ILVL, 6); assert.deepEqual({ ...P.LEGENDARY_CHANCE }, { foot: 0.1, elite: 0.22, boss: 0.42 })
+})
+check('PITY thresholds are the 4.3 table; pathPointsTotal(60) is 59', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(P.PITY)), { legendary: [14, 20, 20], set: [90, 140, 140], unique: [110, 160, 220], ancestral: 10, mythic: 60 })
+  assert.equal(P.pathPointsTotal(1), 0); assert.equal(P.pathPointsTotal(60), 59)
+})
+check('CURRENCY_WEIGHT is the 4.4 table and each gated currency has its area-level gate', () => {
+  assert.deepEqual({ ...P.CURRENCY_WEIGHT }, { orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_divine: 1.5, orb_ancestral: 0.5 })
+  assert.deepEqual({ ...P.CURRENCY_MIN_AL }, { orb_exalt: 12, orb_annul: 12, orb_chaos: 16, orb_divine: 20 })
+})
+check('pityForce and recordDrop (craft.ts): each counter forces at its threshold per band group and resets on its target', () => {
   const craft = require(abs('src/game/items/craft.ts'))
-  assert.equal(craft.pityForce(299), false); assert.equal(craft.pityForce(300), true)
+  const rare = { rarity: 'rare', uid: 'a', baseId: 'w_macana', ilvl: 10, affixes: [] }
+  const force = (pity, kind, band, ilvl) => craft.pityForce(pity, kind, band, ilvl)
+  assert.equal(force({ elite: 109 }, 'elite', 'A1', 10), undefined); assert.equal(force({ elite: 110 }, 'elite', 'A1', 10), 'unique')
+  assert.equal(force({ elite: 159 }, 'elite', 'E1', 30), undefined); assert.equal(force({ elite: 160 }, 'elite', 'E1', 30), 'unique')
+  assert.equal(force({ elite: 219 }, 'boss', 'E2', 45), undefined); assert.equal(force({ elite: 220 }, 'boss', 'E2', 45), 'unique')
+  assert.equal(force({ elite: 0, set: 89 }, 'elite', 'A2', 12), undefined); assert.equal(force({ elite: 0, set: 90 }, 'elite', 'A2', 12), 'set')
+  assert.equal(force({ elite: 0, set: 139 }, 'elite', 'E2', 45), undefined); assert.equal(force({ elite: 0, set: 140 }, 'elite', 'E2', 45), 'set')
+  assert.equal(force({ elite: 999, set: 999 }, 'foot', 'A1', 10), undefined, 'a foot kill is never forced')
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 60), 'ancestral'); assert.equal(force({ elite: 0, ancestral: 9 }, 'boss', 'E3', 60), undefined)
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 59), undefined, 'ancestral needs ilvl 60+')
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'elite', 'E3', 70), undefined, 'ancestral pity counts boss kills only')
+  // a Mythic is forced only once a Mythic def exists (wave 3 ships them); until then the counter must not force plain uniques forever
+  const hasMythic = require(abs('src/game/items/data.ts')).UNIQUES.some((u) => u.mythic)
+  assert.equal(force({ elite: 0, mythic: 60, ancestral: 10 }, 'boss', 'E3', 70), hasMythic ? 'mythic' : 'ancestral', 'a Mythic outranks an ancestral')
+  assert.equal(force({ elite: 0, mythic: 60 }, 'boss', 'E2', 70), undefined, 'a Mythic comes from E3 only')
+  if (!hasMythic) assert.equal(force({ elite: 0, mythic: 999 }, 'boss', 'E3', 70), undefined, 'no Mythic def: nothing to force')
+  // counters: legendary counts every rare-or-better drop; set and unique count elite and boss kills and reset on a hit
+  const j = { pity: { elite: 5 }, foundUniques: [] }
+  craft.recordDrop(j, 'foot', rare, 'A1', 10); assert.equal(j.pity.legendary, 1); assert.equal(j.pity.elite, 5, 'a foot kill moves no elite counter')
+  craft.recordDrop(j, 'elite', { ...rare, rarity: 'legendary' }, 'A1', 12); assert.equal(j.pity.legendary, 0); assert.equal(j.pity.elite, 6); assert.equal(j.pity.set, 1)
+  craft.recordDrop(j, 'elite', { ...rare, rarity: 'unique', uniqueId: 'tidewarden_gauntlets' }, 'A1', 12)
+  assert.equal(j.pity.elite, 0); assert.equal(j.pity.set, 2); assert.deepEqual(j.foundUniques, ['tidewarden_gauntlets'])
+  craft.recordDrop(j, 'boss', { ...rare, rarity: 'set', setId: 'sunline' }, 'A1', 12); assert.equal(j.pity.set, 0); assert.equal(j.pity.elite, 1)
+  craft.recordDrop(j, 'boss', null, 'E3', 65); assert.equal(j.pity.ancestral, 1); assert.equal(j.pity.mythic, 1)
+  craft.recordDrop(j, 'boss', { ...rare, rarity: 'ancestral' }, 'E3', 65); assert.equal(j.pity.ancestral, 0); assert.equal(j.pity.mythic, 2)
 })
 checkWhenLanded('validateItem rejects a unique on the wrong base, a set on a non-set base, and a normal with affixes', exists('src/game/items/index.ts') && srcOf('src/game/items/index.ts').includes('validateItem'), 'T1 items/index.ts', () => {
   const idx = require(abs('src/game/items/index.ts'))
@@ -269,7 +350,7 @@ check('AFFIX_FAMILIES: the 20 of 0.18 first and unchanged, at least 60 in all, s
   assert.ok(D.AFFIX_FAMILIES.length >= 60, `${D.AFFIX_FAMILIES.length} families`)
   assert.deepEqual(D.AFFIX_FAMILIES.slice(0, 20).map((f) => f.id), ['dmgInc', 'lifeInc', 'critChance', 'critDamage', 'attackSpeed', 'blockMit', 'parryWindow', 'riposteDmg', 'spirit', 'stamina', 'moveSpeed', 'dmgRed', 'lifeOnHit', 'goldFind', 'magicFind', 'xpGain', 'spiritCostRed', 'staminaCostRed', 'staminaRegen', 'stormGain'])
   for (const f of D.AFFIX_FAMILIES) {
-    assert.ok(Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
+    assert.ok(f.group === 'tenet' ? (!f.stat || Object.hasOwn(T.STAT_KEYS, f.stat)) : Object.hasOwn(T.STAT_KEYS, f.stat), f.id)
     assert.ok(f.slots.every((s) => T.SLOTS.includes(s)), f.id)
     assert.ok(Object.hasOwn(D.AFFIX_TIER_RANGES, f.kind), f.id)
   }
@@ -296,11 +377,43 @@ check('SETS: 10 sets (the 4 of 0.18 with 3 allowed bases, 6 new with 5), all bas
     for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
   }
 })
-check('MATERIALS: 18 unique ids (12 of 0.18 plus 6 Armory materials); ORBS: 9, all orb_* materials', () => {
-  assert.equal(D.MATERIALS.length, 18)
-  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 18)
-  assert.equal(D.ORBS.length, 9)
+check('MATERIALS: 19 unique ids (12 of 0.18, 6 Armory materials and the Divine orb); ORBS: 10, all orb_* materials', () => {
+  assert.equal(D.MATERIALS.length, 19)
+  assert.equal(new Set(D.MATERIALS.map((m) => m.id)).size, 19)
+  assert.equal(D.ORBS.length, 10)
   for (const o of D.ORBS) assert.ok(D.MATERIALS.some((m) => m.id === o.id), o.id)
+})
+// ---------- 0.24 itemization wave 2 (spec 12: items 5 and 7) ----------
+const S24 = require(abs('src/game/items/stats.ts'))
+check('attrPointsTotal is 0, 20, 30, 71 at levels 1, 18, 26, 60 and never decreases; pathPointsTotal(60) is 59', () => {
+  assert.deepEqual([1, 18, 26, 60].map(S24.attrPointsTotal), [0, 20, 30, 71])
+  let last = -1
+  for (let l = 0; l <= 80; l++) { const t = S24.attrPointsTotal(l); assert.ok(t >= last, `level ${l}`); last = t }
+  assert.equal(P.pathPointsTotal(60), 59)
+})
+check('more layer: no affix family has stat dmgMore, every authored entry is inside its class cap, the product stops at 3.0 and the best authored strike stays at or under 2.0', () => {
+  assert.equal(D.AFFIX_FAMILIES.some((f) => f.stat === 'dmgMore'), false)
+  const authored = [] // [class, value]: Ember lines are weapon (a weapon) or gear (any other slot); an Awakening is attr; sets and uniques use their own more flags
+  for (const l of D.EMBER_LINES) for (const m of l.mods) if (m.more) authored.push(['weapon', m.value], ['gear', m.value])
+  for (const k of Object.keys(S24.AWAKENINGS)) for (const a of S24.AWAKENINGS[k]) for (const m of a.mods) if (m.more) authored.push(['attr', m.value])
+  // a unique's or an aspect's class is its slot's: weapon, else gear
+  for (const u of D.UNIQUES) for (const m of u.mods) if (m.more) authored.push([D.BASE_BY_ID[u.baseId].slot === 'weapon' ? 'weapon' : 'gear', m.hi ?? m.value])
+  for (const a of D.ASPECTS) for (const m of a.mods ?? []) if (m.more) for (const slot of D.aspectSlots(a)) authored.push([slot === 'weapon' ? 'weapon' : 'gear', m.hi])
+  for (const n of require(abs('src/game/skills.ts')).BOARD) if (n.skill?.mod.dmgMore > 0) authored.push(['board', n.skill.mod.dmgMore, n.skill.skill])
+  authored.push(['skill', require(abs('src/game/skills.ts')).supportMod('gem_guanin_5', 'storm').dmgMore, 'storm'])
+  for (const s of D.SETS) for (const m of [...s.twoPiece, ...s.threePiece, ...(s.fivePiece ?? [])]) if (m.more) authored.push(['set', m.value])
+  assert.ok(authored.length >= 4, 'Ember lines and Awakenings author more entries')
+  for (const [cls, v] of authored) assert.ok(v <= S24.MORE_CLASS_CAP[cls], `${cls} ${v}`)
+  const all = Object.entries(S24.MORE_CLASS_CAP).map(([cls, value]) => ({ cls, source: 'x', value }))
+  assert.ok(S24.moreMult(all, new Set()) <= S24.MORE_CAP + 1e-9 && S24.moreMult(all, new Set()) > 2.9, 'every class at its cap meets the 3.0 ceiling')
+  // only the highest entry of a class counts; a negative entry always does
+  const two = [{ cls: 'gear', source: 'a', value: 10 }, { cls: 'gear', source: 'b', value: 20 }]
+  assert.ok(Math.abs(S24.moreMult(two, new Set()) - 1.2) < 1e-9)
+  assert.ok(Math.abs(S24.moreMult([...two, { cls: 'gear', source: 'c', value: -20 }], new Set()) - 0.96) < 1e-9)
+  const best = {}
+  for (const [cls, v, skill] of authored) if (!skill) best[cls] = Math.max(best[cls] ?? 0, v) // a plain strike: skill-bound entries do not count
+  const prod = Object.values(best).reduce((p, v) => p * (1 + v / 100), 1)
+  assert.ok(prod <= 2.0, `best authored strike product ${prod.toFixed(3)}`)
 })
 check('RARITY_COLORS covers every rarity; SALVAGE_TIDESTONES normal/magic/rare/legendary/unique/set/ancestral = 1/2/5/9/14/12/30', () => {
   for (const r of T.RARITIES_ORDER) assert.ok(D.RARITY_COLORS[r], r)
@@ -310,6 +423,24 @@ const MATERIAL_IDS = D.MATERIALS.map((m) => m.id)
 const materialsInCatalog = MATERIAL_IDS.every((id) => Object.hasOwn(catalog.items, id))
 checkWhenLanded('every crafting material id exists in catalog items (lead H1)', materialsInCatalog, 'T2 catalog.ts material ids', () => {
   assert.deepEqual(MATERIAL_IDS.filter((id) => !Object.hasOwn(catalog.items, id)), [])
+})
+
+// ---------- 0.24 spec 12.6: the Currents board is one consistent graph ----------
+check('board: 64 nodes with ids 0-63, 0-16 mirror catalog.tidePath, new costs sum to 85, each Current 16, requirements exist without a cycle, excl is symmetric', () => {
+  const { BOARD, CURRENTS } = require(abs('src/game/skills.ts'))
+  assert.deepEqual(BOARD.map((n) => n.id), [...Array(64).keys()])
+  catalog.tidePath.forEach(([name, , cost], i) => assert.deepEqual([BOARD[i].name, BOARD[i].cost, BOARD[i].pool], [name, cost, 'stones']))
+  assert.equal(BOARD.filter((n) => n.pool === 'path').reduce((s, n) => s + n.cost, 0), 85)
+  for (const c of CURRENTS) assert.equal(BOARD.filter((n) => n.current === c).length, 16, c)
+  const done = new Set()
+  const walk = (id, seen) => { assert.ok(BOARD[id], `missing node ${id}`); assert.ok(!seen.has(id), `cycle through ${id}`); if (done.has(id)) return; BOARD[id].req.forEach((r) => walk(r, new Set([...seen, id]))); done.add(id) }
+  for (const n of BOARD) {
+    walk(n.id, new Set())
+    if (n.excl !== undefined) assert.equal(BOARD[n.excl].excl, n.id, `${n.name} excl`)
+    for (const m of n.mods ?? []) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat) && (m.when === undefined || T.COND_IDS.includes(m.when)), `${n.name} ${m.stat}`)
+    if (n.proc) assert.ok(T.EVENT_IDS.includes(n.proc.on) && T.EFFECT_IDS.includes(n.proc.effect), `${n.name} proc`)
+  }
+  for (const id of [17, 18, 25, 28, 29, 39, 51, 52]) assert.deepEqual(BOARD[id].req, [], `first-tier node ${id} needs a sunstone node`)
 })
 
 // ---------- §11.5 layering grep ----------

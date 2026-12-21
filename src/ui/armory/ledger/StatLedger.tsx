@@ -7,7 +7,7 @@ import { Plus, Sparkles } from 'lucide-react'
 import { weapons } from '@/game/catalog'
 import {
   ATTR_KEYS, ATTR_LABEL, ATTR_RULES, CAPS, MAIN_ATTR_DMG, SCHOOL_ATTR, STAT_HELP, aggregateStats, allocateAttr, armorReduction, attrPointsLeft,
-  headline, modText, procText, statText, type StatKey,
+  headline, modText, procText, statText, weaponPower, type StatKey,
 } from '@/game/items'
 import { maxHp, type Journey } from '@/game/journey'
 import { SpiralGlyph } from '../../Ornaments'
@@ -25,7 +25,7 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
   const agg = aggregateStats(j),
     stats = agg.stats,
     w = weapons[j.weapon],
-    head = headline(stats, w.power, maxHp(j)),
+    head = headline(stats, weaponPower(j.equipped.weapon, j.weapon), maxHp(j)),
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
     [tab, setTab] = useState(0),
