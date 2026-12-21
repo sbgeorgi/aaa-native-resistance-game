@@ -13,7 +13,7 @@ import { ATTR_KEYS, SLOTS, type AttrKey, type ItemInstance, type JourneyLike, ty
 export type Ok = { ok: true } | { ok: false; reason: string }
 export type ForgeJourney = JourneyLike & { gearVersion?: number; gold: number }
 
-export const GEAR_VAULT_MAX = 120
+export const GEAR_VAULT_MAX = 200
 export const respecCost = (level: number) => 20 * level
 export const GEM_COMBINE_COUNT = 3
 export const GEM_MAX_GRADE = 5
