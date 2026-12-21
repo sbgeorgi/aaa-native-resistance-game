@@ -292,7 +292,7 @@ check('60,000 drop rolls: every item validates; legs, legendaries, sockets and e
     if (it.affixes.some((a) => a.tier === 8)) { greater++; assert.ok(ilvl >= 60, `greater affix at ilvl ${ilvl}`) }
     if (it.rarity === 'legendary') {
       const asp = D.ASPECT_BY_ID[it.aspect?.id]
-      assert.ok(asp && ilvl >= 12 && it.aspect.roll >= 0 && it.aspect.roll <= 1, `legendary without a legal aspect at ilvl ${ilvl}`)
+      assert.ok(asp && ilvl >= 6 && it.aspect.roll >= 0 && it.aspect.roll <= 1, `legendary without a legal aspect at ilvl ${ilvl}`)
       assert.ok(D.ASPECT_SLOTS[asp.category].includes(base.slot === 'ring1' ? 'ring1' : base.slot), `${asp.id} on ${base.slot}`)
     } else assert.equal(it.aspect, undefined, `${it.rarity} with an aspect`)
   }

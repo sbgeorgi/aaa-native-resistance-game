@@ -247,7 +247,7 @@ check('forceRarity legendary: a legendary with a legal aspect whenever one fits 
   } finally { D.ASPECTS.length = 0; D.ASPECTS.push(...saved) }
   assert.equal(roll({ ilvl: 30, slot: 'weapon', kind: 'boss', rng: rng(5), forceRarity: 'rare' }).rarity, 'rare')
 })
-check('legendary is a sub-roll of rare: none below ilvl 12, about LEGENDARY_CHANCE x (1 + MF/100) above, capped at 0.75', () => {
+check('legendary is a sub-roll of rare: none below LEGENDARY_MIN_ILVL, about LEGENDARY_CHANCE x (1 + MF/100) above, capped at 0.75', () => {
   const share = (ilvl, magicFind, N = 4000) => {
     let rare = 0, leg = 0
     for (let i = 0; i < N; i++) { const it = roll({ ilvl, slot: 'amulet', kind: 'boss', magicFind, rng: rng(i * 7 + 1) }); if (it?.rarity === 'rare') rare++; else if (it?.rarity === 'legendary') leg++ }
@@ -255,7 +255,7 @@ check('legendary is a sub-roll of rare: none below ilvl 12, about LEGENDARY_CHAN
   }
   assert.equal(share(P.LEGENDARY_MIN_ILVL - 1, 0).leg, 0)
   const s0 = share(30, 0).share, s1 = share(30, 100).share, s2 = share(30, 900).share
-  assert.ok(Math.abs(s0 - P.LEGENDARY_CHANCE.boss) < 0.05, `mf 0: ${s0}`); assert.ok(Math.abs(s1 - 2 * P.LEGENDARY_CHANCE.boss) < 0.05, `mf 100: ${s1}`)
+  assert.ok(Math.abs(s0 - P.LEGENDARY_CHANCE.boss) < 0.05, `mf 0: ${s0}`); assert.ok(Math.abs(s1 - Math.min(0.75, 2 * P.LEGENDARY_CHANCE.boss)) < 0.05, `mf 100: ${s1}`)
   assert.ok(s2 > 0.68 && s2 < 0.82, `mf 900 is capped at 0.75: ${s2}`)
 })
 check('5,000 rolls: sockets never exceed the cap, drops are empty, and the field is omitted at 0', () => {

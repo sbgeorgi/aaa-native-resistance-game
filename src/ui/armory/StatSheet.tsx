@@ -2,12 +2,12 @@
 // "Stats & Materials" sheet (0.19): every stat with its sources, attribute allocation and respec, the material counts.
 import { X } from 'lucide-react'
 import { useReducer, useState } from 'react'
-import { weapons } from '@/game/catalog'
 import {
   ASPECTS,
   ATTR_KEYS,
   ATTR_LABEL,
   ATTR_RULES,
+  weaponPower,
   CAPS,
   COND_IDS,
   COND_LABEL,
@@ -70,7 +70,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
   const stats = agg.stats
   const left = attrPointsLeft(j)
   const main = SCHOOL_ATTR[j.weapon]
-  const power = weapons[j.weapon]?.power ?? 0
+  const power = weaponPower(j.equipped.weapon, j.weapon)
   const head = headline(stats, power, maxHp(j as unknown as Journey))
   const reduction = armorReduction(stats.armor, j.level)
   const act = (r: { ok: true } | { ok: false; reason: string }) => {

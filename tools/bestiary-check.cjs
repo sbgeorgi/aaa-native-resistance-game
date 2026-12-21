@@ -403,25 +403,25 @@ check('espingarda shot: grey smoke burst, a volley; the crossbow has none', () =
   }
 })
 
-// 9. Kills: one recordKill each, ilvl = AL (+2 elite) on a dropped item, 0.17 leaf or wood; the Raider unchanged
+// 9. Kills: one recordDrop each, ilvl = AL (+2 elite) on a dropped item, 0.17 leaf or wood; the Raider unchanged
 function kill(name, al) {
   const r = fight(name, 1, al)
   const { s, c, j, m } = r
   const calls = []
-  const orig = craft.recordKill
-  craft.recordKill = (jj, kind, item) => { calls.push([kind, item]); return orig(jj, kind, item) }
+  const orig = craft.recordDrop
+  craft.recordDrop = (jj, kind, item, band, ilvl) => { calls.push([kind, item]); return orig(jj, kind, item, band, ilvl) }
   try {
     c.rng = () => 0; c.safe = 0
     place(s, m, 2); m.hp = 1
     const leaf = j.inventory.leaf || 0, wood = j.inventory.wood || 0
     c.hit(m, 10, 1, 0)
     return { s, calls, mat: (j.inventory.leaf || 0) - leaf + (j.inventory.wood || 0) - wood, hide: j.inventory.hide || 0 }
-  } finally { craft.recordKill = orig }
+  } finally { craft.recordDrop = orig }
 }
 for (const [name, kind] of [['Raider', 'foot'], ['Alano', 'foot'], ['Feral hog', 'foot'], ['Old Tusker', 'elite'], ['American crocodile', 'elite'], ['Montantero', 'elite']]) {
-  check(`${name} kill: one recordKill (${kind}), ilvl, leaf or wood`, () => {
+  check(`${name} kill: one recordDrop (${kind}), ilvl, leaf or wood`, () => {
     const { s, calls, mat, hide } = kill(name, 20)
-    assert.equal(calls.length, 1, 'one recordKill per kill')
+    assert.equal(calls.length, 1, 'one recordDrop per kill')
     assert.equal(calls[0][0], kind)
     if (calls[0][1]) assert.equal(calls[0][1].ilvl, 20 + (kind === 'elite' ? 2 : 0), 'ilvl = AL (+2 elite)')
     assert.equal(s.groundItems.length, calls[0][1] ? 1 : 0, 'the item lies on the ground')

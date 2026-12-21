@@ -1,4 +1,4 @@
-// SPEC2 §11 progression, item-data and balance checks (T0). Usage: node tools/progression-check.cjs [--mutate=xp-l10|strike-l1]
+// SPEC2 §11 progression, item-data and balance checks (T0). Usage: node tools/progression-check.cjs [--mutate=xp-l10|strike-l1|weapon-scale|k-gear]
 // Exit 0: every assertion that is not PENDING passes. PENDING lines name the track that must land first.
 // Mutant runs: exit 1 = mutant killed (expected), 2 = mutant survived, 3 = mutation pattern missing.
 const fs = require('node:fs'), path = require('node:path'), Module = require('node:module')
@@ -23,6 +23,8 @@ function loadTs(rel, source) {
 const MUTANTS = {
   'xp-l10': { from: '120 + (level - 1) * 95', to: '120 + (level - 1) * 150', killedBy: 'cumXp(10) is 4500' },
   'strike-l1': { from: 'export const REFERENCE_POWER = 42 as const', to: 'export const REFERENCE_POWER = 41 as const', killedBy: 'REFERENCE_POWER is the Macana power' },
+  'weapon-scale': { from: 'export const WEAPON_ILVL_SCALE = 0.008 as const', to: 'export const WEAPON_ILVL_SCALE = 0.05 as const', killedBy: 'expectedStrike(al) is the 023 formula' },
+  'k-gear': { from: 'export const K_GEAR = 0.93 as const', to: 'export const K_GEAR = 1 as const', killedBy: 'expectedStrike(1) is 42' },
 }
 const mutateArg = process.argv.find((a) => a.startsWith('--mutate='))?.slice('--mutate='.length)
 let P
@@ -102,7 +104,20 @@ const macana = catalog.weapons[1]
 check('day one: Macana strike at L1 with no gear is 42', () => assert.equal(P.strikeBase(macana.power, 1), 42))
 check('REFERENCE_POWER is the Macana power', () => assert.equal(P.REFERENCE_POWER, macana.power))
 check('strike term at L2 is 42 x 1.075 (level term live, not zero)', () => near(P.strikeBase(macana.power, 2), 45.15, 1e-9))
-check('expectedStrike(1) is 42 x (1 + dmgInc(1)/100)', () => near(P.expectedStrike(1), 42 * (1 + P.EXPECTED_GEAR_DMG_INC[0] / 100), 1e-9))
+// 0.24: the foes follow the weapon. expectedStrike = the 023 formula x W(al) x (1 + K_GEAR g) / (1 + g), W(al) = 1 + 0.008 (al - 1), K_GEAR 0.93.
+// The constants are written out here on purpose: the weapon-scale and k-gear mutants change progression.ts, not this file.
+check('expectedStrike(1) is 42 x (1 + 0.93 dmgInc(1)/100)', () => near(P.expectedStrike(1), 42 * (1 + (0.93 * P.EXPECTED_GEAR_DMG_INC[0]) / 100), 1e-9))
+check('expectedStrike(al) is the 023 formula x W(al) x (1 + 0.93 g)/(1 + g) at AL 1, 26, 41, 56, 70', () => {
+  for (const al of [1, 26, 41, 56, 70]) {
+    const g = P.EXPECTED_GEAR_DMG_INC[al - 1] / 100
+    const old = P.strikeBase(42, Math.min(al, 60)) * (1 + g)
+    near(P.expectedStrike(al), (old * (1 + 0.008 * (al - 1)) * (1 + 0.93 * g)) / (1 + g), 1e-9)
+  }
+})
+check('K_GEAR is 0.93 and WEAPON_ILVL_SCALE is 0.008', () => { assert.equal(P.K_GEAR, 0.93); assert.equal(P.WEAPON_ILVL_SCALE, 0.008) })
+check('expectedMaxHp(al) reads K_GEAR x the life table', () => {
+  for (const al of [1, 26, 70]) near(P.expectedMaxHp(al), (120 + (Math.min(al, 60) - 1) * 18 + P.courtsAt(al) * 20) * (1 + (0.93 * P.EXPECTED_GEAR_LIFE_INC[al - 1]) / 100), 1e-6)
+})
 check('Raider at AL 1: foeHp 70 and foePower 11 (live stats)', () => { assert.equal(P.foeHp(70, 'foot', 1), 70); assert.equal(P.foePower(11, 1), 11) })
 check('Tide tier base AL is 1/26/41/56', () => assert.deepEqual(P.TIDE_TIERS.map((t) => t.base), [1, 26, 41, 56]))
 check('AL(T1, site 0, depth 0) is 26', () => assert.equal(P.expeditionAl(1, 0, 0), 26))
@@ -224,10 +239,70 @@ check('drop shares sum to 1 (±1e-9) for foot, elite, boss at MF 0 and MF 100, i
   }
 })
 check('magic find is capped: MF 100 gives the same weights as MF 60', () => assert.deepEqual(P.rarityWeights('foot', 100, 73), P.rarityWeights('foot', 60, 73)))
-check('pity threshold is 300 elite-or-better kills (lead M2)', () => assert.equal(P.PITY_UNIQUE_KILLS, 300))
-checkWhenLanded('pityForce fires at 300 kills and not at 299 (craft.ts)', srcOf('src/game/items/craft.ts').includes('pityForce'), 'T1 items/craft.ts', () => {
+// ---------- 0.24 drops: bands, drop chance, pity, currency (ITEMIZATION_SPEC 4) ----------
+check('bandOf edges at 3/4, 8/9, 15/16, 21/22, 25/26, 40/41, 55/56', () => {
+  assert.deepEqual([1, 3, 4, 8, 9, 15, 16, 21, 22, 25, 26, 40, 41, 55, 56, 70].map((a) => P.bandOf(a)), ['P', 'P', 'A1', 'A1', 'A2', 'A2', 'A3', 'A3', 'A4', 'A4', 'E1', 'E1', 'E2', 'E2', 'E3', 'E3'])
+})
+check('band edges match MISSION_TABLE (1-1 is AL 4, 1-9 AL 8, 2-9 AL 15, 3-8 AL 21, 4-6 AL 25) and TIDE_TIERS (26, 41, 56)', () => {
+  const al = (id) => P.MISSION_TABLE.find((r) => r.id === id).al
+  assert.deepEqual([al('1-1'), al('1-9'), al('2-9'), al('3-8'), al('4-6')], [4, 8, 15, 21, 25])
+  assert.deepEqual(P.TIDE_TIERS.slice(1).map((t) => P.bandOf(t.base)), ['E1', 'E2', 'E3'])
+})
+check('BAND_MULT is the 4.2 table (normal 0 from E1, ancestral only in E3)', () => {
+  const rows = { P: [1, 1, 1, 1, 1, 0], A1: [0.8, 1, 1.3, 1.2, 1.2, 0], A2: [0.6, 1, 1.6, 1.6, 1.5, 0], A3: [0.45, 0.8, 1.9, 2, 1.9, 0], A4: [0.35, 0.8, 2.2, 2.4, 2.2, 0],
+    E1: [0, 0.8, 2.6, 1.8, 1.6, 0], E2: [0, 0.8, 3, 1.8, 1.4, 0], E3: [0, 0.8, 3.4, 1.8, 1.2, 1.5] }
+  for (const [b, r] of Object.entries(rows)) assert.deepEqual(['normal', 'magic', 'rare', 'set', 'unique', 'ancestral'].map((k) => P.BAND_MULT[b][k]), r, b)
+})
+check('rarityWeights with a band: boss normal and magic are 0; a Mythic weighs 0 outside a boss kill in E3 at ilvl 60+', () => {
+  for (const band of ['P', 'A1', 'A2', 'A3', 'A4', 'E1', 'E2', 'E3']) {
+    const b = P.rarityWeights('boss', 0, 73, band)
+    assert.equal(b.normal, 0, band); assert.equal(b.magic, 0, band)
+    assert.equal(b.mythic, band === 'E3' ? P.MYTHIC_WEIGHT * P.TIER_MULT.boss : 0, band)
+    for (const kind of ['foot', 'elite']) assert.equal(P.rarityWeights(kind, 0, 73, band).mythic, 0, kind + band)
+  }
+  assert.equal(P.rarityWeights('boss', 0, 59, 'E3').mythic, 0, 'no Mythic below ilvl 60')
+  assert.equal(P.rarityWeights('foot', 0, 73, 'E1').normal, 0)
+  assert.ok(P.rarityWeights('foot', 0, 40, 'A2').normal > 0)
+})
+check('drop chance: foot 0.24, elite 0.85, boss 1; foot 0.40 below level 5 and 0.10 from AL 26; legendary from ilvl 6', () => {
+  assert.deepEqual({ ...P.DROP_CHANCE }, { foot: 0.24, elite: 0.85, boss: 1 })
+  assert.equal(P.dropChance('foot', 10, 10), 0.24); assert.equal(P.dropChance('foot', 2, 4), 0.4); assert.equal(P.dropChance('foot', 2, 5), 0.24)
+  assert.equal(P.dropChance('foot', 26, 30), 0.1); assert.equal(P.dropChance('foot', 25, 30), 0.24)
+  for (const lvl of [1, 4, 30]) { assert.equal(P.dropChance('elite', 30, lvl), 0.85); assert.equal(P.dropChance('boss', 30, lvl), 1) }
+  assert.equal(P.LEGENDARY_MIN_ILVL, 6); assert.deepEqual({ ...P.LEGENDARY_CHANCE }, { foot: 0.1, elite: 0.22, boss: 0.42 })
+})
+check('PITY thresholds are the 4.3 table; pathPointsTotal(60) is 59', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(P.PITY)), { legendary: [14, 20, 20], set: [90, 140, 140], unique: [110, 160, 220], ancestral: 10, mythic: 60 })
+  assert.equal(P.pathPointsTotal(1), 0); assert.equal(P.pathPointsTotal(60), 59)
+})
+check('CURRENCY_WEIGHT is the 4.4 table and each gated currency has its area-level gate', () => {
+  assert.deepEqual({ ...P.CURRENCY_WEIGHT }, { orb_transmute: 30, orb_augment: 24, orb_alchemy: 14, orb_regal: 8, orb_exalt: 5, orb_chaos: 4, orb_annul: 3, orb_scour: 3, orb_ancestral: 0.5 })
+  assert.deepEqual({ ...P.CURRENCY_MIN_AL }, { orb_exalt: 12, orb_annul: 12, orb_chaos: 16 })
+})
+check('pityForce and recordDrop (craft.ts): each counter forces at its threshold per band group and resets on its target', () => {
   const craft = require(abs('src/game/items/craft.ts'))
-  assert.equal(craft.pityForce(299), false); assert.equal(craft.pityForce(300), true)
+  const rare = { rarity: 'rare', uid: 'a', baseId: 'w_macana', ilvl: 10, affixes: [] }
+  const force = (pity, kind, band, ilvl) => craft.pityForce(pity, kind, band, ilvl)
+  assert.equal(force({ elite: 109 }, 'elite', 'A1', 10), undefined); assert.equal(force({ elite: 110 }, 'elite', 'A1', 10), 'unique')
+  assert.equal(force({ elite: 159 }, 'elite', 'E1', 30), undefined); assert.equal(force({ elite: 160 }, 'elite', 'E1', 30), 'unique')
+  assert.equal(force({ elite: 219 }, 'boss', 'E2', 45), undefined); assert.equal(force({ elite: 220 }, 'boss', 'E2', 45), 'unique')
+  assert.equal(force({ elite: 0, set: 89 }, 'elite', 'A2', 12), undefined); assert.equal(force({ elite: 0, set: 90 }, 'elite', 'A2', 12), 'set')
+  assert.equal(force({ elite: 0, set: 139 }, 'elite', 'E2', 45), undefined); assert.equal(force({ elite: 0, set: 140 }, 'elite', 'E2', 45), 'set')
+  assert.equal(force({ elite: 999, set: 999 }, 'foot', 'A1', 10), undefined, 'a foot kill is never forced')
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 60), 'ancestral'); assert.equal(force({ elite: 0, ancestral: 9 }, 'boss', 'E3', 60), undefined)
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 59), undefined, 'ancestral needs ilvl 60+')
+  assert.equal(force({ elite: 0, ancestral: 10 }, 'elite', 'E3', 70), undefined, 'ancestral pity counts boss kills only')
+  assert.equal(force({ elite: 0, mythic: 60, ancestral: 10 }, 'boss', 'E3', 70), 'mythic', 'a Mythic outranks an ancestral')
+  assert.equal(force({ elite: 0, mythic: 60 }, 'boss', 'E2', 70), undefined, 'a Mythic comes from E3 only')
+  // counters: legendary counts every rare-or-better drop; set and unique count elite and boss kills and reset on a hit
+  const j = { pity: { elite: 5 }, foundUniques: [] }
+  craft.recordDrop(j, 'foot', rare, 'A1', 10); assert.equal(j.pity.legendary, 1); assert.equal(j.pity.elite, 5, 'a foot kill moves no elite counter')
+  craft.recordDrop(j, 'elite', { ...rare, rarity: 'legendary' }, 'A1', 12); assert.equal(j.pity.legendary, 0); assert.equal(j.pity.elite, 6); assert.equal(j.pity.set, 1)
+  craft.recordDrop(j, 'elite', { ...rare, rarity: 'unique', uniqueId: 'tidewarden_gauntlets' }, 'A1', 12)
+  assert.equal(j.pity.elite, 0); assert.equal(j.pity.set, 2); assert.deepEqual(j.foundUniques, ['tidewarden_gauntlets'])
+  craft.recordDrop(j, 'boss', { ...rare, rarity: 'set', setId: 'sunline' }, 'A1', 12); assert.equal(j.pity.set, 0); assert.equal(j.pity.elite, 1)
+  craft.recordDrop(j, 'boss', null, 'E3', 65); assert.equal(j.pity.ancestral, 1); assert.equal(j.pity.mythic, 1)
+  craft.recordDrop(j, 'boss', { ...rare, rarity: 'ancestral' }, 'E3', 65); assert.equal(j.pity.ancestral, 0); assert.equal(j.pity.mythic, 2)
 })
 checkWhenLanded('validateItem rejects a unique on the wrong base, a set on a non-set base, and a normal with affixes', exists('src/game/items/index.ts') && srcOf('src/game/items/index.ts').includes('validateItem'), 'T1 items/index.ts', () => {
   const idx = require(abs('src/game/items/index.ts'))

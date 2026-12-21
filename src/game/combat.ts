@@ -90,6 +90,8 @@ export type Mob = Point & {
   claimed?: boolean
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
   slot?: number
+  // 0.24: magicFind, goldFind and xpGain sampled when the foe was first damaged; the kill pays out on these, not on what is worn at death
+  loot?: { mf: number; gf: number; xg: number }
   // A creature's committed lunge (0.18): it moves along dir and lands its bite through damage() when it ends
   dash?: Dash
   // Seconds an ambusher still lies still (0 = awake)
@@ -577,6 +579,7 @@ export class Combat {
       g = this.gear(m),
       S = g.stats
     let amount = n
+    m.loot ??= { mf: S.magicFind, gf: S.goldFind, xg: S.xpGain }
     if (m.name === 'Cage Shade' && !energy && s.night) amount = 1
     if (m.name === 'Ironclad' && !energy && n < 48) amount *= 0.58
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
@@ -627,8 +630,8 @@ export class Combat {
     }
     if (!m.hp) {
       this.stormGain(4)
-      xp(j, killXp(this.al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot')) // raw: xp() applies xpGain and the overlevel factor
-      j.gold += Math.round((m.boss ? 24 : 5) * applyHook('xp_gold_split', g, 1 + S.goldFind / 100))
+      xp(j, killXp(this.al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot'), m.loot?.xg) // raw: xp() applies xpGain and the overlevel factor
+      j.gold += Math.round((m.boss ? 24 : 5) * applyHook('xp_gold_split', g, 1 + (m.loot?.gf ?? S.goldFind) / 100))
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')
       const pulse = applyHook('kill_pulse', g, 0),
         kh = applyHook('life_on_kill', g, 0)
@@ -640,7 +643,7 @@ export class Combat {
         if (S.spiritOnKill) j.spirit = Math.min(maxSpirit(j), j.spirit + S.spiritOnKill)
         if (S.staminaOnKill) j.stamina = Math.min(maxStamina(j), j.stamina + S.staminaOnKill)
       }
-      if (!m.boat) this.drop(m, foeKind(m.name, m.boss), S.magicFind)
+      if (!m.boat) this.drop(m, foeKind(m.name, m.boss), m.loot?.mf ?? S.magicFind)
       m.dead = 0.66
       if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
       if (!m.boat) s.pulse('stain', 1, m)

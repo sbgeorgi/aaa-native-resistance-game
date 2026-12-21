@@ -67,9 +67,10 @@ export const maxSpirit = (j: Journey) =>
 export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(5)) + aggregateStats(j).stats.stamina
 export const xpTarget = (j: Journey) => xpToNext(j.level)
 // Every XP source goes through here (SPEC2 §3.5, H17): callers pass raw kill or mission XP; xpGain and the overlevel factor apply once.
-export const xp = (j: Journey, n: number) => {
+// xpGainPct: the xpGain sampled earlier (a kill pays on what was worn when the foe was first hit); absent reads the gear now
+export const xp = (j: Journey, n: number, xpGainPct?: number) => {
   const { stats, hooks } = aggregateStats(j)
-  const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + stats.xpGain / 100)
+  const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + (xpGainPct ?? stats.xpGain) / 100)
   j.xp += Math.round(n * gain * overlevelMult(j.level, areaLevel(j)))
   while (j.xp >= xpTarget(j) && j.level < LEVEL_CAP) {
     j.xp -= xpTarget(j)

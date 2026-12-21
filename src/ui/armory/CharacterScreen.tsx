@@ -9,7 +9,7 @@ import {
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, salvageItem,
+  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, weaponPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -328,7 +328,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const spacer = (k: string) => <div key={k} className="chr-slot chr-gap" aria-hidden />
 
   const w = weapons[j.weapon],
-    head = headline(aggregateStats(j).stats, w.power, maxHp(j)),
+    head = headline(aggregateStats(j).stats, weaponPower(j.equipped.weapon, j.weapon), maxHp(j)),
     attrs = aggregateStats(j).attrs,
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
