@@ -30,7 +30,7 @@ const known = new Set([...gemRows, ...riteRows, ...invRows, ...manualRows].map((
 // One pass of N kills: tallies per id and how many kills dropped each family
 function run(kind, level, seed, n = N) {
   const rng = mulberry32(seed), ids = {}, fam = {}, qty = {}
-  const FAMS = [['gem', /^gem_/], ['glyph', /^glyph_[ri]_/], ['manual', /^manual_/], ['prism', /^prism$/], ['whetstone', /^whetstone$/], ['essence', /^essence$/], ['mw', /^mw_/]]
+  const FAMS = [['gem', /^gem_/], ['glyph', /^glyph_[ri]_/], ['manual', /^manual_/], ['prism', /^prism$/], ['whetstone', /^whetstone$/], ['essence', /^essence$/], ['mw', /^mw_/], ['ember', /^ember_shard$/]]
   for (let k = 0; k < n; k++) {
     const d = L.rollStackDrops(kind, level, rng)
     for (const [id, c] of Object.entries(d)) {
@@ -45,12 +45,12 @@ function run(kind, level, seed, n = N) {
 const sum = (ids, re) => Object.entries(ids).filter(([id]) => re.test(id)).reduce((a, [, c]) => a + c, 0)
 
 const RATES = {
-  gem: L.GEM_RATE, glyph: L.GLYPH_RATE, manual: L.MANUAL_RATE, prism: L.PRISM_RATE, whetstone: L.WHETSTONE_RATE, essence: L.ESSENCE_RATE, mw: L.MASTERWORK_RATE,
+  gem: L.GEM_RATE, glyph: L.GLYPH_RATE, manual: L.MANUAL_RATE, prism: L.PRISM_RATE, whetstone: L.WHETSTONE_RATE, essence: L.ESSENCE_RATE, mw: L.MASTERWORK_RATE, ember: L.EMBER_RATE,
 }
 const SPEC = {
   gem: { foot: 0.04, elite: 0.18, boss: 0.6 }, glyph: { foot: 0.015, elite: 0.09, boss: 0.35 }, manual: { foot: 0.004, elite: 0.04, boss: 0.2 },
   prism: { foot: 0, elite: 0.06, boss: 0.3 }, whetstone: { foot: 0, elite: 0.12, boss: 0.5 }, essence: { foot: 0, elite: 0.05, boss: 0.25 },
-  mw: { foot: 0, elite: 0.1, boss: 0.6 },
+  mw: { foot: 0, elite: 0.1, boss: 0.6 }, ember: { foot: 0, elite: 0.008, boss: 0.08 },
 }
 const runs = {}
 for (const kind of ['foot', 'elite', 'boss']) runs[kind] = run(kind, 60, 11 + kind.length)
@@ -181,6 +181,123 @@ check('the real data (when present) only drops its own ids', () => {
   const real = new Set([...D.GEMS, ...D.RITES, ...D.INVOCATIONS, ...D.TEMPER_MANUALS].map((r) => r.id).concat(T.MATERIAL_IDS))
   const r = run('boss', 60, 51, 30000)
   for (const id of Object.keys(r.ids)) assert.ok(real.has(id), `unknown id ${id}`)
+})
+
+// ---------- 0.24 wave 1: generator checks (ITEMIZATION_SPEC section 12) ----------
+const G = req('src/game/items/generate.ts'), S = req('src/game/items/stats.ts'), P = req('src/game/progression.ts'), C = req('src/game/items/craft.ts')
+const AF = D.AFFIX_FAMILIES, AFBY = D.AFFIX_FAMILY_BY_ID
+
+check('ember shards: none below level 26, and a foot kill never drops one', () => {
+  for (const kind of ['elite', 'boss']) {
+    assert.equal(run(kind, 25, 77, 60000).ids.ember_shard ?? 0, 0, kind + ' level 25')
+    assert.ok((run(kind, 26, 78, 60000).ids.ember_shard ?? 0) > 0, kind + ' level 26')
+  }
+  assert.equal(run('foot', 60, 79, 60000).ids.ember_shard ?? 0, 0)
+})
+check('tier window: ilvl 56 shares are 40/28/18/9/5/2.5/2.5 of 105; ilvl 6 holds two tiers, 40/68 and 28/68', () => {
+  const rng = mulberry32(5), t56 = {}, t6 = {}
+  for (let i = 0; i < N; i++) { const a = G.pickTier(56, rng); t56[a] = (t56[a] ?? 0) + 1; const b = G.pickTier(6, rng); t6[b] = (t6[b] ?? 0) + 1 }
+  const want = { 7: 40, 6: 28, 5: 18, 4: 9, 3: 5, 2: 2.5, 1: 2.5 }
+  for (const [t, w] of Object.entries(want)) within((t56[t] ?? 0) / N, w / 105)
+  assert.deepEqual(Object.keys(t6).sort(), ['1', '2'])
+  within(t6[2] / N, 40 / 68); within(t6[1] / N, 28 / 68)
+  assert.deepEqual([...G.TIER_WINDOW], [40, 28, 18, 9, 5]); assert.equal(G.TIER_WINDOW_REST, 2.5)
+})
+check('a firstTier above the top eligible tier falls back to the top tier', () => assert.equal(G.pickTier(6, () => 0.5, 7), 2))
+check('first-family pick shares equal weight over the legal weights (weapon, ilvl 56, wielder school 3)', () => {
+  const pool = G.legalFamilies([], 'weapon', 56, 3), total = pool.reduce((s, f) => s + G.familyWeight(f), 0)
+  const rng = mulberry32(9), got = {}
+  for (let i = 0; i < N; i++) { const f = G.pickFamily(pool, rng).id; got[f] = (got[f] ?? 0) + 1 }
+  for (const f of pool) within((got[f.id] ?? 0) / N, G.familyWeight(f) / total)
+  assert.ok(pool.every((f) => !f.retired), 'no retired family is legal')
+  assert.ok(!pool.some((f) => f.id.startsWith('dmgInc_school') && f.id !== 'dmgInc_school3'), 'only the wielder school line')
+})
+const rare = (slot, ilvl, seed, school, n = 20000) => {
+  const rng = mulberry32(seed), out = []
+  for (let i = 0; i < n; i++) { const it = G.rollItem({ ilvl, slot, kind: 'boss', magicFind: 0, rng, forceRarity: 'rare', school }); if (it) out.push(it) }
+  return out
+}
+check('20k rares a slot at ilvl 6, 20, 56, 73: group limits, no retired family, own school line only, minIlvl, validateItem, bq in 0..1', () => {
+  const bad = new Set()
+  for (const ilvl of [6, 20, 56, 73]) for (const slot of T.SLOTS) {
+    const school = ilvl % 7
+    for (const it of rare(slot, ilvl, ilvl * 31 + slot.length, school)) {
+      const grp = {}
+      for (const a of it.affixes) {
+        const f = AFBY[a.family]
+        if (f.group) grp[f.group] = (grp[f.group] ?? 0) + 1
+        if (f.retired || D.RETIRED_FAMILIES?.includes(f.id)) bad.add(`retired ${f.id}`)
+        if (/^dmgInc_school\d/.test(f.id) && f.id !== `dmgInc_school${school}`) bad.add(`foreign school line ${f.id}`)
+        if ((f.minIlvl ?? 1) > ilvl) bad.add(`${f.id} below minIlvl at ${ilvl}`)
+      }
+      for (const [g, n] of Object.entries(grp)) if (n > ({ attr: 2, tenet: ilvl < 12 ? 1 : 2 }[g] ?? 1)) bad.add(`group ${g} x${n} on ${slot}@${ilvl}`)
+      const v = G.validateItem(it)
+      if (!v.ok) bad.add(`validate ${v.reason}`)
+      if (!(it.bq >= 0 && it.bq <= 1)) bad.add('bq range')
+    }
+  }
+  assert.deepEqual([...bad], [])
+})
+check('validateItem refuses a bad bq; sanitizeGear keeps the item and drops the bq', () => {
+  const it = rare('weapon', 30, 3, 0, 50)[0]
+  for (const bq of [-0.1, 1.5, NaN, 'x']) assert.equal(G.validateItem({ ...it, bq }).ok, false, String(bq))
+  assert.equal(G.validateItem({ ...it, bq: undefined }).ok, true)
+  const M = req('src/game/items/migrate.ts')
+  const out = M.sanitizeGear({ equipped: { weapon: { ...it, bq: 9 } }, gear: [], vault: [] })
+  const kept = out.equipped && out.equipped.weapon
+  assert.ok(kept && kept.baseId === it.baseId && kept.bq === undefined, 'item kept, bq dropped')
+})
+check('item power: monotonic in ilvl, rarity, tempers, mw rank and bq; a perfect tier n equals a bottom tier n+1', () => {
+  const base = { uid: 'p', baseId: 'w_macana', ilvl: 20, rarity: 'rare', affixes: [], bq: 0.5 }
+  const pw = (o) => S.itemPower({ ...base, ...o })
+  assert.ok(pw({ ilvl: 21 }) > pw({}))
+  for (const [a, b] of [['normal', 'magic'], ['magic', 'rare'], ['rare', 'legendary'], ['legendary', 'set'], ['set', 'unique'], ['unique', 'ancestral']]) assert.ok(pw({ rarity: b }) > pw({ rarity: a }), `${a} < ${b}`)
+  assert.ok(pw({ tempers: [1] }) > pw({})); assert.ok(pw({ mw: { rank: 2 } }) > pw({})); assert.ok(pw({ bq: 0.9 }) > pw({ bq: 0.1 }))
+  assert.equal(pw({ bq: undefined }), pw({ bq: 0.5 }))
+  const fam = AF.find((f) => f.id === 'dmgInc')
+  const hi5 = G.valueRange(fam, 5)[1], lo6 = G.valueRange(fam, 6)[0]
+  assert.equal(hi5, lo6, 'tier ranges abut')
+  const lvl = (tier, value) => S.affixLevel({ family: 'dmgInc', side: fam.side, tier, value })
+  assert.ok(Math.abs(lvl(5, hi5) - lvl(6, lo6)) < 1e-9)
+})
+check('weapon power scales 0.8% an item level and 0.90..1.10 with bq; a missing bq is exactly x1.00', () => {
+  const w = (ilvl, bq) => S.weaponPower({ uid: 'x', baseId: 'w_macana', ilvl, rarity: 'normal', affixes: [], bq }, 0)
+  const flat = w(1, 0.5)
+  assert.ok(Math.abs(w(51, 0.5) / flat - 1.4) < 1e-9)
+  assert.ok(Math.abs(w(1, 0) / flat - 0.9) < 1e-9 && Math.abs(w(1, 1) / flat - 1.1) < 1e-9)
+  assert.equal(w(1, undefined), flat); assert.equal(S.weaponPower(undefined, 0), flat)
+})
+const known24 = new Set(['orb_transmute', 'orb_augment', 'orb_alchemy', 'orb_regal', 'orb_exalt', 'orb_chaos', 'orb_annul', 'orb_scour', 'orb_ancestral', 'sigil_shard'])
+check('currency draws follow CURRENCY_WEIGHT plus sigil_shard 3, and every gate holds', () => {
+  const draw = (al, ilvl, seed, n = N) => { const rng = mulberry32(seed), c = {}; for (let i = 0; i < n; i++) { const id = P.pickCurrency(al, ilvl, rng); c[id] = (c[id] ?? 0) + 1 } return c }
+  const w = { ...P.CURRENCY_WEIGHT, sigil_shard: 3 }
+  const open = (al, ilvl) => Object.entries(w).filter(([id]) => al >= (P.CURRENCY_MIN_AL[id] ?? 0) && (id !== 'orb_ancestral' || ilvl >= 60))
+  for (const [al, ilvl] of [[1, 1], [12, 12], [16, 30], [26, 59], [60, 60], [70, 73]]) {
+    const c = draw(al, ilvl, al * 7 + ilvl), rows = open(al, ilvl), tot = rows.reduce((s, [, x]) => s + x, 0)
+    for (const id of Object.keys(c)) assert.ok(known24.has(id), id)
+    for (const [id, x] of rows) within((c[id] ?? 0) / N, x / tot)
+    for (const id of Object.keys(w)) if (!rows.some(([r]) => r === id)) assert.equal(c[id] ?? 0, 0, `${id} drew at AL ${al} ilvl ${ilvl}`)
+  }
+  const early = draw(11, 70, 4, 50000)
+  assert.equal((early.orb_exalt ?? 0) + (early.orb_annul ?? 0) + (early.orb_chaos ?? 0), 0)
+  assert.equal(draw(15, 70, 5, 50000).orb_chaos ?? 0, 0)
+  assert.equal(draw(70, 59, 6, 50000).orb_ancestral ?? 0, 0)
+})
+check('legendary pity: a held counter makes every rare legendary; a forced unique prefers an unseen id', () => {
+  assert.equal(C.pityForce({ elite: 0, legendary: 13 }, 'elite', 'A1', 10), undefined)
+  const rng = mulberry32(21), pity = { elite: 0, legendary: 14 }
+  let leg = 0, plain = 0
+  for (let i = 0; i < 4000; i++) { const it = G.rollItem({ ilvl: 12, slot: 'weapon', kind: 'boss', magicFind: 0, rng, pity }); if (it?.rarity === 'legendary') leg++; else if (it?.rarity === 'rare') plain++ }
+  assert.ok(leg > 0 && plain === 0, `${leg} legendary, ${plain} plain rares`)
+  let leg0 = 0, plain0 = 0
+  for (let i = 0; i < 4000; i++) { const it = G.rollItem({ ilvl: 12, slot: 'weapon', kind: 'boss', magicFind: 0, rng, pity: { elite: 0, legendary: 0 } }); if (it?.rarity === 'legendary') leg0++; else if (it?.rarity === 'rare') plain0++ }
+  assert.ok(plain0 > 0 && leg0 < plain0, 'without the counter most rares stay plain')
+  const ids = D.UNIQUES.filter((u) => !u.mythic && u.baseId === 'w_macana').map((u) => u.id)
+  if (ids.length > 1) {
+    const rng2 = mulberry32(22), got = new Set()
+    for (let i = 0; i < 400; i++) { const it = G.rollItem({ ilvl: 30, slot: 'weapon', kind: 'boss', magicFind: 0, rng: rng2, forceRarity: 'unique', seen: [ids[0]] }); if (it && it.baseId === 'w_macana') got.add(it.uniqueId) }
+    assert.ok(!got.has(ids[0]) || got.size === 1, 'an unseen unique wins over the seen one')
+  }
 })
 
 console.log(`loot-check: ${pass} passed, ${fail} failed`)

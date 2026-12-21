@@ -1,7 +1,7 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
 import { ANCESTRAL_MIN_ILVL, PITY, pityGroup, type Band } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, UNIQUE_BY_ID, baseFitsSlot } from './data'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, SALVAGE_TIDESTONES, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import { ANCESTRAL_SLOTS, affixBounds, fillAffixes, rollValue, validateItem } from './generate'
 import { STASH_MAX } from './migrate'
 import { targetSlot } from './stats'
@@ -141,7 +141,8 @@ export function pityForce(pity: PityState, kind: Kind, band: Band, ilvl: number)
   if (kind === 'foot') return undefined
   const g = pityGroup(band)
   const boss60 = kind === 'boss' && ilvl >= ANCESTRAL_MIN_ILVL
-  if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic) return 'mythic'
+  // no Mythic def yet (wave 3): forcing one would roll a plain unique every boss kill, since only a Mythic drop resets the counter
+  if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic && UNIQUES.some((u) => u.mythic)) return 'mythic'
   if (boss60 && (pity.ancestral ?? 0) >= PITY.ancestral) return 'ancestral'
   if (pity.elite >= PITY.unique[g]) return 'unique'
   if ((pity.set ?? 0) >= PITY.set[g]) return 'set'

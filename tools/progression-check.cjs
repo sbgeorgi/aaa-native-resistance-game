@@ -292,8 +292,11 @@ check('pityForce and recordDrop (craft.ts): each counter forces at its threshold
   assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 60), 'ancestral'); assert.equal(force({ elite: 0, ancestral: 9 }, 'boss', 'E3', 60), undefined)
   assert.equal(force({ elite: 0, ancestral: 10 }, 'boss', 'E3', 59), undefined, 'ancestral needs ilvl 60+')
   assert.equal(force({ elite: 0, ancestral: 10 }, 'elite', 'E3', 70), undefined, 'ancestral pity counts boss kills only')
-  assert.equal(force({ elite: 0, mythic: 60, ancestral: 10 }, 'boss', 'E3', 70), 'mythic', 'a Mythic outranks an ancestral')
+  // a Mythic is forced only once a Mythic def exists (wave 3 ships them); until then the counter must not force plain uniques forever
+  const hasMythic = require(abs('src/game/items/data.ts')).UNIQUES.some((u) => u.mythic)
+  assert.equal(force({ elite: 0, mythic: 60, ancestral: 10 }, 'boss', 'E3', 70), hasMythic ? 'mythic' : 'ancestral', 'a Mythic outranks an ancestral')
   assert.equal(force({ elite: 0, mythic: 60 }, 'boss', 'E2', 70), undefined, 'a Mythic comes from E3 only')
+  if (!hasMythic) assert.equal(force({ elite: 0, mythic: 999 }, 'boss', 'E3', 70), undefined, 'no Mythic def: nothing to force')
   // counters: legendary counts every rare-or-better drop; set and unique count elite and boss kills and reset on a hit
   const j = { pity: { elite: 5 }, foundUniques: [] }
   craft.recordDrop(j, 'foot', rare, 'A1', 10); assert.equal(j.pity.legendary, 1); assert.equal(j.pity.elite, 5, 'a foot kill moves no elite counter')
