@@ -127,7 +127,7 @@
   display: flex;
   gap: 0.75em;
   align-items: center;
-  font-size: 0.93em;
+  font-size: max(12px, 0.93em);
   color: var(--muted);
 }
 .head-actions > span svg {
@@ -138,7 +138,7 @@
   gap: 0.72em;
   color: var(--gold);
   text-transform: uppercase;
-  font: 700 clamp(10px, 0.71vw, 13px) / 1.4 var(--ui);
+  font: 700 clamp(12px, 0.71vw, 13px) / 1.4 var(--ui);
   letter-spacing: 0.22em;
 }
 .panel p,
@@ -170,12 +170,14 @@
   border-top: 1px solid var(--line);
   margin-top: auto;
   min-height: 48px;
-  font-size: 0.9em;
+  font-size: max(12px, 0.9em);
   color: #b7bbc0;
   letter-spacing: 0.04em;
   flex: none;
 }
 .panel-foot > button {
+  min-height: 24px;
+  min-width: 24px;
   gap: 9px;
   color: var(--cream);
 }
@@ -188,7 +190,7 @@
   color: var(--gold);
 }
 .panel-foot > span {
-  font-size: 0.86em;
+  font-size: max(12px, 0.86em);
   letter-spacing: 0.063em;
   text-align: right;
 }
@@ -203,7 +205,7 @@
   justify-content: center;
   align-items: center;
   gap: 0.7em;
-  font: 700 0.94em var(--brand);
+  font: 700 max(12px, 0.94em) var(--brand);
   background: #e4bd7f;
   background-image: linear-gradient(90deg, #bf8d49, #ffdc98 44%, #d6a760);
   border: 1px solid #eac88c;
@@ -234,7 +236,7 @@
 }
 .subtle-link,
 .mini-actions button {
-  font-size: 0.92em;
+  font-size: max(12px, 0.92em);
   color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 5px;
@@ -340,6 +342,8 @@
   place-items: center;
   width: 9%;
   height: 9%;
+  min-width: 24px;
+  min-height: 24px;
   cursor: pointer;
 }
 .island-label > span {
@@ -357,7 +361,7 @@
   color: #fff8db;
   position: absolute;
   top: calc(50% + 9px);
-  font: 600 clamp(11px, 1.06vw, 16px) / 1 var(--brand);
+  font: 600 clamp(12px, 1.06vw, 16px) / 1 var(--brand);
   letter-spacing: 0.085em;
   text-shadow:
     0 1px 4px #1d200ebb,
@@ -383,13 +387,13 @@
   width: 10px;
   background: #153735;
   border-color: #dcc784;
-  font-size: 8px;
+  font-size: 12px;
 }
 .island-label.wild.selected > span {
   outline-offset: 3px;
 }
 .island-label.wild em {
-  font-size: 10px;
+  font-size: 12px;
 }
 .player-on-chart,
 .waypoint {
@@ -435,7 +439,7 @@
   top: 16px;
   right: 18px;
   text-align: center;
-  font: 600 11px var(--brand);
+  font: 600 12px var(--brand);
   pointer-events: none;
 }
 .polar svg {
@@ -461,7 +465,7 @@
 .chart-scale {
   bottom: 15px;
   left: 18px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .chart-scale i {
   display: block;
@@ -491,7 +495,7 @@
   position: absolute;
   bottom: 15px;
   left: 16px;
-  font-size: 0.74em;
+  font-size: max(12px, 0.74em);
   color: var(--pale);
   text-transform: uppercase;
   letter-spacing: 0.147em;
@@ -514,6 +518,7 @@
   width: 100%;
   font: 500 1.96em var(--brand);
   cursor: pointer;
+  min-height: 24px;
   outline-offset: 0;
 }
 .select-map option {
@@ -540,7 +545,7 @@
 }
 .mini-features span,
 .map-tip {
-  font-size: 0.88em;
+  font-size: max(12px, 0.88em);
   color: var(--cream);
   gap: 7px;
 }
@@ -552,7 +557,7 @@
 .terrain-label {
   color: #bbbda9;
   display: block;
-  font-size: 0.87em;
+  font-size: max(12px, 0.87em);
 }
 .card-actions {
   display: grid;
@@ -604,8 +609,19 @@
   margin-left: auto;
   gap: 6px;
   letter-spacing: 0.05em;
-  font: 600 0.95em var(--ui);
+  font: 600 max(12px, 0.95em) var(--ui);
   color: var(--gold);
+}
+/* phones: the purse (div.wallet; the journal's unity meter is a span) takes its own line under the tabs, or the row's scroll clips the balance */
+@media (max-width: 520px) {
+  .subnav:has(div.wallet) {
+    flex-wrap: wrap;
+  }
+  .subnav div.wallet {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    padding-bottom: 8px;
+  }
 }
 .wallet svg {
   width: 17px;
@@ -625,11 +641,11 @@
 }
 .journal-note,
 .recent-notes {
-  font: 500 0.85em var(--ui);
+  font: 500 max(12px, 0.85em) var(--ui);
   color: var(--pale);
 }
 .recent-notes h3 {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--gold);
@@ -688,7 +704,7 @@
 .skill-grid em {
   display: block;
   color: var(--muted);
-  font-size: 0.84em;
+  font-size: max(12px, 0.84em);
   margin-top: 0.26em;
   font-style: normal;
 }
@@ -716,8 +732,14 @@
 .credits p {
   margin-bottom: 1em;
 }
+.codex-copy a,
+.credits a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
 .codex-copy a {
-  font-size: 0.91em;
+  font-size: max(12px, 0.91em);
 }
 .journal-pic {
   height: clamp(124px, 20vh, 268px);
@@ -768,7 +790,7 @@
   gap: 0.97em;
 }
 .story-grid strong {
-  font-size: 0.9em;
+  font-size: max(12px, 0.9em);
   color: var(--pale);
 }
 .story-grid button,
@@ -801,7 +823,7 @@
 .pack-top {
   justify-content: space-between;
   color: var(--gold);
-  font-size: 0.98em;
+  font-size: max(12px, 0.98em);
   gap: 10px;
   padding: 0.42em 0;
 }
@@ -817,7 +839,7 @@
 .segments button {
   font-weight: 600;
   letter-spacing: 0.06em;
-  font-size: 0.94em;
+  font-size: max(12px, 0.94em);
   color: var(--gold);
   padding: 0.5em 1.2em;
   border: 1px solid var(--line);
@@ -835,7 +857,7 @@
   display: flex;
   align-items: center;
   text-align: center;
-  font: 600 0.95em var(--ui);
+  font: 600 max(12px, 0.95em) var(--ui);
   justify-content: center;
   flex-direction: column;
   gap: 0.62em;
@@ -880,7 +902,7 @@
   height: min(19vh, 165px);
 }
 .item-summary .eyebrow {
-  font-size: 0.8em;
+  font-size: max(12px, 0.8em);
 }
 .empty-pack {
   grid-column: 1/-1;
@@ -934,12 +956,12 @@
   text-align: left;
   width: 100%;
   padding: 0.78em 0;
-  font-size: 0.92em;
+  font-size: max(12px, 0.92em);
   border-bottom: 1px solid var(--line);
 }
 .skill-grid small {
   color: var(--gold);
-  font-size: 0.87em;
+  font-size: max(12px, 0.87em);
   display: block;
   margin-top: 0.41em;
 }
@@ -1006,6 +1028,15 @@
   position: relative;
   width: 41px;
   flex: none;
+  height: 24px;
+}
+.setting .switch:before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 41px;
   height: 21px;
   background: #071311;
   border: 1px solid var(--line);
@@ -1013,15 +1044,16 @@
 }
 .switch i {
   position: absolute;
-  left: 4px;
-  top: 3px;
+  left: calc(50% - 15.5px);
+  top: calc(50% - 6.5px);
+  z-index: 1;
   width: 13px;
   height: 13px;
   border-radius: 50%;
   background: #d4d1b5;
   transition: transform 0.2s;
 }
-.switch[aria-checked='true'] {
+.setting .switch[aria-checked='true']:before {
   background: #bf9959;
 }
 .switch[aria-checked='true'] i {
@@ -1037,17 +1069,17 @@
 .setting input,
 .prompt-card input {
   accent-color: var(--gold);
-  height: 5px;
+  height: 24px;
   width: 100%;
 }
 .range b {
-  font-size: 0.84em;
+  font-size: max(12px, 0.84em);
   color: var(--gold);
   width: 2.1em;
   text-align: right;
 }
 .stepper {
-  font-size: 0.91em;
+  font-size: max(12px, 0.91em);
   gap: 4px;
   color: var(--pale);
   text-align: center;
@@ -1060,6 +1092,8 @@
   place-items: center;
   width: 1.6em;
   height: 2.36em;
+  min-width: 24px;
+  min-height: 24px;
 }
 .stepper svg {
   width: 16px;
@@ -1076,7 +1110,7 @@
 .settings-nav button,
 .pause-layer nav button {
   gap: 0.72em;
-  font: 600 0.94em var(--ui);
+  font: 600 max(12px, 0.94em) var(--ui);
 }
 .settings-nav button svg,
 .pause-layer nav button svg {
@@ -1094,7 +1128,7 @@
 .bindings button {
   justify-content: space-between;
   padding: 0.82em 0.76em;
-  font-size: 0.94em;
+  font-size: max(12px, 0.94em);
 }
 .credits {
   text-align: center;
@@ -1123,7 +1157,7 @@
   white-space: nowrap;
 }
 .backup button {
-  font-size: 0.87em;
+  font-size: max(12px, 0.87em);
 }
 .save-card {
   padding: 1.25em 0;
@@ -1135,7 +1169,7 @@
 }
 .save-card p {
   margin: 0;
-  font-size: 0.87em;
+  font-size: max(12px, 0.87em);
 }
 .save-card svg {
   width: 45px;
@@ -1149,6 +1183,8 @@
   gap: 0.42em;
 }
 .field-row button {
+  min-width: 24px;
+  min-height: 24px;
   padding: 0.3em;
 }
 .field-row input,
@@ -1299,6 +1335,10 @@
 .boat-options small {
   color: var(--gold);
 }
+.boat-options small,
+.stone-dials small {
+  font-size: max(12px, 0.8em);
+}
 .dialogue-layer {
   background: linear-gradient(#03090b 0 7%, #0000 7% 51%, #061010ac 66%, #041114f7 93%, #03090b 93% 100%);
   backdrop-filter: none;
@@ -1375,7 +1415,7 @@
 }
 .dialogue-actions .skip {
   color: #d3d3bd;
-  font-size: 0.89em;
+  font-size: max(12px, 0.89em);
   margin-right: auto;
 }
 .advance-line {
@@ -1411,7 +1451,7 @@
     font-size: 13px;
   }
   .setting > span {
-    font-size: 0.94em;
+    font-size: max(12px, 0.94em);
   }
   .head-actions {
     gap: 1em;
@@ -1541,7 +1581,7 @@
     font-size: 24px;
   }
   .panel .eyebrow {
-    font-size: 9px;
+    font-size: 12px;
     gap: 5px;
   }
   .head-actions > span {
@@ -1551,11 +1591,11 @@
     padding: 12px 0;
   }
   .panel-foot kbd {
-    font-size: 10px;
+    font-size: 12px;
     height: 19px;
   }
   .panel-foot > span {
-    font-size: 0.8em;
+    font-size: max(12px, 0.8em);
   }
   .atlas-content {
     display: flex;
@@ -1576,7 +1616,7 @@
     translate: -50% 0;
   }
   .island-label > em {
-    font-size: 9px;
+    font-size: 12px;
     letter-spacing: 0.035em;
   }
   .island-label > span {
@@ -1591,7 +1631,7 @@
   .polar {
     top: 5px;
     right: 7px;
-    font-size: 8px;
+    font-size: 12px;
   }
   .polar svg {
     width: 24px;
@@ -1610,7 +1650,7 @@
   .chart-scale {
     bottom: 6px;
     left: 8px;
-    font-size: 10px;
+    font-size: 12px;
   }
   .chart-scale i {
     width: 31px;
@@ -1662,7 +1702,7 @@
   .settings-nav {
     gap: 10px;
     flex-wrap: wrap;
-    font-size: 0.92em;
+    font-size: max(12px, 0.92em);
     justify-content: space-between;
   }
   .settings-nav .muted {
@@ -1759,7 +1799,7 @@
     grid-template-columns: 1fr;
   }
   .wallet {
-    font-size: 11px;
+    font-size: 12px;
   }
   .hero-art {
     display: none;
@@ -1881,7 +1921,7 @@
 .atlas-preview .map-tip {
   border: 0;
   padding: 0.35em 0;
-  font-size: 0.84em;
+  font-size: max(12px, 0.84em);
   justify-content: center;
   color: #bdc0ae;
 }
@@ -1902,7 +1942,7 @@
     padding-top: 9px;
   }
   .atlas-preview .atlas-body p {
-    font-size: 0.94em;
+    font-size: max(12px, 0.94em);
     line-height: 1.48;
   }
   .atlas-preview .mini-features {
@@ -1975,6 +2015,76 @@
     background-position: 50% 58%;
   }
 }
+/* focus containers take programmatic focus (tabIndex -1); the controls inside carry the marks */
+.panel:focus,
+.prompt-card:focus,
+.pause-layer:focus,
+.dialogue-layer:focus {
+  outline: none;
+}
+.select-map select:focus-visible,
+.setting input:focus-visible,
+.prompt-card input:focus-visible,
+.setting .switch:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .head-actions > span > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .panel .close,
+  .prompt-card .close,
+  .pause-layer .close,
+  .head-actions .close,
+  .prompt-card > .close {
+    width: 44px;
+    min-height: 44px;
+  }
+  .panel-foot {
+    padding-block: 4px;
+  }
+  .panel-foot > button,
+  .subnav button,
+  .settings-nav button,
+  .section-list button,
+  .equipment-list button,
+  .bindings button,
+  .boat-options button,
+  .skill-grid button,
+  .segments button,
+  .subtle-link,
+  .mini-actions button,
+  .stepper button,
+  .field-row button,
+  .zoom-controls button,
+  .stone-dials button,
+  .dialogue-actions .skip,
+  .advance-line,
+  .pause-layer nav button,
+  .atlas-preview .primary,
+  .atlas-preview .secondary,
+  .setting .switch {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .subnav button {
+    flex-shrink: 0;
+  }
+  .island-label {
+    min-width: 24px;
+    min-height: 24px;
+  }
+  .select-map select,
+  .field-row input,
+  .setting input,
+  .prompt-card input,
+  .codex-copy a,
+  .credits a {
+    min-height: 44px;
+  }
+}
 
 }
 
@@ -1983,7 +2093,7 @@
   margin: 0 0 1.4em;
 }
 .combat-guide h4 {
-  font: 700 0.8em var(--ui);
+  font: 700 max(12px, 0.8em) var(--ui);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--gold);
@@ -2026,11 +2136,11 @@
 .choose-hint {
   margin-right: auto;
   color: #d3d3bd;
-  font-size: 0.85em;
+  font-size: max(12px, 0.85em);
 }
 .last-saved {
   display: block;
-  font: 500 0.6em var(--ui);
+  font: 500 max(12px, 0.6em) var(--ui);
   letter-spacing: 0.06em;
   opacity: 0.75;
 }
@@ -2061,14 +2171,14 @@
   text-align: center;
 }
 .btn-two small {
-  font: 500 11px/1.35 var(--ui);
+  font: 500 12px/1.35 var(--ui);
   letter-spacing: 0.02em;
   text-transform: none;
   opacity: 0.9;
 }
 .bind-problem {
   color: var(--gold);
-  font: 500 0.82em var(--ui);
+  font: 500 max(12px, 0.82em) var(--ui);
 }
 .recent-notes {
   padding-bottom: 1em;

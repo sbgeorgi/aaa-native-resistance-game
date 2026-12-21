@@ -235,9 +235,9 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
               )}
               <span>
                 <Heart />
-                {Math.ceil(j.hp)} / {maxHp(j)}
+                {Math.ceil(j.hp)} / {Math.ceil(maxHp(j))}
                 <Sparkles />
-                {Math.ceil(j.spirit)} / {maxSpirit(j)}
+                {Math.ceil(j.spirit)} / {Math.ceil(maxSpirit(j))}
               </span>
             </div>
             <div className="items-layout">

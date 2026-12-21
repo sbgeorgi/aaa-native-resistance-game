@@ -33,13 +33,15 @@ function Dialog({ label, close, children, wide }: { label: string; close: () => 
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const node = ref.current
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     node?.showModal()
     const body = document.body
     const old = body.style.overflow
     body.style.overflow = 'hidden'
-    return () => { node?.close(); body.style.overflow = old }
+    // the node is removed with its owner, so the browser's own focus return does not run: give focus back by hand
+    return () => { node?.close(); body.style.overflow = old; if (opener?.isConnected) opener.focus() }
   }, [])
-  return <dialog ref={ref} className={`lab-dialog ${wide ? 'lab-dialog-wide' : ''}`} aria-label={label}
+  return <dialog ref={ref} className={`lab-dialog ${wide ? 'lab-dialog-wide' : ''}`} aria-label={label} aria-modal="true"
     onCancel={(event) => { event.preventDefault(); close() }} onClick={(event) => { if (event.target === event.currentTarget) close() }}>
     <div className="lab-dialog-inner">
       <button className="lab-icon lab-dialog-close" onClick={close} aria-label="Close dialog"><X size={20} /></button>

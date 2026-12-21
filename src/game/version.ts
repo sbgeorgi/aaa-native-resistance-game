@@ -1,5 +1,5 @@
 export const VERSION = '0.23.0'
-export const BUILD_NAME = 'Lasting Mark'
+export const BUILD_NAME = 'Plain Sight'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
   'd22c643 Replace the four iterations with two Tideborn: Sovereign Isles builds',
@@ -7,6 +7,7 @@ export const LINEAGE = [
 ]
 export const CHANGELOG = [
   '0.23.0: living water: the sea mirrors hulls, islands and sky in rippling bands; a broadside fires six guns from stern to bow with flash, powder smoke and splash columns, and each gun kicks back as it fires; bow spray follows the hull, and rivals and paddled canoes leave wakes; your own fleet sails refitted models with linen sails that belly, furl at anchor and tear, beside the original hulls the rivals keep. Damage and reload are unchanged; phones keep the plain sea and the original models.',
+  '0.22.0: interface sweep: no text under 12 px on any screen, every touch control at least 44 px, a visible focus mark on every control, and every dialog named, modal and returning focus to what opened it; tabs scroll on one row, the purse takes its own line on narrow phones, and the inventory, forge and gear vault fit short and tablet screens without clipped or overlapping pieces. Nothing was removed and the game view keeps its share of the screen.',
   '0.21.0: surface detail: within 24 m of the camera sand, grass and rock gain a finer layer in colour and relief, with wind ripples in patches on the beach; forest leaf cards break into leaf-sized light and dark; plate, cloth and hide gear take a worn surface on the hero and in the inventory. No new texture files; phones are unchanged.',
   '0.20.0: living isles: tree plates fade within 30 m of the camera and about 750 real trees per island stand in their place, so the hero stays in view under the forest; free roam gains 28 sites on each main island (hamlets, strongholds, camps, caches, groves, hunts and patrol trails) with their own clearings and props, minimap dots, a 150 s cairn blessing from groves, and more wildlife. The story islands are unchanged.',
   '0.19.0: inventory and armory: a character screen with four attributes, ten slots round the hero and a tabbed bag; 147 bases, 57 uniques, 10 sets, legendary aspects, gems, rites and invocations; a crafting bench for sockets, aspects, tempering and masterwork; armor now reduces hits.',

@@ -550,7 +550,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
     : null
   const row = (it: ItemInstance, label: string): ReactNode => (
     <li key={it.uid}>
-      <button type="button" className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}>
+      <button type="button" title={itemName(it)} className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}>
         <ItemIcon item={it} size={36} />
         <span className="fg-item-t">
           <b style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</b>
