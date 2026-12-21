@@ -133,9 +133,10 @@
   border-top-color: var(--b-chrome);
 }
 .campaign-theme[data-ui-hud='b'] .hud .needle {
-  top: 6px;
+  top: 3px; /* diamond + distance label must fit inside the 40 px plate */
 }
 .campaign-theme[data-ui-hud='b'] .hud .needle em {
+  margin-top: 2px;
   font: 700 var(--b-t-caps) / 1 var(--b-sans);
   color: var(--b-gold);
 }
@@ -497,6 +498,15 @@
     width: auto;
     height: 32px;
     transform: none;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .needle {
+    top: 50%;
+    translate: 0 -50%;
+    flex-direction: row;
+    gap: var(--b-s1);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .needle em {
+    margin: 0;
   }
   .campaign-theme[data-ui-hud='b'] .hud .b-where {
     top: calc(100% + var(--b-s1));
