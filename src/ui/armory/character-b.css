@@ -712,6 +712,9 @@
   .campaign-theme[data-ui-inventory='b'] .chr-hero-side {
     display: contents;
   }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-right {
+    display: contents; /* the two-column bag grid above has higher specificity than the display: contents list */
+  }
   .campaign-theme[data-ui-inventory='b'] .chr-left > .chr-id {
     order: 1;
     padding-top: var(--b-s3);
