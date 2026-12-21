@@ -31,7 +31,7 @@ export function Item3DViewer({ item, height = 180 }: { item: ItemInstance; heigh
       const [T, gv, ui] = await Promise.all([import('three'), import('@/game/gear-visual'), import('@/game/ui-renderer')])
       if (!alive) return
       ui.acquireUiRenderer()
-      const canvas = document.createElement('canvas'),
+      const canvas = container.ownerDocument.createElement('canvas'),
         ctx2d = canvas.getContext('2d')
       if (!ctx2d) {
         ui.releaseUiRenderer()

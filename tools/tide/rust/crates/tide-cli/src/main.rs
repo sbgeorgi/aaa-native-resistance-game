@@ -384,7 +384,54 @@ fn build_request(slot: Option<usize>, tokens: &[String]) -> Result<PipeRequest, 
             if rest.iter().any(|a| a == "--seed-armory") {
                 args["seedArmory"] = json!(true);
             }
+            if let Some(p) = parse_flag_val(rest, "--panel") {
+                args["panel"] = json!(p);
+            }
             Ok(PipeRequest { slot, cmd: "open".into(), args })
+        }
+        "viewport" => {
+            let vp = rest.first().ok_or("viewport requires <WxH>")?;
+            let (w, h) = parse_viewport(vp)?;
+            Ok(PipeRequest { slot, cmd: "viewport".into(), args: json!({"width": w, "height": h}) })
+        }
+        "emulate" => {
+            let mut args = json!({});
+            if rest.iter().any(|a| a == "--reset") {
+                args["reset"] = json!(true);
+            }
+            if rest.iter().any(|a| a == "--touch") {
+                args["touch"] = json!(true);
+            } else if rest.iter().any(|a| a == "--no-touch") {
+                args["touch"] = json!(false);
+            }
+            if let Some(p) = parse_flag_val(rest, "--pointer") {
+                args["pointer"] = json!(p);
+            }
+            if rest.iter().any(|a| a == "--reduced-motion") {
+                args["reducedMotion"] = json!(true);
+            } else if rest.iter().any(|a| a == "--no-reduced-motion") {
+                args["reducedMotion"] = json!(false);
+            }
+            Ok(PipeRequest { slot, cmd: "emulate".into(), args })
+        }
+        "scroll" => {
+            let mut args = json!({});
+            if let Some(by) = parse_flag_val(rest, "--by").and_then(|s| s.parse::<f64>().ok()) {
+                args["dy"] = json!(by);
+            }
+            if let Some(sel) = parse_flag_val(rest, "--sel") {
+                args["selector"] = json!(sel);
+            }
+            if let Some(first) = rest.first() {
+                if first == "top" || first == "bottom" {
+                    args["to"] = json!(first);
+                } else if !first.starts_with("--") {
+                    if let Ok(y) = first.parse::<f64>() {
+                        args["y"] = json!(y);
+                    }
+                }
+            }
+            Ok(PipeRequest { slot, cmd: "scroll".into(), args })
         }
         "step" => {
             let frames = rest.first().and_then(|s| s.parse::<u64>().ok()).unwrap_or(1);
@@ -411,6 +458,24 @@ fn build_request(slot: Option<usize>, tokens: &[String]) -> Result<PipeRequest, 
         "click" => {
             let sel = rest.join(" ");
             Ok(PipeRequest { slot, cmd: "click".into(), args: json!({"selector": sel}) })
+        }
+        "hover" => {
+            let sel = rest.join(" ");
+            Ok(PipeRequest { slot, cmd: "hover".into(), args: json!({"selector": sel}) })
+        }
+        "fill" => {
+            let sel = rest.first().ok_or("fill requires <selector> <value>")?;
+            let val = if rest.len() > 1 { rest[1..].join(" ") } else { String::new() };
+            Ok(PipeRequest { slot, cmd: "fill".into(), args: json!({"selector": sel, "value": val}) })
+        }
+        "dom" => {
+            let sel = rest.join(" ");
+            let args = if sel.is_empty() { json!({}) } else { json!({"selector": sel}) };
+            Ok(PipeRequest { slot, cmd: "dom".into(), args })
+        }
+        "audit" => {
+            let full = rest.iter().any(|a| a == "--full");
+            Ok(PipeRequest { slot, cmd: "audit".into(), args: json!({"full": full}) })
         }
         "panel" => {
             let action = rest.first().map(|s| s.as_str()).unwrap_or("open");
@@ -444,12 +509,13 @@ fn build_request(slot: Option<usize>, tokens: &[String]) -> Result<PipeRequest, 
             }
             let abs = absolutize(path_str);
             let dom = rest.iter().any(|a| a == "--dom");
+            let full_page = rest.iter().any(|a| a == "--full-page");
             let fresh = rest.iter().any(|a| a == "--fresh");
             let q = parse_flag_val(rest, "--q").and_then(|s| s.parse::<u8>().ok()).unwrap_or(85);
             Ok(PipeRequest {
                 slot,
                 cmd: "shot".into(),
-                args: json!({"path": abs, "dom": dom, "fresh": fresh, "quality": q}),
+                args: json!({"path": abs, "dom": dom, "fullPage": full_page, "fresh": fresh, "quality": q}),
             })
         }
         "bench" => {
@@ -489,7 +555,7 @@ fn print_resp(resp: &PipeResponse) -> bool {
 fn main() -> ExitCode {
     let raw_args: Vec<String> = env::args().skip(1).collect();
     if raw_args.is_empty() {
-        eprintln!("usage: tide [--slot N] [--batch] <up|down|status|slot|open|step|key|move|look|click|panel|state|eval|shot|bench|logs|errors|test> ...");
+        eprintln!("usage: tide [--slot N] [--batch] <up|down|status|slot|open|viewport|emulate|scroll|step|key|move|look|click|hover|fill|dom|audit|panel|state|eval|shot|bench|logs|errors|test> ...");
         return ExitCode::from(1);
     }
 
@@ -586,4 +652,59 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toks(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parse_responsive_verbs() {
+        let r = build_request(Some(2), &toks(&["open", "duel", "--seed-armory", "--panel", "inventory", "--viewport", "390x844"])).unwrap();
+        assert_eq!(r.slot, Some(2));
+        assert_eq!(r.cmd, "open");
+        assert_eq!(r.args["panel"], "inventory");
+        assert_eq!(r.args["seedArmory"], true);
+        assert_eq!(r.args["width"], 390);
+        assert_eq!(r.args["height"], 844);
+
+        let vp = build_request(Some(1), &toks(&["viewport", "844x390"])).unwrap();
+        assert_eq!(vp.cmd, "viewport");
+        assert_eq!(vp.args["width"], 844);
+        assert_eq!(vp.args["height"], 390);
+
+        let em = build_request(Some(1), &toks(&["emulate", "--touch", "--pointer", "coarse", "--reduced-motion"])).unwrap();
+        assert_eq!(em.cmd, "emulate");
+        assert_eq!(em.args["touch"], true);
+        assert_eq!(em.args["pointer"], "coarse");
+        assert_eq!(em.args["reducedMotion"], true);
+
+        let sc = build_request(Some(0), &toks(&["scroll", "--by", "400"])).unwrap();
+        assert_eq!(sc.cmd, "scroll");
+        assert_eq!(sc.args["dy"], 400.0);
+
+        let sc2 = build_request(Some(0), &toks(&["scroll", "bottom"])).unwrap();
+        assert_eq!(sc2.args["to"], "bottom");
+
+        let hv = build_request(Some(0), &toks(&["hover", "text=Playtest"])).unwrap();
+        assert_eq!(hv.cmd, "hover");
+        assert_eq!(hv.args["selector"], "text=Playtest");
+
+        let fl = build_request(Some(0), &toks(&["fill", "#search", "coral", "blade"])).unwrap();
+        assert_eq!(fl.cmd, "fill");
+        assert_eq!(fl.args["selector"], "#search");
+        assert_eq!(fl.args["value"], "coral blade");
+
+        let au = build_request(Some(3), &toks(&["audit", "--full"])).unwrap();
+        assert_eq!(au.cmd, "audit");
+        assert_eq!(au.args["full"], true);
+
+        let sh = build_request(Some(0), &toks(&["shot", "out.jpg", "--full-page"])).unwrap();
+        assert_eq!(sh.cmd, "shot");
+        assert_eq!(sh.args["fullPage"], true);
+    }
 }

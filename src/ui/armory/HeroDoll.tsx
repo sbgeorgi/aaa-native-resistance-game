@@ -46,7 +46,7 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       if (!alive) return
 
       ui.acquireUiRenderer()
-      const canvas = document.createElement('canvas'),
+      const canvas = container.ownerDocument.createElement('canvas'),
         ctx2d = canvas.getContext('2d')
       if (!ctx2d) {
         ui.releaseUiRenderer()

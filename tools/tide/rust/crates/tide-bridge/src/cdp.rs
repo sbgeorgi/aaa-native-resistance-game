@@ -338,6 +338,22 @@ impl CdpClient {
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("base64 err: {e}")))
     }
 
+    pub fn emulate(
+        &self,
+        touch: Option<bool>,
+        pointer: Option<&str>,
+        reduced_motion: Option<bool>,
+        reset: bool,
+    ) -> io::Result<Value> {
+        let calls = build_emulate_calls(touch, pointer, reduced_motion, reset);
+        let mut applied = Vec::with_capacity(calls.len());
+        for (method, params) in calls {
+            self.call(method, params.clone(), Duration::from_secs(5))?;
+            applied.push(json!({"method": method, "params": params}));
+        }
+        Ok(json!({"applied": applied}))
+    }
+
     pub fn logs_tail(&self, n: usize) -> Vec<String> {
         let lg = self.logs.lock().unwrap();
         let start = lg.len().saturating_sub(n);
@@ -359,10 +375,78 @@ impl CdpClient {
     }
 }
 
+pub fn build_emulate_calls(
+    touch: Option<bool>,
+    pointer: Option<&str>,
+    reduced_motion: Option<bool>,
+    reset: bool,
+) -> Vec<(&'static str, Value)> {
+    let mut out = Vec::new();
+    if reset {
+        out.push((
+            "Emulation.setTouchEmulationEnabled",
+            json!({"enabled": false}),
+        ));
+        out.push(("Emulation.setEmulatedMedia", json!({"features": []})));
+        return out;
+    }
+    if let Some(enabled) = touch {
+        let params = if enabled {
+            json!({"enabled": true, "maxTouchPoints": 5})
+        } else {
+            json!({"enabled": false})
+        };
+        out.push(("Emulation.setTouchEmulationEnabled", params));
+    }
+    let mut features = Vec::new();
+    if let Some(p) = pointer {
+        features.push(json!({"name": "pointer", "value": p}));
+    }
+    if let Some(rm) = reduced_motion {
+        features.push(json!({
+            "name": "prefers-reduced-motion",
+            "value": if rm { "reduce" } else { "no-preference" }
+        }));
+    }
+    if !features.is_empty() {
+        out.push(("Emulation.setEmulatedMedia", json!({"features": features})));
+    }
+    out
+}
+
 fn push_log(logs: &Mutex<Vec<String>>, line: String) {
     let mut g = logs.lock().unwrap();
     if g.len() >= 500 {
         g.drain(0..100);
     }
     g.push(line);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emulate_payload_touch_and_media() {
+        let calls = build_emulate_calls(Some(true), Some("coarse"), Some(true), false);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, "Emulation.setTouchEmulationEnabled");
+        assert_eq!(calls[0].1["enabled"], true);
+        assert_eq!(calls[0].1["maxTouchPoints"], 5);
+        assert_eq!(calls[1].0, "Emulation.setEmulatedMedia");
+        let feats = calls[1].1["features"].as_array().unwrap();
+        assert_eq!(feats.len(), 2);
+        assert_eq!(feats[0]["name"], "pointer");
+        assert_eq!(feats[0]["value"], "coarse");
+        assert_eq!(feats[1]["name"], "prefers-reduced-motion");
+        assert_eq!(feats[1]["value"], "reduce");
+    }
+
+    #[test]
+    fn emulate_payload_reset() {
+        let calls = build_emulate_calls(Some(true), Some("coarse"), None, true);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].1["enabled"], false);
+        assert_eq!(calls[1].1["features"].as_array().unwrap().len(), 0);
+    }
 }

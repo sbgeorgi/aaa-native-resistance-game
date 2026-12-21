@@ -12,14 +12,19 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - **Do NOT open >2 Tideborn 3D tabs in `web.exe`** — `web.exe` runs CPU WARP (`--disable-gpu`) with `--renderer-process-limit=4`, and each tab multiplies full 3D worlds + WebGL2 contexts until Chrome OOMs and kills every tab simultaneously.
 - **Default parallel runner**: `tools/tide/tide.exe` + `tools/tide/tidebridge.exe` (Rust, RTX 4060 hardware GPU via `headless_shell.exe` + ANGLE D3D11, **1 shared WebGL2 world** + **1 shared `ui-renderer.ts` context** for all `HeroDoll`/`Item3DViewer` mounts = 2 WebGL2 contexts total for 8 live slots!).
-- **Real UI panels in `/tide-host`**: supports full `<Panels />` (`inventory`, `atlas`, `journal`, `settings`, `market`, `storage`, `pause`) with `--seed-armory` and compositor-safe `captureBeyondViewport` `--dom` clips.
-- **Offline checks**: run `.\tools\tide\tide.exe test` (16 parallel workers; 25/25 in ~7.5 s vs 60.5 s serial).
+- **Real UI + responsive audit in `/tide-host`**: each slot renders inside a **same-origin `<iframe srcDoc>` + React `createPortal`** so CSS `@media` (`max-width`, `max-height`, `orientation`, `aspect-ratio`), `100vw/100vh/100dvh`, `scrollWidth`, and `getBoundingClientRect()` evaluate natively against each slot's exact `width × height` while preserving 1 JS realm and 2 WebGL2 contexts total. Supports `landing`, `title`, `campaign` (real `<Hud />`), and `play`/scenario modes, full `<Panels />` (`--seed-armory`, `--panel P`), and compositor-safe `captureBeyondViewport` `--dom` / `--full-page` clips.
+- **Note on `emulate`**: CDP `Emulation.setTouchEmulationEnabled` / `setEmulatedMedia` (`pointer: coarse`, `prefers-reduced-motion`) apply browser-page-wide, not per-iframe — run `emulate --reset` after touch/reduced-motion checks.
+- **Offline checks**: run `.\tools\tide\tide.exe test` (16 parallel workers; 25/25 in ~8.1 s vs 60.5 s serial).
 
 ```powershell
 .\tools\tide\tide.exe up --slots 8
 .\tools\tide\tide.exe slot acquire --owner agent-1 --mode duel --viewport 1280x720
-.\tools\tide\tide.exe --slot 0 open duel --seed-armory
-.\tools\tide\tide.exe --slot 0 panel open inventory , shot .scratch/inv.jpg --dom
+.\tools\tide\tide.exe --slot 0 open landing --viewport 390x844
+.\tools\tide\tide.exe --slot 0 scroll --by 400 , shot .scratch/landing.jpg --full-page
+.\tools\tide\tide.exe --slot 1 open title --viewport 390x844 , hover "text=New Journey" , click "text=Settings" , audit
+.\tools\tide\tide.exe --slot 2 open duel --seed-armory --panel inventory --viewport 390x844 , shot .scratch/inv-m.jpg --dom
+.\tools\tide\tide.exe --slot 3 open campaign --viewport 844x390 , emulate --touch --pointer coarse , audit , emulate --reset
+.\tools\tide\tide.exe --slot 2 viewport 430x932 , dom , fill "#sel" "val"
 .\tools\tide\tide.exe --slot 0 step 10 , shot .scratch/duel.jpg , state
 .\tools\tide\tide.exe test
 .\tools\tide\tide.exe down

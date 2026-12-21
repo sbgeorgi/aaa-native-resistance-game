@@ -82,6 +82,23 @@ Raw local logs (git-ignored): `.scratch/tide/check-baseline.txt`, `.scratch/tide
   - `HERODOLL_CANVAS_PIXELS`: all 7 desktop slots 0..6 drew **3,931–4,072 opaque pixels** (`323×517`, `ok: true`); slot 7 (`390×844` mobile) is a `27×267` CSS layout sliver in Tideborn's existing mobile Inventory CSS (not a renderer issue).
   - Visual QC (`read_file`): `inv-slot-0.jpg` (`558/180/732` blue cuirass + morion helm), `inv-slot-1.jpg` (`240/0/572` Tidecall Staff + green helm), and `inv-slot-6.jpg` (`420/177/825` green cuirass + golden scroll offhand) all rendered crisply with distinct isolated loadouts and transparent alpha.
 
+## Responsive UI Audit Upgrade (2026-12-21)
+- **Iframe-portal slots (`src/app/tide-host/SlotFrame.tsx`, `src/app/tide-host/TideHostClient.tsx`, `src/game/tide-host.ts`)**:
+  - Replaced plain `<div>` slot wrappers with same-origin `<iframe>` + React `createPortal` (cloning parent `<link rel="stylesheet">`/`<style>` + `MutationObserver` for lazy CSS chunks + `<base href="${origin}/">`). Every slot now evaluates CSS `@media` (`max-width`, `max-height`, `orientation`, `aspect-ratio`), `100vw/100vh/100dvh`, `scrollWidth`, and `getBoundingClientRect()` against its exact `width × height` inside 1 JS realm and **2 WebGL2 contexts total**.
+  - Updated `HeroDoll.tsx` and `Item3DViewer.tsx` to create canvases via `container.ownerDocument.createElement('canvas')` so portaled iframe slots own their 2D blit canvases.
+  - Added surfaces `landing` (`<Landing />`), `title` (`<Front />` + `<Panels />`), and `campaign` (3D `<canvas>` + real `<Hud />` + `<Panels />`); `landing`/`title` skip 3D world construction.
+- **New `tide.exe` / `tidebridge.exe` verbs**: `open ... [--panel P]`, `viewport <WxH>`, `emulate [--touch|--no-touch] [--pointer coarse|fine] [--reduced-motion|--no-reduced-motion] [--reset]` (note: browser-page-wide via CDP), `scroll <top|bottom|Y> [--by DY] [--sel CSS]`, `click <CSS|text=LABEL>`, `hover <CSS|text=LABEL>`, `fill <CSS> <VALUE>`, `dom [CSS]`, `audit [--full]`, `shot <path> [--dom] [--full-page]`. Auto-routes `shot` to `--dom` for `landing`/`title`.
+- **8-Slot Responsive UI Audit Verification (`node tools/tide/audit-responsive.cjs`)**:
+  - `cargo test --offline`: **13/13 passed**, 0 warnings (`tide.exe`: 622.6 KB, `tidebridge.exe`: 730.6 KB).
+  - `tide.exe test`: **25/25 passed in 8,133 ms** (16 workers).
+  - `OPEN 8 mixed slots` (`landing` 1280×720 & 390×844, `title` 1280×720 & 390×844, `campaign` HUD 844×390, `duel` seeded Inventory 1280×720 & 390×844, `atlas` 768×1024): **`2,567 ms`**, all 8 shots + `390×3065` full-page shot (`198 KB`): **`3,368 ms`**, total: **`8,372 ms`**.
+  - `uiStats`: `{ active: true, hasEnv: true, programs: 10, refCount: 2 }` (2 WebGL2 contexts total); `consoleLogs: []`; `bridgeRssMB=6 MB`, `browserWsMB=2,050 MB` (5 procs).
+  - **Mobile `390×844` Inventory `HeroDoll` fixed natively**: **`223×369`** (was `27×267` sliver without iframe `@media (max-width: 560px)`).
+  - **Verified controls**: `scroll` (`0 → 400 → 0`, `scrollH=3194`), `hover` + `click` (`Settings` → `panel: "settings"`), `viewport` live resize (`390×844 → 430×932 → 390×844`), `emulate` (`coarse: true`, after `--reset`: `false`), `overflowX: 0` and `collapsedWidgets: 0` across all 8 slots.
+  - **Real Tideborn UI issues surfaced (not modified in runner commit)**:
+    - `title` `390×844` (`resp-slot-3-title-390x844.jpg`): `"WORLD ATLAS · FREE ROAM"` slightly clipped at right edge.
+    - `duel` Inventory `390×844` (`resp-slot-6-inv-390x844.jpg`): `button.chr-chip "All"` and next chip overlap `button "Esc Back"` (`40×19` and `26×19`).
+
 ## Quick Usage
 ```powershell
 .\tools\tide\tide.exe up --slots 8

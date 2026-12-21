@@ -353,6 +353,20 @@ impl Bridge {
                 }
                 PipeResponse::ok(json!({"warmed": warmed}))
             }
+            "emulate" => {
+                let cdp = self.cdp.lock().unwrap().clone();
+                let Some(cdp) = cdp else {
+                    return PipeResponse::err("CDP not available");
+                };
+                let reset = req.args["reset"].as_bool().unwrap_or(false);
+                let touch = req.args.get("touch").and_then(|v| v.as_bool());
+                let pointer = req.args.get("pointer").and_then(|v| v.as_str());
+                let reduced_motion = req.args.get("reducedMotion").and_then(|v| v.as_bool());
+                match cdp.emulate(touch, pointer, reduced_motion, reset) {
+                    Ok(v) => PipeResponse::ok(v),
+                    Err(e) => PipeResponse::err(format!("cdp emulate failed: {e}")),
+                }
+            }
             "shot" => self.handle_shot(req),
             other => {
                 let slot = req.slot.unwrap_or(0);
@@ -362,16 +376,18 @@ impl Bridge {
                 if !self.host.is_connected() {
                     return PipeResponse::err("host page not connected");
                 }
-                // Touch slot lease clock & cache open metadata
+                // Touch slot lease clock & cache open/viewport metadata
                 {
                     let mut st = self.slots.slots[slot].lock().unwrap();
                     st.touch();
-                    if other == "open" {
-                        if let Some(m) = req.args["mode"].as_str() {
-                            st.mode = m.to_string();
-                        }
-                        if let Some(q) = req.args["quality"].as_str() {
-                            st.quality = q.to_string();
+                    if other == "open" || other == "viewport" {
+                        if other == "open" {
+                            if let Some(m) = req.args["mode"].as_str() {
+                                st.mode = m.to_string();
+                            }
+                            if let Some(q) = req.args["quality"].as_str() {
+                                st.quality = q.to_string();
+                            }
                         }
                         if let Some(w) = req.args["width"].as_u64() {
                             st.width = w as u32;
@@ -416,16 +432,29 @@ impl Bridge {
         if out_path.is_empty() {
             return PipeResponse::err("shot missing output path");
         }
-        let dom = req.args["dom"].as_bool().unwrap_or(false);
+        let full_page = req.args["fullPage"].as_bool().unwrap_or(false);
+        let auto_dom = {
+            let st = self.slots.slots[slot].lock().unwrap();
+            matches!(
+                st.mode.to_ascii_lowercase().as_str(),
+                "landing" | "home" | "/" | "title" | "menu"
+            )
+        };
+        let dom = req.args["dom"].as_bool().unwrap_or(false) || full_page || auto_dom;
         let fresh = req.args["fresh"].as_bool().unwrap_or(false);
         let quality = req.args["quality"].as_u64().unwrap_or(85).clamp(10, 100) as u8;
         let is_png = out_path.to_ascii_lowercase().ends_with(".png");
         let format = if is_png { "png" } else { "jpeg" };
 
         if dom {
-            // Serialize DOM clip scroll+capture so parallel agents never fight over window scroll offset.
+            // Serialize DOM clip capture so parallel agents never contend over iframe expansion / compositor clips.
             let _guard = self.dom_shot_lock.lock().unwrap();
-            let rect_rep = match self.host.request(Some(slot), "rect", json!({}), Duration::from_secs(20)) {
+            let rect_rep = match self.host.request(
+                Some(slot),
+                "rect",
+                json!({"fullPage": full_page}),
+                Duration::from_secs(20),
+            ) {
                 Ok(HostReply::Json(v)) => v,
                 Ok(_) => return PipeResponse::err("unexpected binary reply for rect"),
                 Err(e) => return PipeResponse::err(e),
@@ -436,13 +465,23 @@ impl Bridge {
             let w = d["width"].as_f64().unwrap_or(0.0);
             let h = d["height"].as_f64().unwrap_or(0.0);
             if w < 10.0 || h < 10.0 {
+                if full_page {
+                    let _ = self.host.request(Some(slot), "rect_restore", json!({}), Duration::from_secs(5));
+                }
                 return PipeResponse::err("slot DOM tile not visible/mounted");
             }
             let cdp = self.cdp.lock().unwrap().clone();
             let Some(cdp) = cdp else {
+                if full_page {
+                    let _ = self.host.request(Some(slot), "rect_restore", json!({}), Duration::from_secs(5));
+                }
                 return PipeResponse::err("CDP not available");
             };
-            match cdp.capture_clip(x, y, w, h, format, quality) {
+            let cap_res = cdp.capture_clip(x, y, w, h, format, quality);
+            if full_page {
+                let _ = self.host.request(Some(slot), "rect_restore", json!({}), Duration::from_secs(5));
+            }
+            match cap_res {
                 Ok(bytes) => {
                     if let Err(e) = write_file_atomic(out_path, &bytes) {
                         return PipeResponse::err(format!("write shot failed: {e}"));
@@ -452,6 +491,9 @@ impl Bridge {
                         "bytes": bytes.len(),
                         "format": format,
                         "dom": true,
+                        "fullPage": full_page,
+                        "width": w.round() as u32,
+                        "height": h.round() as u32,
                         "cached": false,
                     }))
                 }
