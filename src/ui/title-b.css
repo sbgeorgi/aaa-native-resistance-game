@@ -328,6 +328,13 @@
   .campaign-theme[data-ui-title='b'] .front {
     --b-edge: 12px;
   }
+  /* integration: 023 stops the panorama at 75% height and fades it to black on portrait; B keeps the whole vista and darkens the lower half for the menu stack */
+  .campaign-theme[data-ui-title='b'] .front .panorama {
+    bottom: -5px;
+  }
+  .campaign-theme[data-ui-title='b'] .front .front-veil {
+    background: linear-gradient(0deg, rgb(1 9 10 / 0.92), rgb(1 9 10 / 0.7) 40%, rgb(1 9 10 / 0.2) 62%, transparent 76%);
+  }
   .campaign-theme[data-ui-title='b'] .front .title-column {
     position: absolute;
     left: 0;
@@ -359,12 +366,12 @@
     width: min(100%, 340px);
     min-width: 0;
   }
-  .campaign-theme[data-ui-title='b'] .front .choice {
+  .campaign-theme[data-ui-title='b'] .front .choices .choice {
     min-height: 56px;
     padding: 0 var(--b-s4);
     font-size: 20px;
   }
-  .campaign-theme[data-ui-title='b'] .front .choice.b-primary {
+  .campaign-theme[data-ui-title='b'] .front .choices .choice.b-primary {
     min-height: 64px;
   }
   .campaign-theme[data-ui-title='b'] .front .choice .choice-label {
@@ -387,6 +394,7 @@
   .campaign-theme[data-ui-title='b'] .front .vista-control {
     left: 12px;
     right: 12px;
+    translate: none; /* 023 centres with translate: -50% */
     bottom: calc(12px + env(safe-area-inset-bottom));
     flex-direction: row;
     align-items: flex-end;
