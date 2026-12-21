@@ -13,8 +13,10 @@ import {
   UNIQUE_BY_ID,
   itemMods,
   itemPower,
+  mwMult,
   procText,
   targetSlot,
+  weaponPower,
   type CondId,
   type ItemInstance,
   type JourneyLike,
@@ -45,8 +47,9 @@ export function wornFor(j: WornJ, item: ItemInstance, slot?: Slot): ItemInstance
 }
 
 // One item's contribution per stat family (stat + condition): base, affixes, tempers, fixed mods, aspect and gems summed.
-function tally(item: ItemInstance, at: Slot): Map<string, Cell & { stat: StatKey; when?: CondId }> {
-  const out = new Map<string, Cell & { stat: StatKey; when?: CondId }>()
+type Tally = Cell & { stat: StatKey; when?: CondId; name?: string } // name: a tenet, which is no plain modifier
+function tally(item: ItemInstance, at: Slot): Map<string, Tally> {
+  const out = new Map<string, Tally>()
   for (const m of itemMods(item, at)) {
     const k = m.stat + '|' + (m.when ?? '')
     out.set(k, { stat: m.stat, ...(m.when ? { when: m.when } : {}), v: (out.get(k)?.v ?? 0) + m.value })
@@ -57,7 +60,12 @@ function tally(item: ItemInstance, at: Slot): Map<string, Cell & { stat: StatKey
     if (c && c.tier === undefined) Object.assign(c, { tier: a.tier, pct: rollPos(a) })
   }
   const imp = BASE_BY_ID[item.baseId]?.implicit
-  if (imp?.kind === 'weaponPower') out.set('wpower|', { stat: 'dmgInc', v: weapons[imp.weaponIndex]?.power ?? 0 }) // not a stat mod: the catalog holds it
+  if (imp?.kind === 'weaponPower') out.set('wpower|', { stat: 'dmgInc', v: Math.round(weaponPower(item, imp.weaponIndex)) }) // not a stat mod
+  item.affixes.forEach((a, i) => {
+    const f = AFFIX_FAMILY_BY_ID[a.family]
+    if (f?.group === 'tenet')
+      out.set('tenet|' + f.id, { stat: f.stat ?? 'dmgInc', name: f.label ?? f.id, v: Math.round(a.value * mwMult(item, i) * 100) / 100, tier: a.tier, pct: rollPos(a) })
+  })
   return out
 }
 
@@ -72,8 +80,8 @@ function rowsOf(item: ItemInstance, worn: ItemInstance, at: Slot): Row[] {
       wp = k === 'wpower|'
     rows.push({
       key: k,
-      label: wp ? 'Weapon power' : cap(STAT_LABEL[s.stat]) + (s.when ? ' ' + COND_LABEL[s.when] : ''),
-      flat: wp || FLAT_STATS.has(s.stat),
+      label: wp ? 'Weapon power' : (s.name ?? cap(STAT_LABEL[s.stat]) + (s.when ? ' ' + COND_LABEL[s.when] : '')),
+      flat: wp || !!s.name || FLAT_STATS.has(s.stat),
       eq,
       cd,
       delta: Math.round(((cd?.v ?? 0) - (eq?.v ?? 0)) * 100) / 100,
@@ -144,7 +152,7 @@ export function CompareCard({ item, worn, j, slot, alt = false }: { item: ItemIn
     >
       <header className="cmp-top">
         <div className="cmp-eye">
-          {c.label} {slotName(at)} · Item level {item.ilvl} · <span className={j.level < (base?.reqLevel ?? 1) ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
+          {unique?.mythic ? 'Mythic' : c.label} {slotName(at)} · Item level {item.ilvl} · <span className={j.level < (base?.reqLevel ?? 1) ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
         </div>
         <h3 className="cmp-name">{itemName(item)}</h3>
         <div className="cmp-vs">

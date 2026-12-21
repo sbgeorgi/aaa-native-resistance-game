@@ -11,7 +11,6 @@ import {
   CAPS,
   COND_IDS,
   COND_LABEL,
-  FLAT_STATS,
   GEM_KINDS,
   GLYPH_WORD_MAX,
   INVOCATIONS,
@@ -19,15 +18,10 @@ import {
   MATERIALS,
   RITES,
   SCHOOL_ATTR,
-  SETS,
   SLOTS,
   STAT_HELP,
-  STAT_KEYS,
-  STAT_LABEL,
   TEMPER_MANUALS,
-  allocateAttr,
   armorReduction,
-  attrPointsLeft,
   computeStats,
   glyphWord,
   headline,
@@ -44,23 +38,10 @@ import { maxHp, type Journey } from '@/game/journey'
 import { Act, KIND_NAME, useDialog } from './ForgeBench'
 import { StackIcon } from './ItemIcon'
 import { cap, slotName, wordText } from './ItemTooltipCard'
+import { Awakenings, MoreAndTenets } from './ledger/Extras'
+import { ALWAYS, GROUPS, fmt, groupKeys, label, round2, usePending, wornSets } from './ledger/ledgerData'
 import './overlay.css'
 import './stat-sheet.css'
-
-const round2 = (x: number) => Math.round(x * 100) / 100
-const GROUPS: readonly { name: string; keys: readonly StatKey[] }[] = [
-  { name: 'Offence', keys: ['dmgInc', 'critChance', 'critDamage', 'attackSpeed', 'skillDmg', 'poiseDmg', 'riposteDmg', 'cooldownRed'] },
-  { name: 'Defence', keys: ['armor', 'armorInc', 'dmgRed', 'blockMit', 'parryWindow', 'lifeInc', 'healInc', 'thorns', 'shieldDur'] },
-  {
-    name: 'Resources',
-    keys: ['spirit', 'stamina', 'staminaRegen', 'lifeRegen', 'staminaCostRed', 'spiritCostRed', 'lifeOnHit', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'offeringGain', 'stormGain'],
-  },
-  { name: 'Utility', keys: ['moveSpeed', 'goldFind', 'magicFind', 'xpGain'] },
-]
-const ALWAYS: readonly StatKey[] = ['dmgInc', 'armor', 'lifeInc'] // shown even at zero
-const LABEL: Partial<Record<StatKey, string>> = { armorInc: 'Armor bonus', lifeInc: 'Maximum life' }
-const label = (k: StatKey) => LABEL[k] ?? cap(STAT_LABEL[k])
-const fmt = (k: StatKey, v: number) => `${round2(v)}${FLAT_STATS.has(k) ? '' : '%'}`
 
 export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon: number }; onChange: () => void; onClose: () => void }) {
   const ref = useDialog(onClose)
@@ -69,7 +50,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
   const [, bump] = useReducer((x: number) => x + 1, 0)
   const agg = computeStats(j.equipped, j.attrs, j.weapon)
   const stats = agg.stats
-  const left = attrPointsLeft(j)
+  const points = usePending(j)
   const main = SCHOOL_ATTR[j.weapon]
   const power = weaponPower(j.equipped.weapon, j.weapon)
   const head = headline(stats, power, maxHp(j as unknown as Journey))
@@ -80,10 +61,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
     bump()
     onChange()
   }
-  const grouped = new Set(GROUPS.flatMap((g) => g.keys))
-  const groups = GROUPS.map((g) =>
-    g.name === 'Utility' ? { ...g, keys: [...g.keys, ...(Object.keys(STAT_KEYS) as StatKey[]).filter((k) => !grouped.has(k) && !(ATTR_KEYS as readonly string[]).includes(k))] } : g,
-  ).map((g) => ({ ...g, keys: g.keys.filter((k) => agg.raw[k] !== 0 || ALWAYS.includes(k)) }))
+  const groups = GROUPS.map((g) => ({ ...g, keys: groupKeys(g).filter((k) => agg.raw[k] !== 0 || ALWAYS.includes(k)) }))
   // conditional modifiers by condition, one line per stat
   const conds = COND_IDS.flatMap((when) => {
     const mods = agg.cond.filter((m) => m.when === when)
@@ -93,10 +71,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
     return [{ when, text: [...sums].map(([stat, value]) => statText(stat, value)).join(', ') }]
   })
   const wordsSocketed = SLOTS.filter((s) => j.equipped[s] && glyphWord(j.equipped[s]!)).length
-  const sets = SETS.flatMap((set) => {
-    const worn = new Set(SLOTS.flatMap((s) => (j.equipped[s]?.setId === set.id ? [j.equipped[s]!.baseId] : [])))
-    return worn.size ? [{ set, n: worn.size }] : []
-  })
+  const sets = wornSets(j.equipped)
   const gemCount = (k: string, g: number) => j.inventory[`gem_${k}_${g}`] ?? 0
   const sum = (ids: readonly { id: string }[]) => ids.reduce((n, x) => n + (j.inventory[x.id] ?? 0), 0)
   const manuals = (j.manuals ?? []).filter((id) => TEMPER_MANUALS.some((m) => m.id === id)).length
@@ -121,7 +96,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
           <section className="fg-col" aria-labelledby="fg-attrs">
             <h3 id="fg-attrs">Attributes</h3>
             <p className="fg-points">
-              Unspent points <b>{left}</b> <small>(1 a level)</small>
+              Unspent points <b>{points.left}</b> <small>(1 a level)</small>
             </p>
             {ATTR_KEYS.map((k) => {
               const alloc = j.attrs?.[k] ?? 0
@@ -131,8 +106,16 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                   <div className="fg-attr-h">
                     <b>{ATTR_LABEL[k]}</b>
                     {main === k && <span className="fg-main">Main attribute</span>}
-                    <span className="fg-attr-n">{agg.attrs[k]}</span>
-                    <button type="button" className="secondary fg-plus" disabled={left < 1} aria-label={`Add a point to ${ATTR_LABEL[k]}`} onClick={() => act(allocateAttr(j, k, 1))}>
+                    <span className="fg-attr-n">
+                      {agg.attrs[k]}
+                      {points.pend[k] ? <em> +{points.pend[k]}</em> : null}
+                    </span>
+                    {points.pend[k] ? (
+                      <button type="button" className="secondary fg-plus" aria-label={`Take back a point from ${ATTR_LABEL[k]}`} onClick={() => points.add(k, -1)}>
+                        −
+                      </button>
+                    ) : null}
+                    <button type="button" className="secondary fg-plus" disabled={points.left < 1} aria-label={`Add a point to ${ATTR_LABEL[k]}`} onClick={() => points.add(k, 1)}>
                       +
                     </button>
                   </div>
@@ -143,9 +126,17 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                     Each point: {ATTR_RULES[k].map((r) => statText(r.stat, r.per)).join(', ')}
                     {main === k ? `, ${statText('dmgInc', MAIN_ATTR_DMG)} (main attribute of your weapon)` : ''}
                   </div>
+                  <Awakenings attr={k} total={agg.attrs[k]} main={main === k} />
                 </div>
               )
             })}
+            {points.total > 0 && (
+              <div className="sx-pend">
+                <button type="button" onClick={() => act(points.confirm())}>
+                  Confirm {points.total} point{points.total > 1 ? 's' : ''}
+                </button>
+              </div>
+            )}
             {msg && (
               <p className="fg-msg bad" role="alert">
                 {msg}
@@ -217,6 +208,7 @@ export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon
                   </div>
                 ),
             )}
+            <MoreAndTenets agg={agg} />
             <div className="fg-sgroup">
               <h4>Conditional</h4>
               {conds.length === 0 ? <p className="fg-dim">None.</p> : <ul className="fg-plain">{conds.map((c) => <li key={c.when}><b>{cap(COND_LABEL[c.when])}:</b> {c.text}</li>)}</ul>}

@@ -209,6 +209,7 @@ const ORBS: Record<string, [string, string]> = {
   orb_annul: ['#9aa3ad', 'M24 24 L40 40 M40 24 L24 40'],
   orb_scour: ['#d3dde4', 'M25 41 L29 23 M32 41 V23 M39 41 L35 23'],
   orb_ancestral: ['#ff3dbd', 'M32 24 a8 8 0 1 0 0.1 0 M32 29 a3 3 0 1 0 0.1 0'],
+  orb_divine: ['#f2e6b8', 'M32 21 L35 29 L43 32 L35 35 L32 43 L29 35 L21 32 L29 29 Z'],
 }
 const SPIRAL = (() => {
   let d = ''

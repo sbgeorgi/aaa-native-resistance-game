@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowRightLeft, CircleDollarSign, Diamond, Gem, HandCoins, Heart, Sparkles, Waves } from 'lucide-react'
-import { items, recipes, type Stock } from '@/game/catalog'
+import { ArrowRightLeft, CircleDollarSign, Diamond, Gem, Heart, Sparkles, Waves } from 'lucide-react'
+import { items } from '@/game/catalog'
 import { add, has, maxHp, maxSpirit } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
@@ -8,21 +8,20 @@ import { GoldDiamond } from './Ornaments'
 import { Currents } from './Currents'
 import { CharacterScreen, GearVault } from './armory/CharacterScreen'
 import { itemIcon } from './armory/ItemTile'
+import { Recipes, Vendor } from './Vendor'
 
 export { itemIcon }
 export function Pack({ panel, game, j, refresh, note }: PanelProps) {
   const market = panel.type === 'market',
     storage = panel.type === 'storage'
-  const [tab, setTab] = useState(market ? 'Buy' : storage ? 'Village vault' : 'Character'),
+  const [tab, setTab] = useState(storage ? 'Village vault' : 'Character'),
     [item, setItem] = useState('guava'),
     [mode, setMode] = useState<'items' | 'inventory'>('items')
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
-    tabs = market
-      ? ['Buy', 'Sell', 'Barter', 'Craft']
-      : storage
-        ? ['Village vault', 'Gear vault', ...(unlocked ? ['Ship hold'] : []), 'Craft']
-        : ['Character', 'Tide Path', 'Craft', ...(game.sim.sailing && unlocked ? ['Ship hold'] : [])]
+    tabs = storage
+      ? ['Village vault', 'Gear vault', ...(unlocked ? ['Ship hold'] : []), 'Craft']
+      : ['Character', 'Tide Path', 'Craft', ...(game.sim.sailing && unlocked ? ['Ship hold'] : [])]
   const stash = tab === 'Ship hold' || tab === 'Village vault',
     bag = tab === 'Ship hold' ? j.hold : tab === 'Village vault' ? j.vault : j.inventory,
     view = stash && mode === 'inventory' ? j.inventory : bag
@@ -31,88 +30,32 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
     sound.play('bell')
     if (msg) note(msg)
   }
-  const canPay = (cost: Stock) => Object.entries(cost).every(([id, n]) => (j.inventory[id] || 0) >= n)
-  const pay = (cost: Stock) => Object.entries(cost).forEach(([id, n]) => add(j.inventory, id, -n))
-  const keys =
-    tab === 'Buy' || tab === 'Barter'
-      ? Object.keys(items).filter((n) => items[n].buy > 0)
-      : Object.keys(view).filter((n) => view[n] > 0 && (!market || items[n].sell > 0))
+  const keys = Object.keys(view).filter((n) => view[n] > 0)
   const id = keys.includes(item) ? item : keys[0],
     v = items[id],
-    amount = view[id] || 0,
-    swap = Object.keys(j.inventory).find(
-      (n) =>
-        j.inventory[n] >= 2 &&
-        n !== id &&
-        items[n].sell > 0 &&
-        items[n].sell >= (v?.sell || 0) * 0.5 &&
-        items[n].sell <= (v?.sell || 0) * 1.7,
-    )
-  // Market and storage rows. The backpack's own actions (equip, consume, salvage, craft) live on the Character tab.
-  const itemDetails = (): ReactNode => {
-    if (!v) return <p>No items available here.</p>
-    if (stash)
-      return (
-        <>
-          <button
-            className="primary"
-            disabled={!amount || items[id].kind === 'Relic'}
-            onClick={() => {
-              add(view, id, -1)
-              add(mode === 'inventory' ? bag : j.inventory, id)
-              done()
-            }}
-          >
-            <ArrowRightLeft />
-            {mode === 'inventory' ? 'Deposit one' : 'Take one'}
-          </button>
-          {items[id].kind === 'Relic' && <p>Relics stay with Amana.</p>}
-        </>
-      )
-    if (tab === 'Buy')
-      return (
-        <button
-          className="primary"
-          disabled={j.gold < v.buy}
-          onClick={() => {
-            j.gold -= v.buy
-            add(j.inventory, id)
-            done()
-          }}
-        >
-          <HandCoins />
-          Buy · {v.buy} guanín
-        </button>
-      )
-    if (tab === 'Sell')
-      return (
-        <button
-          className="primary"
-          onClick={() => {
-            j.gold += v.sell
-            add(j.inventory, id, -1)
-            done()
-          }}
-        >
-          <HandCoins />
-          Sell · {v.sell} guanín
-        </button>
-      )
-    return swap ? (
-      <button
-        className="primary"
-        onClick={() => {
-          add(j.inventory, swap, -2)
-          add(j.inventory, id)
-          done()
-        }}
-      >
-        Trade 2 {items[swap].name.toLowerCase()}
-      </button>
+    amount = view[id] || 0
+  // Storage and ship-hold rows. The backpack's own actions (equip, consume, salvage, craft) live on the Character tab; the market is Vendor.tsx.
+  const itemDetails = (): ReactNode =>
+    !v ? (
+      <p>No items available here.</p>
     ) : (
-      <p>Bring two items of similar value to barter.</p>
+      <>
+        <button
+          className="primary"
+          disabled={!amount || v.kind === 'Relic'}
+          onClick={() => {
+            add(view, id, -1)
+            add(mode === 'inventory' ? bag : j.inventory, id)
+            done()
+          }}
+        >
+          <ArrowRightLeft />
+          {mode === 'inventory' ? 'Deposit one' : 'Take one'}
+        </button>
+        {v.kind === 'Relic' && <p>Relics stay with Amana.</p>}
+      </>
     )
-  }
+  if (market) return <Vendor j={j} done={done} refresh={refresh} />
   return (
     <div className="pack-content">
       <div className="subnav">
@@ -161,48 +104,18 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
         ) : tab === 'Tide Path' ? (
           <Currents j={j} done={done} />
         ) : tab === 'Craft' ? (
-          <div className="recipe-grid">
-            {recipes.map(({ result, cost }) => (
-              <section key={result}>
-                <div className="item-icon">{itemIcon(result)}</div>
-                <h3>{items[result].name}</h3>
-                {Object.entries(cost).map(([id, c]) => (
-                  <p key={id}>
-                    {items[id].name} · {j.inventory[id] || 0}/{c}
-                  </p>
-                ))}
-                <button
-                  disabled={!canPay(cost)}
-                  className="primary"
-                  onClick={() => {
-                    pay(cost)
-                    add(j.inventory, result)
-                    done('+1 ' + items[result].name)
-                  }}
-                >
-                  Craft
-                </button>
-              </section>
-            ))}
-          </div>
+          <Recipes j={j} done={done} />
         ) : (
           <>
             <div className="pack-top">
-              {stash ? (
-                <div className="segments">
-                  <button onClick={() => setMode('items')} className={mode === 'items' ? 'active' : ''}>
-                    Withdraw
-                  </button>
-                  <button
-                    onClick={() => setMode('inventory')}
-                    className={mode === 'inventory' ? 'active' : ''}
-                  >
-                    Deposit
-                  </button>
-                </div>
-              ) : (
-                <span>Guanín &amp; barter</span>
-              )}
+              <div className="segments">
+                <button onClick={() => setMode('items')} className={mode === 'items' ? 'active' : ''}>
+                  Withdraw
+                </button>
+                <button onClick={() => setMode('inventory')} className={mode === 'inventory' ? 'active' : ''}>
+                  Deposit
+                </button>
+              </div>
               <span>
                 <Heart />
                 {Math.ceil(j.hp)} / {Math.ceil(maxHp(j))}
@@ -212,18 +125,12 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             </div>
             <div className="items-layout">
               <div className="items-grid">
-                {keys.length === 0 && (
-                  <p className="empty-pack">
-                    {stash
-                      ? 'This storage is empty. Switch between Deposit and Withdraw above.'
-                      : 'No items here yet.'}
-                  </p>
-                )}
+                {keys.length === 0 && <p className="empty-pack">This storage is empty. Switch between Deposit and Withdraw above.</p>}
                 {keys.map((n) => (
                   <button key={n} className={id === n ? 'item selected' : 'item'} onClick={() => setItem(n)}>
                     <div className="item-icon">{itemIcon(n)}</div>
                     {items[n].name}
-                    <em>{tab === 'Buy' ? `${items[n].buy} guanín` : `× ${view[n] || 0}`}</em>
+                    <em>× {view[n] || 0}</em>
                   </button>
                 ))}
               </div>

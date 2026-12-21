@@ -624,6 +624,11 @@
   stroke-width: 2.8;
   color: #6fe39a;
 }
+/* a Sovereign (ancestral, near-perfect) and a Mythic are named in the tile's label too */
+.chr-flags .sov,
+.chr-flags .myth {
+  color: #dfb879;
+}
 .chr-flags .bin {
   color: #ff7a6b;
 }

@@ -5,7 +5,7 @@
 import './character.css'
 import './character-b.css'
 import './ledger-b.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { ArrowDownWideNarrow, Eye, Feather, Gem, Hammer, Lock, Package, Search, Trash2, Wheat } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
@@ -16,7 +16,8 @@ import {
 } from '@/game/items'
 import { toggleLock } from '@/game/items/craft'
 import { STASH_MAX } from '@/game/items/migrate'
-import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type Journey } from '@/game/journey'
+import { PITY, bandOf, pityGroup } from '@/game/progression'
+import { areaLevel, consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type Journey } from '@/game/journey'
 import type { PanelProps } from '../Panels'
 import { GoldDiamond } from '../Ornaments'
 import { SLOT_ICON, SLOT_LABEL } from './GearSlots'
@@ -24,7 +25,7 @@ import { EquipRow } from './ledger/EquipRow'
 import { StatLedger } from './ledger/StatLedger'
 import { HeroDoll } from './HeroDoll'
 import { Item3DViewer } from './Item3DViewer'
-import { ItemTile, stackKind, stackName } from './ItemTile'
+import { ItemTile, salvageText, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
@@ -497,7 +498,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   const r = salvageItem(j, it.uid)
                   if (r) {
                     setSel('')
-                    done(`Salvaged · +${r.tidestones} tidestones`)
+                    done(salvageText(r))
                   }
                 }}
               >
@@ -631,6 +632,10 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     </div>
   )
   const openSheet = (e: MouseEvent<HTMLElement>) => openFrom(e, () => setSheet(true))
+  // Luck: the legendary pity counter, shown once the Prologue band is behind
+  const band = bandOf(areaLevel(j)),
+    luckAt = PITY.legendary[pityGroup(band)],
+    luck = Math.min(luckAt, (j.pity as { legendary?: number }).legendary ?? 0)
 
   return (
     <div className="chr b-skin" data-view={view} ref={root} onDragEnd={() => setDrag(null)}>
@@ -649,6 +654,25 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {j.xp} / {xpTarget(j)} xp
             </em>
           </span>
+          {band !== 'P' && (
+            <span
+              className="chr-luck"
+              role="meter"
+              aria-label="Luck: legendary counter"
+              aria-valuemin={0}
+              aria-valuemax={luckAt}
+              aria-valuenow={luck}
+              aria-valuetext={`${luck} of ${luckAt}`}
+              title="Rare or better drops without a legendary. At the mark, the next rare is legendary."
+            >
+              <em>
+                Luck {luck} / {luckAt}
+              </em>
+              <span className="b-meter" aria-hidden="true">
+                <i style={{ '--v': luck / luckAt } as CSSProperties} />
+              </span>
+            </span>
+          )}
         </div>
         <div className="b-seg chr-views" role="group" aria-label="Screen view">
           {(

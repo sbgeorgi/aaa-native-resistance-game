@@ -3,15 +3,16 @@
 // and the set block. Always populated; a row that changed since the last render flashes its delta for 1.2 s. The same component
 // is the compact ledger under the equipment list (inventory view) and the full ledger (character view).
 import { useEffect, useState, type MouseEvent } from 'react'
-import { Plus, Sparkles } from 'lucide-react'
+import { Minus, Plus, Sparkles } from 'lucide-react'
 import { weapons } from '@/game/catalog'
 import {
-  ATTR_KEYS, ATTR_LABEL, ATTR_RULES, CAPS, MAIN_ATTR_DMG, SCHOOL_ATTR, STAT_HELP, aggregateStats, allocateAttr, armorReduction, attrPointsLeft,
+  ATTR_KEYS, ATTR_LABEL, ATTR_RULES, CAPS, MAIN_ATTR_DMG, SCHOOL_ATTR, STAT_HELP, aggregateStats, armorReduction,
   headline, modText, procText, statText, weaponPower, type StatKey,
 } from '@/game/items'
 import { maxHp, type Journey } from '@/game/journey'
 import { SpiralGlyph } from '../../Ornaments'
-import { GROUPS, ALWAYS, fmt, groupKeys, label, round2, wornSets } from './ledgerData'
+import { Awakenings, MoreAndTenets } from './Extras'
+import { GROUPS, ALWAYS, fmt, groupKeys, label, round2, usePending, wornSets } from './ledgerData'
 
 type Props = {
   j: Journey
@@ -26,7 +27,7 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
     stats = agg.stats,
     w = weapons[j.weapon],
     head = headline(stats, weaponPower(j.equipped.weapon, j.weapon), maxHp(j)),
-    points = attrPointsLeft(j),
+    points = usePending(j),
     main = SCHOOL_ATTR[j.weapon],
     [tab, setTab] = useState(0),
     shown: StatKey[] = [...GROUPS.flatMap((g) => groupKeys(g)), ...ATTR_KEYS],
@@ -60,7 +61,7 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
         <span>{label(k)}</span>
         <b className={'b-num' + (f ? (f === 'up' ? ' b-up' : ' b-down') : '')}>
           {fmt(k, stats[k])}
-          {capped && <em> cap</em>}
+          {capped && <em> cap{agg.raw[k] > (CAPS[k] as number) ? ` (${fmt(k, agg.raw[k])} raw)` : ''}</em>}
         </b>
         {k === 'armor' && !compact && <small>Blocks {round2(reduction * 100)}% of a land hit at level {j.level}.</small>}
       </li>
@@ -96,20 +97,21 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
                 {ATTR_LABEL[k]}
                 {main === k && <small>main</small>}
               </span>
-              <b className="b-num">{Math.round(agg.attrs[k])}</b>
-              {points > 0 && (
-                <button
-                  type="button"
-                  className="chr-plus"
-                  aria-label={`Add a point to ${ATTR_LABEL[k]}`}
-                  onClick={() => {
-                    const r = allocateAttr(j, k)
-                    if (!r.ok) return note(r.reason ?? 'Cannot allocate')
-                    done()
-                  }}
-                >
-                  <Plus aria-hidden />
-                </button>
+              <b className="b-num">
+                {Math.round(agg.attrs[k])}
+                {points.pend[k] ? <em> +{points.pend[k]}</em> : null}
+              </b>
+              {points.free > 0 && (
+                <span className="sx-step">
+                  <button type="button" className="chr-plus" disabled={points.left < 1} aria-label={`Add a point to ${ATTR_LABEL[k]}`} onClick={() => points.add(k, 1)}>
+                    <Plus aria-hidden />
+                  </button>
+                  {points.pend[k] ? (
+                    <button type="button" className="chr-plus" aria-label={`Take back a point from ${ATTR_LABEL[k]}`} onClick={() => points.add(k, -1)}>
+                      <Minus aria-hidden />
+                    </button>
+                  ) : null}
+                </span>
               )}
               {!compact && (
                 <small className="lg-per">
@@ -117,13 +119,29 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
                   {main === k ? `, ${statText('dmgInc', MAIN_ATTR_DMG)}` : ''}
                 </small>
               )}
+              {!compact && <Awakenings attr={k} total={agg.attrs[k]} main={main === k} />}
             </div>
           )
         })}
-        {points > 0 && (
+        {points.free > 0 && (
           <span className="chr-points">
-            {points} point{points > 1 ? 's' : ''} to spend
+            {points.left} point{points.left === 1 ? '' : 's'} to spend
           </span>
+        )}
+        {points.total > 0 && (
+          <div className="sx-pend">
+            <button
+              type="button"
+              className="chr-btn b-btn pri"
+              onClick={() => {
+                const r = points.confirm()
+                if (!r.ok) return note(r.reason)
+                done()
+              }}
+            >
+              Confirm {points.total} point{points.total > 1 ? 's' : ''}
+            </button>
+          </div>
         )}
       </div>
 
@@ -138,6 +156,8 @@ export function StatLedger({ j, compact, done, note, onSheet }: Props) {
       <ul className="lg-rows" aria-label={group.name}>
         {keys.map(row)}
       </ul>
+
+      {!compact && <MoreAndTenets agg={agg} />}
 
       {!compact && (
         <div className="lg-sets">

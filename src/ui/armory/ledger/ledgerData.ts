@@ -1,15 +1,35 @@
 // Shared by the stat ledger (character screen) and the Stats & Materials sheet: stat groups, labels, number format, worn sets.
-import { FLAT_STATS, SETS, SLOTS, STAT_KEYS, STAT_LABEL, ATTR_KEYS, type ItemInstance, type Slot, type StatKey } from '@/game/items'
+import { useState } from 'react'
+import { FLAT_STATS, SETS, SLOTS, STAT_KEYS, STAT_LABEL, ATTR_KEYS, allocateAttr, attrPointsLeft, type AttrKey, type ForgeJourney, type ItemInstance, type Slot, type StatKey } from '@/game/items'
 import { cap } from '../ItemTooltipCard'
+
+// Attribute points are pending until confirmed (spec 6.4): pending ones come back freely, confirmed ones need a paid respec.
+export function usePending(j: ForgeJourney) {
+  const [pend, setPend] = useState<Partial<Record<AttrKey, number>>>({})
+  const total = ATTR_KEYS.reduce((s, k) => s + (pend[k] ?? 0), 0)
+  return {
+    pend,
+    total,
+    free: attrPointsLeft(j),
+    left: Math.max(0, attrPointsLeft(j) - total),
+    add: (k: AttrKey, n: 1 | -1) => setPend((p) => ({ ...p, [k]: Math.max(0, (p[k] ?? 0) + n) })),
+    confirm: () => {
+      let r: ReturnType<typeof allocateAttr> = { ok: true }
+      for (const k of ATTR_KEYS) if (r.ok && pend[k]) r = allocateAttr(j, k, pend[k])
+      setPend({})
+      return r
+    },
+  }
+}
 
 export const round2 = (x: number) => Math.round(x * 100) / 100
 export const GROUPS: readonly { name: string; glyph: 'offence' | 'defence' | 'resist' | 'utility'; keys: readonly StatKey[] }[] = [
-  { name: 'Offence', glyph: 'offence', keys: ['dmgInc', 'critChance', 'critDamage', 'attackSpeed', 'skillDmg', 'poiseDmg', 'riposteDmg', 'cooldownRed'] },
-  { name: 'Defence', glyph: 'defence', keys: ['armor', 'armorInc', 'dmgRed', 'blockMit', 'parryWindow', 'lifeInc', 'healInc', 'thorns', 'shieldDur'] },
+  { name: 'Offence', glyph: 'offence', keys: ['dmgInc', 'dmgMore', 'critChance', 'critDamage', 'skillCrit', 'attackSpeed', 'skillDmg', 'areaInc', 'poiseDmg', 'riposteDmg', 'riposteCrit', 'execute', 'cooldownRed'] },
+  { name: 'Defence', glyph: 'defence', keys: ['armor', 'armorInc', 'dmgRed', 'blockMit', 'parryWindow', 'dodgeWindow', 'life', 'lifeInc', 'healInc', 'thorns', 'shieldDur'] },
   {
     name: 'Resources',
     glyph: 'resist',
-    keys: ['spirit', 'stamina', 'staminaRegen', 'lifeRegen', 'staminaCostRed', 'spiritCostRed', 'lifeOnHit', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'offeringGain', 'stormGain'],
+    keys: ['spirit', 'spiritRegen', 'stamina', 'staminaRegen', 'lifeRegen', 'staminaCostRed', 'spiritCostRed', 'lifeOnHit', 'lifeOnKill', 'spiritOnKill', 'staminaOnKill', 'offeringGain', 'stormGain'],
   },
   { name: 'Utility', glyph: 'utility', keys: ['moveSpeed', 'goldFind', 'magicFind', 'xpGain'] },
 ]

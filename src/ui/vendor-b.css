@@ -1,0 +1,392 @@
+/* Mockup B "Navigator's Ledger": the harbour market (Vendor.tsx). One header line (title | tabs | purse | close), then the body.
+   Rarity colour is never set here: rows take --rc / --rbg inline from RARITY_COLORS. */
+.campaign-theme[data-ui-vendor='b'] .panel-scrim:has(> .panel-market) {
+  background: var(--b-scrim);
+  backdrop-filter: none;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market {
+  --pad: 0px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--b-head-h) minmax(0, 1fr);
+  width: min(96vw, calc(var(--unit) * 78));
+  height: min(92vh, calc(var(--unit) * 46));
+  padding: 0;
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-noise), var(--b-panel);
+  box-shadow: none;
+  color: var(--b-text);
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  animation: b-fade var(--b-m-panel) linear both;
+  --gold: var(--b-gold);
+  --sand: var(--b-text);
+  --cream: var(--b-text);
+  --pale: var(--b-teal);
+  --muted: var(--b-muted);
+  --mutegold: var(--b-soft);
+  --line: var(--b-border);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market:before,
+.campaign-theme[data-ui-vendor='b'] .panel-market:after,
+.campaign-theme[data-ui-vendor='b'] .panel-market .section-head .eyebrow,
+.campaign-theme[data-ui-vendor='b'] .panel-market .panel-foot {
+  display: none;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .section-head,
+.campaign-theme[data-ui-vendor='b'] .panel-market .pack-content {
+  display: contents;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .section-head > div:first-child {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--b-s4);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .section-head h1 {
+  margin: 0;
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display);
+  letter-spacing: 0.02em;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .head-actions {
+  grid-area: 1 / 3;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--b-s3);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .head-actions .close {
+  display: grid;
+  place-items: center;
+  min-width: var(--b-touch);
+  min-height: var(--b-touch);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: transparent;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .subnav {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: stretch;
+  gap: var(--b-s1);
+  min-width: 0;
+  height: var(--b-head-h);
+  overflow-x: auto;
+  border-bottom: 0;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .subnav button {
+  flex: none;
+  height: auto;
+  min-height: var(--b-touch);
+  padding: 0 var(--b-s3);
+  border-bottom: 2px solid transparent;
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  letter-spacing: 0;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .subnav button.selected {
+  color: var(--b-gold);
+  border-bottom-color: var(--b-gold);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .subnav button.selected:after {
+  display: none;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .wallet {
+  display: flex;
+  flex: none;
+  gap: var(--b-s3);
+  align-items: center;
+  margin-left: auto;
+  font: 600 var(--b-t-body) / 1 var(--b-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .wallet svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .pack-scroll {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 0;
+  padding: var(--b-s4);
+  overflow-y: auto;
+  border-top: 1px solid var(--b-border);
+  text-align: left;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market h3 {
+  margin: 0;
+  font: 600 var(--b-t-lead) / 1.3 var(--b-display);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .vd p {
+  margin: 0;
+  color: var(--b-muted);
+  font-size: var(--b-t-body);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .primary:not(:disabled) {
+  background: var(--b-teal);
+  border-color: var(--b-teal);
+  color: var(--b-deep);
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .vd-two {
+  flex-direction: column;
+  gap: var(--b-s1);
+  min-height: var(--b-touch);
+  padding: var(--b-s2) var(--b-s4);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-two small {
+  font: 600 var(--b-t-caps) / 1.2 var(--b-sans);
+}
+
+/* ---- War Cache strip ---- */
+.campaign-theme[data-ui-vendor='b'] .vd-cache {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--b-s3) var(--b-s5);
+  padding: var(--b-s3) var(--b-s4);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-raised);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-odds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--b-s1) var(--b-s3);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-odds :is(dt, dd) {
+  margin: 0;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-odds dt {
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-odds b {
+  color: var(--b-text);
+}
+
+/* ---- rack table and docked detail ---- */
+.campaign-theme[data-ui-vendor='b'] .vd-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 32%);
+  align-items: start;
+  gap: var(--b-s4);
+  margin-top: var(--b-s4);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1.3fr) 4em minmax(0, 1.5fr) 4.5em 5em;
+  grid-template-areas: 'icon name ilvl affix power price';
+  align-items: center;
+  gap: var(--b-s2);
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-row .vd-c-name {
+  grid-area: name;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-ilvl {
+  grid-area: ilvl;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-affix {
+  grid-area: affix;
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-affix i {
+  display: block;
+  font-style: normal;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-power {
+  grid-area: power;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-c-price {
+  grid-area: price;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--b-s1);
+  min-height: 32px;
+  font: 700 var(--b-t-caps) / 1 var(--b-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-head button[aria-pressed='true'] {
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item {
+  min-height: 56px;
+  padding: var(--b-s1) 0;
+  border-left: 3px solid var(--rc);
+  border-bottom: 1px solid var(--b-border);
+  color: var(--b-text);
+  font: 600 var(--b-t-data) / 1.35 var(--b-sans);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item:hover {
+  background: var(--b-hover);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item.sel {
+  background: var(--rbg);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item.sold {
+  opacity: 0.5;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-name {
+  color: var(--rc);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-price {
+  justify-self: start;
+  padding: var(--b-s1) var(--b-s2);
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-price.short {
+  color: var(--b-loss);
+}
+.campaign-theme[data-ui-vendor='b'] :is(.vd-head button, .vd-item, .subnav button, .head-actions .close):focus-visible {
+  outline: var(--b-focus);
+  outline-offset: -2px;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-detail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s3);
+  min-width: 0;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-card {
+  min-width: 0;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-card .fgt-stack {
+  flex-direction: column;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .vd-close {
+  display: none;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--b-s3);
+  margin-top: var(--b-s4);
+  color: var(--b-soft);
+}
+
+/* ---- pack gear salvage (Sell tab) ---- */
+.campaign-theme[data-ui-vendor='b'] .vd-salvage {
+  margin-top: var(--b-s5);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-salvage ul {
+  margin: var(--b-s3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.campaign-theme[data-ui-vendor='b'] .vd-salvage li {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s3);
+  min-height: 56px;
+  padding-left: var(--b-s2);
+  border-left: 3px solid var(--rc);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-salvage .vd-c-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--rc);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-salvage .vd-c-name small {
+  display: block;
+  color: var(--b-soft);
+  font-size: var(--b-t-caps);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-kept {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--b-s1);
+  padding-right: var(--b-s3);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-salvage .vd-armed {
+  border-color: var(--b-loss);
+  color: var(--b-loss);
+}
+
+@media (pointer: coarse) {
+  .campaign-theme[data-ui-vendor='b'] .panel-market :is(.vd-head button, .b-btn, .vd-item) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 900px) {
+  .campaign-theme[data-ui-vendor='b'] .vd-row {
+    grid-template-columns: minmax(0, 1fr) 4.5em 5em;
+    grid-template-areas: 'name power price';
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-row :is(.vd-c-icon, .vd-c-ilvl, .vd-c-affix) {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-vendor='b'] .panel-market {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: var(--b-head-h) var(--b-head-h) minmax(0, 1fr);
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  .campaign-theme[data-ui-vendor='b'] .panel-market .head-actions {
+    grid-area: 1 / 2;
+  }
+  .campaign-theme[data-ui-vendor='b'] .panel-market .subnav {
+    grid-area: 2 / 1 / 3 / -1;
+    padding: 0 var(--b-s2);
+    border-top: 1px solid var(--b-border);
+  }
+  .campaign-theme[data-ui-vendor='b'] .panel-market .pack-scroll {
+    grid-row: 3;
+    padding: var(--b-s3);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-detail {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    display: none;
+    max-height: 62dvh;
+    padding: var(--b-s3);
+    overflow-y: auto;
+    border-top: 1px solid var(--b-border);
+    background: var(--b-panel);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-detail.open {
+    display: flex;
+  }
+  .campaign-theme[data-ui-vendor='b'] .panel-market .vd-close {
+    display: inline-flex;
+    align-self: flex-end;
+    flex: none;
+  }
+  /* the buy bar stays at the foot of the sheet */
+  .campaign-theme[data-ui-vendor='b'] .vd-detail > .pri {
+    position: sticky;
+    bottom: 0;
+    flex: none;
+  }
+}

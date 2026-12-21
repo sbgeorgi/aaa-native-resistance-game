@@ -5,6 +5,7 @@ import {
   AFFIX_FAMILY_BY_ID,
   ASPECT_BY_ID,
   BASE_BY_ID,
+  EMBER_LINE_BY_ID,
   EVENT_LABEL,
   GEM_BY_ID,
   INVOCATION_BY_ID,
@@ -17,11 +18,16 @@ import {
   UNIQUE_BY_ID,
   aspectValues,
   compareItemWithEquipped,
+  computeStats,
   effectText,
   fillText,
   glyphWord,
+  isSovereign,
   itemArmor,
+  itemMods,
+  itemPerfection,
   itemPower,
+  weaponPower,
   familyText,
   modText,
   mwMult,
@@ -116,6 +122,13 @@ export const wordText = (w: { rite: { id: string; name: string }; invocation: { 
 export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: CondId }): string {
   const rest = modText({ stat: e.stat, value: e.hi, ...(e.when ? { when: e.when } : {}) }).replace(/^[+-]?[\d.]+/, '')
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
+}
+
+// The Ember Brand as one line; the bench, the history and the card say the same words.
+const BRAND_WORD = { line: 'a line', socket: 'an extra socket', overflow: 'Overflow', scar: 'Scarred', ash: 'ash' } as const
+export function brandText(b: NonNullable<ItemInstance['brand']>): string {
+  const line = b.line ? EMBER_LINE_BY_ID[b.line] : undefined
+  return `Ember Brand: ${line ? `${line.name} (${line.mods.map(modText).join(', ')})` : BRAND_WORD[b.o]}`
 }
 
 // Where an affix value sits inside its own tier range, 0..1 (an unknown family or tier reads 0). After 0.24 merges this is `rollQuality` in items/stats.
@@ -219,8 +232,18 @@ export function ItemTooltipCard({
     sockets = item.sockets ?? [],
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
     fkey = (i: number) => `${i}-${flash?.id ?? 0}`
+  const fixed = unique ? itemMods(item, at).filter((m) => m.label === unique.name) : [] // the rolled values of ranged mods
+  // a tenet counts only at its highest roll: read it as worn (in its own slot when it already is)
+  const wornAt = (equipped && (Object.keys(j.equipped) as Slot[]).find((s) => j.equipped[s]?.uid === item.uid)) || at
+  const idle = new Set(
+    item.affixes.some((a) => AFFIX_FAMILY_BY_ID[a.family]?.group === 'tenet')
+      ? computeStats(equipped ? j.equipped : { ...j.equipped, [at]: item })
+          .tenets.filter((t) => t.slot === wornAt && !t.active)
+          .map((t) => t.family)
+      : [],
+  )
   const type = [
-    `${c.label} ${SLOT_NAME[at]}`,
+    `${unique?.mythic ? 'Mythic' : c.label} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
     `Item level ${item.ilvl}`,
@@ -246,6 +269,7 @@ export function ItemTooltipCard({
       <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
         <h3 className="fgt-name">{itemName(item)}</h3>
         {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
+        {isSovereign(item) && <div className="fgt-sub fgt-sov">Sovereign</div>}
         <div className="fgt-type">
           {type}
           {' · '}
@@ -269,6 +293,9 @@ export function ItemTooltipCard({
               <b>{armor}</b> Armor
             </span>
           )}
+          <span className="fgt-perf">
+            Perfection <b>{itemPerfection(item)}%</b>
+          </span>
         </div>
         {(imp || base?.extra?.length) && (
           <div className="fgt-g">
@@ -276,7 +303,7 @@ export function ItemTooltipCard({
             {imp && (
               <Line className="fgt-base" tag="Base">
                 {imp.kind === 'weaponPower'
-                  ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
+                  ? `${Math.round(weaponPower(item, imp.weaponIndex))} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
                   : modText(imp)}
               </Line>
             )}
@@ -289,32 +316,39 @@ export function ItemTooltipCard({
         )}
         {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
           <div className="fgt-g">
-            {unique?.mods.length ? <div className="fgt-sec bx">Unique</div> : null}
-            {unique?.mods.map((m, i) => (
-              <Line key={'u' + i} className="fgt-accent fgt-fixed" tag="Fixed">
-                {modText(m)}
-              </Line>
-            ))}
+            {fixed.length ? <div className="fgt-sec bx">{unique?.mythic ? 'Mythic' : 'Unique'}</div> : null}
+            {fixed.map((m, i) => {
+              const def = unique?.mods[i]
+              const ranged = def?.lo !== undefined && def.hi !== undefined
+              return (
+                <Line key={'u' + i} className="fgt-accent fgt-fixed" tag={ranged ? (alt ? `${def.lo}\u2013${def.hi}` : 'Rolled') : 'Fixed'}>
+                  {modText(m)}
+                </Line>
+              )
+            })}
             {item.affixes.map((a, i) => {
               const f = AFFIX_FAMILY_BY_ID[a.family]
               const value = Math.round(a.value * mwMult(item, i) * 100) / 100
               const crit = crits.includes(i)
+              const off = idle.has(a.family)
               return (
                 <Line
                   key={fkey(i)}
-                  className={(crit ? 'fgt-mwcrit' : '') + glow(i)}
+                  className={(crit ? 'fgt-mwcrit' : '') + (off ? ' fgt-dim' : '') + glow(i)}
                   mark={a.tier >= 8 ? <Star className="fgt-star" size={12} fill="currentColor" aria-hidden /> : undefined}
                   tag={
                     <>
                       {`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}`}
                       {a.tier >= 8 && <span className="fgt-gw"> greater</span>}
                       {crit ? ` MW +${MW_CRIT_PCT * crits.filter((x) => x === i).length}%` : ''}
+                      {item.sealed === a.family ? ' sealed' : ''}
                     </>
                   }
                   roll={rollPos(a)}
                   range={alt ? rollRange(a) : undefined}
                 >
                   {f ? familyText(f, value) : a.family}
+                  {off && <small className="fgt-idle"> inactive: a higher roll is worn</small>}
                 </Line>
               )
             })}
@@ -375,9 +409,15 @@ export function ItemTooltipCard({
             {aspectFx.flavour && <div className="fgt-flav">{aspectFx.flavour}</div>}
           </div>
         )}
-        {unique && (unique.procs?.length || unique.hook) && (
+        {item.brand && (
+          <div className="fgt-g fgt-accent fgt-brand">
+            <div>{brandText(item.brand)}</div>
+          </div>
+        )}
+        {unique && (unique.procs?.length || unique.hook || unique.signature) && (
           <div className="fgt-g fgt-accent">
-            <div className="fgt-sec bx">Unique power</div>
+            <div className="fgt-sec bx">{unique.mythic ? 'Mythic power' : 'Unique power'}</div>
+            {unique.signature && <div>{unique.signature}</div>}
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}

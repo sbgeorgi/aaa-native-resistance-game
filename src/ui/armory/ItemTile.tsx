@@ -2,10 +2,10 @@
 // One square item tile, used by the bag grid and the paper doll slots (0.19). Gear shows its rarity frame and corner marks;
 // a stack shows its art and count. The tile is a <button>: the host decides what click, double-click and drag do.
 import type { ButtonHTMLAttributes, CSSProperties } from 'react'
-import { Feather, Fish, Gem, Heart, Leaf, Lock, PackageOpen, Shell, Sparkles, Star, Trash2, Trees, Wheat, ArrowUp } from 'lucide-react'
+import { Crown, Feather, Fish, Gem, Heart, Leaf, Lock, PackageOpen, Shell, Sparkle, Sparkles, Star, Trash2, Trees, Wheat, ArrowUp } from 'lucide-react'
 import { items } from '@/game/catalog'
 import {
-  BASE_BY_ID, GEM_BY_ID, MATERIAL_IDS, RARITY_COLORS, itemPower, targetSlot, type ItemInstance, type JourneyLike,
+  BASE_BY_ID, GEM_BY_ID, MATERIALS, MATERIAL_IDS, RARITY_COLORS, isMythic, isSovereign, itemPower, targetSlot, type ItemInstance, type JourneyLike,
 } from '@/game/items'
 import { ItemIcon, StackIcon, hasStackArt } from './ItemIcon'
 import { itemName } from './ItemTooltipCard'
@@ -36,6 +36,9 @@ export const itemIcon = (id: string) => {
 export const stackKind = (id: string): string =>
   items[id]?.kind ?? (id.startsWith('gem_') ? 'Gem' : id.startsWith('glyph_') ? 'Glyph' : id.startsWith('manual_') ? 'Manual' : (MATERIAL_IDS as readonly string[]).includes(id) ? 'Material' : 'Supply')
 export const stackName = (id: string): string => items[id]?.name ?? id
+// What a salvage paid: the tidestones and any bonus material (salvageItem's return).
+export const salvageText = (r: { tidestones: number; bonus: Record<string, number> }): string =>
+  `Salvaged · +${r.tidestones} tidestones` + Object.entries(r.bonus).map(([id, n]) => `, +${n} ${MATERIALS.find((m) => m.id === id)?.name ?? stackName(id)}`).join('')
 
 const GEM_COLOR: Record<string, string> = {
   jade: '#58c48f', pearl: '#ebe6d6', amber: '#e3a53f', obsidian: '#8a8fa8', coral: '#e57a62', larimar: '#62c9dc', guanin: '#d8b64e',
@@ -64,10 +67,13 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       better = !worn && !tooLow && !!j && !!base && (!cur || itemPower(item) > itemPower(cur)),
       greater = item.affixes.filter((a) => a.tier >= 8).length,
       mw = item.mw?.rank ?? 0,
+      mythic = isMythic(item),
+      sovereign = isSovereign(item),
       sockets = item.sockets ?? []
     const label = [
       itemName(item),
-      c.label,
+      mythic ? 'Mythic' : c.label,
+      sovereign && 'Sovereign',
       `item level ${item.ilvl}`,
       worn && 'worn',
       item.locked && 'locked',
@@ -98,6 +104,8 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
           </span>
         )}
         <span className="chr-m chr-flags" aria-hidden>
+          {mythic && <Sparkle className="myth" />}
+          {sovereign && <Crown className="sov" />}
           {better && <ArrowUp className="up" />}
           {item.locked && <Lock />}
           {item.junk && <Trash2 className="bin" />}

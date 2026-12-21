@@ -1,0 +1,68 @@
+/* Awakenings, More layer, tenets and pending points: one look in the ledger and in the stat sheet. */
+.campaign-theme :is(.sx-awk, .sx-block ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--b-t-body);
+}
+.campaign-theme .sx-awk {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+}
+.campaign-theme .sx-awk li {
+  color: var(--b-muted);
+}
+.campaign-theme .sx-awk li.lit {
+  color: var(--b-gold);
+}
+.campaign-theme .sx-awk b {
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme .sx-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.campaign-theme .sx-block h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--b-s3);
+  margin: var(--b-s3) 0 var(--b-s1);
+}
+.campaign-theme .sx-block li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--b-s3);
+  padding: 2px 0;
+}
+.campaign-theme .sx-block .sx-dim,
+.campaign-theme .sx-block p.sx-dim {
+  color: var(--b-muted);
+  font-size: var(--b-t-body);
+}
+.campaign-theme .sx-pend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--b-s2);
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+}
+.campaign-theme .sx-step {
+  display: inline-flex;
+  gap: var(--b-s1);
+}
+.campaign-theme :is(.sx-step, .sx-pend) button:disabled {
+  opacity: 0.4;
+}
+.campaign-theme .sx-pend button {
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .campaign-theme .sx-pend button {
+    min-height: 44px;
+  }
+}

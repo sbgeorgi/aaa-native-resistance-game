@@ -319,3 +319,19 @@
     animation: none;
   }
 }
+
+/* 0.24: Sovereign mark, perfection, inactive tenet, Ember Brand */
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-sov {
+  color: var(--b-gold);
+  font: 600 var(--b-t-caps) / 1.4 var(--b-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-perf {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-idle {
+  font-size: var(--b-t-caps);
+  color: var(--b-muted);
+}
