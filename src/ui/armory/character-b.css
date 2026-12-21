@@ -47,8 +47,8 @@
 .campaign-theme[data-ui-stash='b'] .panel-storage .pack-content {
   display: contents;
 }
-.campaign-theme[data-ui-inventory='b'] .panel-inventory .section-head > div,
-.campaign-theme[data-ui-stash='b'] .panel-storage .section-head > div {
+.campaign-theme[data-ui-inventory='b'] .panel-inventory .section-head > div:first-child,
+.campaign-theme[data-ui-stash='b'] .panel-storage .section-head > div:first-child {
   grid-area: 1 / 1;
   display: flex;
   align-items: center;
@@ -267,11 +267,13 @@
 .campaign-theme[data-ui-inventory='b'] .chr-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap; /* integration: at ~1280 the four tabs do not fit beside the search; the search drops to its own row instead of hiding Materials */
   gap: var(--b-s3);
   border-bottom: 1px solid var(--b-border);
 }
 .campaign-theme[data-ui-inventory='b'] .chr-cats {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
   min-width: 0;
   gap: var(--b-s1);
   border-bottom: 0;
@@ -315,7 +317,7 @@
   align-items: center;
   gap: var(--b-s2);
   flex: 0 1 calc(var(--unit) * 12);
-  min-width: 0;
+  min-width: 140px;
   min-height: calc(var(--b-head-h) * 0.8);
   padding: 0 var(--b-s3);
   border: 1px solid var(--b-border);
@@ -800,8 +802,8 @@
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: var(--b-head-h) auto minmax(0, 1fr);
   }
-  .campaign-theme[data-ui-inventory='b'] .panel-inventory .section-head > div,
-  .campaign-theme[data-ui-stash='b'] .panel-storage .section-head > div {
+  .campaign-theme[data-ui-inventory='b'] .panel-inventory .section-head > div:first-child,
+  .campaign-theme[data-ui-stash='b'] .panel-storage .section-head > div:first-child {
     grid-area: 1 / 1;
   }
   .campaign-theme[data-ui-inventory='b'] .panel-inventory .head-actions,
