@@ -111,7 +111,7 @@
 
 @media (pointer: coarse), (max-width: 680px) {
   .campaign-theme[data-ui-hud='b'] .hud .loot-side {
-    top: calc(env(safe-area-inset-top) + 30%);
+    top: calc(env(safe-area-inset-top) + 264px); /* under the map and the three nav buttons */
     right: var(--b-s2);
     bottom: auto;
   }

@@ -153,6 +153,11 @@
   letter-spacing: 0.04em;
   color: var(--b-text);
   white-space: nowrap;
+  width: max-content;
+  margin-inline: auto;
+  padding: var(--b-s1) var(--b-s3);
+  border-radius: var(--b-r);
+  background: var(--b-scrim);
 }
 .campaign-theme[data-ui-hud='b'] .hud .b-where b {
   font: 600 var(--b-t-body) / 1 var(--b-display);
@@ -407,8 +412,11 @@
 .campaign-theme[data-ui-hud='b'] .hud .hints {
   bottom: calc(var(--hm) + 96px);
   gap: var(--b-s4);
+  padding: var(--b-s1) var(--b-s3);
+  border-radius: var(--b-r);
+  background: var(--b-scrim); /* sand and sky swallowed bare text */
   font: 600 var(--b-t-body) / 1 var(--b-sans);
-  color: var(--b-muted);
+  color: var(--b-text);
 }
 .campaign-theme[data-ui-hud='b'] .hud .hints kbd {
   height: auto;
@@ -536,24 +544,29 @@
     right: calc(var(--hm) + var(--b-touch) + var(--b-s2));
   }
   /* bottom rail: three 6 px bars full width, numbers off (the bars are the read), XP rail on the very edge */
+  /* one row, each bar named and counted (colour is never the only channel) */
   .campaign-theme[data-ui-hud='b'] .hud .player-stats {
     left: 0;
     right: 0;
     bottom: var(--rail);
     width: auto;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 2px;
   }
   .campaign-theme[data-ui-hud='b'] .hud .b-lv,
-  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gn,
-  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gv {
+  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gm {
     display: none;
   }
   .campaign-theme[data-ui-hud='b'] .hud .gauge > span {
-    height: 6px;
+    height: 18px;
     min-height: 0;
-    padding: 0;
+    padding: 0 var(--b-s1);
     border-radius: 0;
     border-width: 0;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .gauge .b-gn {
+    letter-spacing: 0;
   }
   .campaign-theme[data-ui-hud='b'] .hud .b-xp {
     bottom: env(safe-area-inset-bottom);
@@ -597,6 +610,10 @@
   .campaign-theme[data-ui-hud='b'] .hud .coach {
     top: 36%;
     bottom: auto;
+  }
+  /* one card at a time: the tip waits for the loot-filter choice */
+  .campaign-theme[data-ui-hud='b'] .hud:has(.loot-offer) .coach {
+    display: none;
   }
   .campaign-theme[data-ui-hud='b'] .hud .game-toast {
     left: 50%;
