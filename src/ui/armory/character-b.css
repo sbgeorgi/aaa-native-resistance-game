@@ -715,6 +715,10 @@
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-right {
     display: contents; /* the two-column bag grid above has higher specificity than the display: contents list */
   }
+  /* the one column scrolls; its blocks must never shrink (the equipment strip and hero doll collapsed to 0) */
+  .campaign-theme[data-ui-inventory='b'] :is(.chr, .chr-left, .chr-right, .chr-main, .chr-hero-view, .chr-hero-side) > * {
+    flex-shrink: 0;
+  }
   .campaign-theme[data-ui-inventory='b'] .chr-left > .chr-id {
     order: 1;
     padding-top: var(--b-s3);
@@ -787,6 +791,9 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+  }
+  .campaign-theme[data-ui-stash='b'] .vlt > * {
+    flex: none; /* shrunk sections let the stash grid spill over the Gear vault heading */
   }
   .campaign-theme[data-ui-stash='b'] .vlt > section + section,
   .campaign-theme[data-ui-stash='b'] .vlt-side {

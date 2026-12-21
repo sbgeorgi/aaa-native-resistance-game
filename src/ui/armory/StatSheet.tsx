@@ -21,8 +21,8 @@ import {
   SLOTS,
   STAT_HELP,
   TEMPER_MANUALS,
-  armorReduction,
   computeStats,
+  armorReduction,
   glyphWord,
   headline,
   modText,
@@ -43,12 +43,12 @@ import { ALWAYS, GROUPS, fmt, groupKeys, label, round2, usePending, wornSets } f
 import './overlay.css'
 import './stat-sheet.css'
 
-export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon: number }; onChange: () => void; onClose: () => void }) {
+export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon: number; currents?: number[] }; onChange: () => void; onClose: () => void }) {
   const ref = useDialog(onClose)
   const [open, setOpen] = useState<StatKey | null>(null)
   const [msg, setMsg] = useState('')
   const [, bump] = useReducer((x: number) => x + 1, 0)
-  const agg = computeStats(j.equipped, j.attrs, j.weapon)
+  const agg = computeStats(j.equipped, j.attrs, j.weapon, j.currents) // currents too, as the header's aggregateStats does
   const stats = agg.stats
   const points = usePending(j)
   const main = SCHOOL_ATTR[j.weapon]

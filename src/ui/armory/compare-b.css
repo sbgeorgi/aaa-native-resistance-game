@@ -295,7 +295,11 @@
     display: none;
   }
   .campaign-theme[data-ui-compare='b'] .cmp-table th:first-child {
-    width: 36%;
+    width: 34%;
+  }
+  .campaign-theme[data-ui-compare='b'] .cmp-table thead th {
+    padding-inline: var(--b-s1);
+    letter-spacing: 0; /* "Candidate" was cut at 390 */
   }
   .campaign-theme[data-ui-compare='b'] .fgt-stack[data-pinned='true'] > .fgt-tabs {
     display: flex;

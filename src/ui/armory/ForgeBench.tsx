@@ -897,7 +897,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
             <div className="fg-work">
               <div className="fg-tipcol b-corners">
                 <div className="fg-tipin">
-                  <ItemTooltipCard item={cur} j={j} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
+                  <ItemTooltipCard item={cur} j={j} equipped={!!wornSlot} slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
                 </div>
               </div>
               <div className="fg-tabcol">

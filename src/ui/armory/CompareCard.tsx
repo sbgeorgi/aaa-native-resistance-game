@@ -84,7 +84,7 @@ function rowsOf(item: ItemInstance, worn: ItemInstance, at: Slot): Row[] {
       flat: wp || !!s.name || FLAT_STATS.has(s.stat),
       eq,
       cd,
-      delta: Math.round(((cd?.v ?? 0) - (eq?.v ?? 0)) * 100) / 100,
+      delta: Math.round((r1(cd?.v ?? 0) - r1(eq?.v ?? 0)) * 100) / 100, // of the rounded cells: 48.3 gone reads -48.3
     })
   }
   // scan the delta column: gains first, ties after, losses last; the larger move first inside each group

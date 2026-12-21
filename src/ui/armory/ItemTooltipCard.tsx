@@ -246,8 +246,9 @@ export function ItemTooltipCard({
     `${unique?.mythic ? 'Mythic' : c.label} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
-    `Item level ${item.ilvl}`,
-  ].join(' · ')
+  ]
+    .filter((part) => part !== itemName(item)) // a plain item is named after its base: say it once
+    .join(' · ')
   const aspectFx = aspect && item.aspect ? aspectEffect(aspect, item.aspect.roll, at) : null
   const tiers = set
     ? ([
@@ -270,10 +271,12 @@ export function ItemTooltipCard({
         <h3 className="fgt-name">{itemName(item)}</h3>
         {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
         {isSovereign(item) && <div className="fgt-sub fgt-sov">Sovereign</div>}
-        <div className="fgt-type">
-          {type}
-          {' · '}
-          <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
+        <div className="fgt-type">{type}</div>
+        <div className="fgt-req">
+          Item level {item.ilvl} · <span className={lowLevel ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span> ·{' '}
+          <span className="fgt-perf">
+            Perfection <b>{itemPerfection(item)}%</b>
+          </span>
         </div>
         {equipped && <span className="fgt-worn bx">Equipped</span>}
       </header>
@@ -293,9 +296,6 @@ export function ItemTooltipCard({
               <b>{armor}</b> Armor
             </span>
           )}
-          <span className="fgt-perf">
-            Perfection <b>{itemPerfection(item)}%</b>
-          </span>
         </div>
         {(imp || base?.extra?.length) && (
           <div className="fgt-g">

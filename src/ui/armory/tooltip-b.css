@@ -327,9 +327,19 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-perf {
-  margin-left: auto;
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-req {
+  margin: 0;
+  font: 500 var(--b-t-caps) / 1.4 var(--b-sans);
+  color: var(--b-muted);
   font-variant-numeric: tabular-nums;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-req .fgt-low {
+  color: var(--b-loss);
+  font-weight: 700;
+}
+.campaign-theme[data-ui-tooltip='b'] .fgt .fgt-req b {
+  font-weight: 800;
+  color: var(--b-text);
 }
 .campaign-theme[data-ui-tooltip='b'] .fgt .fgt-idle {
   font-size: var(--b-t-caps);

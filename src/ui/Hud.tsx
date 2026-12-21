@@ -364,7 +364,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
                 <i style={{ width: 100 * clamp(Number(now) / Number(max)) + '%' }} />
                 <b className="b-only b-gn">{String(name)}</b>
                 <em className="b-only b-gv">
-                  {Math.ceil(Number(now))} / {Math.round(Number(max))}
+                  {Math.min(Math.ceil(Number(now)), Math.round(Number(max)))} / {Math.round(Number(max))}
                 </em>
               </span>
             </div>
