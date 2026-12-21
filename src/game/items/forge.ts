@@ -88,6 +88,7 @@ export function respecAttrs(j: ForgeJourney): Ok {
 }
 
 // ---- sockets, gems and glyphs ----
+const BRANDED = 'a branded item cannot be crafted' // spec 5.2: a branded item refuses every craft
 export const socketCap = (item: ItemInstance): number => {
   const base = BASE_BY_ID[item.baseId]
   return base ? base.maxSockets ?? SOCKET_MAX[base.slot] : 0
@@ -95,6 +96,7 @@ export const socketCap = (item: ItemInstance): number => {
 export function addSocket(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   if (hit.item.locked) return fail('the item is locked')
   const sockets = hit.item.sockets ?? []
   if (sockets.length >= socketCap(hit.item)) return fail('the item has all the sockets it can hold')
@@ -149,6 +151,7 @@ export function combineGems(j: ForgeJourney, id: string): Ok {
 export function extractAspect(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   if (hit.loc.where === 'equipped') return fail('take the item off first')
   if (hit.item.rarity !== 'legendary' || !hit.item.aspect) return fail('only a legendary item holds an aspect')
   if (hit.item.locked) return fail('the item is locked')
@@ -161,6 +164,7 @@ export function extractAspect(j: ForgeJourney, uid: string): Ok {
 export function imprintAspect(j: ForgeJourney, uid: string, aspectId: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   if (hit.item.locked) return fail('the item is locked')
   const def = ASPECT_BY_ID[aspectId]
   const roll = j.codex?.[aspectId]
@@ -188,6 +192,7 @@ export function learnManual(j: ForgeJourney, manualId: string): Ok {
 export function temperItem(j: ForgeJourney, uid: string, manualId: string, rng: () => number): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   const item = hit.item
   if (item.locked) return fail('the item is locked')
   if (!TEMPER_RARITIES.includes(item.rarity)) return fail('only a rare or better item can be tempered')
@@ -215,6 +220,7 @@ export function temperItem(j: ForgeJourney, uid: string, manualId: string, rng: 
 export function masterwork(j: ForgeJourney, uid: string, rng: () => number): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   const item = hit.item
   if (item.locked) return fail('the item is locked')
   const rank = item.mw?.rank ?? 0
@@ -234,6 +240,7 @@ export function masterwork(j: ForgeJourney, uid: string, rng: () => number): Ok 
 export function resetMasterwork(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
+  if (hit.item.brand) return fail(BRANDED)
   if (hit.item.locked) return fail('the item is locked')
   if (!hit.item.mw) return fail('the item has no masterwork')
   const cost = mwResetCost(hit.item)
