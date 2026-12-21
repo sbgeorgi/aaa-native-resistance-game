@@ -200,6 +200,28 @@
 .campaign-theme[data-ui-skills='b'] .cur .cur-why {
   color: var(--b-loss);
 }
+.campaign-theme[data-ui-skills='b'] .cur .cur-none {
+  color: var(--b-soft); /* an empty seat is a state, not an error */
+}
+/* the variation in use is disabled as a button but must read as chosen */
+.campaign-theme[data-ui-skills='b'] .cur .cur-var.on:disabled {
+  opacity: 1;
+  border-left-color: var(--b-teal);
+}
+.campaign-theme[data-ui-skills='b'] .cur .cur-var.on:disabled :is(strong, em) {
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-skills='b'] .cur .cur-var.on small {
+  color: var(--b-teal);
+  font-weight: 700;
+}
+@media (min-width: 901px) {
+  /* the board scrolls: its cut edge fades, so it reads as more below */
+  .campaign-theme[data-ui-skills='b'] .cur-board {
+    padding-bottom: var(--b-s5);
+    mask-image: linear-gradient(#000 calc(100% - var(--b-s5)), transparent);
+  }
+}
 
 @media (max-width: 900px) {
   .campaign-theme[data-ui-skills='b'] .cur-head {

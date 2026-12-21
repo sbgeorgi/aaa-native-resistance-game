@@ -227,7 +227,7 @@
   color: var(--b-gold);
 }
 .campaign-theme[data-ui-vendor='b'] .vd-item {
-  min-height: 56px;
+  min-height: calc(var(--b-head-h) * 1.6);
   padding: var(--b-s1) 0;
   border-left: 3px solid var(--rc);
   border-bottom: 1px solid var(--b-border);
@@ -245,6 +245,16 @@
 }
 .campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-name {
   color: var(--rc);
+  font: 600 var(--b-t-lead) / 1.3 var(--b-display);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-icon {
+  justify-self: center;
+  border: 1px solid var(--rc);
+  border-radius: var(--b-r);
+  background: var(--rbg);
+}
+.campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-power {
+  font: 600 var(--b-t-lead) / 1 var(--b-display);
 }
 .campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-price {
   justify-self: start;
@@ -270,6 +280,10 @@
 }
 .campaign-theme[data-ui-vendor='b'] .vd-card {
   min-width: 0;
+}
+.campaign-theme[data-ui-vendor='b'] .panel-market .vd-detail > .pri {
+  min-height: calc(var(--b-head-h) * 1.3);
+  font-size: var(--b-t-lead);
 }
 .campaign-theme[data-ui-vendor='b'] .vd-card .fgt-stack {
   flex-direction: column;
@@ -334,10 +348,25 @@
 }
 @media (max-width: 900px) {
   .campaign-theme[data-ui-vendor='b'] .vd-row {
-    grid-template-columns: minmax(0, 1fr) 4.5em 5em;
-    grid-template-areas: 'name power price';
+    grid-template-columns: 40px minmax(0, 1fr) 3.5em 4.5em;
+    grid-template-areas: 'icon name power price';
   }
-  .campaign-theme[data-ui-vendor='b'] .vd-row :is(.vd-c-icon, .vd-c-ilvl, .vd-c-affix) {
+  /* narrow rows keep level and key affixes, stacked under the name */
+  .campaign-theme[data-ui-vendor='b'] .vd-item {
+    grid-template-areas:
+      'icon name power price'
+      'icon ilvl power price'
+      'icon affix power price';
+    row-gap: 0;
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-ilvl::before {
+    content: 'Item level ';
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-item :is(.vd-c-ilvl, .vd-c-affix) {
+    font: 500 var(--b-t-body) / 1.35 var(--b-sans);
+    color: var(--b-muted);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-head .vd-c-ilvl {
     display: none;
   }
 }

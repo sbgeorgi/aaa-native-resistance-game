@@ -631,6 +631,9 @@
   gap: var(--b-s3);
   justify-content: flex-start;
 }
+.campaign-theme[data-ui-stash='b'] .vlt-tabs .b-tab small {
+  font-size: var(--b-t-caps); /* the default 80% put page counts under 11 px */
+}
 .campaign-theme[data-ui-stash='b'] .vlt-tabs .b-tab {
   align-self: stretch;
   border-width: 0 0 2px;

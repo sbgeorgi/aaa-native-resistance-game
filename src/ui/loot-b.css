@@ -9,8 +9,8 @@
   border: 1px solid var(--b-border);
   border-bottom: 2px solid var(--rc);
   border-radius: var(--b-r);
-  background: var(--b-hud);
-  font: 700 var(--b-t-caps) / 22px var(--b-sans);
+  background: var(--b-scrim);
+  font: 700 var(--b-t-body) / 22px var(--b-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--rc);

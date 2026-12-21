@@ -85,7 +85,7 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       w = el.offsetWidth,
       h = el.offsetHeight,
       visibleW = r.clientWidth,
-      visibleH = r.clientHeight
+      visibleH = r.clientHeight - (r.querySelector<HTMLElement>('.chr-foot')?.offsetHeight ?? 0) // keep the key hints readable
     let left = a.right - b.left + r.scrollLeft + 8
     // the 560 px compare card takes the roomier side of the tile; the narrow card takes the right unless it does not fit
     const wide = !!el.querySelector('.cmp-b'),

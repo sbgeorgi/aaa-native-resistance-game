@@ -293,7 +293,7 @@ export function Currents({ j, done }: { j: Journey; done: (msg?: string) => void
                         </button>
                       )
                     })}
-                  {!gems.length && !gem && <p className="cur-why">No gems in your pack. Foes drop them.</p>}
+                  {!gems.length && !gem && <p className="cur-none">No gems in your pack. Foes drop them.</p>}
                 </div>
               )}
             </section>

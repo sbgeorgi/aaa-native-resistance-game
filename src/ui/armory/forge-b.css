@@ -810,8 +810,13 @@
   }
 }
 
-/* ---- phone (<= 560 px): full screen, one column: workpiece, then the operation, then the history collapsed ---- */
+/* ---- phone (<= 560 px): full screen, one column: the operation (the strip above names the workpiece), then its card, then the history collapsed ---- */
 @media (max-width: 560px) {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim {
+    position: fixed; /* over the inventory header: one header, one close button */
+    inset: 0;
+    z-index: 60;
+  }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card {
     width: 100%;
     height: 100%;
@@ -836,8 +841,9 @@
     flex: 1 0 100%;
     min-height: 44px;
     margin: 0 calc(var(--b-s3) * -1);
-    padding: 0 var(--b-s3);
+    padding: 0 var(--b-s5) 0 var(--b-s3);
     border-top: 1px solid var(--b-border);
+    mask-image: linear-gradient(90deg, #000 calc(100% - var(--b-s5)), transparent);
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button {
     min-width: 44px;
@@ -875,10 +881,10 @@
     border: 0;
     padding: var(--b-s3);
   }
-  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
     order: 1;
   }
-  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
     order: 2;
     border-top: 1px solid var(--b-border);
   }
