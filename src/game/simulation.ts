@@ -58,7 +58,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, itemPower, RARITIES_ORDER, targetSlot, type ItemInstance, type JourneyLike } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -76,6 +76,21 @@ const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_ab
 // SPEC2 §9.1: a drop's beam fades after 60 s unpicked (out of battle); the item expires with it. At most 16 lie on the ground.
 export const GROUND_TTL_S = 60
 const GROUND_MAX = 16
+export const LOOT_TOAST_S = 4.6
+// Spec 4.4: does the save's loot filter tag this drop and pick it up on touch? A hidden drop stays on the ground, nothing is destroyed.
+// Smart: rare and above, magic only when it would be an upgrade, plain items only below item level 6
+export function lootShown(j: Pick<JourneyLike, 'lootFilter' | 'equipped' | 'level'>, item: ItemInstance) {
+  const filter = j.lootFilter ?? 'all',
+    rank = RARITIES_ORDER.indexOf(item.rarity)
+  if (filter === 'all') return true
+  if (filter === 'chase') return rank >= RARITIES_ORDER.indexOf('legendary')
+  if (rank >= RARITIES_ORDER.indexOf('rare')) return true
+  if (item.rarity === 'normal') return item.ilvl < 6
+  const base = BASE_BY_ID[item.baseId]
+  if (!base || j.level < base.reqLevel) return false
+  const worn = j.equipped[targetSlot(j.equipped, item)]
+  return !worn || itemPower(item) > itemPower(worn)
+}
 export type Panel =
   | 'dialogue'
   | 'rest'
@@ -143,6 +158,7 @@ export class Simulation {
   cut: (p: Point) => void = () => {} // the engine cuts grass where a melee sweep passes
   douse: (p: Point, r: number) => void = () => {} // the engine puts out court braziers (a crouched Tidecall)
   notice = { title: '', time: 0, id: 0, priority: false }
+  loot: { items: ItemInstance[]; time: number; id: number } = { items: [], time: 0, id: 0 } // the pickup toast (Hud.tsx)
   private queue: { title: string; n: number }[] = []
   recent: string[] = [] // the last toasts that mattered (3 s or longer, or a quest line), for the Journal
   savedAt = 0
@@ -327,6 +343,7 @@ export class Simulation {
   // Counts the toast down; when it ends the next queued priority line takes its place
   tickNotice(dt: number) {
     this.notice.time -= dt
+    this.loot.time -= dt
     if (this.notice.time <= 0 && this.queue.length) {
       const q = this.queue.shift()!
       this.notice = { title: q.title, time: q.n, id: this.notice.id + 1, priority: true }
@@ -1101,6 +1118,11 @@ export class Simulation {
       offer(wild.label, wild.use)
       return
     }
+    const left = !this.inBattle && this.groundItems.find((g) => dist(j, g) < 4.3 && !lootShown(j, g.item))
+    if (left) {
+      offer('Pick up ' + (BASE_BY_ID[left.item.baseId]?.name ?? 'item'), () => this.take(left))
+      return
+    }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
       offer('Call your vessel', () => this.board(j.moored?.type ?? j.ship.type, j, j.yaw, !!j.moored))
   }
@@ -1397,15 +1419,21 @@ export class Simulation {
     // The clock runs only out of battle, where pickup is possible; the item leaves with its faded beam (loot-beam.ts)
     if (this.inBattle) return
     for (let i = ground.length - 1; i >= 0; i--) if ((ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
-    const near = ground.find((g) => dist(j, g) < 4.3)
-    if (!near) return
+    const near = ground.find((g) => dist(j, g) < 4.3 && lootShown(j, g.item))
+    if (near) this.take(near)
+  }
+  // One ground item into the pack; `loot` is the aggregated pickup toast. Also the manual pickup of a filtered drop (prompt or tag click)
+  take(g: GroundItem) {
+    const j = this.j,
+      at = this.groundItems.indexOf(g)
+    if (at < 0 || this.inBattle || dist(j, g) >= 4.3) return
     if (j.stash.length >= STASH_MAX) {
       if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)
       return
     }
-    ground.splice(ground.indexOf(near), 1)
-    j.stash.push(near.item)
-    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${near.item.rarity})`, 2)
+    this.groundItems.splice(at, 1)
+    j.stash.push(g.item)
+    this.loot = { items: [...(this.loot.time > 0 ? this.loot.items : []), g.item], time: LOOT_TOAST_S, id: this.loot.id + 1 }
     sound.play('clear')
     this.persist()
   }

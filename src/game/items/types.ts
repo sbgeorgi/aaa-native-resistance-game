@@ -187,6 +187,10 @@ export type BrandOutcome = 'line' | 'socket' | 'overflow' | 'scar' | 'ash'
 export interface PityState { elite: number; legendary?: number; set?: number; ancestral?: number; mythic?: number }
 export interface TemperRoll { manual: string; index: number; value: number } // index into the manual's pool
 
+// Spec 4.4: which drops are tagged and picked up on touch. Unset = All, and Smart has not been offered yet.
+export const LOOT_FILTERS = ['all', 'smart', 'chase'] as const
+export type LootFilter = (typeof LOOT_FILTERS)[number]
+
 // Structural journey view used by items/* (so items/* never imports journey.ts).
 export interface JourneyLike {
   equipped: Partial<Record<Slot, ItemInstance>>
@@ -201,6 +205,7 @@ export interface JourneyLike {
   firstRun?: string[]              // first-run script steps done (fr_*), and the open reward mig_weapon of the save migration
   cache?: ItemInstance[]           // War Cache cards waiting to be picked, three to a cache (forge.ts claimCache)
   vendor?: VendorState
+  lootFilter?: LootFilter
   armoryRev?: 2                    // set once migrateArmory2 has processed the save
   weapon?: number                  // weapon school in hand (schoolN conditions, main attribute)
   gold?: number                    // guanín: the 0.24 crafts charge a fee (forge.ts ForgeJourney carries it as a number)

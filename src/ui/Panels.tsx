@@ -38,6 +38,9 @@ import { NAMED_ISLES, bindProblem, hullLabel, isAdvance, travelReason, vesselLoc
 import { sound } from '@/game/sound'
 import { VERSION } from '@/game/version'
 import type { Engine } from '@/game/engine'
+import { LOOT_FILTERS } from '@/game/items/types'
+import { WarCache } from './WarCache'
+import { setLootFilter } from './LootToast'
 import type { Overlay, Panel } from '@/game/simulation'
 
 export type PanelProps = {
@@ -79,7 +82,9 @@ const headings: Record<Panel, [string, string]> = {
   confirm: ['', ''],
 }
 
-function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
+// Loot filter names, in LOOT_FILTERS order. The filter is per save, so it shows only with a journey loaded
+const FILTER_NAMES = ['All', 'Smart', 'Chase']
+function SettingsMenu({ options: o, configure, open, fullscreen, fs, j, game, refresh }: PanelProps) {
   const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText') => (
     <div className="setting">
       <span>{label}</span>
@@ -132,6 +137,22 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
           {switcher('Objective markers', 'labels')}
           {switcher('Large subtitles', 'largeText')}
           {switcher('Toggle sprint, dive and crouch', 'toggle')}
+          {j && game && (
+            <div className="setting">
+              <span title="Smart tags rare and better, and magic only when it is an upgrade. Chase tags legendary, set and unique. Hidden drops stay on the ground; hold Alt to see them.">
+                Loot filter
+              </span>
+              <Stepper
+                name="loot filter"
+                options={FILTER_NAMES}
+                value={FILTER_NAMES[LOOT_FILTERS.indexOf(j.lootFilter ?? 'all')]}
+                change={(v) => {
+                  setLootFilter(j, LOOT_FILTERS[FILTER_NAMES.indexOf(v)])
+                  refresh()
+                }}
+              />
+            </div>
+          )}
           {range('Camera sensitivity', 'sensitivity')}
         </section>
         <section>
@@ -988,6 +1009,15 @@ function PanelFrame(props: PanelProps) {
           <Backup {...props} j={j?.roam ? null : j} />
         ) : (
           <Codex {...props} />
+        )}
+        {j && (p === 'inventory' || p === 'storage' || p === 'market') && (
+          <WarCache
+            j={j}
+            done={(msg) => {
+              props.note(msg)
+              props.refresh()
+            }}
+          />
         )}
         <footer className="panel-foot">
           <button aria-label="Back" onClick={close}>

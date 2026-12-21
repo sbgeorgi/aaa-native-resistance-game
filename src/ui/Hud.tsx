@@ -34,6 +34,7 @@ import { FOODS, items, weapons } from '@/game/catalog'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
+import { LootHud, lootTip } from './LootToast'
 import { gearArt, stackArt, type ArtRef } from './armory/art'
 import './hud-b.css'
 
@@ -167,7 +168,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     },
     j.settings.tips ?? [],
     (a) => s.key(a),
-  )
+  ) ?? lootTip(j, s.inBattle || s.paused || s.dying > 0, s.key('inventory'))
   // A tip stays up for 6 s once shown (a fall or a shoreline lasts less), then the settings remember it so it never returns
   const [tip, setTip] = useState(picked)
   if (picked && !tip) setTip(picked)
@@ -477,6 +478,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           {s.notice.title}
         </div>
       )}
+      <LootHud engine={engine} frame={frame} />
       {tip && <div className="hints tip" role="status">{tip.text}</div>}
       {hints && (
         <div className="hints">

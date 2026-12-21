@@ -6,7 +6,8 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
-import { Simulation, type Barrier, type Overlay, type Panel } from './simulation'
+import { Simulation, lootShown, type Barrier, type Overlay, type Panel } from './simulation'
+import type { ItemInstance } from './items'
 import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
@@ -33,6 +34,7 @@ export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
   labels: (ScreenMarker & { name: string; danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean })[]
+  tags?: (ScreenMarker & { item: ItemInstance; near: boolean; shown: boolean })[] // ground drops; shown = passes the loot filter
   fps: number
 }
 export type Callbacks = {
@@ -928,6 +930,10 @@ export class Engine {
         const q = this.project(o, o.y + 1.51)
         if (q.visible && q.d > 3) frame.labels.push({ ...q, name: o.name, danger: false })
       }
+    for (const g of s.groundItems) {
+      const q = this.project(g, Math.max(-0.14, s.floor(g)) + 0.6)
+      if (q.visible && q.d < 40) (frame.tags ??= []).push({ ...q, item: g.item, near: dist(g, j) < 4.3, shown: lootShown(j, g.item) })
+    }
     this.callback.frame(frame)
     this.lastUI = performance.now()
   }

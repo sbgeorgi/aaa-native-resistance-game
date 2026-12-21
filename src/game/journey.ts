@@ -2,7 +2,7 @@ import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from 
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
-import type { SkillId, SkillSeat } from './items/types'
+import { LOOT_FILTERS, type LootFilter, type SkillId, type SkillSeat } from './items/types'
 import {
   attrsOk,
   codexOk,
@@ -174,6 +174,7 @@ export function fresh(settings: Settings = defaults) {
     armoryRev: 2 as const,
     cache: [] as ItemInstance[],
     vendor: { restocks: 0, caches: 0, taken: [] as number[] },
+    ...({} as { lootFilter?: LootFilter }), // no key until the player picks one
     foundUniques: [] as string[],
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
@@ -233,6 +234,7 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     firstRun: from ? [...(from.firstRun ?? [])] : j.firstRun,
     cache: from ? structuredClone(from.cache ?? []) : j.cache,
     vendor: from?.vendor ? structuredClone(from.vendor) : j.vendor,
+    ...(from?.lootFilter ? { lootFilter: from.lootFilter } : {}),
     tide: from ? { ...from.tide } : j.tide,
     home: site < 8 ? site : 0,
     discovered: [site],
@@ -294,6 +296,7 @@ export function settleExpedition(camp: Journey, run: Journey) {
   camp.cache = structuredClone(run.cache ?? [])
   camp.vendor = structuredClone(run.vendor ?? { restocks: 0, caches: 0, taken: [] })
   camp.tide = { ...run.tide }
+  if (run.lootFilter) camp.lootFilter = run.lootFilter
   for (const id of CARRIED) {
     if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
     else delete camp.inventory[id]
@@ -731,6 +734,7 @@ export function validJourney(value: unknown): value is Journey {
     )
   )
     return false
+  if (j.lootFilter !== undefined && !LOOT_FILTERS.includes(j.lootFilter as LootFilter)) return false
   if (
     ![j.discovered, j.seen, j.tidePath, j.tracks, j.fauna].every(
       (a) => Array.isArray(a) && a.every((n) => integer(n, 37)),

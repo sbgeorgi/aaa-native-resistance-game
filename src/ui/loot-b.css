@@ -1,0 +1,229 @@
+/* Mockup B "Navigator's Ledger": loot (MOCKUP_B.md "Loot"). Name-only tags on dark pills, a 340x56 pickup toast, the War Cache row. */
+.campaign-theme[data-ui-hud='b'] .hud .loot-tag {
+  position: absolute;
+  translate: -50% -100%;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 var(--b-s2);
+  overflow: hidden;
+  border: 1px solid var(--b-border);
+  border-bottom: 2px solid var(--rc);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  font: 700 var(--b-t-caps) / 22px var(--b-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rc);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-tag.filtered {
+  opacity: 0.7;
+}
+.campaign-theme[data-ui-hud='b'] .hud button.loot-tag {
+  cursor: pointer;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-side {
+  position: absolute;
+  right: var(--hm);
+  bottom: calc(var(--hm) + 72px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-cache,
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer,
+.campaign-theme[data-ui-hud='b'] .hud .loot-hidden,
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast {
+  border: 1px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-hud);
+  font: 600 var(--b-t-body) / 1.3 var(--b-sans);
+  text-align: left;
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-cache {
+  display: grid;
+  padding: var(--b-s2) var(--b-s4);
+  border-color: var(--b-gold);
+  cursor: pointer;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-cache strong,
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer strong {
+  font: 700 var(--b-t-data) / 1.3 var(--b-sans);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--b-s2);
+  width: 300px;
+  padding: var(--b-s3);
+  pointer-events: auto;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer strong,
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer span {
+  grid-column: 1 / -1;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-offer button {
+  height: 32px;
+  border: 1px solid var(--b-chrome);
+  border-radius: var(--b-r);
+  font: 700 var(--b-t-body) / 1 var(--b-sans);
+  color: var(--b-text);
+  cursor: pointer;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-hidden {
+  padding: var(--b-s1) var(--b-s3);
+  color: var(--b-muted);
+  cursor: pointer;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-hidden[aria-pressed='true'] {
+  border-color: var(--b-teal);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-content: center;
+  column-gap: var(--b-s3);
+  width: 340px;
+  height: 56px;
+  padding: 0 var(--b-s3);
+  border-left: 2px solid var(--rc);
+  animation: b-fade var(--b-m-drop) linear both;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast > :first-child {
+  grid-row: span 2;
+  width: 40px;
+  height: 40px;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast strong,
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast strong {
+  color: var(--rc);
+}
+.campaign-theme[data-ui-hud='b'] .hud .loot-toast span {
+  color: var(--b-muted);
+}
+
+@media (pointer: coarse), (max-width: 680px) {
+  .campaign-theme[data-ui-hud='b'] .hud .loot-side {
+    top: calc(env(safe-area-inset-top) + 30%);
+    right: var(--b-s2);
+    bottom: auto;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .loot-toast {
+    width: min(340px, 80vw);
+  }
+}
+@media (pointer: coarse) {
+  .campaign-theme[data-ui-hud='b'] .hud button.loot-tag,
+  .campaign-theme[data-ui-hud='b'] .hud .loot-cache,
+  .campaign-theme[data-ui-hud='b'] .hud .loot-hidden,
+  .campaign-theme[data-ui-hud='b'] .hud .loot-offer button {
+    height: auto;
+    min-height: 44px;
+  }
+}
+
+/* ---- War Cache reveal: three equal cards, centred over the panel ---- */
+.campaign-theme[data-ui-loot='b'] .war-cache,
+.campaign-theme[data-ui-loot='b'] .war-reopen {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid var(--b-gold);
+  border-radius: var(--b-r);
+  background: var(--b-panel);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-loot='b'] .war-cache {
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 96%);
+  max-height: 92%;
+  font: 500 var(--b-t-body) / 1.4 var(--b-sans);
+  box-shadow: 0 0 0 100vmax var(--b-scrim);
+  animation: b-fade var(--b-m-reveal) linear both;
+}
+.campaign-theme[data-ui-loot='b'] .war-cache header {
+  display: flex;
+  align-items: center;
+  gap: var(--b-s3);
+  padding: var(--b-s2) var(--b-s4);
+  border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-loot='b'] .war-cache h3 {
+  margin: 0;
+  font: 600 var(--b-t-h3) / 1.2 var(--b-display);
+  color: var(--b-gold);
+}
+.campaign-theme[data-ui-loot='b'] .war-cache header span {
+  flex: 1;
+  color: var(--b-soft);
+}
+.campaign-theme[data-ui-loot='b'] .war-cache ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--b-s3);
+  min-height: 0;
+  margin: 0;
+  padding: var(--b-s3);
+  overflow-y: auto;
+  list-style: none;
+}
+.campaign-theme[data-ui-loot='b'] .war-cache li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--b-s2);
+  min-height: 0;
+}
+.campaign-theme[data-ui-loot='b'] .war-card {
+  flex: 1;
+  max-height: 380px;
+  overflow-y: auto;
+}
+.campaign-theme[data-ui-loot='b'] .war-card .fgt {
+  max-width: none;
+}
+.campaign-theme[data-ui-loot='b'] .war-cache small {
+  font: 600 var(--b-t-caps) / 1.3 var(--b-sans);
+  color: var(--b-muted);
+}
+.campaign-theme[data-ui-loot='b'] .war-actions {
+  display: flex;
+  gap: var(--b-s2);
+}
+.campaign-theme[data-ui-loot='b'] .war-actions button {
+  flex: 1;
+}
+.campaign-theme[data-ui-loot='b'] .war-reopen {
+  left: 50%;
+  bottom: var(--b-s3);
+  translate: -50% 0;
+  padding: var(--b-s2) var(--b-s4);
+  font: 700 var(--b-t-body) / 1.3 var(--b-sans);
+  white-space: nowrap;
+  color: var(--b-gold);
+  cursor: pointer;
+}
+
+@media (max-width: 680px) {
+  .campaign-theme[data-ui-loot='b'] .war-cache ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .campaign-theme[data-ui-loot='b'] .war-card {
+    max-height: 50vh;
+  }
+}
+@media (pointer: coarse) {
+  .campaign-theme[data-ui-loot='b'] .war-actions button,
+  .campaign-theme[data-ui-loot='b'] .war-cache header button,
+  .campaign-theme[data-ui-loot='b'] .war-reopen {
+    min-height: 48px;
+  }
+}
