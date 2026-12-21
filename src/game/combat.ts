@@ -4,7 +4,7 @@ import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
   activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, moreMult, newProcState, pityForce, recordDrop, resolveStats, weaponPower, wearsUnique, openCache, BOSS_LEDGER,
-  rollItem, SLOTS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
+  rollItem, SLOTS, CACHE_MAX, RARITY_COLORS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
 } from './items'
 import { EMBER_MIN_LEVEL, rollStackDrops } from './items/loot'
 import { ownsNode, resolveSeat, SKILL_GATE } from './skills'
@@ -763,7 +763,8 @@ export class Combat {
     if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
     if (m.boss && (trial || (this.mode === 'quest' && WAR_CACHE_BOSSES.includes(m.name)))) {
       // the Prologue's cache is three legendary cards at item level 6
-      j.cache = [...(j.cache ?? []), ...openCache('boss', Math.max(6, this.al + 3), band, magicFind, j.weapon, this.rng, m.name === 'Captain Vela' ? 3 : 1)]
+      const cards = openCache('boss', Math.max(6, this.al + 3), band, magicFind, j.weapon, this.rng, m.name === 'Captain Vela' ? 3 : 1)
+      j.cache = [...(j.cache ?? []), ...cards].slice(0, CACHE_MAX) // validJourney refuses a longer queue
       s.brief('War Cache · choose one card', 2.4)
     }
     // A migrated save's one-time weapon at its own level (spec 10.2)
@@ -1029,6 +1030,8 @@ export class Combat {
       for (const m of this.live) if (dist(j, m) < 40 * (seat.radius ?? 1)) m.markedUntil = s.time + 6
       if (v === 1) addBuff(this.procState, 'focus', 8, s.time, 5) // Clear Sight
       if (seat.shield) this.shield = Math.max(this.shield, shieldFor(0))
+      // Far Seeing: the ground loot within reach answers in its rarity colour
+      if (v === 2) for (const g of s.groundItems) if (dist(j, g) < 40 * (seat.radius ?? 1)) s.pulse('spark', 2.4, g, RARITY_COLORS[g.item.rarity].beam)
       s.pulse('vision', 40)
       sound.play('bell')
     } else if (key === 'call') {

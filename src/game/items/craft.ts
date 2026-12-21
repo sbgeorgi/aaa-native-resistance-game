@@ -415,7 +415,7 @@ export function pityForce(pity: PityState, kind: Kind, band: Band, ilvl: number)
   if (kind === 'foot') return undefined
   const g = pityGroup(band)
   const boss60 = kind === 'boss' && ilvl >= ANCESTRAL_MIN_ILVL
-  // no Mythic def yet (wave 3): forcing one would roll a plain unique every boss kill, since only a Mythic drop resets the counter
+  // without a Mythic def forcing one would roll a plain unique every boss kill, since only a Mythic drop resets the counter
   if (boss60 && band === 'E3' && (pity.mythic ?? 0) >= PITY.mythic && UNIQUES.some((u) => u.mythic)) return 'mythic'
   if (boss60 && (pity.ancestral ?? 0) >= PITY.ancestral) return 'ancestral'
   if (pity.elite >= PITY.unique[g]) return 'unique'
