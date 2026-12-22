@@ -37,7 +37,7 @@
   display: contents;
 }
 .campaign-theme[data-ui-title='b'] .front .b-brand {
-  --bw: max(300px, calc(var(--unit) * 20));
+  --bw: max(300px, calc(var(--unit) * 28));
   position: absolute;
   left: var(--b-edge);
   top: clamp(56px, calc(var(--unit) * 6.5), 180px);
@@ -48,6 +48,14 @@
   row-gap: var(--b-s1);
   color: var(--b-text);
   filter: drop-shadow(0 1px 8px rgb(0 0 0 / 0.55));
+}
+.campaign-theme[data-ui-title='b'] .front .b-brand::before {
+  content: ''; /* a pool of shade under the name, so the palm leaves never cut its letters */
+  position: absolute;
+  inset: -45% -16%;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgb(3 12 12 / 0.82), rgb(3 12 12 / 0.55) 55%, transparent);
+  pointer-events: none;
 }
 .campaign-theme[data-ui-title='b'] .front .b-brand .b-crest {
   grid-row: 1 / span 2;
@@ -253,6 +261,12 @@
     border-color var(--b-m-hover) linear,
     color var(--b-m-hover) linear;
 }
+.campaign-theme[data-ui-title='b'] .front .vista-control > button {
+  border-color: transparent; /* bare chevrons and diamonds on a thread: a chart, not a pager */
+  background: none;
+  color: var(--b-gold);
+  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.8));
+}
 .campaign-theme[data-ui-title='b'] .front .vista-control > button svg {
   width: 60%;
   height: 60%;
@@ -282,6 +296,7 @@
 .campaign-theme[data-ui-title='b'] .front .vista-dots {
   height: auto;
   gap: 0;
+  background: linear-gradient(90deg, transparent, rgb(194 162 99 / 0.6) 22% 78%, transparent) center / 100% 1px no-repeat;
   justify-content: flex-end;
 }
 .campaign-theme[data-ui-title='b'] .front .vista-dots::before,
@@ -299,7 +314,7 @@
   height: 9px;
   border: 1px solid var(--b-text);
   border-radius: 0;
-  background: transparent;
+  background: var(--b-deep); /* covers the thread */
   box-shadow: none;
   transform: rotate(45deg);
 }
