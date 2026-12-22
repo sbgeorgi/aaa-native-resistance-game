@@ -1385,3 +1385,8 @@
     overflow-y: auto;
   }
 }
+
+/* one card at a time: the hover card takes the detail column's place, never lands on the pinned card */
+[data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
+  visibility: hidden;
+}
