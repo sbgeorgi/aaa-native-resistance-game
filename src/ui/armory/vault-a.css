@@ -1388,7 +1388,8 @@
 
 /* one card at a time: the hover card takes the detail column's place, never lands on the pinned card */
 [data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
-  visibility: hidden;
+  opacity: 0; /* not visibility: the card inside sets visibility itself */
+  pointer-events: none;
 }
 
 /* phone header: a hairline and a gap between the panel title and its tabs (they ran together as one word) */
