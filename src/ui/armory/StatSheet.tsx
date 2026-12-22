@@ -1,6 +1,6 @@
 'use client'
 // "Stats & Materials" sheet (0.19): every stat with its sources, attribute allocation and respec, the material counts.
-import { X } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useReducer, useState } from 'react'
 import {
   ASPECTS,
@@ -149,8 +149,8 @@ export function StatSheet({ j, onChange, onClose }: { j: Journey; onChange: () =
           <span className="fg-gold">
             Guanín <b>{j.gold}</b>
           </span>
-          <button type="button" className="fg-x" aria-label="Close the stat sheet" onClick={onClose}>
-            <X size={20} aria-hidden />
+          <button type="button" className="fg-x" aria-label="Back: close the stat sheet" onClick={onClose}>
+            <ArrowLeft size={18} aria-hidden /> Back
           </button>
         </header>
         <div className="fg-sheet">
