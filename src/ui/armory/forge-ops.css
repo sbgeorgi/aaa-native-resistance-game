@@ -100,3 +100,27 @@
 .fg-scrim .fg-card .fg-orbs small {
   font-size: max(13px, 0.9em);
 }
+
+/* mockup A: the apply button runs under the orb's text, its cost or refusal on one line instead of wrapping in a narrow column */
+@media (min-width: 561px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-orbs li {
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-content: space-between;
+    gap: var(--a-s1) var(--a-s3);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-orbs li > button {
+    grid-column: 2;
+    min-height: 32px;
+    padding: var(--a-s1) var(--a-s3);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-orbs .btn-two {
+    flex-flow: row wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 var(--a-s3);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-orbs .btn-two > * {
+    display: inline-block;
+    margin: 0;
+  }
+}
