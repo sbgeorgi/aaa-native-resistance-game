@@ -307,6 +307,10 @@
 .actor-label span {
   text-shadow: 0 0 5px #081213;
 }
+.actor-label.loot span {
+  padding: 1px 6px;
+  background: rgba(8, 18, 19, 0.82); /* rarity colours must read on bright sand */
+}
 .actor-label.hostile span {
   color: #ffb396;
 }

@@ -257,9 +257,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       )}
       {frame.labels.map((v, k) => (
         <div
-          className={'actor-label' + (v.warning ? ' hostile' : '')}
+          className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '')}
           key={k}
-          style={{ left: v.x * 100 + '%', top: v.y * 100 + '%' }}
+          style={{ left: v.x * 100 + '%', top: v.y * 100 + '%', color: v.color }}
         >
           <span>
             {v.warning ? '! ' : ''}
