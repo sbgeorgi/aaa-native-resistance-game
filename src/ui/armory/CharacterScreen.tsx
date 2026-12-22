@@ -833,12 +833,14 @@ const PAGE_NAME = ['I', 'II', 'III', 'IV']
 export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>) {
   const [sel, setSel] = useState(''),
     [page, setPage] = useState(0)
+  const wide = useSyncExternalStore(subscribeWide, () => matchMedia(WIDE).matches, () => false)
   const fj = j as ForgeJourney,
     vault = fj.gearVault ?? [],
     order = (list: ItemInstance[]) =>
       [...list].sort((a, b) => RARITIES_ORDER.indexOf(b.rarity) - RARITIES_ORDER.indexOf(a.rarity) || itemPower(b) - itemPower(a))
   const inVault = vault.find((it) => it.uid === sel),
-    it = inVault ?? j.stash.find((x) => x.uid === sel),
+    // with nothing picked, the pinned column shows the best stashed piece instead of an empty quarter of the screen
+    it = inVault ?? j.stash.find((x) => x.uid === sel) ?? (wide ? order(j.stash)[0] : undefined),
     sorted = order(vault),
     pages = Math.ceil(GEAR_VAULT_MAX / VAULT_PAGE),
     at = Math.min(page, pages - 1)
@@ -855,7 +857,7 @@ export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>)
           key={x.uid}
           item={x}
           j={j}
-          selected={sel === x.uid}
+          selected={it?.uid === x.uid}
           onClick={(e) => (e.shiftKey ? move(x, toVault) : setSel(x.uid))}
           onDoubleClick={() => move(x, toVault)}
           onContextMenu={(e) => {
@@ -903,7 +905,7 @@ export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>)
       <aside className="vlt-side">
         {it ? (
           <>
-            <ItemTooltipCard item={it} j={j} equipped />
+            <ItemTooltipCard item={it} j={j} />
             <button type="button" className="chr-btn b-btn pri" onClick={() => move(it, !inVault)}>
               {inVault ? 'Take to stash' : 'Store in vault'}
             </button>

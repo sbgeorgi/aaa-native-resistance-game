@@ -679,6 +679,13 @@
   padding: var(--b-s3);
   border-left: 1px solid var(--b-border);
 }
+/* the column is too narrow for the four-column compare table: the card with its If equipped rows stands in */
+.campaign-theme[data-ui-stash='b'] .vlt-side .fgt-stack:has(> .cmp-b) > .fgt {
+  display: block;
+}
+.campaign-theme[data-ui-stash='b'] .vlt-side .fgt-stack > .cmp-b {
+  display: none;
+}
 .campaign-theme[data-ui-stash='b'] .vlt .chr-meta {
   color: var(--b-soft);
   font-size: var(--b-t-body);
