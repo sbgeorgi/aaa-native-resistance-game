@@ -1472,6 +1472,21 @@
   }
 }
 
+/* wide desktop vault: fewer, larger columns so the 50 slots fill the pane instead of five faint rows over an empty half; body text on the card */
+@media (min-width: 1800px) and (min-height: 900px) {
+  [data-ui-stash='a'].vlt {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  [data-ui-stash='a'] .vlt-vault .chr-grid,
+  [data-ui-stash='a'] .vlt-bag .chr-grid {
+    --n: 7;
+  }
+  [data-ui-stash='a'] .vlt-side .fgt,
+  [data-ui-stash='a'] .vlt-side .chr-meta {
+    font-size: var(--a-t-lead);
+  }
+}
+
 /* phone header: a hairline and a gap between the panel title and its tabs (they ran together as one word) */
 @media (max-width: 560px) {
   .campaign-theme .panel-inventory .section-head h1,
