@@ -261,14 +261,12 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-/* a pack item keeps its card (what the bench edits) with the compare table under it */
+/* the bench shows the card it edits (its "If equipped" lines carry the diff), never a second compare card under it */
 .campaign-theme[data-ui-forge='b'][data-ui-compare='b'] .fg-scrim .fg-card .fg-tipin .fgt-stack > .fgt {
   display: block;
 }
-.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .cmp-b {
-  width: 100%;
-  max-width: calc(var(--unit) * 23.5);
-  margin: var(--b-s3) auto 0;
+.campaign-theme[data-ui-forge='b'][data-ui-compare='b'] .fg-scrim .fg-card .fg-tipin .fgt-stack > .cmp-b {
+  display: none;
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
   width: 100%;
