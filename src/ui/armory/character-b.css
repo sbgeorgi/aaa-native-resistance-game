@@ -780,7 +780,7 @@
     position: sticky;
     bottom: 0;
     z-index: 3;
-    max-height: 55vh;
+    max-height: 66vh; /* a tapped item shows its power text above the buttons */
     margin: 0 calc(var(--b-s3) * -1);
     border: 0;
     border-top: 1px solid var(--b-border);
@@ -871,29 +871,28 @@
   .campaign-theme[data-ui-stash='b'] .panel-storage .pack-scroll {
     grid-row: 3;
   }
-  .campaign-theme[data-ui-inventory='b'] .chr-equip {
-    display: flex;
-    gap: var(--b-s1);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .chr-equip {
+  /* both phone views: worn gear is a 5 x 2 tile strip, so the bag (or the hero) starts on the first screen */
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-equip {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--b-s1);
   }
   /* a fifth of the phone holds the tile and its slot label; the name stays in the tree for screen readers */
-  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row {
+  .campaign-theme[data-ui-inventory='b'] .chr .eq-row {
     position: relative;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
     padding: var(--b-s1) var(--b-s1) var(--b-s1) calc(var(--b-s1) + 3px);
   }
-  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row > .eq-text {
+  .campaign-theme[data-ui-inventory='b'] .chr .eq-row > .eq-text {
     flex: none;
     align-items: center;
   }
-  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row :is(.eq-name, .eq-empty, .eq-nums) {
+  .campaign-theme[data-ui-inventory='b'] .chr .eq-row > .eq-text > * {
+    letter-spacing: 0.02em; /* "Offhand" stays inside its fifth of the phone */
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .eq-row :is(.eq-name, .eq-empty, .eq-nums) {
     position: absolute;
     width: 1px;
     height: 1px;
