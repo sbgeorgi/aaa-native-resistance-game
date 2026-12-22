@@ -570,6 +570,11 @@
   background: var(--b-panel);
   box-shadow: 0 0 0 1px var(--b-border);
 }
+/* docked over the pinned column (Floating): an opaque swap of the inspector while the pointer rests on a tile */
+.campaign-theme[data-ui-inventory='b'] .chr .chr-tip[data-docked] {
+  background: var(--b-panel);
+  box-shadow: none;
+}
 .campaign-theme[data-ui-inventory='b'] .chr-stacktip {
   border: 1px solid var(--b-border);
   font-size: var(--b-t-body);
@@ -911,5 +916,34 @@
   }
   .campaign-theme[data-ui-inventory='b'] .chr-grid {
     grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  }
+}
+
+/* phones: the compare sheet is nearly the whole screen, its rows are tight and the four icon actions drop their words, so the
+   last delta rows are not under the fold */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail:has(.cmp-b) {
+    max-height: 90dvh;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table th:first-child {
+    width: 42%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table :is(tbody th, tbody td) {
+    padding-block: 2px;
+    font-size: var(--b-t-caps);
+    line-height: 1.25;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-eye {
+    letter-spacing: 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .chr-ic {
+    min-width: var(--b-touch);
+    padding-inline: 0;
+    font-size: 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .chr-ic svg {
+    width: 18px;
+    height: 18px;
+    margin: 0;
   }
 }

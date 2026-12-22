@@ -73,7 +73,8 @@ function clampVitals(j: Journey) {
   j.stamina = Math.min(j.stamina, maxStamina(j))
 }
 
-// A card placed beside its anchor tile and kept inside the screen root.
+// A card kept inside the screen root: docked over the pinned detail column where there is one (it must not cover the grid,
+// search, filters or worn list), else placed beside its anchor tile.
 function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: RefObject<HTMLDivElement | null>; k: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -84,8 +85,18 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       b = r.getBoundingClientRect(),
       w = el.offsetWidth,
       h = el.offsetHeight,
+      dock = matchMedia(WIDE).matches && !anchor.closest('.chr-detail') ? r.querySelector<HTMLElement>('.chr-detail:not(.slim)')?.getBoundingClientRect() : undefined,
       visibleW = r.clientWidth,
       visibleH = r.clientHeight - (r.querySelector<HTMLElement>('.chr-foot')?.offsetHeight ?? 0) // keep the key hints readable
+    if (dock?.width) {
+      el.dataset.docked = 'true'
+      el.style.width = el.style.maxWidth = dock.width + 'px'
+      el.style.minHeight = dock.height + 'px'
+      el.style.left = dock.left - b.left + r.scrollLeft + 'px'
+      el.style.top = Math.max(r.scrollTop, Math.min(dock.top - b.top + r.scrollTop, r.scrollTop + visibleH - el.offsetHeight - 4)) + 'px'
+      el.style.visibility = 'visible'
+      return
+    }
     let left = a.right - b.left + r.scrollLeft + 8
     // the 560 px compare card takes the roomier side of the tile; the narrow card takes the right unless it does not fit
     const wide = !!el.querySelector('.cmp-b'),
@@ -480,7 +491,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             )}
             <button
               type="button"
-              className="chr-btn b-btn"
+              className="chr-btn b-btn chr-ic"
               aria-pressed={!!it.locked}
               title="A locked item cannot be salvaged or annulled"
               onClick={() => {
@@ -493,7 +504,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               {it.locked ? 'Locked' : 'Lock'}
             </button>
             {!selSlot && (
-              <button type="button" className="chr-btn b-btn" aria-pressed={!!it.junk} title="Mark for bulk salvage" onClick={() => junk(it)}>
+              <button type="button" className="chr-btn b-btn chr-ic" aria-pressed={!!it.junk} title="Mark for bulk salvage" onClick={() => junk(it)}>
                 <Trash2 />
                 Junk
               </button>
@@ -518,11 +529,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 {confirm === it.uid ? `Destroy ${isMythic(it) ? 'mythic' : it.rarity}? Confirm` : 'Salvage'}
               </button>
             )}
-            <button type="button" className="chr-btn b-btn" onClick={(e) => openFrom(e, () => setForge(it.uid))}>
+            <button type="button" className="chr-btn b-btn chr-ic" onClick={(e) => openFrom(e, () => setForge(it.uid))}>
               <Hammer />
               Forge
             </button>
-            <button type="button" className="chr-btn b-btn" onClick={(e) => { setSel(it.uid); openFrom(e, () => setInspect(true)) }}>
+            <button type="button" className="chr-btn b-btn chr-ic" onClick={(e) => { setSel(it.uid); openFrom(e, () => setInspect(true)) }}>
               <Eye />
               Inspect
             </button>
