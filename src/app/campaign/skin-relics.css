@@ -1,3 +1,286 @@
 /* 0.27 skin, relics: see skin.css */
 @scope (.campaign-theme) {
+:scope .relics-bar {
+  position: sticky;
+  top: -0.91em; /* the scroll box's own top padding */
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  background: #0d0e0e;
+}
+:scope .relics-bar > div {
+  display: flex;
+}
+:scope .relics-bar button,
+:scope .relics-bar select {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(150, 120, 70, 0.45);
+  border-radius: 1px;
+  background: linear-gradient(180deg, #24221d, #0c0c0c);
+  color: #cfc8b6;
+  font: inherit;
+  font-size: max(12px, 0.9em);
+}
+:scope .relics-bar button + button {
+  border-left: 0;
+}
+:scope .relics-bar button[aria-pressed='true'] {
+  color: #f1e3c0;
+  border-color: var(--gold);
+  background: radial-gradient(ellipse 70% 100% at 50% 100%, rgba(208, 143, 62, 0.45), transparent 80%), #1b150d;
+}
+:scope .relics-head,
+:scope .relic-set h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 18px 0 10px;
+  color: var(--pale);
+  font-size: max(15px, 1.15em);
+  letter-spacing: 0.04em;
+}
+:scope .relics-head::after {
+  content: '';
+  flex: 1;
+  align-self: center;
+  height: 1px;
+  background: var(--bronze-line);
+}
+:scope .relics-head b,
+:scope .relic-set h4 b {
+  color: var(--gold);
+  font-family: var(--font-ui, system-ui), sans-serif;
+  font-size: max(12px, 0.75em);
+  font-weight: 600;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+:scope .relics-note {
+  margin: -4px 0 10px;
+  color: #a8a294;
+  font-size: max(12px, 0.85em);
+}
+:scope .relic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:scope .relic-grid > li {
+  display: flex;
+  min-width: 0;
+}
+/* a wall niche: an arched recess, lit from below when the relic stands in it */
+:scope .relic {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 16px 6px 10px;
+  border: 1px solid rgba(146, 116, 70, 0.4);
+  border-radius: 50% 50% 2px 2px / 46px 46px 2px 2px;
+  background: radial-gradient(ellipse 90% 60% at 50% 38%, #1d1b17, #08090a 80%);
+  box-shadow: inset 0 8px 20px #000, inset 0 0 0 3px rgba(0, 0, 0, 0.55);
+  color: #cfc8b6;
+  font: inherit;
+  text-align: center;
+}
+:scope button.relic {
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--rc) 62%, #1a1712);
+  background:
+    radial-gradient(ellipse 75% 42% at 50% 62%, color-mix(in srgb, var(--rc) 30%, transparent), transparent 75%),
+    radial-gradient(ellipse 90% 60% at 50% 38%, #2a2620, #0a0a0a 80%);
+}
+:scope button.relic:hover,
+:scope button.relic:focus-visible {
+  border-color: #e9d3a0;
+  box-shadow: inset 0 8px 20px #000, 0 0 16px rgba(233, 190, 110, 0.45);
+}
+:scope .relic.mythic {
+  border-style: double;
+  border-width: 4px;
+}
+:scope .relic-art {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* or the picture's own 104 px widens the track past a phone niche */
+  place-items: center;
+  width: 104px;
+  max-width: 100%;
+  height: 108px;
+  margin-bottom: 6px;
+}
+/* the ledge the piece stands on */
+:scope .relic-art::after {
+  content: '';
+  position: absolute;
+  inset: auto -8px -3px;
+  height: 3px;
+  background: var(--bronze-line);
+  box-shadow: 0 5px 8px #000;
+}
+:scope .relic-art img {
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.85));
+}
+:scope .relic.missing .relic-art {
+  background: radial-gradient(circle, rgba(150, 132, 96, 0.3), transparent 68%);
+}
+:scope .relic.missing .av-icon img,
+:scope .relic.missing .av-icon svg {
+  filter: brightness(0) drop-shadow(0 0 1px rgba(214, 180, 112, 0.9));
+}
+:scope .relic strong {
+  max-width: 100%;
+  color: color-mix(in srgb, var(--rc) 45%, #f0e6cc);
+  font-size: max(13px, 0.95em);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+:scope .relic.missing strong {
+  color: #928d80;
+  font-weight: 500;
+}
+:scope .relic small {
+  color: #b3a582;
+  font-size: max(11px, 0.78em);
+}
+:scope .relic em {
+  color: #9a968a;
+  font-size: max(11px, 0.75em);
+  font-style: normal;
+  line-height: 1.3;
+}
+/* the bonuses stand right beside their pieces */
+:scope .relic-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  column-gap: 14px;
+  row-gap: 8px;
+  margin-bottom: 8px;
+}
+:scope .relic-set h4 {
+  flex-basis: 100%;
+  margin: 8px 0 0;
+  font-family: Cinzel, Georgia, serif;
+  font-size: max(14px, 1em);
+}
+:scope .relic-set .relic-grid {
+  grid-template-columns: repeat(var(--n), minmax(0, 150px));
+}
+/* the tiers stand side by side and fill the rest of the row, as tall as the niches */
+:scope .relic-bonus {
+  display: grid;
+  flex: 1 1 250px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  align-content: center;
+  gap: 12px 22px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid rgba(146, 116, 70, 0.3);
+  background: var(--well);
+  color: #8f8b7f;
+  font-size: max(12px, 0.85em);
+  line-height: 1.4;
+  list-style: none;
+}
+:scope .relic-bonus b {
+  display: block;
+  color: #a89a76;
+}
+:scope .relic-bonus li.lit {
+  color: #e9e1c9;
+}
+:scope .relic-bonus li.lit b {
+  color: #f0c97e;
+}
+:scope .relics-none {
+  color: #a8a294;
+  text-align: center;
+}
+:scope .relic-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(2, 3, 4, 0.78);
+}
+:scope .relic-pop > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(400px, 92vw);
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--rc) 65%, #1a1712);
+  background: var(--stone);
+  box-shadow: 0 24px 80px #000, inset 0 0 40px rgba(0, 0, 0, 0.7);
+  color: #d8d2c0;
+  text-align: center;
+}
+:scope .relic-pop > div:focus {
+  outline: none;
+}
+:scope .relic-pop h3 {
+  margin: 6px 0 0;
+  color: color-mix(in srgb, var(--rc) 45%, #f0e6cc);
+}
+:scope .relic-pop small {
+  color: #b3a582;
+  font-size: max(12px, 0.85em);
+}
+:scope .relic-pop p {
+  margin: 0;
+  font-size: max(13px, 0.95em);
+}
+:scope .relic-pop .lore {
+  color: #c9b98f;
+  font-style: italic;
+}
+:scope .relic-pop .from {
+  color: #9a968a;
+  font-size: max(12px, 0.85em);
+}
+:scope .relic-pop .chr-btn {
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+}
+@media (max-width: 700px) {
+  :scope .relics-bar button,
+  :scope .relics-bar select {
+    min-height: 44px;
+  }
+  :scope .relic-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  :scope .relic {
+    padding: 14px 3px 8px;
+  }
+  :scope .relic-art {
+    width: 92px;
+    height: 96px;
+  }
+  :scope .relic-art .av-icon {
+    max-width: 100%;
+  }
+  :scope .relic-art::after {
+    inset-inline: -2px;
+  }
+  :scope .relic-set .relic-grid {
+    flex-basis: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 }

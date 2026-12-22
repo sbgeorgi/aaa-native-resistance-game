@@ -113,6 +113,9 @@ export const CATALOG_MODELS: ReadonlySet<string> = new Set(
   cemi_of_whispers slipknot_ring unbroken_ring tidepool_pearl_ring ancestor_bones_ring u2_heartwood u2_longshadow u2_stormguaya u2_sevencuts
   u2_noonmaker u2_drownedchoir u2_tidecutter u2_firstbatey u2_eldermantle u2_longcrossing u2_stormhands u2_gildedvisor m_conchheart
   m_sunbreaker m_stormcrown m_unbroken m_tidemaker m_firstcanoe
+  halfmoon_guanin squall_glass reefhunters_bib little_canoa banked_ember red_reef_crown deepwater_claw war_fotuto
+  cowrie_band cowrie_vest cowrie_bracers cowrie_skirt farreef_shawl noonray_diadem blackglass_cuirass redsurf_warskirt guanin_breakers
+  moonwake_crescent squallglass_macana canoebreaker_macana boneshoal_club redreef_fork emberglass_tooth redplume_warbow dawnfire_atlatl
 `
     .trim()
     .split(/\s+/),
@@ -140,6 +143,10 @@ export const ITEM_MODEL_NAMES: Readonly<Record<string, string>> = {
   orb_chaos: 'orb-obsidian-chaos',
   orb_exalt: 'orb-solar-exalt',
   orb_ancestral: 'orb-ceniza-vaal', // the corrupting endgame orb: closest to B's Vaal ember (Vaal itself is cut, SPEC2 §13)
+  // the supplies (tools/forge_catalog/stack.py): loaded only when asked for
+  reef_fish: 'reef_fish', guava: 'guava', bread: 'bread', leaf: 'leaf', salve: 'salve', yuca: 'yuca', cord: 'cord', wood: 'wood', shard: 'shard',
+  jade: 'jade', conch: 'conch', shell: 'shell', pearl: 'pearl', part: 'part', sail: 'sail', charm: 'charm', knot: 'knot', sunbird: 'sunbird',
+  tonic: 'tonic', bone_key: 'bone_key',
 }
 export const itemModelUrl = (id: string): string | undefined =>
   Object.hasOwn(ITEM_MODEL_NAMES, id) ? `/items/models/${ITEM_MODEL_NAMES[id]}.glb` : undefined

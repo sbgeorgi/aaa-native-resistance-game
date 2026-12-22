@@ -10,6 +10,7 @@ import {
   TEMPER_MAX,
 } from './data'
 import { STASH_MAX } from './migrate'
+import { logFind } from './collection'
 import { MW_MAX_RANK, attrPointsLeft } from './stats'
 import { ATTR_KEYS, SLOTS, type AttrKey, type ItemInstance, type JourneyLike, type Rarity, type Slot } from './types'
 
@@ -151,8 +152,9 @@ export function extractAspect(j: ForgeJourney, uid: string): Ok {
   if (!hit) return fail('item not found')
   if (hit.loc.where === 'equipped') return fail('take the item off first')
   if (hit.item.rarity !== 'legendary' || !hit.item.aspect) return fail('only a legendary item holds an aspect')
-  if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.locked || hit.item.fav) return fail(hit.item.locked ? 'the item is locked' : 'a favourite is never destroyed')
   const { id, roll } = hit.item.aspect
+  for (const s of hit.item.sockets ?? []) if (s) give(j, s, 1)
   j.stash.splice((hit.loc as { index: number }).index, 1)
   j.codex = { ...j.codex, [id]: Math.max(j.codex?.[id] ?? 0, roll) }
   give(j, 'essence', EXTRACT_ESSENCE)
@@ -250,6 +252,7 @@ export function toggleJunk(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid, ['stash'])
   if (!hit) return fail('only a stashed item can be marked as junk')
   if (!hit.item.junk && hit.item.locked) return fail('a locked item cannot be junk')
+  if (!hit.item.junk && hit.item.fav) return fail('a favourite cannot be junk')
   commit(j, hit.loc, { ...hit.item, junk: !hit.item.junk })
   return OK
 }
@@ -362,7 +365,7 @@ export function claimCache(j: ForgeJourney, index: number): Ok {
   if (!pick) return fail('no such card')
   if (j.stash.length >= STASH_MAX) return fail('the bag is full')
   j.stash.push(pick)
-  if (pick.uniqueId && !j.foundUniques?.includes(pick.uniqueId)) j.foundUniques = [...(j.foundUniques ?? []), pick.uniqueId]
+  logFind(j, pick)
   for (const card of cards) if (card !== pick) give(j, 'tidestone', SALVAGE_TIDESTONES[card.rarity])
   j.cache = (j.cache ?? []).slice(CACHE_CARDS)
   return OK

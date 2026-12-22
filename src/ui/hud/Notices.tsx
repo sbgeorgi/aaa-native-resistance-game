@@ -1,16 +1,32 @@
 // The living world's lines: loot feed, banner, kill streak, event and contracts. All read the sim, none write it
 import { useState } from 'react'
+import { itemName, rarityLabel, RARITY_COLORS } from '@/game/items'
+import type { FeedArt } from '@/game/living'
 import type { Simulation } from '@/game/simulation'
 import { islands } from '@/game/world'
-import { feedLines } from './view'
+import { hasStackArt, ItemIcon, StackIcon } from '@/ui/armory/ItemIcon'
+import { plate } from '@/game/packs'
+import { Art } from './ActionBar'
+import { bossOf, buffsOf, feedLines, phaseTicks } from './view'
+
+/** A gear drop's own render, a stack's painting, else the sun of the coin purse */
+function Picture({ art }: { art?: FeedArt }) {
+  if (art && typeof art !== 'string') return <ItemIcon item={art} size={30} />
+  if (art && hasStackArt(art)) return <StackIcon id={art} size={30} />
+  // eslint-disable-next-line @next/next/no-img-element -- kit art
+  return <img className="av-icon" src="/ui/kit/sun.webp" width={30} height={30} alt="" />
+}
 
 export function Feed({ sim }: { sim: Simulation }) {
   return (
     <ul className="loot-feed" role="log" aria-label="Recent loot">
       {feedLines(sim).map((l) => (
         <li key={l.id} style={{ color: l.color }}>
-          {l.text}
-          {l.n > 1 && ` ×${l.n}`}
+          <Picture art={l.art} />
+          <span>
+            {l.text}
+            {l.n > 1 && ` ×${l.n}`}
+          </span>
         </li>
       ))}
     </ul>
@@ -85,6 +101,72 @@ export function Board({ sim }: { sim: Simulation }) {
           </li>
         )}
       </ul>
+    </div>
+  )
+}
+
+const DROP_HOLD = 3.5 // seconds
+
+/** A legendary, unique or set piece has fallen: said once, at the side */
+export function DropBanner({ sim }: { sim: Simulation }) {
+  const d = sim.life.drop
+  if (!d || sim.time - d.t > DROP_HOLD) return null
+  return (
+    <div key={d.item.uid} className={`drop-banner ${d.item.rarity}`} style={{ color: RARITY_COLORS[d.item.rarity].hex }} role="status">
+      <ItemIcon item={d.item} size={58} />
+      <span>
+        <small>{rarityLabel(d.item)} drop</small>
+        <b>{itemName(d.item)}</b>
+      </span>
+    </div>
+  )
+}
+
+export function Buffs({ sim }: { sim: Simulation }) {
+  return (
+    <ul className="buffs" aria-label="Timed effects">
+      {buffsOf(sim).map((b) => (
+        <li key={b.id} title={b.name} aria-label={`${b.name}, ${Math.ceil(b.left)} s`}>
+          <Art skill={b.art} />
+          <b>{Math.ceil(b.left)}</b>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function BossBar({ sim }: { sim: Simulation }) {
+  const m = sim.inBattle ? bossOf(sim.combat.mobs, sim.j) : undefined
+  if (!m) return null
+  const { name, level, tags } = plate(sim, m),
+    kind = [name !== m.name ? m.name : '', tags].filter(Boolean).join(' · '),
+    sub = [level ? `Level ${level}` : '', kind || (m.boss ? `Phase ${m.phase}` : '')].filter(Boolean).join(' · '),
+    share = Math.max(0, m.hp / m.max),
+    poise = m.staggered > 0 ? 1 : Math.min(1, m.poise / 100)
+  return (
+    <div className="boss-bar" key={name}>
+      <h2>{name}</h2>
+      <p>{sub}</p>
+      <div
+        className="boss-life"
+        role="progressbar"
+        aria-label={`${name} life`}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(m.max)}
+        aria-valuenow={Math.round(m.hp)}
+      >
+        <u style={{ width: share * 100 + '%' }} />
+        <i style={{ width: share * 100 + '%' }} />
+        {phaseTicks(m).map((at) => (
+          <s key={at} style={{ left: at * 100 + '%' }} />
+        ))}
+      </div>
+      {!m.boat && (
+        <div className={'boss-poise' + (m.staggered > 0 ? ' open' : '')} title="Stagger">
+          <i style={{ width: poise * 100 + '%' }} />
+          {m.staggered > 0 && <b>Staggered</b>}
+        </div>
+      )}
     </div>
   )
 }

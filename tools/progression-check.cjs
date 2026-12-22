@@ -369,11 +369,11 @@ check('UNIQUES: the 14 hooked uniques of 0.18 (each hook used once) plus at leas
   }
   assert.deepEqual(D.UNIQUE_BY_ID.undertow_blade.mods, [{ stat: 'dmgInc', value: 10 }]) // H12: no fixed riposte +80
 })
-check('SETS: 10 sets (the 4 of 0.18 with 3 allowed bases, 6 new with 5), all bases exist, no base in two sets, stats valid', () => {
-  assert.equal(D.SETS.length, 10)
+check('SETS: 11 sets (the 4 of 0.18 with 3 allowed bases, 6 with 5, the 4-piece cowrie uniques), all bases exist, no base in two sets, stats valid', () => {
+  assert.equal(D.SETS.length, 11)
   const seen = new Set()
   for (const [i, s] of D.SETS.entries()) {
-    assert.equal(s.allowedBases.length, i < 4 ? 3 : 5, s.id)
+    assert.equal(s.allowedBases.length, i < 4 ? 3 : s.uniquesOnly ? 4 : 5, s.id)
     for (const b of s.allowedBases) { assert.ok(Object.hasOwn(D.BASE_BY_ID, b), `${s.id} ${b}`); assert.ok(!seen.has(b), b); seen.add(b) }
     for (const m of [...s.twoPiece, ...s.threePiece]) assert.ok(Object.hasOwn(T.STAT_KEYS, m.stat), `${s.id} ${m.stat}`)
   }

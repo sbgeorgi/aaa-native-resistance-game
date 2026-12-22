@@ -21,7 +21,9 @@ export type PinKind =
   | 'quest' // a side quest: its giver (ready) or where it wants you (live)
 export type Pin = Point & { id: string; kind: PinKind; label: string; state: 'ready' | 'live' | 'spent'; color?: string; site?: number }
 
-export type FeedLine = { id: number; text: string; n: number; color?: string; t: number }
+export type FeedLine = { id: number; text: string; n: number; color?: string; t: number; art?: FeedArt }
+/** What the line is about: a stack's id or the piece of gear, for its picture */
+export type FeedArt = string | ItemInstance
 /** `t` is sim.time at the start; the HUD shows it for `hold` seconds */
 export type Banner = { id: number; title: string; sub: string; tone: 'event' | 'level' | 'streak' | 'contract' | 'secret' | 'danger'; t: number; hold: number }
 
@@ -30,6 +32,8 @@ export class Life {
   /** Newest last. The HUD draws the last four younger than 6 s */
   feed: FeedLine[] = []
   banner: Banner | null = null
+  /** The last legendary, unique or set piece to fall, for the drop banner */
+  drop: { item: ItemInstance; t: number } | null = null
   private id = 0
   private waiting: Banner[] = []
   private level: number
@@ -39,14 +43,14 @@ export class Life {
     this.level = sim.j.level
   }
   /** One line in the loot feed; the same text within 3 s counts up instead of repeating */
-  say(text: string, n = 1, color?: string) {
+  say(text: string, n = 1, color?: string, art?: FeedArt) {
     const t = this.sim.time, last = this.feed.find((l) => l.text === text && t - l.t < 3)
     if (last) {
       last.n += n
       last.t = t
       return
     }
-    this.feed.push({ id: ++this.id, text, n, color, t })
+    this.feed.push({ id: ++this.id, text, n, color, t, art })
     if (this.feed.length > FEED) this.feed.shift()
   }
   /** The big line at the top: an event begins, a level, a streak, a contract paid. They wait for each other */
@@ -71,7 +75,7 @@ export class Life {
     if (o.xp) xp(j, o.xp, undefined, al)
     for (const [id, n] of Object.entries(o.give ?? {})) {
       add(j.inventory, id, n)
-      this.say(items[id as keyof typeof items]?.name ?? id, n)
+      this.say(items[id as keyof typeof items]?.name ?? id, n, undefined, id)
     }
     sim.persist()
   }
@@ -80,7 +84,10 @@ export class Life {
     return this.sim.landLevel(at)
   }
   picked(item: ItemInstance) {
-    this.say(itemName(item) + (item.rarity === 'normal' || item.rarity === 'magic' ? '' : ` (${rarityLabel(item).toLowerCase()})`), 1, RARITY_COLORS[item.rarity].hex)
+    this.say(itemName(item) + (item.rarity === 'normal' || item.rarity === 'magic' ? '' : ` (${rarityLabel(item).toLowerCase()})`), 1, RARITY_COLORS[item.rarity].hex, item)
+  }
+  dropped(item: ItemInstance) {
+    if (item.rarity !== 'normal' && item.rarity !== 'magic' && item.rarity !== 'rare') this.drop = { item, t: this.sim.time }
   }
   /** Everything worth a marker near the hero (`r` metres), or on a whole island for the Atlas (`site`) */
   pins(r = 120, site?: number): Pin[] {

@@ -1,3 +1,85 @@
 /* 0.27 skin, fx: see skin.css */
 @scope (.campaign-theme) {
 }
+
+/* Floating combat numbers and loot plates (ui/hud/CombatText). Outside the theme scope: the tide play views draw them without the theme.
+   Their class names are their own, so nothing older competes. */
+.ct-layer {
+  position: absolute;
+  inset: 0;
+  /* numbers and plates stay among themselves: they never paint over, or take clicks from, the HUD drawn after this layer */
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ct-layer.ct-top { z-index: 1; }
+.ct-num {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 8;
+  white-space: nowrap;
+  font: 800 21px/1 var(--display, Georgia), serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: #fff4de;
+  /* a dark rim behind the fill: readable on bright sand and on foam */
+  -webkit-text-stroke: 4px #140b06;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 5px #000a;
+  will-change: transform, opacity;
+}
+.ct-num.crit { font-size: 33px; color: #ffcf47; -webkit-text-stroke-width: 5px; text-shadow: 0 0 14px #ff6a10; }
+.ct-num.tide { color: #8ff5ea; }
+.ct-num.burn { font-size: 17px; color: #ff9440; }
+.ct-num.proc { font-size: 17px; color: #ffc27a; }
+.ct-num.hurt { font-size: 24px; color: #ff5543; }
+.ct-num.heal { font-size: 18px; color: #8df39c; }
+.ct-num.block { font-size: 17px; color: #e4ebf3; -webkit-text-stroke-width: 3px; letter-spacing: 0.1em; text-transform: uppercase; }
+
+.ct-layer .ct-plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: max-content;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  pointer-events: auto;
+  cursor: pointer;
+  text-shadow: none;
+  --rarity: #d8d5cc;
+}
+.ct-layer .ct-plate[hidden] { display: none; }
+.ct-layer .ct-plate span {
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--rarity) 55%, #000);
+  border-radius: 2px;
+  background: linear-gradient(#17120ef0, #0b0908f0);
+  color: var(--rarity);
+  font: 600 12px/1.25 var(--ui, system-ui), sans-serif;
+  white-space: nowrap;
+}
+.ct-layer .ct-plate:hover span { border-color: var(--rarity); filter: brightness(1.3); }
+.ct-plate[data-rarity='magic'] { --rarity: #6da8ff; }
+.ct-plate[data-rarity='rare'] { --rarity: #ffd659; }
+.ct-plate[data-rarity='legendary'] { --rarity: #ff8e3c; }
+.ct-plate[data-rarity='unique'] { --rarity: #e2b877; }
+.ct-plate[data-rarity='set'] { --rarity: #3ee88a; }
+.ct-plate[data-rarity='ancestral'] { --rarity: #ff6ccb; }
+.ct-layer .ct-plate:is([data-rarity='legendary'], [data-rarity='unique'], [data-rarity='set'], [data-rarity='ancestral']) span {
+  border: 2px solid var(--rarity);
+  font-size: 13px;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--rarity) 55%, transparent);
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .ct-layer .ct-plate { min-height: 44px; min-width: 44px; }
+  .ct-num { font-size: 18px; }
+  .ct-num.crit { font-size: 27px; }
+}

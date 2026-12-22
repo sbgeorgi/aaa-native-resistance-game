@@ -61,7 +61,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, itemName, RARITIES_ORDER, RARITY_COLORS, salvageItem, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -79,14 +79,23 @@ import { Deep } from './deep'
 import { Satchel } from './satchel'
 import { Life } from './living'
 import type { ScenarioId } from '@/lib/trials'
+import { logFind } from './items/collection'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
-export type GroundItem = Point & { item: ItemInstance; age: number }
+// born: sim.time of its first frame, from: where the foe stood (both only move the picture, born also holds off the walk-over pickup)
+export type GroundItem = Point & { item: ItemInstance; age: number; born?: number; from?: Point }
+/** Small loot that flies from where it fell to the hero. A picture only: the pack already has it */
+export type Mote = Point & { from: Point; color: number; born: number }
 // The flag each Tide tier's trial sets when won (SPEC2 §3.4, §8.5)
 const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss']
 // SPEC2 §9.1: a drop's beam fades after 60 s unpicked (out of battle); the item expires with it. At most 16 lie on the ground.
 export const GROUND_TTL_S = 60
 const GROUND_MAX = 40
+const HOLD_S = [0.9, 1.1, 1.6, 2.4] // seconds a new drop lies before walking takes it, by rarity: long enough to see it land
+const REACH = 4.3, SEA_REACH = 16, CLICK_REACH = 9, LEFT_BEHIND = 90 // metres
+const MOTES = 40
+const LEGENDARY = RARITIES_ORDER.indexOf('legendary')
+const rankOf = (g: GroundItem) => RARITIES_ORDER.indexOf(g.item.rarity)
 const DROP_CUES = ['drop-normal', 'drop-magic', 'drop-rare', 'drop-legend'] as const // by rarity, legendary and better share the chord
 export type Panel =
   | 'dialogue'
@@ -212,6 +221,7 @@ export class Simulation {
   wrecks: Body[] = []
   groundItems: GroundItem[] = []
   private readonly rung = new WeakSet<GroundItem>() // drops that already made their sound
+  motes: Mote[] = []
   private bagSaid = -99
   sailSpeed = 0
   boatYaw = 0
@@ -242,7 +252,7 @@ export class Simulation {
     this.input = input
     this.open = open
     this.time = j.playtimeMs / 1000
-    this.groundItems = (j.left ?? []).map((item, i) => ({ item, x: j.x + 1.5 + i * 0.4, z: j.z + 1.5, age: 0 }))
+    this.groundItems = (j.left ?? []).map((item, i) => ({ item, x: j.x + 1.5 + (i % 8) * 0.6, z: j.z + 1.5 + Math.floor(i / 8) * 0.8, age: 0 }))
     this.raceTime = j.checkpoint || this.time
     populateMap()
     // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
@@ -407,8 +417,8 @@ export class Simulation {
     if (this.dying > 0) this.finishDie() // a close or reload during the fall saves the same state the defeat card would
     this.lastSave = this.time
     this.deferSave = 0
-    // a unique a full bag left lying is there again after a reload
-    const left = this.groundItems.filter((g) => RARITIES_ORDER.indexOf(g.item.rarity) >= RARITIES_ORDER.indexOf('legendary')).slice(-16).map((g) => g.item)
+    // all that still lies on the ground is there again after a reload, best first
+    const left = [...this.groundItems].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, GROUND_MAX).map((g) => g.item)
     if (left.length) this.j.left = left
     else delete this.j.left
     const ok = !this.j.roam && saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
@@ -1462,49 +1472,96 @@ export class Simulation {
     const f = this.j.lootFilter ?? 'all'
     return f === 'all' || RARITIES_ORDER.indexOf(item.rarity) >= RARITIES_ORDER.indexOf(f)
   }
-  // Ground items are picked up within the loot reach (4.3 m, seek()), fights included; a full bag leaves them lying
+  // Ground items are picked up by walking near (16 m from the deck of a ship), fights included. Nothing on the ground is ever lost: what
+  // expires, overflows or is left far behind goes to the pack, or is salvaged when the filter hides it or the pack is full
   pickUp(dt: number) {
     const j = this.j,
-      ground = this.groundItems,
-      rank = (g: GroundItem) => RARITIES_ORDER.indexOf(g.item.rarity),
-      keep = RARITIES_ORDER.indexOf('legendary')
+      ground = this.groundItems
     // New drops ring once, only the best of them
     let best = -1
     for (const g of ground)
       if (!this.rung.has(g)) {
         this.rung.add(g)
-        if (this.wanted(g.item)) best = Math.max(best, rank(g))
+        g.born ??= this.time
+        if (this.wanted(g.item)) best = Math.max(best, rankOf(g))
       }
-    if (best >= 0) sound.play(DROP_CUES[Math.min(best, keep)])
+    if (best >= 0) sound.play(DROP_CUES[Math.min(best, LEGENDARY)])
+    let stowed = false
     // Cap: the lowest rarity goes first, the oldest among equals; legendary and better are never pushed out
     while (ground.length > GROUND_MAX) {
       let k = -1
       for (let i = 0; i < ground.length; i++) {
-        if (rank(ground[i]) >= keep) continue
-        const d = k < 0 ? -1 : rank(ground[i]) - rank(ground[k])
+        if (rankOf(ground[i]) >= LEGENDARY) continue
+        const d = k < 0 ? -1 : rankOf(ground[i]) - rankOf(ground[k])
         if (d < 0 || (d === 0 && ground[i].age > ground[k].age)) k = i
       }
-      if (k < 0) break
+      if (k < 0 || !this.stow(ground[k])) break
       ground.splice(k, 1)
+      stowed = true
     }
-    // The clock runs only out of battle and with room in the bag; the item leaves with its faded beam (loot-beam.ts)
-    const full = j.stash.length >= STASH_MAX
-    if (!this.inBattle && !full)
-      for (let i = ground.length - 1; i >= 0; i--) if (rank(ground[i]) < keep && (ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
-    const near = ground.find((g) => dist(j, g) < 4.3 && this.wanted(g.item))
-    if (!near) return
-    if (full) {
+    // The clock runs only out of battle; legendary and better never expire, they are only carried along when left far behind
+    for (let i = ground.length - 1; i >= 0; i--) {
+      const g = ground[i]
+      const old = rankOf(g) < LEGENDARY && !this.inBattle && (g.age += dt) >= GROUND_TTL_S
+      if ((old || dist(j, g) > LEFT_BEHIND) && this.stow(g)) {
+        ground.splice(i, 1)
+        stowed = true
+      }
+    }
+    if (stowed) this.persist()
+    const reach = this.sailing ? SEA_REACH : REACH
+    const near = ground.find((g) => dist(j, g) < reach && this.wanted(g.item) && this.time - (g.born ?? 0) >= HOLD_S[Math.min(rankOf(g), LEGENDARY)])
+    if (near) this.take(near)
+  }
+  /** A drop that cannot stay on the ground. False: legendary or better with a full pack, which stays where it is */
+  private stow(g: GroundItem) {
+    const j = this.j, full = j.stash.length >= STASH_MAX, keeper = rankOf(g) >= LEGENDARY
+    if (full && keeper) return false
+    const name = itemName(g.item), color = RARITY_COLORS[g.item.rarity].hex
+    j.stash.push(g.item)
+    logFind(j, g.item)
+    if (!full && (keeper || this.wanted(g.item))) this.life.say(`${name} · sent to the pack`, 1, color, g.item)
+    else {
+      const got = salvageItem(j, g.item.uid)
+      if (got) {
+        this.life.say(`${name} · salvaged`, 1, color, g.item)
+        for (const [id, n] of Object.entries({ tidestone: got.tidestones, ...got.bonus })) if (n) this.life.say(items[id as keyof typeof items]?.name ?? id, n, undefined, id)
+      }
+    }
+    return true
+  }
+  private take(g: GroundItem) {
+    const j = this.j
+    if (j.stash.length >= STASH_MAX) {
       if (this.time - this.bagSaid >= 6) {
         this.bagSaid = this.time
         this.brief('Bag full', 2)
       }
-      return
+      return false
     }
-    ground.splice(ground.indexOf(near), 1)
-    j.stash.push(near.item)
-    this.life.picked(near.item) // the loot feed, so a kill's own notice stays up
+    this.groundItems.splice(this.groundItems.indexOf(g), 1)
+    j.stash.push(g.item)
+    logFind(j, g.item)
+    this.life.picked(g.item) // the loot feed, so a kill's own notice stays up
     sound.play('pickup')
     this.persist()
+    return true
+  }
+  /** A click on a drop's name plate: takes it from a little further than walking does */
+  takeLoot(uid: string) {
+    const g = this.groundItems.find((o) => o.item.uid === uid)
+    if (!g) return false
+    if (dist(this.j, g) > Math.max(CLICK_REACH, this.sailing ? SEA_REACH : REACH)) {
+      this.brief('Too far to reach', 1.2)
+      return false
+    }
+    return this.take(g)
+  }
+  /** Small loot (a gem, an orb, coin) pops out of `at` and drifts to the hero */
+  mote(at: Point, color: number) {
+    if (this.motes.length >= MOTES) this.motes.shift()
+    const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 0.8
+    this.motes.push({ x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r, from: { x: at.x, z: at.z }, color, born: this.time })
   }
   update(dt: number) {
     if (this.paused) return
@@ -1548,6 +1605,7 @@ export class Simulation {
         hp = j.hp
       if (id && consume(j, id)) {
         j.hp = Math.min(maxHp(j), j.hp + ((j.hp - hp) * this.combat.gear().stats.healInc) / 100) // healInc: food heals more
+        this.combat.heroFloat('heal', j.hp - hp)
         this.brief('Ate · ' + items[id].name)
         this.pulse('spark', 1.5)
       } else this.brief(j.hp >= maxHp(j) ? 'Full vitality' : 'No food in pack')

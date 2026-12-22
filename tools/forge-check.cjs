@@ -334,5 +334,54 @@ check('every refusal carries a reason and a journey without optional fields stay
   for (const k of ['attrs', 'gearVault', 'codex', 'manuals']) assert.equal(k in j, false, k)
 })
 
+const C = req('src/game/items/craft.ts'), G = req('src/game/items/generate.ts'), P = req('src/game/progression.ts')
+const lcg = (s) => () => (s = (s * 48271) % 2147483647) / 2147483647
+check('salvage gives socketed gems and glyphs back whole', () => {
+  const j = journey(), uid = stashed(j, item('w_macana', 'rare', { sockets: ['gem_jade_3', 'gem_jade_3', null] }))
+  const r = C.salvageItem(j, uid)
+  assert.deepEqual(r.gems, { gem_jade_3: 2 }); assert.equal(j.inventory.gem_jade_3, 2); assert.equal(j.stash.length, 0)
+})
+check('a favourite is never salvaged or junked, and unmarking frees it', () => {
+  const j = journey(), uid = stashed(j, item('h_cap', 'rare', { junk: true }))
+  ok(C.toggleFav(j, uid)); assert.equal(inStash(j, uid).fav, true); assert.equal(inStash(j, uid).junk, false)
+  refuses(j, () => F.toggleJunk(j, uid), 'junk a favourite')
+  assert.equal(C.salvageItem(j, uid), null); assert.equal(F.salvageJunk(j).count, 0); assert.equal(j.stash.length, 1)
+  ok(C.toggleFav(j, uid)); assert.equal('fav' in inStash(j, uid), false); assert.ok(C.salvageItem(j, uid))
+})
+check('sealed bundles never beat drops of the same level', () => {
+  for (const level of [1, 12, 30, 60]) {
+    const rng = lcg(7 + level), dropRng = lcg(99 + level), n = 1500
+    let top = 0, dropTop = 0
+    for (let i = 0; i < n; i++) {
+      const slot = C.BUNDLE_SLOTS[i % C.BUNDLE_SLOTS.length], it = C.rollBundle(level, slot, 1, rng)
+      assert.ok(it.ilvl <= level, `ilvl ${it.ilvl} over ${level}`)
+      assert.ok(['magic', 'rare', 'legendary'].includes(it.rarity), it.rarity)
+      assert.equal(D.BASE_BY_ID[it.baseId].slot, slot); assert.equal(it.cx.n, 1)
+      if (it.rarity === 'legendary') top++
+      const d = G.rollItem({ ilvl: level, slot, kind: 'elite', magicFind: 0, rng: dropRng, sure: true, school: 1, band: P.bandOf(level) })
+      if (!['normal', 'magic', 'rare'].includes(d.rarity)) dropTop++
+    }
+    assert.ok(top <= dropTop * 1.25 + 5, `level ${level}: ${top} legendary bundles against ${dropTop} better drops`)
+  }
+})
+check('a bundle costs its price once, and refuses a full bag or a short purse', () => {
+  const j = journey({ gold: C.bundlePrice(30, 'amulet') })
+  const r = C.buyBundle(j, 'amulet', lcg(3))
+  assert.equal(r.ok, true); assert.equal(j.gold, 0); assert.equal(j.stash[0].uid, r.item.uid)
+  refuses(j, () => C.buyBundle(j, 'amulet', lcg(3)), 'no gold')
+  const full = journey({ stash: Array.from({ length: M.STASH_MAX }, () => item('h_cap', 'rare')) })
+  refuses(full, () => C.buyBundle(full, 'helm', lcg(3)), 'full bag')
+  assert.ok(C.bundlePrice(30, 'amulet') > C.bundlePrice(30, 'helm'))
+})
+
+check('extracting an aspect returns the gems and spares a favourite', () => {
+  const it = item('h_cap', 'legendary', { aspect: { id: ASPECT.id, roll: 0.5 }, sockets: ['gem_x', null] })
+  const j = journey({ stash: [{ ...it, fav: true }] })
+  refuses(j, () => F.extractAspect(j, it.uid), 'favourite')
+  j.stash = [it]
+  ok(F.extractAspect(j, it.uid), 'extract')
+  assert.equal(j.inventory.gem_x, 1)
+})
+
 console.log(`forge-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

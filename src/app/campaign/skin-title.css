@@ -1,3 +1,571 @@
-/* 0.27 skin, title: see skin.css */
+/* 0.27 skin, title and full-screen moments: see skin.css */
+@keyframes tb-in {
+  from { opacity: 0; }
+}
+@keyframes tb-drift {
+  from { transform: scale(1.02); }
+  to { transform: scale(1.09) translate(-0.8%, 0.6%); }
+}
+@keyframes tb-flicker {
+  0%, 100% { opacity: 0.75; scale: 1; }
+  11% { opacity: 0.5; scale: 0.94; }
+  17% { opacity: 0.9; scale: 1.05; }
+  43% { opacity: 0.6; }
+  52% { opacity: 1; scale: 1.08; }
+  58% { opacity: 0.55; scale: 0.96; }
+  79% { opacity: 0.85; }
+}
+@keyframes tb-bolt {
+  0%, 61%, 66%, 100% { opacity: 0.06; }
+  62% { opacity: 0.9; }
+  63% { opacity: 0.2; }
+  64% { opacity: 0.7; }
+}
+@keyframes tb-rain {
+  from { background-position: 0 0, 0 0; }
+  to { background-position: -240px 1280px, -360px 1920px; }
+}
+
 @scope (.campaign-theme) {
+:scope {
+  --etch: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.85) 20% 80%, transparent) top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(222, 188, 120, 0.34) 30% 70%, transparent) bottom / 100% 1px no-repeat;
+  --lit: radial-gradient(ellipse 48% 95% at 50% 108%, rgba(232, 146, 56, 0.55), transparent 72%),
+    linear-gradient(90deg, transparent, #d9b46c 50%, transparent) top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, #d9b46c 50%, transparent) bottom / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(38, 24, 9, 0.82) 22% 78%, transparent);
+}
+
+/* title: backdrops */
+:scope .front {
+  background: #07090a;
+}
+:scope .vista.visible-vista {
+  animation: breathe-scene 38s ease-in-out infinite alternate, tb-in 0.9s both;
+}
+:scope .vista-art,
+:scope .vista-art.visible-vista {
+  container-type: size;
+  animation: tb-in 0.9s both;
+}
+:scope .vista-art:not(.visible-vista) {
+  animation: none;
+}
+:scope .art-stage {
+  --w: max(100cqw, calc(100cqh * var(--ar)));
+  position: absolute;
+  width: var(--w);
+  height: calc(var(--w) / var(--ar));
+  left: calc((100cqw - var(--w)) * var(--fx));
+  top: calc((100cqh - var(--w) / var(--ar)) * var(--fy));
+  background: center / cover no-repeat;
+  transform-origin: 70% 40%;
+  animation: tb-drift 44s ease-in-out infinite alternate;
+}
+:scope .vista-staff .art-stage {
+  --ar: 1.7778;
+  --fx: 0.8;
+  --fy: 0.3;
+  --gx: 62.4%;
+  --gy: 18.5%;
+  --hx: 37.8%;
+  --hy: 39%;
+  background-image: url('/ui/kit/title-staff.webp');
+}
+:scope .vista-macana .art-stage {
+  --ar: 1.7778;
+  --fx: 0.85;
+  --fy: 0.4;
+  --gx: 55%;
+  --gy: 17%;
+  --hx: 66%;
+  --hy: 33%;
+  background-image: url('/ui/kit/title-macana.webp');
+}
+/* the conch burns teal and the sun behind the cloud breathes; over the fleet it is lightning */
+:scope .art-glow {
+  position: absolute;
+  left: var(--gx);
+  top: var(--gy);
+  width: 19%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle, rgba(128, 244, 224, 0.55), rgba(50, 180, 170, 0.2) 32%, transparent 68%);
+  animation: tb-flicker 4.3s linear infinite;
+}
+:scope .art-glow-far {
+  left: var(--hx);
+  top: var(--hy);
+  width: 26%;
+  background: radial-gradient(circle, rgba(255, 196, 104, 0.34), transparent 66%);
+  animation-duration: 11s;
+}
+:scope .vista-macana .art-glow {
+  opacity: 0.06;
+  background: radial-gradient(circle, rgba(200, 236, 255, 0.6), rgba(90, 150, 200, 0.22) 36%, transparent 68%);
+  animation: tb-bolt 9s linear infinite;
+}
+:scope .vista-macana .art-glow-far {
+  animation-delay: -5.4s;
+  animation-duration: 13s;
+}
+:scope .front-rain {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  pointer-events: none;
+  opacity: 0.55;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='320'%3E%3Cpath stroke='%23bcd3dc' stroke-opacity='.34' d='M31 12l-5 27M118 66l-4 22M202 31l-6 30M76 152l-4 24M168 188l-5 28M226 236l-4 20M22 250l-5 26M132 282l-4 24'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='480'%3E%3Cpath stroke='%23d5e4ea' stroke-opacity='.22' stroke-width='1.6' d='M60 40l-9 48M250 170l-10 56M150 330l-8 44M330 390l-9 50'/%3E%3C/svg%3E");
+  animation: tb-rain 2.2s linear infinite;
+}
+:scope .front.art .fireflies {
+  transform: scaleX(-1);
+}
+:scope .front-veil {
+  background:
+    linear-gradient(90deg, rgba(4, 6, 7, 0.82), rgba(4, 6, 7, 0.66) 25%, rgba(4, 6, 7, 0.3) 40%, transparent 54%),
+    linear-gradient(0deg, rgba(2, 3, 4, 0.85), rgba(2, 3, 4, 0.36) 11%, transparent 27%),
+    radial-gradient(ellipse at 60% 45%, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+}
+
+/* title: carved bronze logo */
+:scope .emblem {
+  filter: none;
+}
+:scope .emblem .crest {
+  display: block;
+  width: min(76%, 42vh);
+  aspect-ratio: 4;
+  background: url('/ui/kit/crest.webp') center / contain no-repeat;
+  filter: drop-shadow(0 5px 8px #000);
+}
+:scope .emblem h1 {
+  background-image: linear-gradient(180deg, #fbeec6 14%, #d6b06a 44%, #86622d 55%, #c29c56 68%, #f1dda6 92%);
+  filter: drop-shadow(0 1px 0 #3b2810) drop-shadow(0 3px 0 #140c03) drop-shadow(0 8px 16px #000);
+}
+:scope .subbrand {
+  color: #e6d2a4;
+  text-shadow: 0 2px 6px #000, 0 0 14px #000;
+}
+:scope .build {
+  color: #b3a382;
+  text-shadow: 0 1px 4px #000, 0 0 10px #000;
+}
+:scope .emblem::after {
+  content: '';
+  width: 80%;
+  aspect-ratio: 900 / 101;
+  margin-top: 0.4vh;
+  background: url('/ui/kit/divider.webp') center / contain no-repeat;
+}
+
+/* title: engraved menu */
+:scope .choices {
+  margin-top: clamp(8px, 2vh, 30px);
+}
+:scope .returning .choices {
+  margin-top: clamp(6px, 1.4vh, 22px);
+}
+:scope .choice,
+:scope .choice.chosen {
+  color: #ddd2b6;
+  font-weight: 600;
+  text-shadow: 0 2px 3px #000, 0 0 12px #000;
+}
+:scope .choice.chosen {
+  color: #fff1cc;
+  text-shadow: 0 0 16px rgba(244, 164, 72, 0.8), 0 2px 3px #000;
+}
+:scope .choice.chosen .choice-icon {
+  color: #f3d492;
+  filter: drop-shadow(0 0 7px rgba(240, 160, 70, 0.8));
+}
+:scope .choice .brush {
+  inset: 3% -6%;
+  clip-path: none;
+  filter: none;
+  transform-origin: center;
+  transform: scaleX(0.6);
+  background: var(--lit);
+}
+:scope .choice.chosen .brush {
+  transform: none;
+}
+:scope .choice:not(:last-child)::after {
+  height: 2px;
+  left: 4%;
+  right: 4%;
+  background: var(--etch);
+}
+:scope .circle,
+:scope .campaign-hub-link {
+  color: #ddd2b6;
+  border-color: rgba(160, 128, 76, 0.55);
+  background: rgba(9, 9, 9, 0.7);
+}
+
+/* pause: a stone slab at the left, the game stays in view */
+:scope .pause-layer {
+  align-items: center;
+  background: linear-gradient(90deg, rgba(2, 3, 4, 0.88), rgba(2, 3, 4, 0.55) 34%, rgba(2, 3, 4, 0.22) 80%);
+  backdrop-filter: blur(2px) saturate(0.75);
+}
+:scope .pause-layer nav {
+  height: auto;
+  max-height: 96%;
+  width: min(92%, 430px);
+  margin-left: clamp(12px, 5vw, 96px);
+  padding: 14px 30px 20px;
+  align-items: center;
+  text-align: center;
+  background: var(--stone);
+  border: 20px solid transparent;
+  border-image: url('/ui/kit/frame.webp') 310 / 66px / 8px stretch;
+}
+:scope .pause-layer nav > * {
+  flex: none;
+}
+:scope .pause-layer nav > svg {
+  display: none;
+}
+:scope .pause-layer nav::before {
+  content: '';
+  flex: none;
+  width: min(88%, 300px);
+  aspect-ratio: 4;
+  background: url('/ui/kit/crest.webp') center / contain no-repeat;
+}
+:scope .pause-layer .eyebrow {
+  justify-content: center;
+}
+:scope .pause-layer h1 {
+  font-size: clamp(34px, 3.2vw, 54px);
+  margin: 0;
+}
+:scope .pause-layer h1::after,
+:scope .prompt-card h2::after,
+:scope .load-copy h1::after {
+  content: '';
+  display: block;
+  width: min(290px, 70vw);
+  height: 24px;
+  margin: 4px auto 0;
+  background: url('/ui/kit/divider.webp') center / contain no-repeat;
+}
+:scope .pause-location {
+  font-size: 13px;
+  margin: 2px 0 10px;
+}
+:scope .pause-layer nav button {
+  position: relative;
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding: clamp(6px, 1.1vh, 14px) 1em clamp(6px, 1.1vh, 14px) 26%;
+  font-size: clamp(15px, 1.05vw, 19px);
+  color: #d9ceb2;
+  border-bottom: 0;
+  background: var(--etch);
+}
+:scope .pause-layer nav button:hover,
+:scope .pause-layer nav button:focus-visible {
+  color: #fff1cc;
+  background: var(--lit);
+  text-shadow: 0 0 14px rgba(244, 164, 72, 0.8);
+}
+:scope .pause-layer nav button.resume {
+  color: #f6e6bd;
+  margin-bottom: 8px;
+  border: 1px solid #a07c43;
+  background: radial-gradient(ellipse 80% 130% at 50% 110%, rgba(226, 142, 54, 0.55), transparent 70%), linear-gradient(180deg, #5b4322, #2b1c0e);
+  box-shadow: inset 0 1px 0 rgba(255, 226, 166, 0.35), inset 0 0 0 2px rgba(0, 0, 0, 0.45);
+}
+:scope .pause-layer .resume svg {
+  color: #f0cf8d;
+  fill: #f0cf8d;
+}
+
+/* prompt cards: the frame is the card's own border, so a tall card (set sail) scrolls inside it */
+:scope .prompt-layer {
+  flex-direction: column;
+}
+:scope .prompt-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  border: 18px solid transparent;
+  border-image: url('/ui/kit/frame.webp') 310 / 72px / 8px stretch;
+  padding: clamp(14px, 3vh, 34px) clamp(14px, 2.6vw, 40px);
+}
+:scope .prompt-card::before {
+  display: none;
+}
+:scope .prompt-card h2 {
+  margin: 0;
+}
+:scope .prompt-card > svg {
+  color: #d7b56f;
+  filter: drop-shadow(0 3px 4px #000);
+}
+:scope .prompt-card .text-field {
+  text-align: center;
+  font: 600 19px var(--brand);
+  color: #f0dfb6;
+  border-color: rgba(160, 128, 76, 0.55);
+  background: var(--well);
+  box-shadow: inset 0 2px 12px #000;
+}
+:scope .boat-options button {
+  min-height: 44px;
+  border-bottom: 0;
+  background: var(--etch);
+}
+:scope .boat-options button:hover:not(:disabled) {
+  color: #fff1cc;
+  background: var(--lit);
+  box-shadow: none;
+}
+:scope .stone-dials span {
+  border: 2px solid #7d6338;
+  background: radial-gradient(circle at 50% 40%, #302b22, #0b0a09 72%), #0b0a09;
+  box-shadow: inset 0 0 0 4px #000, inset 0 0 0 5px rgba(194, 162, 99, 0.4), 0 8px 14px #000;
+}
+@media (min-height: 761px) {
+  :scope .prompt-layer:not(:has([data-type='sail']))::before {
+    content: '';
+    flex: none;
+    position: relative;
+    z-index: 1;
+    width: min(380px, 76%);
+    aspect-ratio: 4;
+    margin-bottom: -26px;
+    pointer-events: none;
+    background: url('/ui/kit/crest.webp') center / contain no-repeat;
+    filter: drop-shadow(0 6px 8px #000);
+  }
+  :scope .prompt-card > svg:not(.lucide) {
+    display: none;
+  }
+}
+
+/* the tallest card: fits a 900 px screen without a few pixels of scroll */
+:scope .prompt-card[data-type='sail'] {
+  gap: 0.9em;
+}
+
+/* defeat and rest take their mood from the key art */
+:scope .prompt-layer:has([data-type='defeat']) {
+  background: radial-gradient(ellipse at 50% 55%, rgba(16, 2, 2, 0.5), rgba(20, 2, 2, 0.82)), url('/ui/kit/title-macana.webp') 72% 40% / cover;
+  backdrop-filter: none;
+  animation: tb-in 1.4s both;
+}
+:scope .prompt-card[data-type='defeat'] {
+  background: linear-gradient(180deg, rgba(30, 9, 7, 0.88), rgba(9, 4, 4, 0.95)), url('/ui/kit/stone.webp') center / 640px;
+}
+:scope .prompt-card[data-type='defeat'] h2 {
+  color: #edc3a8;
+  text-shadow: 0 2px 6px #000, 0 0 22px rgba(190, 50, 30, 0.55);
+}
+:scope .prompt-layer:has([data-type='rest']) {
+  background: radial-gradient(ellipse 80% 55% at 50% 105%, rgba(232, 134, 46, 0.36), transparent), linear-gradient(rgba(8, 6, 4, 0.3), rgba(6, 4, 3, 0.7)),
+    url('/ui/kit/title-staff.webp') 72% 40% / cover;
+  backdrop-filter: none;
+}
+:scope .prompt-layer:has([data-night]) {
+  background: radial-gradient(ellipse 80% 55% at 50% 105%, rgba(232, 134, 46, 0.3), transparent), linear-gradient(rgba(5, 12, 34, 0.74), rgba(2, 5, 16, 0.84)),
+    url('/ui/kit/title-staff.webp') 72% 40% / cover;
+}
+
+/* dialogue: a low carved plate, the speakers above it stay in clear view */
+:scope .dialogue-layer {
+  background: linear-gradient(transparent 62%, rgba(2, 3, 4, 0.6));
+  backdrop-filter: none;
+}
+:scope .dialogue-caption {
+  text-shadow: 0 2px 6px #000, 0 0 12px #000;
+}
+:scope .speech {
+  position: relative;
+  width: min(94%, 880px);
+  margin-bottom: max(14px, 3vh);
+  padding: 20px 30px 8px;
+  gap: 4px;
+  background: var(--stone);
+  border: 1px solid rgba(172, 138, 82, 0.7);
+  box-shadow: 0 0 0 4px rgba(4, 4, 4, 0.9), 0 0 0 5px rgba(160, 128, 76, 0.4), inset 0 0 40px #000, 0 18px 60px #000;
+}
+:scope .speech::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  translate: -50% -50%;
+  width: min(340px, 70%);
+  aspect-ratio: 900 / 101;
+  background: url('/ui/kit/divider.webp') center / contain no-repeat;
+}
+:scope .dialogue-main {
+  gap: 1.5em;
+}
+:scope .portrait {
+  position: relative;
+  width: clamp(84px, 8vw, 118px);
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  box-shadow: 0 6px 20px #000;
+}
+:scope .portrait::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  background: url('/ui/kit/slot-worn.webp') center / 100% 100%;
+}
+:scope .dialogue-main > svg {
+  width: clamp(58px, 6vw, 84px);
+}
+:scope .dialogue-line p {
+  margin: 0;
+  color: #efe6cf;
+}
+:scope .dialogue-actions {
+  min-height: 44px;
+}
+:scope .dialogue-actions button {
+  min-height: 44px;
+}
+
+/* loading */
+:scope .load-copy > svg {
+  display: none;
+}
+:scope .load-copy::before {
+  content: '';
+  display: block;
+  width: min(80%, 360px);
+  aspect-ratio: 4;
+  margin: 0 auto 10px;
+  background: url('/ui/kit/crest.webp') center / contain no-repeat;
+  filter: drop-shadow(0 6px 8px #000);
+}
+:scope .load-track {
+  height: 8px;
+  border: 1px solid #7d6338;
+  background: #060606;
+  box-shadow: 0 0 0 2px #000;
+}
+:scope .load-track i {
+  background: linear-gradient(90deg, #6e4a1e, #e2a455);
+  box-shadow: 0 0 10px rgba(232, 146, 56, 0.6);
+}
+
+@media (max-aspect-ratio: 1/1) {
+  /* the hero stands in the top two thirds, the menu below */
+  :scope .front.art .panorama {
+    bottom: 32%;
+    mask-image: linear-gradient(#000 78%, transparent);
+  }
+  :scope .vista-staff .art-stage {
+    --ar: 0.7789;
+    --fx: 0.5;
+    --fy: 0;
+    --gx: 17%;
+    --gy: 15%;
+    --hx: 0%;
+    --hy: 36%;
+    background-image: url('/ui/kit/title-staff-tall.webp');
+  }
+  :scope .vista-macana .art-stage {
+    --ar: 0.95;
+    --fx: 0.55;
+    --fy: 0;
+    --gx: 12%;
+    --gy: 9%;
+    --hx: 35%;
+    --hy: 27%;
+    background-image: url('/ui/kit/title-macana-tall.webp');
+  }
+  :scope .front-veil {
+    background: linear-gradient(0deg, #050708 24%, rgba(5, 7, 8, 0.9) 34%, rgba(5, 7, 8, 0.7) 46%, rgba(5, 7, 8, 0.2) 58%, transparent 68%);
+  }
+  :scope .emblem .crest {
+    width: min(70%, 25vh);
+  }
+  :scope .pause-layer {
+    justify-content: center;
+  }
+  :scope .pause-layer nav {
+    margin: 0;
+    padding-inline: 16px;
+  }
+  :scope .prompt-layer:has([data-type='defeat']) {
+    background: linear-gradient(rgba(20, 2, 2, 0.3), rgba(20, 2, 2, 0.85) 62%), url('/ui/kit/title-macana-tall.webp') 50% 0 / cover;
+  }
+  :scope .prompt-layer:has([data-type='rest']) {
+    background: linear-gradient(rgba(8, 6, 4, 0.2), rgba(6, 4, 3, 0.85) 66%), url('/ui/kit/title-staff-tall.webp') 50% 0 / cover;
+  }
+  :scope .prompt-layer:has([data-night]) {
+    background: linear-gradient(rgba(5, 12, 34, 0.7), rgba(2, 5, 16, 0.92) 66%), url('/ui/kit/title-staff-tall.webp') 50% 0 / cover;
+  }
+}
+@media (max-width: 700px) {
+  :scope .prompt-card {
+    border-width: 14px;
+    border-image-width: 52px;
+    border-image-outset: 5px;
+  }
+  :scope .speech {
+    width: calc(100% - 20px);
+    padding: 16px 14px 6px;
+    margin-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  :scope .dialogue-main {
+    gap: 14px;
+  }
+  /* the close circle sits in the title's row: keep the words clear of it */
+  :scope .prompt-card > .close,
+  :scope .pause-layer .close {
+    width: 44px;
+  }
+  :scope .prompt-card > .close ~ h2 {
+    padding-inline: 40px;
+  }
+  :scope .pause-layer nav button {
+    padding-left: 18%;
+  }
+  :scope .portrait {
+    width: 62px;
+  }
+}
+@media (max-height: 760px) {
+  :scope .pause-layer nav::before {
+    display: none;
+  }
+}
+@media (max-height: 630px) {
+  :scope .emblem .crest {
+    width: min(50%, 30vh);
+  }
+  :scope .emblem::after,
+  :scope .pause-layer h1::after,
+  :scope .prompt-card h2::after {
+    display: none;
+  }
+}
+@media (pointer: coarse) and (max-width: 430px) {
+  /* six vistas at 44 px a dot need the flanking lines' room */
+  :scope .vista-dots::before,
+  :scope .vista-dots::after {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :scope .front-rain {
+    display: none;
+  }
+}
 }

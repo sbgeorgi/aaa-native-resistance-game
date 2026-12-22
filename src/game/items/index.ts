@@ -6,7 +6,10 @@ export type { RollOpts, Kind } from './generate'
 export {
   applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, itemName, mulberry32, rarityLabel,
   pityForce, polishAffix, recordDrop, salvageItem, sealAffix, unequipItem, BRAND_ODDS, RARITY_FEE,
+  buyBundle, bundlePrice, rollBundle, toggleFav, BUNDLE_SLOTS,
 } from './craft'
+export { valueRange } from './generate'
+export { familyText } from './labels'
 export { BRAND_OUTCOMES, CRAFT_LIMIT, OVERFLOW_MULT } from './generate'
 export { itemOk, CACHE_MAX, FIRST_RUN_FLAGS } from './migrate'
 export { applyHook, hookActive } from './uniques'
@@ -16,10 +19,10 @@ export {
 } from './types'
 export type {
   StatKey, Slot, Rarity, BaseId, AffixFamilyId, AffixRoll, AffixSide, AffixKind, ItemInstance, JourneyLike,
-  HookId, OrbId, MaterialId, BaseDef, UniqueDef, SetDef, Implicit, StatMod, BrandOutcome, CraftHeat, MoreClass, MoreEntry, SkillId,
+  HookId, OrbId, MaterialId, BaseDef, UniqueDef, SetDef, Implicit, StatMod, BrandOutcome, AffixTag, CraftHeat, MoreClass, MoreEntry, SkillId,
 } from './types'
 export {
-  BASES, BASE_BY_ID, baseFitsSlot, AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, UNIQUES, UNIQUE_BY_ID, SETS, SET_BY_ID,
+  BASES, BASE_BY_ID, baseFitsSlot, AFFIX_FAMILIES, AFFIX_FAMILY_BY_ID, UNIQUES, UNIQUE_BY_ID, SETS, SET_BY_ID, setIdOf,
   MATERIALS, ORBS, RARITY_COLORS, SALVAGE_TIDESTONES, EMBER_LINES, EMBER_LINE_BY_ID,
 } from './data'
 // ---- 0.19 Armory ----

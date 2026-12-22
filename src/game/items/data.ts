@@ -166,6 +166,8 @@ export const UNIQUES: readonly UniqueDef[] = [
   ...MYTHIC_UNIQUES,
 ]
 export const UNIQUE_BY_ID: Readonly<Record<string, UniqueDef>> = byId(UNIQUES)
+// The set an item counts toward: a set item's own, or its unique's.
+export const setIdOf = (item: { setId?: string; uniqueId?: string }): string | undefined => item.setId ?? (item.uniqueId ? UNIQUE_BY_ID[item.uniqueId]?.set : undefined)
 
 // ---------- sets (§6.7; 4 sets, 3 pieces each; threePiece is cumulative with twoPiece) ----------
 export const SETS: readonly SetDef[] = [

@@ -255,7 +255,6 @@
   width: 19px;
 }
 .quick-nav button:hover,
-.powers button:hover,
 .touch-actions button:active {
   border-color: var(--gold);
   background: #113839ed;
@@ -386,14 +385,6 @@
   width: 18px;
   height: 18px;
 }
-.vitals {
-  position: absolute;
-  left: var(--margin);
-  bottom: 4.74%;
-  display: flex;
-  align-items: center;
-  gap: 1.27vw;
-}
 .hud-map {
   position: relative;
   border-radius: 50%;
@@ -467,13 +458,6 @@
   width: 74%;
   margin: auto;
 }
-.player-stats {
-  min-width: clamp(104px, 11vw, 212px);
-}
-.player-stats h3 {
-  font: 600 clamp(14px, 1.21vw, 27px) var(--brand);
-  letter-spacing: 0.09em;
-}
 .hud-clock {
   font: 600 12px var(--ui);
   margin-bottom: 7px;
@@ -482,93 +466,6 @@
 .hud-clock b {
   color: var(--gold);
   margin: 0 3px;
-}
-.gauge {
-  display: flex;
-  gap: 0.41em;
-  align-items: center;
-  margin-top: 3px;
-  --color: #ffac7e;
-}
-.gauge svg {
-  color: var(--color);
-  width: 12px;
-  height: 12px;
-  stroke-width: 2.3;
-}
-.gauge > span {
-  flex: 1;
-  height: 5px;
-  background: #061918bf;
-  box-shadow: 0 1px 3px #120a04;
-}
-.gauge i {
-  display: block;
-  height: 100%;
-  background: var(--color);
-  transition: width 0.12s;
-}
-.gauge-1 {
-  --color: #74e0d8;
-}
-.gauge-2 {
-  --color: #f6d687;
-}
-.gear-hud {
-  position: absolute;
-  right: var(--margin);
-  bottom: 5.5%;
-  text-align: right;
-}
-.gear-title {
-  font: 600 0.91em var(--brand);
-  letter-spacing: 0.08em;
-  margin-top: 19px;
-}
-.powers {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: flex-end;
-}
-.powers button {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: clamp(40px, 3.19vw, 60px);
-  aspect-ratio: 1;
-  background: #092123c7;
-  border: 1px solid #fff1cabf;
-  border-radius: 50%;
-  color: #ffedcb;
-  transition: background 0.25s;
-}
-.powers svg {
-  width: 20px;
-}
-.powers .equipped {
-  outline: 1px solid #ffe4a48a;
-  outline-offset: 3px;
-  color: var(--gold);
-  margin-right: 4px;
-  border-color: var(--gold);
-}
-.powers em {
-  position: absolute;
-  bottom: -10px;
-  left: 50%;
-  translate: -50%;
-  border: 1px solid #d7c29c81;
-  background: #112326;
-  padding: 1px 3px;
-  min-width: 18px;
-  border-radius: 3px;
-  font: 700 12px var(--ui);
-  white-space: nowrap;
-}
-.powers em svg {
-  width: 13px;
-  height: 13px;
 }
 .hud .use-prompt,
 .game-toast {
@@ -630,10 +527,6 @@
   color: var(--gold);
   animation: show 0.34s;
 }
-.powers .quick-food.low {
-  border-color: var(--gold);
-  color: var(--gold);
-}
 .hints kbd {
   font-size: 12px;
   height: 21px;
@@ -647,18 +540,6 @@
 .hud.fighting .compass-bar {
   opacity: 0.35;
   transition: opacity 0.3s;
-}
-.gauge.low {
-  animation: low-vitality 1.3s ease-in-out infinite;
-}
-.gauge.low > span {
-  box-shadow: 0 0 0 1px #ff5a4a;
-}
-.gauge.short {
-  --color: #c9795f;
-}
-.gauge.short > span {
-  box-shadow: 0 0 0 1px #c9795f;
 }
 @keyframes low-vitality {
   50% {
@@ -705,18 +586,6 @@
   .hints {
     display: none;
   }
-  .gear-hud .powers {
-    gap: 5px;
-  }
-  .gear-hud .powers button {
-    width: 34px;
-  }
-  .powers svg {
-    width: 16px;
-  }
-  .vitals {
-    gap: 14px;
-  }
   .quick-nav button {
     width: 36px;
   }
@@ -734,39 +603,10 @@
   .hints {
     display: none;
   }
-  .hud .vitals {
-    bottom: calc(5% + 130px);
-    left: 5%;
-  }
   .hud-map {
     width: 60px;
   }
-  .player-stats {
-    min-width: 86px;
-  }
-  .player-stats h3,
-  .hud-clock {
-    display: none;
-  }
-  .gauge {
-    margin: 0;
-  }
-  .hud .gear-hud {
-    bottom: calc(4% + 122px);
-    right: 4%;
-  }
-  .gear-title {
-    display: none;
-  }
-  .gear-hud .powers {
-    flex-wrap: wrap;
-    max-width: 164px;
-    gap: 9px;
-  }
-  .powers em {
-    display: none;
-  }
-  .powers > button:last-child {
+    .hud-clock {
     display: none;
   }
   .touch-actions {
@@ -810,8 +650,7 @@
     width: 20px;
   }
   /* 44 px minimum for every touch target */
-  .gear-hud .powers button,
-  .quick-nav button,
+    .quick-nav button,
   .touch-journal {
     width: 44px;
     min-height: 44px;
@@ -891,9 +730,6 @@
     max-width: 94%;
     width: max-content;
   }
-  .hud .player-stats {
-    min-width: 72px;
-  }
   .hud .game-toast {
     width: 90%;
     top: 22%;
@@ -915,21 +751,8 @@
   .hud-map {
     display: none;
   }
-  .vitals {
-    bottom: calc(4% + 118px);
-  }
-  .gauge svg {
-    width: 10px;
-    height: 10px;
-  }
   .hud .quest {
     max-width: 34vw;
-  }
-  .hud .gear-hud {
-    bottom: calc(4% + 117px);
-  }
-  .powers button.equipped {
-    display: none;
   }
 }
 .game-toast {
@@ -991,14 +814,7 @@
 .load-actions .secondary {
   width: min(100%, 300px);
 }
-@media (pointer: coarse), (max-width: 680px) {
-  .powers .quick-food em {
-    display: block;
-  }
-  .quick-food .key-hint {
-    display: none;
-  }
-}
+
 
 /* 0.26 living world: the action bar, loot feed, banner, streak, contracts and map marks */
 .hud .lead {
@@ -1065,61 +881,6 @@
 }
 .hud.fighting .contracts.idle {
   opacity: 1; /* kill contracts count up now; the board's 0.6 is dim enough */
-}
-.satchel-bar {
-  display: flex;
-  gap: inherit;
-  margin-right: 8px;
-}
-.powers .satchel-bar button {
-  border-radius: 9px;
-}
-.powers .satchel-bar button.spent {
-  color: #8d9692;
-  border-color: #8d969280;
-}
-.powers .satchel-bar button.spent svg {
-  opacity: 0.45;
-}
-.powers .satchel-bar button.low {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-.slot b {
-  position: absolute;
-  top: -7px;
-  right: -4px;
-  font: 700 12px var(--ui);
-  font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 0 3px #000,
-    0 1px 2px #000;
-}
-.slot .sweep {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  border-radius: inherit;
-  font: 700 14px var(--ui);
-  font-style: normal;
-  background: conic-gradient(#020a0bd9 calc(var(--cd) * 1turn), transparent 0);
-  pointer-events: none;
-}
-.loot-feed {
-  margin: 0 0 9px;
-  padding: 0;
-  list-style: none;
-  font: 700 12px/16px var(--ui);
-  color: #f4ecd2;
-  text-shadow:
-    0 1px 3px #000,
-    0 0 6px #000;
-  pointer-events: none;
-}
-.loot-feed li {
-  white-space: nowrap;
-  animation: show 0.2s;
 }
 .herald-live {
   position: absolute;
@@ -1214,8 +975,7 @@
   background: #ffb46b;
   transition: width 0.12s linear;
 }
-.hud.still .herald,
-.hud.still .loot-feed li {
+.hud.still .herald{
   animation: none;
 }
 .quick-nav .bag {
@@ -1355,8 +1115,7 @@
 .chart-legend button[aria-pressed='false'] {
   opacity: 0.45;
 }
-.large-text .board,
-.large-text .loot-feed {
+.large-text .board{
   font-size: 15px;
   line-height: 19px;
 }
@@ -1364,7 +1123,6 @@
   font-size: 20px;
 }
 .large-text .herald span,
-.large-text .slot b,
 .large-text .bag em,
 .large-text .chart-legend button {
   font-size: 15px;
@@ -1373,15 +1131,6 @@
   .hud .lead {
     top: 4%;
     max-width: 40vw;
-  }
-  .hud .gear-hud .powers {
-    max-width: 200px;
-  }
-  .satchel-bar {
-    flex-basis: 100%;
-    justify-content: flex-end;
-    gap: 4px;
-    margin: 0;
   }
   .chart-pin {
     width: 30px;
@@ -1409,8 +1158,5 @@
   }
   .herald-live {
     top: 18%;
-  }
-  .loot-feed li:nth-last-child(n + 3) {
-    display: none;
   }
 }

@@ -12,6 +12,7 @@ import type { Overlay } from '@/game/simulation'
 import { campaign, chapters } from '@/game/missions'
 import { islands } from '@/game/world'
 import { Hud } from '@/ui/Hud'
+import { sawGear } from '@/ui/hud/view'
 import { Panels } from '@/ui/Panels'
 import './campaign-theme.css'
 import './play.css'
@@ -47,6 +48,11 @@ function Campaign() {
     timeout = useRef(0)
   const [repaint, bump] = useState(0)
   const current = modal.at(-1)
+  // closing the bag clears its new-gear count
+  const bagOpen = current?.type === 'inventory'
+  useEffect(() => {
+    if (bagOpen && game) return () => sawGear(game.sim.j)
+  }, [bagOpen, game])
   function note(message: string) {
     setNotice(message)
     clearTimeout(timeout.current)

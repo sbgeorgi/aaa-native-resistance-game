@@ -1,3 +1,576 @@
-/* 0.27 skin, char: see skin.css */
+/* 0.27 the character and bag screen in the stone-and-bronze kit. Rules here win over character.css and forge.css (see skin.css). */
 @scope (.campaign-theme) {
+/* ---- the hero stage: the alcove is on the canvas box (armory-visual.css), laid out by HeroDoll ---- */
+:scope .chr-hero {
+  border: 1px solid #5a4528;
+  border-radius: 2px;
+  background: #07090b;
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px rgba(194, 162, 99, 0.22);
+}
+:scope .chr-hero::after {
+  inset: 0;
+  z-index: 1;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 0 46px 12px rgba(0, 0, 0, 0.72);
+}
+
+/* ---- id line: carved level ring, bronze XP ---- */
+:scope .chr-badge {
+  width: 46px;
+  height: 48px;
+  border: 0;
+  border-radius: 0;
+  color: #f4e4bd;
+  font: 700 16px var(--brand);
+  text-shadow: 0 1px 2px #000;
+  background: url('/ui/kit/orb.webp') center / contain no-repeat, radial-gradient(circle at 50% 52%, #2a1a0c 0 34%, transparent 40%);
+  box-shadow: none;
+}
+:scope .chr-xp {
+  position: relative;
+  border: 1px solid #6d5631;
+  background: #0a0807;
+  box-shadow: inset 0 2px 5px #000, 0 0 0 1px #000;
+}
+:scope .chr-xp i {
+  background: linear-gradient(180deg, #e8c27a, #9a6c2c 55%, #5e3d17);
+}
+:scope .chr-xp::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(194, 162, 99, 0.35) calc(10% - 1px) 10%);
+  pointer-events: none;
+}
+:scope .chr-xp em {
+  z-index: 1;
+}
+
+/* ---- headline numbers ---- */
+:scope .chr-head {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+:scope .chr-head > div {
+  position: relative;
+}
+:scope .chr-head strong {
+  color: #efe3c4;
+}
+:scope .chr-head span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+:scope .chr-head span svg {
+  width: 13px;
+  height: 13px;
+  color: var(--gold);
+}
+:scope .chr-head em {
+  position: absolute;
+  top: -1px;
+  right: 2px;
+  font: 700 12px var(--ui);
+  font-variant-numeric: tabular-nums;
+  animation: chr-in 160ms ease-out;
+}
+:scope .up {
+  color: #86d98f;
+}
+:scope .down {
+  color: #ff8a75;
+}
+
+/* ---- worn slots: riveted frames; empty ones carry the engraved piece ---- */
+:scope .chr-slot > .chr-tile {
+  border: 0;
+  background: radial-gradient(circle at 50% 46%, var(--rbg, #15130f), #08080a 82%);
+  box-shadow: inset 0 0 18px -3px var(--rc, #000), 0 4px 10px rgba(0, 0, 0, 0.6);
+}
+:scope .chr-slot > .chr-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: calc(var(--slot) * 0.17) solid transparent;
+  border-image: url('/ui/kit/slot-worn.webp') 70 stretch;
+  pointer-events: none;
+}
+:scope .chr-slot .chr-art {
+  inset: 15%;
+}
+:scope .chr-slot .chr-sockets {
+  left: 16%;
+  bottom: 13%;
+  z-index: 1;
+}
+:scope .chr-slot .chr-flags,
+:scope .chr-slot .chr-mw,
+:scope .chr-slot .chr-stars {
+  z-index: 1;
+  margin: 8%;
+}
+:scope .chr-slot.on > .chr-tile,
+:scope .chr-slot.fit > .chr-tile {
+  box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(234, 192, 121, 0.55);
+}
+:scope .chr-ghost {
+  position: absolute;
+  inset: 20%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  filter: brightness(0) drop-shadow(0 1px 0 rgba(226, 196, 130, 0.5)) drop-shadow(0 0 1px rgba(226, 196, 130, 0.25));
+}
+:scope .chr-ghost > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+:scope .chr-ghost > * > svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+:scope .chr-sockets .av-icon {
+  width: 16px !important;
+  height: 16px !important;
+  border: 1px solid #9c7c46;
+  border-radius: 50%;
+  background: #070707;
+}
+
+/* ---- attributes ---- */
+:scope .chr-attr {
+  padding: 2px 2px 2px 8px;
+  border: 1px solid rgba(176, 142, 86, 0.3);
+  background: var(--well);
+}
+:scope .chr-attr.main {
+  border-color: #a07c43;
+}
+:scope .chr-plus {
+  border-color: #8a6c3b;
+  background: linear-gradient(180deg, #4a371c, #22170b);
+}
+
+/* ---- bag: one tool row over the grid ---- */
+:scope .chr-tools {
+  flex-wrap: nowrap;
+}
+:scope .chr-chips {
+  flex: 1 1 0;
+}
+:scope .chr-chip {
+  min-width: 2em;
+  padding: 0 0.35em;
+}
+:scope .chr-tools > .chr-btn {
+  flex: none;
+  white-space: nowrap;
+}
+:scope .chr-gridbox {
+  border-color: rgba(176, 142, 86, 0.4);
+  background: var(--well);
+  box-shadow: inset 0 0 30px #000, 0 0 0 1px #000;
+}
+:scope .chr-gridbox.junkmode {
+  border-color: #c9604a;
+  box-shadow: inset 0 0 30px rgba(150, 40, 20, 0.45), 0 0 0 1px #000;
+}
+:scope .chr-gridbox.dropping {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 30px rgba(194, 162, 99, 0.3);
+}
+:scope .chr-empty {
+  border-color: rgba(176, 142, 86, 0.13);
+  background: rgba(0, 0, 0, 0.34);
+  box-shadow: inset 0 2px 8px #000;
+}
+:scope .chr-gear {
+  background:
+    radial-gradient(ellipse at 50% 38%, var(--rbg), transparent 76%),
+    linear-gradient(165deg, color-mix(in srgb, var(--rc) 11%, #121110), #08080a);
+}
+:scope .chr-stack,
+:scope .chr-slotempty {
+  background: radial-gradient(ellipse at 50% 30%, rgba(96, 72, 42, 0.3), #09090a 78%);
+}
+/* rarity pips on the bottom edge */
+:scope .chr-rar {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  pointer-events: none;
+}
+:scope .chr-rar i {
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  background: var(--rc);
+  box-shadow: 0 0 0 1px #000;
+}
+:scope .chr-rar.hollow i {
+  width: 3px;
+  height: 3px;
+  border: 1px solid var(--rc);
+  background: #000;
+}
+:scope .chr-slot .chr-rar {
+  bottom: 9%;
+}
+:scope .chr-new {
+  position: absolute;
+  top: 4px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid #2a1503;
+  background: #ffc15c;
+  box-shadow: 0 0 8px 2px rgba(255, 138, 42, 0.8);
+  pointer-events: none;
+}
+
+/* ---- motion: lift, drag, equip flash ---- */
+:scope .chr-gear:hover,
+:scope .chr-stack:hover {
+  transform: translateY(-3px);
+  filter: brightness(1.2);
+}
+:scope .chr-gear:active {
+  cursor: grabbing;
+  transform: translateY(-1px) scale(0.96);
+}
+:scope .chr-slot > .chr-tile.chr-flash {
+  animation: chr-flash 320ms ease-out;
+}
+:scope .chr-slot.fit > .chr-tile {
+  animation: chr-fit 320ms ease-in-out infinite alternate;
+}
+
+/* ---- the strip under the grid and the foot ---- */
+:scope .chr-detail {
+  border-color: rgba(176, 142, 86, 0.3);
+  background: var(--well);
+}
+:scope .chr-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: #b4ae9f;
+}
+:scope .chr-keys span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+:scope .chr-keys kbd {
+  min-width: 20px;
+  padding: 0 5px;
+  font: 700 12px/18px var(--ui);
+  text-align: center;
+  color: var(--pale);
+  border: 1px solid #7d6338;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: #15110b;
+}
+:scope .chr-foot {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 1em;
+}
+:scope .chr-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin-right: auto;
+  letter-spacing: 0;
+}
+
+/* ---- overlays ---- */
+:scope .chr-pop > div {
+  border-color: #7d6338;
+  background: var(--stone);
+}
+:scope .chr-tip {
+  width: min(330px, 92%);
+  background: none;
+  box-shadow: none;
+  animation: chr-in 140ms ease-out;
+}
+:scope .fgt .fgt-cmp {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 10px;
+}
+:scope .fgt .fgt-cmp > .fgt-tag {
+  grid-column: 1 / -1;
+}
+/* a tall card (set, unique) goes wide so none of it leaves the screen */
+:scope .chr-tip.wide {
+  width: min(640px, 96%);
+}
+:scope .chr-tip.wide .fgt {
+  max-width: none;
+}
+:scope .chr-tip.wide .fgt-art .av-icon {
+  width: 56px !important;
+  height: 56px !important;
+}
+:scope .chr-tip.wide .fgt-body {
+  columns: 2;
+  column-gap: 16px;
+}
+:scope .chr-tip.wide .fgt-body::before,
+:scope .chr-tip.wide .fgt-big,
+:scope .chr-tip.wide .fgt-verdict,
+:scope .chr-tip.wide .fgt-cmp {
+  column-span: all;
+}
+:scope .chr-tip.wide .fgt-g {
+  break-inside: avoid;
+}
+:scope .chr-tip.wide .fgt-cmp {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+:scope .chr-stacktip {
+  border-color: #7d6338;
+  background: var(--stone);
+  box-shadow: 0 18px 50px #000;
+}
+
+/* ---- the item card ---- */
+:scope .fgt {
+  max-width: 330px;
+  border-color: var(--cb, #b08a4c);
+  background: var(--stone);
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 2px rgba(0, 0, 0, 0.6), inset 0 0 0 3px rgba(194, 162, 99, 0.25), 0 18px 50px #000;
+}
+:scope .fgt .fgt-head {
+  display: grid;
+  justify-items: center;
+  padding: 6px 8px 0;
+  text-align: center;
+  background: radial-gradient(ellipse 66% 74% at 50% 24%, color-mix(in srgb, var(--c) 34%, transparent), transparent 72%);
+}
+:scope .fgt .fgt-art {
+  line-height: 0;
+  filter: drop-shadow(0 4px 8px #000);
+}
+:scope .fgt .fgt-art .av-icon {
+  width: 72px !important;
+  height: 72px !important;
+}
+:scope .fgt .fgt-band {
+  justify-self: stretch;
+  padding: 4px 6px 5px;
+  border-block: 1px solid color-mix(in srgb, var(--cb, #b08a4c) 70%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.72) 18% 82%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 226, 166, 0.14), inset 0 -2px 6px #000;
+}
+:scope .fgt .fgt-name {
+  text-shadow: 0 2px 3px #000;
+}
+:scope .fgt .fgt-type {
+  padding-top: 4px;
+}
+:scope .fgt .fgt-body {
+  padding-top: 0;
+}
+/* the painted divider has its own row under the header, clear of the text */
+:scope .fgt .fgt-body::before {
+  content: '';
+  display: block;
+  height: 20px;
+  background: url('/ui/kit/divider.webp') center / auto 100% no-repeat;
+}
+:scope .fgt .fgt-big {
+  justify-content: center;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  text-align: center;
+}
+:scope .fgt .fgt-big .fgt-head-num b {
+  display: block;
+  font: 700 34px/1.05 var(--brand);
+  color: #f6ecd2;
+  text-shadow: 0 2px 6px #000, 0 0 18px color-mix(in srgb, var(--c) 45%, transparent);
+}
+:scope .fgt .fgt-big .fgt-head-num {
+  flex-basis: 100%;
+}
+:scope .fgt .fgt-verdict {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+:scope .fgt .fgt-verdict span {
+  display: grid;
+  justify-items: center;
+  padding: 3px 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: rgba(0, 0, 0, 0.5);
+}
+:scope .fgt .fgt-verdict span.same {
+  color: #b4ae9f;
+}
+:scope .fgt .fgt-verdict b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+:scope .fgt .fgt-verdict i {
+  font-style: normal;
+  font-size: 12px;
+}
+:scope .fgt .fgt-g {
+  border-top: 1px solid transparent;
+  border-image: var(--bronze-line) 1;
+}
+:scope .fgt .fgt-range {
+  visibility: hidden;
+}
+:scope .fgt.alt .fgt-range {
+  visibility: visible;
+  opacity: 0.75;
+}
+@media (pointer: coarse) {
+  :scope .fgt .fgt-range {
+    visibility: visible;
+  }
+}
+
+/* ---- phones: hero first, the picked piece in a bottom sheet ---- */
+:scope .chr-close {
+  display: none;
+}
+@media (max-width: 899px) {
+  :scope .chr-left > .chr-doll {
+    order: 1;
+  }
+  :scope .chr-left > .chr-head {
+    order: 2;
+  }
+  :scope .chr-left > .chr-attrs {
+    order: 3;
+  }
+  :scope .chr-doll {
+    height: 46vh;
+  }
+  :scope .chr-slot > .chr-tile::after {
+    border-width: 6px;
+    border-image: url('/ui/kit/slot.webp') 36 stretch;
+  }
+  :scope .chr-slot .chr-art {
+    inset: 11%;
+  }
+  :scope .chr-attrs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  :scope .chr-attr {
+    display: grid;
+    justify-items: center;
+    gap: 1px;
+    padding: 3px 0;
+    font-size: 12px;
+  }
+  :scope .chr-plus {
+    width: 100%;
+    height: 44px;
+  }
+  :scope .chr-points {
+    grid-column: 1 / 3;
+    align-self: center;
+  }
+  :scope .chr-sheet {
+    grid-column: 3 / -1;
+    justify-content: center;
+  }
+  :scope .chr-tools {
+    flex-wrap: wrap;
+  }
+  :scope .chr-chips {
+    flex-basis: 100%;
+  }
+  :scope .chr-tools > .chr-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  :scope .chr-btn {
+    min-height: 44px;
+  }
+  :scope .chr-keys {
+    display: none;
+  }
+  :scope .chr-detail.open {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    max-height: 62vh;
+    overflow-y: auto;
+    border: 0;
+    border-top: 2px solid #a07c43;
+    border-radius: 12px 12px 0 0;
+    background: var(--stone);
+    box-shadow: 0 -16px 36px #000;
+  }
+  :scope .chr-detail.open .chr-d-line {
+    padding-right: 48px;
+    min-height: 32px;
+  }
+  :scope .chr-close {
+    display: inline-flex;
+    justify-content: center;
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 2;
+    width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :scope .chr-tip,
+  :scope .chr-head em,
+  :scope .chr-slot > .chr-tile.chr-flash,
+  :scope .chr-slot.fit > .chr-tile {
+    animation: none;
+  }
+  :scope .chr-gear:hover,
+  :scope .chr-stack:hover,
+  :scope .chr-gear:active {
+    transform: none;
+  }
+}
+@keyframes chr-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes chr-flash {
+  from {
+    filter: brightness(2.6);
+    box-shadow: 0 0 0 2px #fff2c4, 0 0 30px 8px rgba(255, 196, 100, 0.95);
+  }
+}
+@keyframes chr-fit {
+  to {
+    box-shadow: 0 0 0 2px var(--gold), 0 0 4px rgba(234, 192, 121, 0.3);
+  }
+}
 }

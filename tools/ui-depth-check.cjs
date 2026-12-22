@@ -196,7 +196,31 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
     assert(out.includes('aria-label="Action bar"') && out.includes('aria-label="Recent loot"') && out.includes('A point to spend') && out.includes('bag ') && / of 60/.test(out), 'bar, feed, banner and bag count are on screen')
   }
 
+  // 0.27 painted HUD: each value once, every action has a painting, the boss bar knows its phases
+  {
+    const V = require('../src/ui/hud/view.ts'), art = (n) => fs.existsSync(__dirname + '/../public/ui/skills/' + n + '.webp')
+    for (const n of [...Object.values(V.CHARM_ART), ...Object.values(V.SCHOOL_ART), 'anchor', 'wave', 'sun', 'eye', 'call', 'vortex', 'dash', 'aegis']) assert(art(n), 'painting exists: ' + n)
+    assert.equal(Object.keys(V.SCHOOL_ART).length, new Set(require('../src/game/catalog.ts').weapons.map((w) => w.school)).size, 'every school has its painting')
+    assert(V.phaseTicks({ boss: true, max: 990 }).length === 2 && V.phaseTicks({ boss: true, max: 220 }).length === 1 && !V.phaseTicks({ boss: false, max: 990 }).length, 'phase ticks')
+    const at = (x, more) => ({ x, z: 0, hp: 10, boss: false, ...more }), here = { x: 0, z: 0 }
+    assert.equal(V.bossOf([at(3, {}), at(30, { boss: true }), at(9, { unique: {} }), at(1, { boss: true, hp: 0 })], here).x, 9, 'the nearest living boss or unique, within reach')
+    assert.equal(V.bossOf([at(60, { boss: true })], here), undefined)
+    const j = { stash: [{ uid: 'a' }] }
+    assert.equal(V.newGear(j), 0, 'what is carried at first sight is old')
+    j.stash.push({ uid: 'b' })
+    assert.equal(V.newGear(j), 1)
+    V.sawGear(j)
+    assert.equal(V.newGear(j), 0)
+    assert(V.xpShare({ xp: 60, level: 1 }) === 0.5 && V.xpShare({ xp: 0, level: 999 }) === 1, 'the xp line')
+    assert(!/className=[^\n]*gauge/.test(src('ui/Hud.tsx')), 'life and spirit live in the orbs alone')
+  }
+
   for (const f of fs.readdirSync(__dirname + '/../src/ui', { recursive: true }))
     if (/\.tsx?$/.test(f)) assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
+}
+{
+  assert.deepEqual([R.tradeMax(20, 9), R.tradeMax(3, 2), R.tradeMax(1, 2), R.tradeMax(5000, 5), R.tradeMax(0, 1)], [2, 1, 0, 99, 0], 'a press never moves more than the purse or pile allows')
+  for (const n of 'surge vortex eddy ward wave run sun claws aegis flare fork bolt clash eye prow anchor call'.split(' '))
+    assert(fs.existsSync(__dirname + '/../public/ui/skills/' + n + '.webp'), 'Tide Path art ' + n)
 }
 console.log('ui-depth-check ok')

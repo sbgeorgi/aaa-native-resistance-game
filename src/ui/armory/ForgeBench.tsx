@@ -1,7 +1,7 @@
 'use client'
 // The Armory bench (0.19): sockets and gems, aspects and the codex, tempering, masterwork.
-import { Anvil, Lock, Plus, X } from 'lucide-react'
-import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import { Anvil, Lock, Plus, Star, X } from 'lucide-react'
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   AFFIX_FAMILY_BY_ID,
   ASPECTS,
@@ -9,6 +9,9 @@ import {
   ASPECT_CATEGORIES,
   ASPECT_SLOTS,
   BASE_BY_ID,
+  BRAND_ODDS,
+  CRAFT_LIMIT,
+  EMBER_LINE_BY_ID,
   EXTRACT_ESSENCE,
   GEM_BY_ID,
   GEM_COMBINE_COUNT,
@@ -27,24 +30,38 @@ import {
   TEMPER_MAX,
   TEMPER_RARITIES,
   addSocket,
+  brandItem,
   combineGems,
+  enchantCandidates,
+  enchantPick,
+  enchantReveal,
   extractAspect,
+  familyText,
+  fee,
+  focusAffix,
   glyphWord,
   imprintAspect,
   imprintCost,
+  isMythic,
   learnManual,
   masterwork,
   modText,
   mwMult,
   mwResetCost,
+  polishAffix,
   resetMasterwork,
+  sealAffix,
   socketCap,
   socketInto,
   socketKind,
   temperCost,
   temperItem,
+  toggleFav,
   unsocket,
   unsocketCost,
+  valueRange,
+  type AffixTag,
+  type BrandOutcome,
   type ForgeJourney,
   type GemKind,
   type ItemInstance,
@@ -52,14 +69,16 @@ import {
   type Slot,
 } from '@/game/items'
 import { MW_CRIT_PCT, MW_RANK_PCT } from '@/game/items/stats'
+import { Item3DViewer } from './Item3DViewer'
 import { ItemIcon, StackIcon } from './ItemIcon'
 import { ItemTooltipCard, accent, aspectEffect, cap, itemName, poolText, slotName, socketEffect, socketName, wordText } from './ItemTooltipCard'
 import './forge.css'
 
-export type ForgeTab = 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
+export type ForgeTab = 'refine' | 'sockets' | 'aspects' | 'temper' | 'masterwork' | 'gems'
 const TABS: readonly { id: ForgeTab; label: string }[] = [
   { id: 'sockets', label: 'Sockets' },
   { id: 'gems', label: 'Gems' },
+  { id: 'refine', label: 'Refine' },
   { id: 'aspects', label: 'Aspects' },
   { id: 'temper', label: 'Temper' },
   { id: 'masterwork', label: 'Masterwork' },
@@ -77,8 +96,19 @@ export function CostLine({ j, cost }: { j: ForgeJourney; cost: Cost }) {
   return (
     <span className="fg-cost">
       {costEntries(cost).map(([id, n]) => (
-        <span key={id} className={owned(j, id) < n ? 'short' : ''}>
-          {MAT_NAME[id] ?? id} {owned(j, id)} / {n}
+        <span key={id} className={'fg-tile' + (owned(j, id) < n ? ' short' : '')}>
+          {id === 'gold' ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a small kit picture
+            <img className="av-icon" src="/ui/kit/sun.webp" width={28} height={28} alt="" />
+          ) : (
+            <StackIcon id={id} size={28} />
+          )}
+          <span>
+            <b>
+              {owned(j, id)} / {n}
+            </b>
+            <small>{MAT_NAME[id] ?? id}</small>
+          </span>
         </span>
       ))}
     </span>
@@ -104,8 +134,6 @@ type Ctx = {
   at: Slot
   worn: boolean
   run: (r: Ok, ok?: string) => boolean
-  fresh: () => ItemInstance | undefined
-  setFlash: (f: Flash) => void
   flash?: Flash
 }
 // Every rolled number of an item after masterwork: affixes, then tempers (the order the tooltip flashes).
@@ -113,6 +141,206 @@ const mwValues = (it: ItemInstance) => [
   ...it.affixes.map((a, i) => round2(a.value * mwMult(it, i))),
   ...(it.tempers ?? []).map((t, i) => round2(t.value * mwMult(it, it.affixes.length + i))),
 ]
+
+// ---------- before to after ----------
+type DeltaRow = { key: string; label: ReactNode; now: ReactNode; after: ReactNode }
+function Delta({ caption, rows }: { caption: string; rows: DeltaRow[] }) {
+  return (
+    <table className="fg-delta">
+      <caption>{caption}</caption>
+      <thead>
+        <tr>
+          <th scope="col">
+            <span className="fg-sr">Line</span>
+          </th>
+          <th scope="col">Now</th>
+          <th scope="col">After</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key}>
+            <th scope="row">{r.label}</th>
+            <td>{r.now}</td>
+            <td className="fg-after">{r.after}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// ---------- refine: polish, enchant and seal one affix; focus and brand the whole item ----------
+const FOCUS_TAGS: readonly { id: AffixTag; label: string }[] = [
+  { id: 'off', label: 'Offence' },
+  { id: 'def', label: 'Defence' },
+  { id: 'spd', label: 'Speed' },
+  { id: 'res', label: 'Resource' },
+  { id: 'atr', label: 'Attribute' },
+  { id: 'utl', label: 'Utility' },
+  { id: 'eco', label: 'Fortune' },
+  { id: 'ten', label: 'Tenet' },
+]
+const BRAND_TEXT: Record<BrandOutcome, string> = {
+  line: 'an Ember line',
+  socket: 'one socket beyond the maximum',
+  overflow: 'every affix 10% stronger',
+  scar: 'one affix burned away',
+  ash: 'no change',
+}
+const affixLine = (family: string, value: number) => {
+  const f = AFFIX_FAMILY_BY_ID[family]
+  return accent(f ? familyText(f, value) : family)
+}
+// What a tier can roll, "a to b", for the table's After column
+const tierText = (family: string, tier: number, from?: number) => {
+  const f = AFFIX_FAMILY_BY_ID[family]
+  const range = f && valueRange(f, tier)
+  if (!f || !range) return 'the same or higher'
+  return accent(spanText(familyText(f, from ?? range[0]), familyText(f, Math.max(from ?? range[0], range[1]))))
+}
+// two readings of one line that differ in one number read as "lo–hi"
+const spanText = (a: string, b: string) => {
+  const x = a.split(/(\d+(?:\.\d+)?)/),
+    y = b.split(/(\d+(?:\.\d+)?)/),
+    diff = x.flatMap((p, i) => (p !== y[i] ? [i] : []))
+  if (!diff.length) return a
+  if (x.length !== y.length || diff.length > 1) return `${a} to ${b}`
+  x[diff[0]] += `–${y[diff[0]]}`
+  return x.join('')
+}
+function RefineTab({ c }: { c: Ctx }) {
+  const { j, item, run } = c
+  const [sel, setSel] = useState(0)
+  const [tag, setTag] = useState<AffixTag>('off')
+  const [confirm, setConfirm] = useState(false)
+  const heat = item.cx ?? { pol: 0, foc: 0, enc: 0, n: 0 }
+  const rich = !['normal', 'magic'].includes(item.rarity)
+  const rare = rich ? undefined : 'Rare or better only'
+  const barred = item.brand ? 'Branded' : undefined
+  const left = (k: keyof typeof CRAFT_LIMIT) => CRAFT_LIMIT[k] - heat[k]
+  if (heat.pend) {
+    const old = item.affixes.find((a) => a.family === heat.pend)
+    return (
+      <div className="fg-tab">
+        <p className="fg-hint">Take one of these in place of the old affix, or keep it. The price is paid.</p>
+        {old && (
+          <Delta
+            caption="Enchant offer"
+            rows={enchantCandidates(item, heat.pend, j.weapon).map((a, i) => ({
+              key: a.family,
+              label: (
+                <button type="button" className="primary fg-mini" onClick={() => run(enchantPick(j, item.uid, i as 0 | 1 | 2), 'Enchanted')}>
+                  Take
+                </button>
+              ),
+              now: affixLine(old.family, old.value),
+              after: (
+                <>
+                  {affixLine(a.family, a.value)} <span className="fg-tag">T{a.tier}</span>
+                </>
+              ),
+            }))}
+          />
+        )}
+        <div className="fg-actions">
+          <button type="button" className="secondary fg-mini" onClick={() => run(enchantPick(j, item.uid, 'keep'), 'Kept as it was')}>
+            Keep the old affix
+          </button>
+        </div>
+      </div>
+    )
+  }
+  const idx = Math.min(sel, item.affixes.length - 1)
+  const a = item.affixes[idx]
+  const sealed = !!a && item.sealed === a.family
+  return (
+    <div className="fg-tab">
+      {a ? (
+        <>
+          <div className="fg-pick" role="group" aria-label="Affix to work on">
+            {item.affixes.map((x, i) => (
+              <button key={x.family} type="button" className="fg-opt" aria-pressed={i === idx} onClick={() => setSel(i)}>
+                <span>{affixLine(x.family, x.value)}</span>
+                <span className="fg-tag">{item.sealed === x.family ? 'sealed' : `T${x.tier}`}</span>
+              </button>
+            ))}
+          </div>
+          <Delta
+            caption="What each craft can give"
+            rows={[
+              { key: 'pol', label: `Polish · ${left('pol')} left`, now: affixLine(a.family, a.value), after: tierText(a.family, a.tier, a.value) },
+              { key: 'enc', label: `Enchant · ${left('enc')} left`, now: affixLine(a.family, a.value), after: 'your pick of 3 other affixes, or keep it' },
+              { key: 'seal', label: 'Seal', now: sealed ? 'sealed' : 'open', after: sealed ? 'open again' : 'crafts skip this affix' },
+            ]}
+          />
+          <div className="fg-actions">
+            <Act j={j} label="Polish" cost={{ gold: Math.ceil(fee(item) * 1.35 ** heat.pol), mats: { sigil_shard: 1, tidestone: 1 } }} why={barred ?? (left('pol') < 1 ? 'No polishes left' : undefined)} onClick={() => run(polishAffix(j, item.uid, a.family), 'Polished')} />
+            <Act j={j} label="Enchant" cost={{ gold: Math.ceil((150 + 20 * item.ilvl) * 1.6 ** heat.enc), mats: { essence: 1 } }} why={barred ?? rare ?? (sealed ? 'Sealed' : left('enc') < 1 ? 'No enchants left' : undefined)} onClick={() => run(enchantReveal(j, item.uid, a.family), 'Choose an affix')} />
+            {sealed ? (
+              <Act j={j} label="Unseal" quiet why={barred} onClick={() => run(sealAffix(j, item.uid, null), 'Seal lifted')} />
+            ) : (
+              <Act j={j} label="Seal" quiet cost={{ gold: fee(item), mats: { essence: 2 } }} why={barred ?? rare ?? (item.sealed ? 'One seal at a time' : undefined)} onClick={() => run(sealAffix(j, item.uid, a.family), 'Affix sealed')} />
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="fg-hint">This item has no affix to polish or enchant.</p>
+      )}
+      <div className="fg-detail">
+        <div className="fg-dh">Focus: add an affix of a kind · {left('foc')} left</div>
+        <div className="fg-chips" role="group" aria-label="Kind of affix">
+          {FOCUS_TAGS.map((t) => (
+            <button key={t.id} type="button" className="secondary fg-mini" aria-pressed={tag === t.id} onClick={() => setTag(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="fg-dl fg-dim">With no free slot it replaces one unsealed affix of another kind.</div>
+        <Act j={j} label="Focus" cost={{ gold: Math.ceil(fee(item) * 1.35 ** heat.foc), mats: { essence: 1 } }} why={barred ?? rare ?? (left('foc') < 1 ? 'No focuses left' : undefined)} onClick={() => run(focusAffix(j, item.uid, tag), 'Focused')} />
+      </div>
+      <div className="fg-detail">
+        <div className="fg-dh">Ember Brand: once, and no craft after it</div>
+        {item.brand ? (
+          <div className="fg-dl">
+            Branded: {BRAND_TEXT[item.brand.o]}
+            {item.brand.line ? ` (${EMBER_LINE_BY_ID[item.brand.line]?.name ?? item.brand.line})` : ''}.
+          </div>
+        ) : (
+          <>
+            <ul className="fg-odds">
+              {BRAND_ODDS.map(([o, p]) => (
+                <li key={o}>
+                  <b>{Math.round(p * 100)}%</b> {BRAND_TEXT[o]}
+                </li>
+              ))}
+            </ul>
+            <div className="fg-extract">
+              <Act
+                j={j}
+                label={confirm ? 'Confirm the brand' : 'Brand'}
+                quiet={!confirm}
+                cost={{ gold: 2 * fee(item), mats: { ember_shard: 1 } }}
+                why={isMythic(item) ? 'A Mythic cannot be branded' : !['rare', 'legendary', 'set', 'unique'].includes(item.rarity) ? 'Rare, legendary, set or unique only' : undefined}
+                onClick={() => {
+                  if (!confirm) return setConfirm(true)
+                  setConfirm(false)
+                  const r = brandItem(j, item.uid)
+                  run(r, r.ok && r.outcome ? `The brand gave ${BRAND_TEXT[r.outcome]}` : undefined)
+                }}
+              />
+              {confirm && (
+                <button type="button" className="secondary fg-mini" onClick={() => setConfirm(false)}>
+                  Not now
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // ---------- sockets ----------
 function SocketsTab({ c }: { c: Ctx }) {
@@ -220,16 +448,13 @@ function GemsTab({ c }: { c: Ctx }) {
         Combine {GEM_COMBINE_COUNT} gems of one kind and grade into 1 of the next grade. A gem’s effect depends on where it sits.
       </p>
       {pick && (
-        <div className="fg-detail">
-          <div className="fg-dh">
-            {pick.name} <small>requires level {pick.reqLevel}</small>
-          </div>
-          {(['weapon', 'armor', 'jewelry'] as const).map((k) => (
-            <div key={k} className={'fg-dl' + (k === kind ? ' here' : ' fg-dim')}>
-              {KIND_LABEL[k]}: {accent(modText(pick[k]))}
-            </div>
-          ))}
-        </div>
+        <Delta
+          caption={`${pick.name}, requires level ${pick.reqLevel}`}
+          rows={(['weapon', 'armor', 'jewelry'] as const).map((k) => {
+            const next = pick.grade < GEM_MAX_GRADE ? GEM_BY_ID[`gem_${pick.kind}_${pick.grade + 1}`] : undefined
+            return { key: k, label: <span className={k === kind ? 'fg-live' : undefined}>{KIND_LABEL[k]}</span>, now: accent(modText(pick[k])), after: next ? accent(modText(next[k])) : 'top grade' }
+          })}
+        />
       )}
       <div className="fg-gems">
         {GEM_KINDS.map((k) => (
@@ -265,6 +490,7 @@ function GemsTab({ c }: { c: Ctx }) {
 function AspectsTab({ c }: { c: Ctx }) {
   const { j, item, at, worn, run } = c
   const [confirm, setConfirm] = useState(false)
+  const [sel, setSel] = useState('')
   const codex = j.codex ?? {}
   const known = ASPECTS.filter((a) => codex[a.id] !== undefined)
   const cost = imprintCost(item)
@@ -272,13 +498,28 @@ function AspectsTab({ c }: { c: Ctx }) {
   const here = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined
   const rarityOk = item.rarity === 'rare' || item.rarity === 'legendary'
   const extractWhy = item.rarity !== 'legendary' || !item.aspect ? 'Legendary items only' : worn ? 'Take it off first' : undefined
+  const fitsAt = (id: string) => ASPECT_SLOTS[ASPECT_BY_ID[id].category].includes(at)
+  const chosen = known.find((a) => a.id === sel && fitsAt(a.id)) ?? known.find((a) => a.id !== item.aspect?.id && fitsAt(a.id))
+  const lines = (id: string, roll: number) => aspectEffect(ASPECT_BY_ID[id], roll, at).lines.map((l, i) => <div key={i}>{accent(l)}</div>)
+  const whyImprint = item.locked ? 'Locked' : !rarityOk ? 'Rare or legendary only' : !chosen ? 'No aspect in the codex fits' : undefined
   return (
     <div className="fg-tab">
       <div className="fg-detail">
-        <div className="fg-dh">{here ? here.name : 'No aspect on this item'}</div>
-        {here && item.aspect && aspectEffect(here, item.aspect.roll, at).lines.map((l, i) => <div key={i} className="fg-dl">{accent(l)}</div>)}
-        <div className="fg-dl fg-dim">
-          Imprint cost: <CostLine j={j} cost={cost2} />
+        <Delta
+          caption={chosen ? `Imprint ${chosen.name}` : here ? here.name : 'No aspect on this item'}
+          rows={[
+            { key: 'name', label: 'Aspect', now: here?.name ?? 'none', after: chosen?.name ?? '-' },
+            {
+              key: 'fx',
+              label: 'Effect',
+              now: here && item.aspect ? lines(here.id, item.aspect.roll) : '-',
+              after: chosen ? lines(chosen.id, codex[chosen.id]) : '-',
+            },
+            ...(chosen ? [{ key: 'range', label: 'Range', now: '', after: <div className="fg-dim">{lines(chosen.id, 0)} to {lines(chosen.id, 1)}</div> }] : []),
+          ]}
+        />
+        <div className="fg-actions">
+          <Act j={j} label="Imprint" cost={cost2} why={whyImprint} onClick={() => chosen && run(imprintAspect(j, item.uid, chosen.id), `${chosen.name} imprinted`)} />
         </div>
         {item.rarity === 'legendary' && (
           <div className="fg-extract">
@@ -325,8 +566,8 @@ function AspectsTab({ c }: { c: Ctx }) {
                     <b>{a.name}</b> <span className="fg-tag">roll {Math.round(roll * 100)}%</span>
                     {fx.lines.map((l, i) => <div key={i}>{accent(l)}</div>)}
                   </div>
-                  <button type="button" className="secondary fg-mini" disabled={!!why || lacks(j, cost2)} title={why} onClick={() => run(imprintAspect(j, item.uid, a.id), `${a.name} imprinted`)}>
-                    {why ?? 'Imprint'}
+                  <button type="button" className="secondary fg-mini" aria-pressed={chosen?.id === a.id} disabled={!!why} title={why} onClick={() => setSel(a.id)}>
+                    {why ?? (chosen?.id === a.id ? 'Chosen' : 'Choose')}
                   </button>
                 </div>
               )
@@ -407,22 +648,30 @@ function TemperTab({ c }: { c: Ctx }) {
         })}
       </div>
       {pick && (
-        <div className="fg-detail">
-          <div className="fg-dh">{pick.name}: one of these rolls</div>
-          {pick.pool.map((e, i) => (
-            <div key={i} className="fg-dl">{accent(poolText(e))}</div>
-          ))}
-          {same >= 0 && <div className="fg-dl fg-dim">Rerolls its {cap(pick.category)} temper.</div>}
-        </div>
+        <Delta
+          caption={`${pick.name}: one of these rolls`}
+          rows={pick.pool.map((e, i) => {
+            const held = same >= 0 ? tempers[same] : undefined
+            const old = held && MANUAL_BY_ID[held.manual]?.pool[held.index]
+            return {
+              key: String(i),
+              label: cap(pick.category),
+              now: held && old ? accent(modText({ stat: old.stat, value: round2(held.value * mwMult(item, item.affixes.length + same)), ...(old.when ? { when: old.when } : {}) })) : 'empty',
+              after: accent(poolText(e)),
+            }
+          })}
+        />
       )}
-      <Act j={j} label={same >= 0 ? 'Reroll temper' : 'Temper'} cost={{ gold: temperCost(item), mats: { whetstone: 1 } }} why={why} onClick={() => pick && run(temperItem(j, item.uid, pick.id, Math.random), `${pick.name} tempered`)} />
+      <div className="fg-actions">
+        <Act j={j} label={same >= 0 ? 'Reroll temper' : 'Temper'} cost={{ gold: temperCost(item), mats: { whetstone: 1 } }} why={why} onClick={() => pick && run(temperItem(j, item.uid, pick.id, Math.random), `${pick.name} tempered`)} />
+      </div>
     </div>
   )
 }
 
 // ---------- masterwork ----------
 function MasterworkTab({ c }: { c: Ctx }) {
-  const { j, item, run, fresh, setFlash, flash } = c
+  const { j, item, run, flash } = c
   const [confirm, setConfirm] = useState(false)
   const rank = item.mw?.rank ?? 0
   const crits = item.mw?.crits ?? []
@@ -436,14 +685,13 @@ function MasterworkTab({ c }: { c: Ctx }) {
       return { stat: e?.stat, when: e?.when, value: values[item.affixes.length + k], i: item.affixes.length + k }
     }),
   ]
-  const upgrade = () => {
-    const before = mwValues(item)
-    if (!run(masterwork(j, item.uid, Math.random), `Masterwork rank ${rank + 1}`)) return
-    const f = fresh()
-    if (f) {
-      const after = mwValues(f)
-      setFlash({ id: Date.now(), uid: item.uid, rows: after.flatMap((v, i) => (v !== before[i] ? [i] : [])), before })
-    }
+  const upgrade = () => run(masterwork(j, item.uid, Math.random), `Masterwork rank ${rank + 1}`)
+  // the next rank, and on a crit rank what the one lucky line would read
+  const nextText = (l: (typeof lines)[number]) => {
+    if (!l.stat || rank >= MW_MAX_RANK) return '-'
+    const base = l.value / mwMult(item, l.i)
+    const at = (cr: number[]) => accent(modText({ stat: l.stat!, value: round2(base * mwMult({ ...item, mw: { rank: rank + 1, crits: cr } }, l.i)), ...(l.when ? { when: l.when } : {}) }))
+    return (rank + 1) % 4 ? at(crits) : <>{at(crits)}, or {at([...crits, l.i])}</>
   }
   return (
     <div className="fg-tab">
@@ -462,20 +710,28 @@ function MasterworkTab({ c }: { c: Ctx }) {
       <p className="fg-hint">
         Each rank adds +{MW_RANK_PCT}% to every rolled affix and temper (now +{rank * MW_RANK_PCT}%). Ranks 4, 8 and 12 also boost one random affix by a further {MW_CRIT_PCT}%.
       </p>
-      <div className="fg-detail">
-        <div className="fg-dh">Rolled values</div>
-        {lines.length === 0 && <div className="fg-dl fg-dim">This item has no rolled affix.</div>}
-        {lines.map((l) => {
-          const changed = flash?.uid === item.uid && flash.rows.includes(l.i)
-          return (
-            <div key={`${l.i}-${changed ? flash?.id : 0}`} className={'fg-dl fg-mwrow' + (changed ? ' fgt-flash' : '') + (crits.includes(l.i) ? ' crit' : '')}>
-              {l.stat ? accent(modText({ stat: l.stat, value: l.value, ...(l.when ? { when: l.when } : {}) })) : '?'}
-              {changed && flash && <span className="fg-from"> was {flash.before[l.i]}</span>}
-              {crits.includes(l.i) && <span className="fg-tag"> MW +{MW_CRIT_PCT * crits.filter((x) => x === l.i).length}%</span>}
-            </div>
-          )
-        })}
-      </div>
+      {lines.length === 0 ? (
+        <p className="fg-hint">This item has no rolled affix.</p>
+      ) : (
+        <Delta
+          caption="Rolled values"
+          rows={lines.map((l) => {
+            const changed = flash?.uid === item.uid && flash.rows.includes(l.i)
+            const bonus = crits.filter((x) => x === l.i).length
+            return {
+              key: `${l.i}-${changed ? flash?.id : 0}`,
+              label: bonus ? <span className="fg-tag">MW +{MW_CRIT_PCT * bonus}%</span> : '',
+              now: (
+                <span className={'fg-mwrow' + (changed ? ' fgt-flash' : '')}>
+                  {l.stat ? accent(modText({ stat: l.stat, value: l.value, ...(l.when ? { when: l.when } : {}) })) : '?'}
+                  {changed && flash && flash.before[l.i] !== undefined && <span className="fg-from"> was {flash.before[l.i]}</span>}
+                </span>
+              ),
+              after: nextText(l),
+            }
+          })}
+        />
+      )}
       <div className="fg-actions">
         <Act
           j={j}
@@ -526,6 +782,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
   const [tabPick, setTabPick] = useState<ForgeTab | undefined>(undefined)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [flash, setFlash] = useState<Flash | undefined>(undefined)
+  const [strike, setStrike] = useState(0)
   const [, bump] = useReducer((x: number) => x + 1, 0)
   const ref = useDialog(onClose)
   const tab = tabPick ?? tabProp ?? 'sockets'
@@ -535,27 +792,36 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
   const wornSlot = cur ? SLOTS.find((s) => j.equipped[s]?.uid === cur.uid) : undefined
   const at: Slot = wornSlot ?? (cur ? BASE_BY_ID[cur.baseId]?.slot : undefined) ?? 'weapon'
 
+  const find = (id: string) => [...SLOTS.flatMap((s) => (j.equipped[s] ? [j.equipped[s] as ItemInstance] : [])), ...j.stash].find((i) => i.uid === id)
   const run = (r: Ok, ok?: string) => {
     if (!r.ok) {
       setMsg({ ok: false, text: cap(r.reason) + '.' })
       return false
     }
     setMsg(ok ? { ok: true, text: ok } : null)
+    setStrike((n) => n + 1)
+    // the item is replaced, not edited: `cur` still holds the values from before
+    const now = cur && find(cur.uid)
+    if (cur && now) {
+      const before = mwValues(cur)
+      setFlash({ id: Date.now(), uid: cur.uid, rows: mwValues(now).flatMap((v, i) => (v !== before[i] ? [i] : [])), before })
+    }
     bump()
     onChange()
     return true
   }
   const ctx: Ctx | null = cur
-    ? { j, item: cur, at, worn: !!wornSlot, run, fresh: () => [...SLOTS.flatMap((s) => (j.equipped[s] ? [j.equipped[s] as ItemInstance] : [])), ...j.stash].find((i) => i.uid === cur.uid), setFlash, flash }
+    ? { j, item: cur, at, worn: !!wornSlot, run, flash }
     : null
   const row = (it: ItemInstance, label: string): ReactNode => (
     <li key={it.uid}>
-      <button type="button" title={itemName(it)} className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined) }}>
+      <button type="button" title={itemName(it)} className={'fg-item' + (cur?.uid === it.uid ? ' sel' : '')} aria-current={cur?.uid === it.uid} onClick={() => { setPickUid(it.uid); setMsg(null); setFlash(undefined); setStrike(0) }}>
         <ItemIcon item={it} size={36} />
         <span className="fg-item-t">
           <b style={{ color: RARITY_COLORS[it.rarity].hex }}>{itemName(it)}</b>
           <small>{label}</small>
         </span>
+        {it.fav && <Star size={12} className="fg-star" aria-label="Favourite" />}
         {it.locked && <Lock size={12} aria-label="Locked" />}
       </button>
     </li>
@@ -585,6 +851,19 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
           {cur && ctx ? (
             <div className="fg-work">
               <div className="fg-tipcol">
+                <div className="fg-stage" style={{ '--rc': RARITY_COLORS[cur.rarity].hex } as CSSProperties}>
+                  <div className="fg-medal">
+                    <div className="fg-view">
+                      <Item3DViewer key={cur.uid} item={cur} height={188} />
+                    </div>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- the carved ring over the stage */}
+                    <img className="fg-ring" src="/ui/kit/orb.webp" alt="" />
+                    {strike > 0 && <i key={strike} className="fg-strike" aria-hidden />}
+                  </div>
+                  <button type="button" className="chr-btn fg-fav" aria-pressed={!!cur.fav} title="A favourite is never salvaged" onClick={() => run(toggleFav(j, cur.uid))}>
+                    <Star size={16} aria-hidden /> Favourite
+                  </button>
+                </div>
                 <ItemTooltipCard item={cur} j={j} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
               </div>
               <div className="fg-tabcol">
@@ -604,6 +883,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
                 <div id="fg-panel" role="tabpanel" aria-labelledby={`fg-tab-${tab}`} className="fg-panel">
                   {tab === 'sockets' && <SocketsTab key={cur.uid} c={ctx} />}
                   {tab === 'gems' && <GemsTab key={cur.uid} c={ctx} />}
+                  {tab === 'refine' && <RefineTab key={cur.uid} c={ctx} />}
                   {tab === 'aspects' && <AspectsTab key={cur.uid} c={ctx} />}
                   {tab === 'temper' && <TemperTab key={cur.uid} c={ctx} />}
                   {tab === 'masterwork' && <MasterworkTab key={cur.uid} c={ctx} />}

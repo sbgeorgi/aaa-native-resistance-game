@@ -1,29 +1,5 @@
-import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
-import {
-  Anchor,
-  Apple,
-  BookOpen,
-  ChevronDown,
-  Crosshair,
-  Eye,
-  Feather,
-  Hammer,
-  Heart,
-  Map as MapIcon,
-  Menu,
-  Mouse,
-  MoveUp,
-  PackageOpen,
-  Shell,
-  Shield,
-  Slash,
-  Sun as SunIcon,
-  Sword,
-  WandSparkles,
-  Waves,
-  Wind,
-  Zap,
-} from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { BookOpen, ChevronDown, Crosshair, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
@@ -34,11 +10,14 @@ import { FOODS, items, weapons } from '@/game/catalog'
 import { RARITY_COLORS } from '@/game/items'
 import { STASH_MAX } from '@/game/items/migrate'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
+import { ownsNode } from '@/game/skills'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
-import { ActionBar } from './hud/ActionBar'
-import { Banner, Board, Feed, Streak } from './hud/Notices'
-import { barView, compassPins, pinClass } from './hud/view'
+import { ActionBar, Art, Cool } from './hud/ActionBar'
+import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Streak } from './hud/Notices'
+import { Orb } from './hud/Orb'
+import { CombatText } from './hud/CombatText'
+import { barView, bossOf, compassPins, newGear, pinClass, sawGear, SCHOOL_ART, xpShare } from './hud/view'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -73,16 +52,6 @@ function Pad({ input }: { input: Input }) {
       <i style={{ left: 50 + d.x + '%', top: 50 + d.y + '%' }} />
     </div>
   )
-}
-// One icon per weapon school (catalog order)
-const schoolIcon: Record<string, ComponentType> = {
-  Spirit: WandSparkles,
-  Melee: Hammer,
-  Reach: Slash,
-  Ranged: Crosshair,
-  Stealth: Feather,
-  Sun: SunIcon,
-  Guard: Sword,
 }
 const DODGE_COST = 18 // simulation.ts refuses a dodge below this (Story mode dodges free)
 function Hold({
@@ -145,7 +114,13 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     m = campaign[j.mission],
     compass = Math.round((j.yaw * 180) / Math.PI),
     heading = Math.round(compass / 15) * 15,
-    WeaponIcon = schoolIcon[weapons[j.weapon].school]
+    weaponArt = SCHOOL_ART[weapons[j.weapon].school],
+    boss = s.inBattle ? bossOf(c.mobs, j) : undefined,
+    // the sea-gifted weapon and the tidecall draw on spirit (combat.ts action)
+    dry = j.spirit < (c.chain ? 8 : 4) * (1 - c.gear().stats.spiritCostRed / 100),
+    fresh = newGear(j),
+    share = xpShare(j),
+    stormNeed = ownsNode(j, 49) ? 60 : 100
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
@@ -253,11 +228,15 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </button>
         <button
           title={`Inventory (${s.key('inventory')})`}
-          aria-label={`Inventory, bag ${bag} of ${STASH_MAX}${cards ? ', War Cache waiting' : ''}`}
+          aria-label={`Inventory, bag ${bag} of ${STASH_MAX}${fresh ? `, ${fresh} new` : ''}${cards ? ', War Cache waiting' : ''}`}
           className={'bag' + (bag >= STASH_MAX - 5 ? ' full' : '')}
-          onClick={() => engine.pause('inventory')}
+          onClick={() => {
+            sawGear(j)
+            engine.pause('inventory')
+          }}
         >
           <PackageOpen />
+          {fresh > 0 && <mark>{fresh}</mark>}
           <em>
             {bag}/{STASH_MAX}
           </em>
@@ -276,7 +255,12 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <ChevronDown size={18} />
         </div>
       )}
-      {frame.labels.map((v, k) => (
+      <CombatText engine={engine} />
+      {frame.labels.map((v, k) => {
+        // the top bar carries this foe's name and life; its plate keeps only the attack warning
+        const barred = !!boss && v.danger && v.health === boss.hp / boss.max && v.name === (boss.title ?? boss.name)
+        if (barred && !v.warning) return null
+        return (
         <div
           className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '') + (v.rank ? ' ' + v.rank : '')}
           key={k}
@@ -288,28 +272,36 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             translate: v.color ? `${-v.x * 100}% -100%` : undefined,
           }}
         >
-          <span>
-            {v.warning ? '! ' : ''}
-            {v.level !== undefined && <em className={v.threat}>{v.level}</em>}
-            {v.name}
-          </span>
-          {v.tags && <small>{v.tags}</small>}
-          {v.danger && (
-            <i>
-              <b style={{ width: 100 * (v.health || 0) + '%' }} />
-            </i>
+          {barred ? (
+            <span>!</span>
+          ) : (
+            <>
+              <span>
+                {v.warning ? '! ' : ''}
+                {v.level !== undefined && <em className={v.threat}>{v.level}</em>}
+                {v.name}
+              </span>
+              {v.tags && <small>{v.tags}</small>}
+              {v.danger && (
+                <i>
+                  <b style={{ width: 100 * (v.health || 0) + '%' }} />
+                </i>
+              )}
+            </>
           )}
         </div>
-      ))}
+        )
+      })}
       {(c.guard || c.charge > 0 || s.first) && (
         <div className="crosshair">
           <i style={{ scale: 1 + clamp(c.charge) }} />
         </div>
       )}
       {s.inBattle && <ZoneStar c={c} />}
+      <BossBar sim={s} />
       <Banner sim={s} />
       <Streak sim={s} />
-      <div className="vitals">
+      <div className="chart-corner">
         <button
           className="hud-map"
           aria-label="World atlas"
@@ -347,126 +339,126 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             </>
           )}
         </button>
-        <div className="player-stats">
-          <h3>{s.landName}</h3>
-          <div className="hud-clock">
-            {timeStamp(j)} <b>·</b> {s.weather}
-          </div>
-          {[
-            [<Heart key="hp" />, j.hp, maxHp(j), 'Vitality'],
-            [<Waves key="mp" />, j.spirit, maxSpirit(j), 'Spirit'],
-            [<Wind key="stamina" />, j.stamina, maxStamina(j), 'Stamina'],
-          ].map(([icon, now, max, name], idx) => (
-            <div
-              key={idx}
-              className={
-                'gauge gauge-' +
-                idx +
-                (idx === 0 && Number(now) < Number(max) * 0.25 ? ' low' : '') +
-                (idx === 2 && Number(now) < DODGE_COST && j.settings.difficulty !== 'Story' ? ' short' : '')
-              }
-              role="meter"
-              aria-label={String(name)}
-              aria-valuemin={0}
-              aria-valuemax={Math.round(Number(max))}
-              aria-valuenow={Math.round(Number(now))}
-              title={`${name} ${Math.round(Number(now))} / ${Math.round(Number(max))}`}
-            >
-              {icon}
-              <span>
-                <i style={{ width: 100 * clamp(Number(now) / Number(max)) + '%' }} />
-              </span>
-            </div>
-          ))}
+        <h3>{s.landName}</h3>
+        <div className="hud-clock">
+          {timeStamp(j)} <b>·</b> {s.weather}
         </div>
       </div>
-      <div className="gear-hud">
+      <div className="spoils">
+        <DropBanner sim={s} />
         <Feed sim={s} />
-        <div className="powers">
-          <ActionBar sim={s} view={bar} />
-          {food && !bar.some((v) => v.id === food) && (
-            <Hold
-              input={input}
-              action="eat"
-              label={`Eat · ${items[food].name} ×${j.inventory[food]}`}
-              className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
-            >
-              <Apple />
-              <em>
-                <span className="key-hint">{s.key('eat')} · </span>×{j.inventory[food]}
-              </em>
-            </Hold>
-          )}
-          <button
-            className="equipped"
-            title="Change equipment"
-            aria-label={`Change equipment · ${weapons[j.weapon].name}${s.sailing ? '' : ' (' + s.key('swap') + ')'}`}
-            onClick={() => {
-              input.cycle()
-            }}
+      </div>
+      <div className="dock">
+        <Orb kind="life" name="Vitality" value={j.hp} max={maxHp(j)} still={!j.settings.motion} />
+        <div className="dock-mid">
+          <Buffs sim={s} />
+          <div className="gear-title">
+            {s.sailing
+              ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
+              : s.swimming
+                ? s.diving
+                  ? (s.deep.endless
+                      ? 'Calm sea'
+                      : s.deep.air
+                        ? 'Breathing'
+                        : (s.breath <= 6 ? 'Surface now · ' : s.breath <= 15 ? 'Low breath · ' : 'Breath · ') + Math.ceil(s.breath) + ' s') +
+                    ` · ${Math.max(0, Math.round(-s.y))} m`
+                  : 'Swimming'
+                : s.climb
+                  ? 'Climbing'
+                  : c.guard
+                    ? 'Guarding'
+                    : j.weapon === 0 && c.chain
+                      ? 'Stormsong'
+                      : weapons[j.weapon].name}
+          </div>
+          <div
+            className={'stamina' + (j.stamina < DODGE_COST && j.settings.difficulty !== 'Story' ? ' short' : '')}
+            role="meter"
+            aria-label="Stamina"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(maxStamina(j))}
+            aria-valuenow={Math.round(j.stamina)}
+            title={`Stamina ${Math.round(j.stamina)} / ${Math.round(maxStamina(j))}`}
           >
-            <span>
-              <WeaponIcon />
-            </span>
-            <em>{s.sailing ? <Anchor size={18} /> : s.key('swap')}</em>
-          </button>
-          {has(j, 'p_drowned') && (
-            <Hold input={input} action="tidecall" label="Tidecall">
-              <Waves />
-              <em>{s.key('tidecall')}</em>
-            </Hold>
-          )}
-          {(s.flashback || has(j, 'court_aroa')) && (
-            <Hold input={input} action="sunburst" label="Sunburst">
-              {c.cool.sunburst > 0 ? Math.ceil(c.cool.sunburst) : <SunIcon />}
-              <em>{s.key('sunburst')}</em>
-            </Hold>
-          )}
-          {has(j, 'p_tideborn') && (
-            <Hold input={input} action="vision" label="Spirit vision">
-              <Eye />
-              <em>{s.key('vision')}</em>
-            </Hold>
-          )}
-          {has(j, 'council_three') && (
-            <Hold input={input} action="call" label="Conch call">
-              <Shell />
-              <em>{s.key('call')}</em>
-            </Hold>
-          )}
-          {has(j, 'herald_pact') && (
-            <Hold input={input} action="storm" label={`Unbound storm ${Math.floor(j.storm)}%`}>
-              <Zap />
-              <em>
-                {s.key('storm')} · {Math.floor(j.storm)}%
-              </em>
-            </Hold>
-          )}
-          <button title="Inventory" aria-label={`Inventory (${s.key('inventory')})`} onClick={() => engine.pause('inventory')}>
-            <PackageOpen />
-            <em>{s.key('inventory')}</em>
-          </button>
+            <i style={{ width: 100 * clamp(j.stamina / maxStamina(j)) + '%' }} />
+          </div>
+          <div className="powers">
+            <ActionBar sim={s} view={bar} />
+            <div className="gifts">
+              {food && !bar.some((v) => v.id === food) && (
+                <Hold
+                  input={input}
+                  action="eat"
+                  label={`Eat · ${items[food].name} ×${j.inventory[food]}`}
+                  className={'quick-food' + (j.hp < maxHp(j) * 0.5 ? ' low' : '')}
+                >
+                  <Art id={food} />
+                  <b>{j.inventory[food]}</b>
+                  <em>{s.key('eat')}</em>
+                </Hold>
+              )}
+              <button
+                className={'equipped' + (j.weapon === 0 && dry && !s.sailing ? ' dry' : '')}
+                title={`Change equipment · ${weapons[j.weapon].name}`}
+                aria-label={`Change equipment · ${weapons[j.weapon].name}${s.sailing ? '' : ' (' + s.key('swap') + ')'}`}
+                onClick={() => {
+                  input.cycle()
+                }}
+              >
+                <Art skill={s.sailing ? 'anchor' : weaponArt} />
+                {!s.sailing && <em>{s.key('swap')}</em>}
+              </button>
+              {has(j, 'p_drowned') && (
+                <Hold input={input} action="tidecall" label="Tidecall" className={dry && !s.sailing ? 'dry' : ''}>
+                  <Art skill="wave" />
+                  <em>{s.key('tidecall')}</em>
+                </Hold>
+              )}
+              {(s.flashback || has(j, 'court_aroa')) && (
+                <Hold input={input} action="sunburst" label="Sunburst">
+                  <Art skill="sun" />
+                  <Cool left={c.cool.sunburst} />
+                  <em>{s.key('sunburst')}</em>
+                </Hold>
+              )}
+              {has(j, 'p_tideborn') && (
+                <Hold input={input} action="vision" label="Spirit vision">
+                  <Art skill="eye" />
+                  <Cool left={c.cool.vision} />
+                  <em>{s.key('vision')}</em>
+                </Hold>
+              )}
+              {has(j, 'council_three') && (
+                <Hold input={input} action="call" label="Conch call">
+                  <Art skill="call" />
+                  <Cool left={c.cool.call} />
+                  <em>{s.key('call')}</em>
+                </Hold>
+              )}
+              {has(j, 'herald_pact') && (
+                <Hold input={input} action="storm" label={`Unbound storm ${Math.floor(j.storm)}%`} className={j.storm < stormNeed ? 'dry' : ''}>
+                  <Art skill="vortex" />
+                  <Cool left={c.cool.storm} />
+                  <b>{Math.floor(j.storm)}%</b>
+                  <em>{s.key('storm')}</em>
+                </Hold>
+              )}
+            </div>
+          </div>
+          <div
+            className="xp"
+            role="meter"
+            aria-label="Experience"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(share * 100)}
+            title={`Level ${j.level} · ${Math.round(share * 100)}% to the next`}
+          >
+            <i style={{ width: share * 100 + '%' }} />
+          </div>
         </div>
-        <div className="gear-title">
-          {s.sailing
-            ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
-            : s.swimming
-              ? s.diving
-                ? (s.deep.endless
-                    ? 'Calm sea'
-                    : s.deep.air
-                      ? 'Breathing'
-                      : (s.breath <= 6 ? 'Surface now · ' : s.breath <= 15 ? 'Low breath · ' : 'Breath · ') + Math.ceil(s.breath) + ' s') +
-                  ` · ${Math.max(0, Math.round(-s.y))} m`
-                : 'Swimming'
-              : s.climb
-                ? 'Climbing'
-                : c.guard
-                  ? 'Guarding'
-                  : j.weapon === 0 && c.chain
-                    ? 'Stormsong'
-                    : weapons[j.weapon].name}
-        </div>
+        <Orb kind="spirit" name="Spirit" value={j.spirit} max={maxSpirit(j)} still={!j.settings.motion} />
       </div>
       {s.prompt && !s.paused && (
         s.prompt.hold ? (
@@ -559,13 +551,13 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <MoveUp />
           </Hold>
           <Hold input={input} action="dodge" label="Dodge">
-            <Wind />
+            <Art skill="dash" />
           </Hold>
           <Hold input={input} action="guard" label="Guard">
-            <Shield />
+            <Art skill="aegis" />
           </Hold>
           <Hold input={input} action="attack" label="Strike · drag to aim" aim>
-            <Zap />
+            <Art skill={weaponArt} />
           </Hold>
         </div>
         {s.inBattle && (

@@ -2,9 +2,9 @@ import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { Actor } from './actor'
-import { CATALOG_MODELS, ITEM_MODEL_NAMES, itemModelUrl, loadedTextures, type Textures } from './assets'
-import { grain } from './materials'
-import { BASE_BY_ID, RARITY_COLORS, SLOTS, type ArmorWeight, type BaseDef, type ItemInstance, type Slot } from './items'
+import { CATALOG_MODELS, ITEM_MODEL_NAMES, itemModelUrl } from './assets'
+import { dress, surfaceOf, type Surface } from './gear-surface'
+import { BASE_BY_ID, RARITY_COLORS, SLOTS, UNIQUE_BY_ID, type ArmorWeight, type BaseDef, type ItemInstance, type Slot } from './items'
 
 type Equipped = Partial<Record<Slot, ItemInstance>>
 type Rarity = ItemInstance['rarity']
@@ -138,9 +138,6 @@ function geo(key: string, make: () => T.BufferGeometry): T.BufferGeometry {
   return g
 }
 const mats = new Map<string, T.MeshStandardMaterial>()
-// Worn surfaces (0.21): a photo's light and dark laid on in the piece's own space (materials.ts grain), so flat-coloured plate, cloth and
-// hide catch the light unevenly. Per weight: texture, tiles per metre, depth. A piece built before the textures load stays plain.
-const WEAR: Record<ArmorWeight, readonly [keyof Textures, number, number]> = { plate: ['rock', 7, 0.4], cloth: ['woven', 6, 0.55], hide: ['rock', 2.2, 0.5] }
 // glow > 0 makes the material emit its own colour (rarity accents, gems)
 function mat(color: number | string, metalness = 0.08, roughness = 0.75, glow = 0, wear?: ArmorWeight): T.MeshStandardMaterial {
   const key = `${color}|${metalness}|${roughness}|${glow}|${wear ?? ''}`
@@ -154,8 +151,10 @@ function mat(color: number | string, metalness = 0.08, roughness = 0.75, glow = 
       emissive: glow ? color : 0x000000,
       emissiveIntensity: glow,
     })
-    const tx = wear && loadedTextures()
-    if (tx) grain(m, tx[WEAR[wear][0]], WEAR[wear][1], WEAR[wear][2])
+    // every piece gets its surface (gear-surface.ts) from what it is; glowing gems stay clean
+    const surface: Surface | undefined =
+      metalness >= 0.5 ? 'metal' : glow ? undefined : wear === 'cloth' || roughness >= 0.9 ? 'soft-cloth' : roughness >= 0.6 ? 'soft-hide' : 'gloss'
+    if (surface) dress(m, surface)
     shared.add(m)
     mats.set(key, m)
   }
@@ -749,8 +748,31 @@ function tint(piece: T.Object3D, item: Pick<ItemInstance, 'uniqueId' | 'rarity'>
   piece.traverse((o) => {
     if (!(o instanceof T.Mesh)) return
     const name = (o.material as T.Material).name
-    if (name === 'acc') o.material = mat(hex, 0.3, 0.4, GLOW[item.rarity])
+    if (name === 'acc') o.material = mat(hex, 0.6, 0.38, GLOW[item.rarity] * 0.6) // tinted metal with a low light, not a flat lamp
     else if (name === 'gem') o.material = mat(hex, 0.2, 0.25, 0.7)
+  })
+}
+
+// Light carried by a piece's own veins and edges, on top of its surface; nothing below legendary has it
+const LIGHT: Partial<Record<Rarity, number>> = { legendary: 0.5, unique: 0.6, ancestral: 0.75 }
+const dressed = new Map<string, T.Material>()
+// A forged clone's materials, swapped for surfaced copies (one per source material, surface and light, shared like the originals).
+function finish(piece: T.Object3D, item: Pick<ItemInstance, 'uniqueId' | 'rarity'>, base: BaseDef) {
+  const light = item.uniqueId && UNIQUE_BY_ID[item.uniqueId]?.mythic ? 1 : (LIGHT[item.rarity] ?? 0)
+  piece.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return
+    const src = o.material as T.MeshStandardMaterial,
+      surface = surfaceOf(src.name, base.weight)
+    if (!surface) return
+    const key = `${src.uuid}|${surface}|${light ? item.rarity + light : ''}`
+    let m = dressed.get(key)
+    if (!m) {
+      const copy = src.clone()
+      dress(copy, surface, light ? new T.Color(RARITY_COLORS[item.rarity].hex).multiplyScalar(light) : undefined)
+      shared.add(copy)
+      dressed.set(key, (m = copy))
+    }
+    o.material = m
   })
 }
 
@@ -768,6 +790,7 @@ function forgedPiece(name: string, scene: T.Group, item: ItemInstance, base: Bas
     piece.scale.setScalar(m.s)
   }
   if (catalog) tint(piece, item)
+  finish(piece, item, base)
   piece.userData.forged = true
   return piece
 }
@@ -788,6 +811,7 @@ export function itemDisplay(item: Pick<ItemInstance, 'baseId' | 'uniqueId' | 'ra
     obj.getObjectByName('back')?.removeFromParent() // the cord behind the neck shows only when worn
     tint(obj, item)
   }
+  if (got instanceof T.Group) finish(obj, item, base)
   turn.add(obj)
   // The figure's front is -Z, the viewer sits on +Z; what a hand holds and the catalogue rings are built facing the viewer
   if (base.slot !== 'weapon' && base.slot !== 'offhand' && !(catalog && base.slot === 'ring1')) turn.rotation.y = Math.PI

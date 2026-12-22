@@ -8,6 +8,7 @@ import { SLOTS, type ItemInstance, type Slot } from '@/game/items'
 import './armory-visual.css'
 
 type Equipped = Partial<Record<Slot, ItemInstance>>
+const ALCOVE = [720, 1280, 976] as const // /ui/kit/alcove.webp: width, height, the y of the dais top's middle
 
 export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; weapon: number; className?: string }) {
   const host = useRef<HTMLDivElement>(null),
@@ -69,14 +70,13 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       scene.environmentIntensity = 0.32
       scene.add(key, rim, fill)
 
-      // Dark stage disc with a thin gold rim; the actor adds its own soft contact shadow.
-      const stageMat = new T.MeshStandardMaterial({ color: 0x1b1611, metalness: 0.3, roughness: 0.62 }),
-        rimMat = new T.MeshBasicMaterial({ color: 0x9c7a44, transparent: true, opacity: 0.75 }),
-        stage = new T.Mesh(new T.CylinderGeometry(0.56, 0.6, 0.05, 56), stageMat),
-        stageRim = new T.Mesh(new T.TorusGeometry(0.585, 0.006, 6, 72).rotateX(Math.PI / 2), rimMat)
-      stage.position.y = -0.025
-      stageRim.position.y = 0.002
-      scene.add(stage, stageRim)
+      // The stage is the painted alcove behind the canvas (fit() lays its dais under the feet): the braziers light the shins from both sides.
+      for (const x of [-1.1, 1.1]) {
+        const ember = new T.PointLight(0xff9440, 2.2, 3.2)
+        ember.position.set(x, 0.35, -0.5)
+        scene.add(ember)
+      }
+      // The actor adds its own soft contact shadow.
 
       // The hero, as createCast builds the player
       const blob = assets.glowTexture(),
@@ -143,8 +143,16 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
         const th = Math.tan((camera.fov / 2) * (Math.PI / 180))
         camera.aspect = cw / ch
         camera.updateProjectionMatrix()
-        camera.position.set(0, 1.15, -Math.max(1.04 / th, 0.7 / (th * camera.aspect)))
-        camera.lookAt(0, 0.9, 0)
+        camera.position.set(0, 1.2, -Math.max(1.12 / th, 0.7 / (th * camera.aspect)))
+        camera.lookAt(0, 0.85, 0)
+        camera.updateMatrixWorld()
+        // Scale the alcove to cover the box with the middle of its dais (50%, 76% of the art) exactly where the feet project.
+        const feet = ((1 - new T.Vector3(0, 0, 0).project(camera).y) / 2) * ch,
+          [aw, ah, dais] = ALCOVE,
+          s = Math.max(cw / aw, feet / dais, (ch - feet) / (ah - dais)),
+          style = container.parentElement!.style
+        style.backgroundSize = `${aw * s}px ${ah * s}px`
+        style.backgroundPosition = `${(cw - aw * s) / 2}px ${feet - dais * s}px`
       }
       const ro = new ResizeObserver(fit)
       ro.observe(container)
@@ -237,9 +245,6 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
         wood.dispose()
         metal.dispose()
         blob.dispose()
-        for (const o of [stage, stageRim]) o.geometry.dispose()
-        stageMat.dispose()
-        rimMat.dispose()
         // Shared RoomEnvironment texture is owned by ui-renderer.ts and must not be disposed here.
         ui.releaseUiRenderer()
         canvas.remove()

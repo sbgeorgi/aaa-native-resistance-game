@@ -10,6 +10,8 @@ export const moveHint = (b: Binds) => [b.forward, b.left, b.back, b.right].map(k
 export const zoneHint = () => Object.values(ZONE_KEYS).map((k) => k.toUpperCase()).join(' ')
 export const isAdvance = (b: Binds, key: string) => key === ' ' || key === 'Enter' || key.toLowerCase() === b.interact
 export const zoomHint = (coarse: boolean) => (coarse ? 'Drag to pan · Pinch to zoom' : 'Drag to pan · Scroll to zoom')
+// Most units one press in the market or storage can move: what the purse buys or the pile holds (barter spends two a unit).
+export const tradeMax = (have: number, per: number) => Math.max(0, Math.min(99, Math.floor(have / per) || 0))
 
 // Why a key cannot be bound to `held`, or null. The zone keys are fixed.
 const OK = /^[a-z0-9 ,./;'[\]\\\-=`]$|^shift$|^tab$/

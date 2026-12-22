@@ -49,6 +49,31 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'last_word_sabre', name: 'Sabre of the Last Word', baseId: 'w_toledo_4',
     mods: [{ stat: 'might', value: 18 }, { stat: 'parryWindow', value: 14 }, { stat: 'dmgInc', value: 40, when: 'afterParry' }],
     procs: [{ on: 'riposte', effect: 'nova', value: 60, cooldown: 3 }] },
+  // ---------- 0.27 weapons from the painted designs ----------
+  { id: 'moonwake_crescent', name: 'Moonwake Crescent', baseId: 'w_tidecall_4',
+    mods: [{ stat: 'lore', value: 22 }, { stat: 'cooldownRed', value: 12 }, { stat: 'skillDmg', value: 40, when: 'healthy' }],
+    procs: [{ on: 'skill', effect: 'ward', value: 10, cooldown: 6 }], text: 'The night tide rises when she lifts it.' },
+  { id: 'squallglass_macana', name: 'Squall-Glass Macana', baseId: 'w_macana_5',
+    mods: [{ stat: 'might', value: 26 }, { stat: 'stormGain', value: 35 }, { stat: 'dmgInc', value: 45, when: 'stormReady' }],
+    procs: [{ on: 'heavy', effect: 'chain', value: 60, cooldown: 4 }], text: 'A squall caught in stone, still looking for the way out.' },
+  { id: 'canoebreaker_macana', name: 'Canoebreaker', baseId: 'w_macana_3',
+    mods: [{ stat: 'might', value: 16 }, { stat: 'poiseDmg', value: 30 }, { stat: 'dmgInc', value: 35, when: 'vsElite' }],
+    procs: [{ on: 'heavy', effect: 'nova', value: 45, cooldown: 5 }], text: 'One swing for the hull, one for the rower.' },
+  { id: 'boneshoal_club', name: 'Boneshoal Club', baseId: 'w_macana_2',
+    mods: [{ stat: 'might', value: 10 }, { stat: 'thorns', value: 30 }, { stat: 'dmgInc', value: 35, when: 'wounded' }],
+    procs: [{ on: 'hurt', effect: 'nova', value: 35, cooldown: 5 }], text: 'Grown on the shoal that opened a hundred keels.' },
+  { id: 'redreef_fork', name: 'Red Reef Fork', baseId: 'w_azagaya_4',
+    mods: [{ stat: 'grace', value: 20 }, { stat: 'critChance', value: 8 }, { stat: 'dmgInc', value: 40, when: 'afterDodge' }],
+    procs: [{ on: 'crit', effect: 'heal', value: 2, cooldown: 3 }], text: 'Cut from the living reef, and it has not noticed.' },
+  { id: 'emberglass_tooth', name: 'Ember-Glass Tooth', baseId: 'w_pedernal_3',
+    mods: [{ stat: 'grace', value: 15 }, { stat: 'critDamage', value: 35 }, { stat: 'dmgInc', value: 40, when: 'healthy' }],
+    procs: [{ on: 'crit', effect: 'nova', value: 40, chance: 0.25, cooldown: 2 }], text: 'Still warm from the mountain’s throat.' },
+  { id: 'redplume_warbow', name: 'Redplume War Bow', baseId: 'w_guayacan_5',
+    mods: [{ stat: 'grace', value: 26 }, { stat: 'critChance', value: 9 }, { stat: 'dmgInc', value: 45, when: 'fullStamina' }],
+    procs: [{ on: 'kill', effect: 'haste', value: 14, cooldown: 4 }], text: 'The war canoes knew its feathers.' },
+  { id: 'dawnfire_atlatl', name: 'Dawnfire Thrower', baseId: 'w_atlatl_4',
+    mods: [{ stat: 'lore', value: 20 }, { stat: 'skillDmg', value: 30 }, { stat: 'dmgInc', value: 40, when: 'vsElite' }],
+    procs: [{ on: 'crit', effect: 'chain', value: 45, chance: 0.3 }], text: 'It throws the first light ahead of the sun.' },
 
   // ---------- off-hands ----------
   { id: 'thornback_aegis', name: 'Thornback Aegis', baseId: 'off_shield_3',
@@ -63,6 +88,9 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'whispering_zemi', name: 'Whispering Keepsake', baseId: 'off_totem_4',
     mods: [{ stat: 'lore', value: 18 }, { stat: 'cooldownRed', value: 15 }, { stat: 'spirit', value: 24 }],
     procs: [{ on: 'skill', effect: 'shield', value: 2, cooldown: 12 }] },
+  { id: 'war_fotuto', name: 'Fotuto of the War Canoes', baseId: 'off_totem_3',
+    mods: [{ stat: 'resolve', value: 16 }, { stat: 'spirit', value: 20 }, { stat: 'dmgInc', value: 30, when: 'afterKill' }],
+    procs: [{ on: 'skill', effect: 'fury', value: 12, cooldown: 6 }], text: 'One long note, and every paddle bites together.' },
 
   // ---------- helms ----------
   { id: 'jaguar_skull_mask', name: 'Jaguar-Skull Mask', baseId: 'helm_hide_3',
@@ -75,6 +103,13 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
     mods: [{ stat: 'armor', value: 60 }, { stat: 'armorInc', value: 20 }, { stat: 'poiseDmg', value: 25 }],
     procs: [{ on: 'hurt', effect: 'ward', value: 15, cooldown: 8 }] },
 
+  { id: 'cowrie_band', name: 'Shell-Trader’s Band', baseId: 'helm_cloth_2', set: 'cowrie',
+    mods: [{ stat: 'goldFind', value: 30 }, { stat: 'spirit', value: 12 }, { stat: 'cooldownRed', value: 6 }],
+    procs: [{ on: 'kill', effect: 'gold', value: 10, chance: 0.2 }], text: 'Every shell on it was once a fair price.' },
+  { id: 'noonray_diadem', name: 'Noonray Diadem', baseId: 'helm_cloth_4',
+    mods: [{ stat: 'lore', value: 16 }, { stat: 'stormGain', value: 30 }, { stat: 'skillDmg', value: 30, when: 'stormReady' }],
+    procs: [{ on: 'storm', effect: 'spirit', value: 20 }], text: 'Noon stands on the brow and does not set.' },
+
   // ---------- chests ----------
   { id: 'last_breath_cuirass', name: 'Last Breath Cuirass', baseId: 'chest_plate_4',
     mods: [{ stat: 'lifeInc', value: 20 }, { stat: 'armorInc', value: 30, when: 'wounded' }, { stat: 'dmgRed', value: 14, when: 'wounded' }],
@@ -85,6 +120,16 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'behique_mending_robe', name: 'Healer’s Mending Robe', baseId: 'chest_cloth_5',
     mods: [{ stat: 'resolve', value: 22 }, { stat: 'healInc', value: 30 }, { stat: 'lifeOnKill', value: 14 }],
     procs: [{ on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
+
+  { id: 'cowrie_vest', name: 'Cowrie-Counter’s Vest', baseId: 'chest_hide_4', set: 'cowrie',
+    mods: [{ stat: 'lifeInc', value: 14 }, { stat: 'goldFind', value: 25 }, { stat: 'dmgRed', value: 10, when: 'healthy' }],
+    procs: [{ on: 'hurt', effect: 'ward', value: 10, cooldown: 8 }], text: 'A fortune worn where a blade must get through it first.' },
+  { id: 'farreef_shawl', name: 'Shawl of the Far Reef', baseId: 'chest_cloth_4',
+    mods: [{ stat: 'spirit', value: 24 }, { stat: 'shieldDur', value: 25 }, { stat: 'cooldownRed', value: 10 }],
+    procs: [{ on: 'skill', effect: 'shield', value: 2, cooldown: 10 }], text: 'The spray breaks before it reaches the wearer.' },
+  { id: 'blackglass_cuirass', name: 'Blackglass Cuirass', baseId: 'chest_plate_4',
+    mods: [{ stat: 'thorns', value: 40 }, { stat: 'armorInc', value: 22 }, { stat: 'dmgInc', value: 30, when: 'afterParry' }],
+    procs: [{ on: 'hurt', effect: 'nova', value: 45, cooldown: 5 }], text: 'Each scale was knapped from the mountain that burns.' },
 
   // ---------- gloves ----------
   { id: 'snakehandler_grips', name: 'Snake-Handler’s Grips', baseId: 'gloves_hide_3',
@@ -97,6 +142,13 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
     mods: [{ stat: 'cooldownRed', value: 18 }, { stat: 'spiritCostRed', value: 15 }, { stat: 'skillDmg', value: 20 }],
     procs: [{ on: 'skill', effect: 'focus', value: 15, cooldown: 4 }] },
 
+  { id: 'cowrie_bracers', name: 'Tallyshell Bracers', baseId: 'gloves_hide_3', set: 'cowrie',
+    mods: [{ stat: 'attackSpeed', value: 8 }, { stat: 'magicFind', value: 18 }, { stat: 'critChance', value: 8, when: 'afterKill' }],
+    procs: [{ on: 'crit', effect: 'stamina', value: 5, chance: 0.3 }], text: 'The tally is kept on the wrist, where no trader can lose it.' },
+  { id: 'guanin_breakers', name: 'Guanín Breakwaters', baseId: 'gloves_plate_3',
+    mods: [{ stat: 'might', value: 12 }, { stat: 'parryWindow', value: 14 }, { stat: 'riposteDmg', value: 25 }],
+    procs: [{ on: 'parry', effect: 'shield', value: 2, cooldown: 8 }], text: 'They ring once for every blow turned aside.' },
+
   // ---------- legs ----------
   { id: 'reed_dancer_leggings', name: 'Reed-Dancer Leggings', baseId: 'legs_hide_2',
     mods: [{ stat: 'staminaRegen', value: 25 }, { stat: 'staminaCostRed', value: 12 }, { stat: 'dmgRed', value: 8, when: 'afterDodge' }],
@@ -108,6 +160,13 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'last_stand_chausses', name: 'Last-Stand Chausses', baseId: 'legs_plate_5',
     mods: [{ stat: 'lifeOnHit', value: 8 }, { stat: 'dmgInc', value: 45, when: 'wounded' }, { stat: 'dmgRed', value: 12, when: 'wounded' }],
     procs: [{ on: 'lowLife', effect: 'fury', value: 28, cooldown: 20 }] },
+
+  { id: 'cowrie_skirt', name: 'Market-Tide Nagua', baseId: 'legs_cloth_3', set: 'cowrie',
+    mods: [{ stat: 'moveSpeed', value: 8 }, { stat: 'staminaRegen', value: 18 }, { stat: 'dmgInc', value: 20, when: 'afterDodge' }],
+    procs: [{ on: 'dodge', effect: 'stamina', value: 4, cooldown: 2 }], text: 'It clicks like shingle when the tide is paying.' },
+  { id: 'redsurf_warskirt', name: 'Red Surf War-Nagua', baseId: 'legs_cloth_2',
+    mods: [{ stat: 'might', value: 10 }, { stat: 'lifeOnHit', value: 3 }, { stat: 'dmgInc', value: 30, when: 'wounded' }],
+    procs: [{ on: 'kill', effect: 'fury', value: 10, cooldown: 3 }], text: 'Dyed the colour of the water after a long fight.' },
 
   // ---------- boots ----------
   { id: 'wavewalker_boots', name: 'Wavewalkers', baseId: 'boots_hide_4',
@@ -139,6 +198,18 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
   { id: 'cemi_of_whispers', name: 'Shell of Whispers', baseId: 'a_cemi',
     mods: [{ stat: 'offeringGain', value: 50 }, { stat: 'lore', value: 20 }, { stat: 'spirit', value: 20 }],
     procs: [{ on: 'hit', effect: 'offering', value: 6, cooldown: 2 }] },
+  { id: 'halfmoon_guanin', name: 'Half-Moon Guanín', baseId: 'a_guanin_disc',
+    mods: [{ stat: 'lore', value: 14 }, { stat: 'cooldownRed', value: 10 }, { stat: 'skillDmg', value: 25, when: 'afterSkill' }],
+    procs: [{ on: 'skill', effect: 'spirit', value: 4, cooldown: 3 }], text: 'A dent for every night it was beaten by.' },
+  { id: 'squall_glass', name: 'Squall-Glass Drop', baseId: 'a_storm_eye',
+    mods: [{ stat: 'stormGain', value: 35 }, { stat: 'critChance', value: 8 }, { stat: 'skillDmg', value: 35, when: 'stormReady' }],
+    procs: [{ on: 'crit', effect: 'chain', value: 40, chance: 0.25 }], text: 'Traded off a wreck. The weather inside never settled.' },
+  { id: 'reefhunters_bib', name: 'Reef Hunter’s Bib', baseId: 'a_tooth',
+    mods: [{ stat: 'might', value: 14 }, { stat: 'lifeInc', value: 10 }, { stat: 'dmgInc', value: 30, when: 'vsBeast' }],
+    procs: [{ on: 'kill', effect: 'heal', value: 2, chance: 0.25 }], text: 'A shell for every shore, a tooth for every swim home.' },
+  { id: 'little_canoa', name: 'The Little Canoa', baseId: 'a_pearl',
+    mods: [{ stat: 'moveSpeed', value: 8 }, { stat: 'staminaRegen', value: 20 }, { stat: 'dmgRed', value: 10, when: 'afterDodge' }],
+    procs: [{ on: 'dodge', effect: 'stamina', value: 8, cooldown: 3 }], text: 'Its rope is tied to nothing. It has never drifted.' },
 
   // ---------- rings ----------
   { id: 'slipknot_ring', name: 'Ring of the Slipped Knot', baseId: 'r_serpent',
@@ -151,6 +222,15 @@ export const NEW_UNIQUES: readonly UniqueDef[] = [
     procs: [{ on: 'kill', effect: 'storm', value: 3, chance: 0.25 }] },
   { id: 'ancestor_bones_ring', name: 'Ring of Ancestor Bones', baseId: 'r_bone',
     mods: [{ stat: 'might', value: 20 }, { stat: 'resolve', value: 20 }, { stat: 'dmgInc', value: 25, when: 'afterKill' }] },
+  { id: 'banked_ember', name: 'Banked Ember', baseId: 'r_ember',
+    mods: [{ stat: 'might', value: 14 }, { stat: 'critDamage', value: 30 }, { stat: 'dmgInc', value: 35, when: 'wounded' }],
+    procs: [{ on: 'hurt', effect: 'nova', value: 45, cooldown: 6 }], text: 'It cracked in the fire and kept burning through the cracks.' },
+  { id: 'red_reef_crown', name: 'Red Reef Crown', baseId: 'r_coral',
+    mods: [{ stat: 'resolve', value: 10 }, { stat: 'thorns', value: 14 }, { stat: 'lifeOnHit', value: 4 }],
+    procs: [{ on: 'hurt', effect: 'ward', value: 8, cooldown: 8 }], text: 'Cut from a living reef. It has not stopped growing.' },
+  { id: 'deepwater_claw', name: 'Claw of the Deep Water', baseId: 'r_ancestor',
+    mods: [{ stat: 'lore', value: 22 }, { stat: 'cooldownRed', value: 10 }, { stat: 'spirit', value: 30 }, { stat: 'skillDmg', value: 30, when: 'healthy' }],
+    procs: [{ on: 'skill', effect: 'spirit', value: 5, cooldown: 3 }], text: 'Blue as the water past the last reef, where no line finds bottom.' },
 ]
 
 export const NEW_SETS: readonly SetDef[] = [
@@ -196,6 +276,12 @@ export const NEW_SETS: readonly SetDef[] = [
     threePiece: [{ stat: 'healInc', value: 25 }, { stat: 'lifeOnKill', value: 8 }],
     fivePiece: [{ stat: 'shieldDur', value: 30 }, { stat: 'lifeInc', value: 15 }, { stat: 'dmgRed', value: 8, when: 'shielded' }],
     capstone: [{ on: 'hurt', effect: 'shield', value: 3, cooldown: 12 }, { on: 'kill', effect: 'heal', value: 2, chance: 0.5 }] },
+  // the shell-trader's four: unique pieces (UniqueDef.set), so they never roll as green set items
+  { id: 'cowrie', name: 'The Cowrie Tally', uniquesOnly: true,
+    allowedBases: ['helm_cloth_2', 'chest_hide_4', 'gloves_hide_3', 'legs_cloth_3'],
+    twoPiece: [{ stat: 'goldFind', value: 25 }, { stat: 'magicFind', value: 12 }],
+    threePiece: [],
+    fourPiece: [{ stat: 'lifeOnKill', value: 10 }, { stat: 'dmgInc', value: 25, when: 'afterKill' }, { stat: 'moveSpeed', value: 8 }] },
 ]
 
 // ---------- 0.24 (spec 7): 12 ranged uniques, 6 Mythics, and ranges plus one rule for the 43 uniques above ----------

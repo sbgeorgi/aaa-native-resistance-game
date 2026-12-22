@@ -1,5 +1,8 @@
 // What the HUD and the Atlas draw from the sim, as plain data (checked in tools/ui-depth-check.cjs)
 import { items } from '@/game/catalog'
+import type { Mob } from '@/game/combat'
+import type { Journey } from '@/game/journey'
+import { xpToNext } from '@/game/progression'
 import type { Pin, PinKind } from '@/game/living'
 import type { SlotView } from '@/game/satchel'
 import type { Simulation } from '@/game/simulation'
@@ -48,4 +51,58 @@ export function places(sim: Simulation, site: number): Pin[] {
     pins.push({ id: w.id, x: w.x, z: w.z, site, kind: w.kind, label: w.name, state: state === 'active' ? 'live' : state })
   }
   return pins
+}
+
+// ---------- the painted HUD ----------
+
+/** public/ui/skills, one painting per action */
+export const skillArt = (name: string) => `/ui/skills/${name}.webp`
+export const CHARM_ART: Record<string, string> = {
+  fire_gourd: 'flare', thunder_conch: 'conch', storm_glass: 'bolt', glass_ward: 'ward', smoke_bundle: 'whirl',
+  snare_vine: 'chain', caiman_whistle: 'claws', breath_pearl: 'maw', tonic: 'spirit',
+}
+/** One painting per weapon school, catalog order */
+export const SCHOOL_ART: Record<string, string> = {
+  Spirit: 'surge', Melee: 'club', Reach: 'spear', Ranged: 'arrow', Stealth: 'blade', Sun: 'dusk', Guard: 'clash',
+}
+
+/** Timed effects on the hero, as chips. A dodge's own blink of a shield is left out */
+export function buffsOf(sim: Simulation) {
+  const c = sim.combat, t = sim.time
+  const out = c.procState.buffs.map((b) => ({ id: b.effect as string, ...BUFF_ART[b.effect], left: b.until - t }))
+  if (c.boon) out.push({ id: 'boon', name: c.boon.name, art: 'sun', left: c.boon.until - t })
+  if (c.shield > 1.5) out.push({ id: 'shield', name: 'Sun shield', art: 'aegis', left: c.shield })
+  if (c.vision > 0) out.push({ id: 'vision', name: 'Spirit vision', art: 'eye', left: c.vision })
+  return out.filter((b) => b.left > 0)
+}
+const BUFF_ART = {
+  haste: { name: 'Haste', art: 'stride' }, fury: { name: 'Fury', art: 'sunder' },
+  focus: { name: 'Focus', art: 'spirit' }, ward: { name: 'Ward', art: 'ward' },
+}
+
+/** The foe the top bar belongs to: the nearest living boss or named unique within 45 m */
+export function bossOf(mobs: readonly Mob[], from: Point) {
+  let best: Mob | undefined, near = 45
+  for (const m of mobs) {
+    if (m.hp <= 0 || !(m.boss || m.unique)) continue
+    const d = dist(from, m)
+    if (d < near) [best, near] = [m, d]
+  }
+  return best
+}
+/** Where combat.ts turns a boss to its next phase, as shares of its life */
+export const phaseTicks = (m: { boss: boolean; max: number }) => (m.boss ? (m.max > 610 ? [0.56, 0.22] : [0.56]) : [])
+
+export const xpShare = (j: { xp: number; level: number }) => {
+  const need = xpToNext(j.level)
+  return Number.isFinite(need) ? Math.min(1, j.xp / need) : 1
+}
+
+// Gear the hero has not yet looked at in the bag. Session only: what is carried at first sight counts as seen
+const looked = new WeakMap<Journey, Set<string>>()
+export const sawGear = (j: Journey) => void looked.set(j, new Set(j.stash.map((it) => it.uid)))
+export function newGear(j: Journey) {
+  if (!looked.has(j)) sawGear(j)
+  const seen = looked.get(j)!
+  return j.stash.filter((it) => !seen.has(it.uid)).length
 }

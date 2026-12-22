@@ -1,3 +1,781 @@
-/* 0.27 skin, hud: see skin.css */
+/* 0.27 skin, hud: see skin.css. The 3D world keeps the middle; chrome sits at the edges */
 @scope (.campaign-theme) {
+:scope .hud {
+  --orb: clamp(64px, min(10.5vw, 17vh), 176px);
+  --slot: clamp(40px, min(4vw, 6.4vh), 64px);
+  --bone: #efe4c8;
+  --plate: linear-gradient(90deg, transparent, rgba(11, 10, 9, 0.9) 16% 84%, transparent);
+}
+:scope .hud button:focus-visible,
+:scope .hud .orb:focus-visible {
+  outline: 2px solid var(--pale);
+  outline-offset: 2px;
+}
+
+/* ---- orbs and the action bar ---- */
+:scope .dock {
+  position: absolute;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  translate: -50%;
+  display: flex;
+  align-items: flex-end;
+  width: max-content;
+  max-width: 100vw;
+}
+:scope .orb {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: var(--orb);
+  aspect-ratio: 512 / 530;
+  pointer-events: auto;
+  border-radius: 50%;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.75));
+}
+:scope .orb canvas {
+  position: absolute;
+  left: 10%;
+  top: 13.4%;
+  width: 80%;
+  aspect-ratio: 1;
+}
+:scope .orb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/ui/kit/orb.webp') center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+:scope .orb b {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  font: 700 clamp(14px, calc(var(--orb) * 0.14), 22px) var(--ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  color: #fff6e2;
+  text-shadow: 0 1px 3px #000, 0 0 8px #000;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+:scope .orb b small {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e3d5b4;
+  border-top: 1px solid #e3d5b466;
+}
+:scope .orb:hover b,
+:scope .orb:focus-visible b,
+:scope.large-text .orb b,
+:scope .large-text .orb b {
+  opacity: 1;
+}
+:scope .orb.low canvas {
+  animation: orb-low 1.6s ease-in-out infinite;
+}
+:scope .dock-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-inline: calc(var(--orb) * -0.08);
+  padding-bottom: 2px;
+  min-width: 0;
+}
+:scope .buffs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+  pointer-events: auto;
+}
+:scope .buffs li {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  background: #0b0a09;
+  box-shadow: 0 2px 8px #000a;
+}
+:scope .buffs .art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 3px;
+}
+:scope .buffs b {
+  position: absolute;
+  inset: auto 0 -1px;
+  text-align: center;
+  font: 700 12px/14px var(--ui);
+  background: rgba(8, 7, 6, 0.8);
+  color: #fff6e2;
+}
+:scope .gear-title {
+  font: 600 13px var(--brand);
+  letter-spacing: 0.08em;
+  color: var(--bone);
+  text-align: center;
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+:scope .stamina {
+  width: calc(100% - var(--orb) * 0.3);
+  height: 6px;
+  border: 1px solid #7d6338;
+  border-radius: 4px 4px 0 0;
+  background: #0d0b08e0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+:scope .stamina i,
+:scope .xp i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(180deg, #f3dc97, #a57c34);
+  transition: width 0.15s;
+}
+:scope .stamina.short {
+  border-color: #ff7a4d;
+}
+:scope .stamina.short i {
+  background: #e0603a;
+}
+:scope .powers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px calc(var(--orb) * 0.14) 16px;
+  background: linear-gradient(180deg, rgba(14, 12, 10, 0.9), rgba(8, 7, 6, 0.96));
+}
+/* the carved bar with its wave ends */
+:scope .powers::after {
+  content: '';
+  position: absolute;
+  inset: auto -10px -9px;
+  height: 26px;
+  background: url('/ui/kit/base.webp') center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+:scope .satchel-bar,
+:scope .gifts {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+:scope .powers button {
+  position: relative;
+  flex: none;
+  width: var(--slot);
+  height: var(--slot);
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: radial-gradient(circle at 50% 40%, #33281a, #0b0a09 72%);
+  color: var(--bone);
+  touch-action: none;
+  cursor: pointer;
+}
+:scope .powers button::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  background: url('/ui/kit/slot.webp') center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+:scope .powers button:hover::after {
+  filter: brightness(1.55);
+}
+:scope .powers .art,
+:scope .powers .av-icon {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+  object-fit: cover;
+}
+:scope .powers .av-icon {
+  object-fit: contain;
+}
+:scope .powers button.spent .art,
+:scope .powers button.spent .av-icon,
+:scope .powers button.dry .art {
+  filter: grayscale(0.85) brightness(0.42);
+}
+:scope .powers button b {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  right: 3px;
+  font: 700 12px var(--ui);
+  font-variant-numeric: tabular-nums;
+  color: #fff6e2;
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+}
+:scope .powers button em {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: -9px;
+  translate: -50%;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid #8a6d3e;
+  border-radius: 3px;
+  background: #14110d;
+  font: 700 12px/15px var(--ui);
+  font-style: normal;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--pale);
+}
+:scope .powers .sweep {
+  position: absolute;
+  z-index: 1;
+  inset: 8%;
+  display: grid;
+  place-items: center;
+  font: 700 17px var(--ui);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+  background: conic-gradient(rgba(4, 4, 5, 0.82) calc(var(--cd) * 1turn), transparent 0);
+  pointer-events: none;
+}
+:scope .powers .ready {
+  position: absolute;
+  z-index: 1;
+  inset: 4%;
+  border-radius: 3px;
+  opacity: 0;
+  background: radial-gradient(circle, #fff3c4, rgba(255, 190, 90, 0.25) 60%, transparent);
+  box-shadow: 0 0 16px 4px #ffcd73;
+  animation: slot-ready 0.55s ease-out;
+  pointer-events: none;
+}
+:scope .powers button.low {
+  box-shadow: 0 0 0 2px #ff7a4d, 0 0 14px #ff6a3d;
+}
+:scope .xp {
+  position: relative;
+  width: calc(100% - var(--orb) * 0.2);
+  height: 3px;
+  margin-top: 6px;
+  background: #0d0b08d9;
+  pointer-events: auto;
+}
+:scope .xp::after {
+  content: '';
+  position: absolute;
+  inset: -1px 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #c2a263 calc(10% - 1px) 10%);
+  pointer-events: none;
+}
+:scope .xp i {
+  background: #e9dcb6;
+}
+
+/* ---- top: compass, boss ---- */
+:scope .compass-bar::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0 -2px;
+  background: var(--plate);
+  z-index: -1;
+}
+:scope .compass-bar {
+  isolation: isolate;
+}
+:scope .boss-bar {
+  position: absolute;
+  top: calc(4.6% + 52px);
+  left: 50%;
+  translate: -50%;
+  width: min(46vw, 620px);
+  text-align: center;
+}
+:scope .boss-bar h2 {
+  margin: 0;
+  font: 700 clamp(16px, 1.5vw, 24px) var(--brand);
+  letter-spacing: 0.08em;
+  color: #ffd9a6;
+  text-shadow: 0 2px 4px #000, 0 0 14px #000;
+}
+:scope .boss-bar p {
+  margin: 0 0 4px;
+  font: 600 12px var(--ui);
+  color: var(--bone);
+}
+:scope .boss-life {
+  position: relative;
+  height: 14px;
+  border: 1px solid #a9864b;
+  outline: 2px solid #0c0907;
+  background: #180a08e6;
+  box-shadow: 0 4px 14px #000a;
+}
+:scope .boss-life u,
+:scope .boss-life i {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+:scope .boss-life u {
+  background: #f0cf9a;
+  transition: width 0.7s ease 0.35s;
+}
+:scope .boss-life i {
+  background: linear-gradient(180deg, #e2482f, #8c100f 55%, #52070a);
+}
+:scope .boss-life s {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: #ffe9bd;
+  box-shadow: 0 0 0 1px #000;
+}
+:scope .boss-poise {
+  position: relative;
+  width: 62%;
+  height: 5px;
+  margin: 4px auto 0;
+  border: 1px solid #6d5732;
+  background: #0d0b08d9;
+}
+:scope .boss-poise i {
+  display: block;
+  height: 100%;
+  background: #f2c35c;
+  transition: width 0.15s;
+}
+:scope .boss-poise.open i {
+  background: #fff1c2;
+  box-shadow: 0 0 10px #ffd36a;
+}
+:scope .boss-poise b {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  font: 700 12px var(--ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffe29a;
+}
+:scope .hud:has(.boss-bar) .herald-live {
+  top: calc(4.6% + 138px);
+}
+
+/* ---- top right: the round map ---- */
+:scope .chart-corner {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: var(--margin);
+  display: grid;
+  justify-items: center;
+}
+:scope .chart-corner .hud-map {
+  width: clamp(84px, min(11vw, 18vh), 176px);
+  background-color: #0c1a1d;
+  border: 3px solid #8a6d3e;
+  outline: 1px solid #c2a263;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #110e0a, inset 0 0 22px #000c, 0 8px 22px #000a;
+}
+:scope .chart-corner .hud-map::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -15px;
+  translate: -50%;
+  width: 56%;
+  aspect-ratio: 480 / 291;
+  max-height: 30px;
+  background: url('/ui/kit/sun.webp') center / contain no-repeat;
+  pointer-events: none;
+}
+:scope .chart-corner h3 {
+  margin: 15px 0 0;
+  font: 600 15px var(--brand);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:scope .chart-corner .hud-clock {
+  font: 600 12px var(--ui);
+  color: #e6dcc2;
+}
+
+/* ---- menu buttons, quest, markers, prompts ---- */
+:scope .hud .quick-nav {
+  top: auto;
+  right: var(--margin);
+  bottom: max(22px, env(safe-area-inset-bottom));
+  gap: 8px;
+}
+:scope .hud .quick-nav button,
+:scope .hud .touch-journal,
+:scope .hud .touch-actions button {
+  position: relative;
+  border: 1px solid #8a6d3e;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(48, 40, 29, 0.94), rgba(14, 12, 10, 0.95));
+  box-shadow: inset 0 0 0 1px #000, 0 3px 10px #0009;
+  backdrop-filter: none;
+  color: var(--pale);
+}
+:scope .hud .quick-nav button {
+  width: 44px;
+  min-height: 44px;
+}
+:scope .hud .quick-nav button:hover {
+  border-color: #e6d2a4;
+}
+:scope .quick-nav mark {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  min-width: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  border: 1px solid #ffd9a0;
+  background: #b4421d;
+  font: 700 12px/18px var(--ui);
+  color: #fff;
+}
+:scope .hud .quest::before {
+  background: radial-gradient(ellipse, rgba(8, 6, 4, 0.74), transparent 68%);
+}
+:scope .hud .board,
+:scope .hud .lead .quest p {
+  text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 10px #000c;
+}
+:scope .hud .actor-label span {
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+}
+:scope .hud .use-prompt,
+:scope .game-toast {
+  border: 0;
+  border-radius: 0;
+  background:
+    linear-gradient(90deg, transparent, #c2a263 50%, transparent) top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent, #7d6338 50%, transparent) bottom / 100% 1px no-repeat,
+    var(--plate);
+  box-shadow: none;
+  color: #fbf0d4;
+  padding-inline: 34px;
+}
+:scope .hud .use-prompt {
+  bottom: calc(var(--orb) + 46px);
+}
+:scope .hud .kill-streak {
+  bottom: calc(var(--orb) + 104px);
+}
+:scope .hud kbd {
+  border: 1px solid #8a6d3e;
+  background: linear-gradient(180deg, #3a3022, #14110d);
+  color: var(--pale);
+}
+/* the standing key list sits in the empty corner; a one-off tip keeps the middle */
+:scope .hud .hints:not(.tip) {
+  left: var(--margin);
+  bottom: 14px;
+  translate: none;
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  width: max-content;
+}
+:scope .hud .hints.tip {
+  bottom: calc(var(--orb) + 96px);
+}
+
+/* ---- loot: the feed and the drop banner, down the right side ---- */
+:scope .spoils {
+  position: absolute;
+  right: var(--margin);
+  bottom: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: min(300px, 24vw);
+}
+:scope .loot-feed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:scope .loot-feed li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 1px 8px 1px 26px;
+  text-align: right;
+  font: 700 13px var(--ui);
+  color: var(--bone);
+  background: linear-gradient(270deg, rgba(10, 9, 8, 0.9) 60%, transparent);
+  border-right: 2px solid currentColor;
+  animation: spoil-in 0.24s ease-out;
+}
+:scope .loot-feed li .av-icon {
+  flex: none;
+  order: 2;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+:scope .drop-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 30px;
+  background: linear-gradient(270deg, rgba(16, 12, 8, 0.96) 70%, transparent);
+  border-block: 1px solid currentColor;
+  box-shadow: 14px 0 26px -18px currentColor;
+  text-align: right;
+  animation: spoil-in 0.32s ease-out;
+}
+:scope .drop-banner .av-icon {
+  flex: none;
+  order: 2;
+  display: grid;
+  place-items: center;
+  border: 2px solid currentColor;
+  background: radial-gradient(circle, color-mix(in srgb, currentColor 34%, transparent), #0b0a09 75%);
+}
+:scope .drop-banner .av-icon img {
+  width: 100%;
+  height: 100%;
+}
+:scope .drop-banner span:not(.av-icon) {
+  display: grid;
+}
+:scope .drop-banner small {
+  font: 700 12px var(--ui);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+:scope .drop-banner b {
+  font: 700 16px var(--brand);
+}
+
+/* ---- touch buttons ---- */
+:scope .hud .touch-actions button {
+  border-radius: 50%;
+  height: 46px;
+}
+:scope .hud .touch-actions button:last-child {
+  border: 2px solid #e8934a;
+  box-shadow: 0 0 14px #c2561f99, inset 0 0 0 1px #000;
+}
+:scope .hud .touch-actions .art {
+  width: 80%;
+  height: 80%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+@media (max-width: 1100px) {
+  :scope .hud .hints:not(.tip) {
+    display: none;
+  }
+  :scope .powers {
+    gap: 8px;
+  }
+  :scope .satchel-bar,
+  :scope .gifts {
+    gap: 3px;
+  }
+  :scope .spoils {
+    bottom: calc(var(--orb) + 16px);
+  }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  :scope .hud {
+    --orb: 68px;
+    --slot: 44px;
+  }
+  :scope .dock {
+    bottom: calc(4.2% + 122px);
+  }
+  :scope .orb b {
+    opacity: 1;
+  }
+  :scope .orb b small {
+    display: none;
+  }
+  :scope .powers {
+    flex-direction: column;
+    gap: 5px;
+    padding: 4px 4px 6px;
+    background: none;
+  }
+  :scope .powers::after {
+    display: none;
+  }
+  :scope .gifts {
+    flex-wrap: wrap;
+    max-width: 236px;
+  }
+  :scope .powers button em {
+    display: none;
+  }
+  :scope .hud .quick-nav {
+    top: max(4%, env(safe-area-inset-top));
+    bottom: auto;
+  }
+  :scope .chart-corner {
+    top: calc(4% + 108px);
+  }
+  :scope .chart-corner .hud-map {
+    display: block;
+    width: 72px;
+  }
+  :scope .chart-corner h3,
+  :scope .chart-corner .hud-clock {
+    display: none;
+  }
+  :scope .hud .use-prompt {
+    bottom: calc(4.2% + 122px + var(--orb) + 82px);
+  }
+  :scope .spoils {
+    top: calc(4% + 200px);
+    bottom: auto;
+    right: 8px;
+    max-width: 52vw;
+  }
+  :scope .loot-feed li {
+    font-size: 12px;
+    min-height: 26px;
+  }
+  :scope .loot-feed li .av-icon {
+    width: 24px;
+    height: 24px;
+  }
+  :scope .loot-feed li:nth-last-child(n + 3) {
+    display: none;
+  }
+  :scope .drop-banner b {
+    font-size: 13px;
+  }
+  :scope .boss-bar {
+    top: calc(4% + 108px);
+    width: 90vw;
+  }
+  /* a boss takes the room of the map and the contracts */
+  :scope .hud:has(.boss-bar) .chart-corner,
+  :scope .hud:has(.boss-bar) .board {
+    display: none;
+  }
+  :scope .hud:has(.boss-bar) .herald-live {
+    top: calc(4% + 196px);
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  :scope .dock {
+    width: calc(100% - 12px);
+    justify-content: space-between;
+  }
+  :scope .dock-mid {
+    margin: 0;
+    flex: 1;
+  }
+  :scope .hud .chart-corner {
+    top: calc(4.5% + 108px);
+  }
+  :scope .hud .quick-nav {
+    top: 4.5%;
+  }
+}
+@media (max-height: 475px) {
+  :scope .hud {
+    --orb: 62px;
+  }
+  :scope .chart-corner .hud-map {
+    display: block;
+    width: 66px;
+  }
+  :scope .chart-corner h3,
+  :scope .chart-corner .hud-clock {
+    display: none;
+  }
+  :scope .gear-title {
+    display: none;
+  }
+  :scope .hud .use-prompt {
+    bottom: calc(var(--orb) + 40px);
+  }
+  :scope .boss-bar {
+    top: calc(4% + 44px);
+  }
+  :scope .boss-bar p {
+    display: none;
+  }
+}
+@media (max-height: 475px) and (pointer: coarse) {
+  :scope .dock {
+    bottom: 6px;
+  }
+  :scope .powers {
+    flex-direction: row;
+    flex-wrap: wrap;
+    max-width: 420px;
+  }
+  :scope .chart-corner {
+    top: calc(4% + 52px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :scope .orb canvas,
+  :scope .loot-feed li,
+  :scope .drop-banner,
+  :scope .powers .ready,
+  :scope .boss-life u {
+    animation: none;
+    transition: none;
+  }
+}
+:scope .hud.still .orb canvas,
+:scope .hud.still .loot-feed li,
+:scope .hud.still .drop-banner,
+:scope .hud.still .ready {
+  animation: none;
+}
+}
+@keyframes orb-low {
+  50% {
+    filter: brightness(1.55) saturate(1.3);
+  }
+}
+@keyframes slot-ready {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes spoil-in {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
 }

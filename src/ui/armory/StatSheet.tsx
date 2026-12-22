@@ -20,6 +20,7 @@ import {
   RITES,
   SCHOOL_ATTR,
   SETS,
+  setIdOf,
   SLOTS,
   STAT_HELP,
   STAT_KEYS,
@@ -92,7 +93,7 @@ export function StatSheet({ j, onChange, onClose }: { j: Journey; onChange: () =
   })
   const wordsSocketed = SLOTS.filter((s) => j.equipped[s] && glyphWord(j.equipped[s]!)).length
   const sets = SETS.flatMap((set) => {
-    const worn = new Set(SLOTS.flatMap((s) => (j.equipped[s]?.setId === set.id ? [j.equipped[s]!.baseId] : [])))
+    const worn = new Set(SLOTS.flatMap((s) => (j.equipped[s] && setIdOf(j.equipped[s]!) === set.id ? [j.equipped[s]!.baseId] : [])))
     return worn.size ? [{ set, n: worn.size }] : []
   })
   const gemCount = (k: string, g: number) => j.inventory[`gem_${k}_${g}`] ?? 0
@@ -239,7 +240,7 @@ export function StatSheet({ j, onChange, onClose }: { j: Journey; onChange: () =
               {sets.map(({ set, n }) => (
                 <div key={set.id} className="fg-setrow">
                   <b>{set.name} ({n}/{set.allowedBases.length})</b>
-                  {([[2, set.twoPiece], [3, set.threePiece], [5, set.fivePiece ?? []]] as const)
+                  {([[2, set.twoPiece], [3, set.threePiece], [4, set.fourPiece ?? []], [5, set.fivePiece ?? []]] as const)
                     .filter(([, mods]) => mods.length)
                     .map(([p, mods]) => (
                       <div key={p} className={n >= p ? 'fg-lit' : 'fg-dim'}>({p}) {mods.map(modText).join(', ')}</div>

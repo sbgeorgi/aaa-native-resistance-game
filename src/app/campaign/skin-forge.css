@@ -1,3 +1,589 @@
-/* 0.27 skin, forge: see skin.css */
+/* 0.27 skin, forge: the bench, the trader's Gear tab, the War Cache and the supply recipes. See skin.css. */
 @scope (.campaign-theme) {
+/* ---------- the bench ---------- */
+:scope .fg-scrim .fg-card {
+  --fg-line: rgba(176, 142, 86, 0.3);
+  --fg-good: #d8b466;
+  background: var(--stone);
+  border: 1px solid #7d6338;
+  box-shadow: 0 26px 110px #000, inset 0 0 90px rgba(0, 0, 0, 0.7);
+}
+:scope .fg-scrim .fg-card:not(.wide) {
+  width: min(99%, 1240px);
+  height: min(99%, 880px);
+}
+:scope .fg-card .fg-bench {
+  grid-template-columns: 210px 1fr;
+}
+:scope .fg-card .fg-work {
+  grid-template-columns: 320px minmax(0, 1fr);
+}
+:scope .fg-card .fg-item:hover,
+:scope .fg-card .fg-item.sel {
+  background: linear-gradient(90deg, rgba(208, 143, 62, 0.26), transparent);
+}
+:scope .fg-card .fg-star {
+  color: #f0cf8d;
+  fill: currentColor;
+  flex: none;
+}
+:scope .fg-card .fg-detail,
+:scope .fg-card .fg-asp,
+:scope .fg-card .fg-man,
+:scope .fg-card .fg-opt,
+:scope .fg-card .fg-gem {
+  background: var(--well);
+  border-color: var(--fg-line);
+}
+:scope .fg-card .fg-asp.on,
+:scope .fg-card .fg-man.sel,
+:scope .fg-card .fg-gem.sel,
+:scope .fg-card .fg-opt[aria-pressed='true'],
+:scope .fg-card .fg-chips [aria-pressed='true'] {
+  border-color: var(--gold);
+  background: radial-gradient(ellipse 80% 130% at 50% 100%, rgba(208, 143, 62, 0.3), transparent 75%), var(--well);
+}
+:scope .fg-card .fg-msg.good {
+  border-color: var(--gold);
+  color: #f4e4bd;
+  background: rgba(208, 143, 62, 0.14);
+  animation: fg-result 0.25s ease-out;
+}
+
+/* the stage: the chosen item inside the carved ring, lit by its rarity */
+:scope .fg-stage {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+:scope .fg-medal {
+  position: relative;
+  width: 260px;
+  aspect-ratio: 512 / 530;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.7));
+}
+:scope .fg-view {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 77%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--rc) 46%, transparent), rgba(5, 6, 7, 0.96) 70%);
+}
+:scope .fg-view > div {
+  height: 100% !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+:scope .fg-view span {
+  left: 0 !important;
+  right: 0;
+  bottom: 14px !important;
+  text-align: center;
+}
+:scope .fg-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* the hammer lands */
+:scope .fg-strike {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle, #fff 0%, #ffd27a 22%, rgba(255, 106, 20, 0.6) 45%, transparent 70%);
+  animation: fg-strike 0.25s ease-out;
+}
+:scope .fg-fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+}
+:scope .fg-fav[aria-pressed='true'] svg {
+  fill: #f0cf8d;
+}
+
+/* costs: a tile each, picture and have / need */
+:scope .fg-card .fg-cost {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+:scope .fg-card .fg-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 4px;
+  border: 1px solid var(--fg-line);
+  background: rgba(2, 3, 4, 0.7);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #e9dcbd;
+  font-family: var(--ui, system-ui, sans-serif);
+}
+:scope .fg-card .fg-tile > span {
+  display: grid;
+  line-height: 1.15;
+}
+:scope .fg-card .fg-tile small {
+  font-size: 11px;
+  color: #b0a58a;
+}
+:scope .fg-card .fg-tile.short {
+  border-color: #c9604f;
+}
+:scope .fg-card .fg-tile.short b {
+  color: #ff9a8c;
+}
+
+/* the confirm button and its costs stay in reach while the panel scrolls */
+:scope .fg-card .fg-panel .fg-actions {
+  position: sticky;
+  bottom: -1em;
+  z-index: 1;
+  justify-content: center;
+  padding: 8px 0;
+  background: linear-gradient(transparent, rgba(9, 10, 11, 0.97) 18%);
+}
+:scope .fg-card .fg-act.primary {
+  min-width: 190px;
+  font-size: 1.05em;
+}
+:scope .fg-card .fg-act:disabled {
+  opacity: 0.85;
+}
+:scope .fg-card .primary:disabled .short {
+  color: #ff9a8c;
+}
+
+/* before to after */
+:scope .fg-card .fg-delta {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+  background: var(--well);
+  border: 1px solid var(--fg-line);
+  line-height: 1.35;
+}
+:scope .fg-delta caption {
+  padding: 6px 8px;
+  text-align: left;
+  font-family: var(--brand);
+  color: #e9dcbd;
+  border-bottom: 1px solid var(--fg-line);
+}
+:scope .fg-delta :is(th, td) {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(176, 142, 86, 0.14);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+:scope .fg-delta thead th {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a98f5d;
+}
+:scope .fg-delta tbody th {
+  color: #b0a58a;
+  white-space: nowrap;
+}
+:scope .fg-delta .fg-after {
+  color: #f4e4bd;
+  border-left: 2px solid var(--gold);
+  background: rgba(208, 143, 62, 0.09);
+}
+:scope .fg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:scope .fg-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+:scope .fg-pick .fg-opt {
+  justify-content: space-between;
+  min-height: 40px;
+}
+:scope .fg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+:scope .fg-odds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- War Cache and bundle reveal ---------- */
+:scope .cache-box.bundle {
+  width: min(100%, 520px);
+}
+:scope .cache-box.bundle .cache-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+:scope .cache-box {
+  padding: 30px 34px;
+}
+:scope .cache-cards .cache-card {
+  min-height: 340px;
+  background: var(--well);
+  border: 1px solid #7d6338;
+  box-shadow: none;
+  animation: none;
+}
+:scope .cache-cards .cache-card.up {
+  border-color: var(--rc);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--rc) 45%, transparent), inset 0 0 40px color-mix(in srgb, var(--rc) 16%, transparent);
+  animation: cache-turn 0.42s ease-out;
+}
+:scope .cache-back {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid #a07c43;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(208, 143, 62, 0.22), transparent 62%),
+    url('/ui/kit/stone.webp') center / 420px;
+  box-shadow: inset 0 0 0 6px rgba(0, 0, 0, 0.6), inset 0 0 0 7px #7d6338;
+}
+:scope .cache-back img {
+  width: min(46%, 130px);
+  height: auto;
+}
+:scope .cache-back:hover img,
+:scope .cache-back:focus-visible img {
+  filter: brightness(1.3);
+}
+:scope .cache-actions {
+  background: rgba(8, 9, 10, 0.96);
+}
+
+/* ---------- trader ---------- */
+:scope .trd {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+}
+:scope .trd-rack {
+  grid-column: 1;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+:scope .trd-detail {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+}
+:scope .trd-bundles {
+  grid-column: 1;
+}
+:scope .trd-bundles h3 {
+  margin: 4px 0 0;
+  font: 600 1.05em var(--brand);
+  color: #e9dcbd;
+}
+:scope .trd-bundles p {
+  margin: 2px 0 8px;
+  color: #b0a58a;
+  font-size: max(12px, 0.85em);
+}
+:scope .trd-bundles ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:scope .trd-bundle {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 2px;
+  cursor: pointer;
+  color: #e9dcbd;
+  border: 1px solid rgba(160, 128, 76, 0.45);
+  background: radial-gradient(ellipse 80% 60% at 50% 25%, rgba(150, 108, 52, 0.3), transparent), var(--well);
+}
+:scope .trd-bundle:hover:not(:disabled) {
+  border-color: var(--gold);
+  filter: brightness(1.25);
+}
+:scope .trd-bundle:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+:scope .trd-bundle small {
+  font-size: max(11px, 0.75em);
+  color: #d9c28a;
+}
+:scope .trd-wrap {
+  display: grid;
+  place-items: center;
+}
+:scope .trd-wrap > * {
+  grid-area: 1 / 1;
+}
+:scope .trd-wrap > :first-child {
+  filter: brightness(0.28) sepia(0.8);
+}
+
+/* ---------- supply recipes ---------- */
+:scope .recipe-grid section {
+  background: radial-gradient(ellipse 70% 45% at 50% 18%, rgba(150, 108, 52, 0.24), transparent), var(--well);
+  border: 1px solid rgba(176, 142, 86, 0.32);
+}
+:scope .recipe-grid li.short {
+  color: #ff9a8c;
+}
+
+@media (max-width: 1100px) {
+  :scope .trd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :scope .trd-rack,
+  :scope .trd-detail,
+  :scope .trd-bundles {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  :scope .trd-rack {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1000px) {
+  :scope .fg-card .fg-bench {
+    grid-template-columns: 170px 1fr;
+  }
+  /* one column: the chosen item first, then the work, then its full card */
+  :scope .fg-card .fg-tipcol {
+    display: contents;
+  }
+  :scope .fg-card .fg-stage {
+    order: -2;
+    flex: none;
+    padding-top: 6px;
+  }
+  :scope .fg-card .fg-tipcol > .fgt {
+    flex: none;
+    margin: 0 0.8em 1em;
+  }
+  :scope .fg-medal {
+    width: 190px;
+  }
+}
+@media (max-width: 640px) {
+  :scope .fg-card .fg-bench {
+    display: block;
+  }
+  :scope .fg-medal {
+    width: 160px;
+  }
+  :scope .fg-card .fg-panel .fg-actions {
+    bottom: 0;
+  }
+}
+@media (pointer: coarse), (max-width: 480px) {
+  :scope .fg-fav,
+  :scope .fg-pick .fg-opt,
+  :scope .fg-chips .fg-mini,
+  :scope .trd-bundle {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :scope .fg-strike {
+    display: none;
+  }
+  :scope .fg-card .fg-msg.good,
+  :scope .cache-cards .cache-card.up {
+    animation: none;
+  }
+}
+@media (min-width: 900px) {
+  :scope .fg-medal {
+    width: 210px;
+  }
+  :scope .fg-stage {
+    position: relative;
+  }
+  :scope .fg-stage .fg-fav {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    min-width: 34px;
+    padding: 0 8px;
+    font-size: 0;
+  }
+}
+/* the bench owns the whole screen, not a box inside the bag */
+:scope .fg-scrim {
+  position: fixed;
+  z-index: 80;
+}
+:scope .fg-scrim .fg-card:not(.wide) {
+  width: min(calc(100% - 24px), 1500px);
+  height: min(calc(100% - 20px), 1060px);
+}
+:scope .fg-card .fg-top {
+  padding-block: 4px;
+}
+:scope .fg-card .fg-eyebrow {
+  display: none;
+}
+:scope .fg-card .fg-work {
+  grid-template-columns: 360px minmax(0, 1fr);
+}
+/* the medallion above already shows the piece */
+:scope .fg-card .fg-tipcol .fgt-art {
+  display: none;
+}
+:scope .fg-card .fgt-range {
+  font-size: 11px;
+}
+:scope .fg-card .fg-well.locked {
+  opacity: 1;
+  border: 1px dashed #8a7146;
+  background: url('/ui/kit/slot.webp') center / cover;
+  filter: brightness(0.75);
+}
+:scope .fg-card .fg-addrow {
+  justify-content: flex-start;
+  gap: 16px;
+}
+/* the War Cache and bundle layer: the painted frame belongs to the box, the cards scroll inside it */
+:scope .cache-box {
+  position: relative;
+}
+:scope .cache-box:focus {
+  outline: none;
+}
+:scope .cache-box .cache-cards {
+  min-height: 0;
+  overflow-y: auto;
+}
+:scope .cache-box.bundle {
+  width: min(100%, 520px);
+}
+:scope .cache-box.bundle .cache-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+:scope .cache-cards .cache-back {
+  background-image: url('/ui/kit/orb.webp'), radial-gradient(circle, rgba(45, 140, 120, 0.28), transparent 45%), linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55)), url('/ui/kit/stone.webp');
+  background-position: center;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  background-size: min(78%, 240px) auto, cover, cover, 420px;
+}
+:scope .cache-cards .cache-back img {
+  width: 84px;
+  height: auto;
+}
+/* the trader */
+:scope .trd-rack li > button {
+  width: 100%;
+  max-width: 150px;
+  justify-self: center;
+}
+:scope .trd-acts .chr-btn,
+:scope .trd-detail > .chr-btn {
+  min-height: 40px;
+  padding-inline: 18px;
+}
+:scope .trd-detail {
+  justify-items: stretch;
+}
+:scope .trd-detail > .chr-btn {
+  justify-content: center;
+  position: sticky;
+  bottom: 0;
+}
+@media (max-width: 700px) {
+  :scope .fg-scrim .fg-card:not(.wide) {
+    width: 100%;
+    height: 100%;
+  }
+  :scope .fg-card .fg-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* the favourite toggle is a star alone beside the medallion; the wax seal sits on the wrapped shape */
+:scope .fg-stage .fg-fav svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+:scope .trd-bundle .trd-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+:scope .trd-bundle .trd-wrap > img {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 34px;
+  height: auto;
+  opacity: 1;
+  filter: drop-shadow(0 2px 3px #000) brightness(1.25);
+}
+/* phone: the gear list is one swipeable strip, so the chosen piece and its crafts come first */
+@media (max-width: 640px) {
+  :scope .fg-card .fg-list {
+    max-height: 68px;
+    flex: none;
+  }
+}
+/* phone: a stacked sticky bar would hide the before-to-after table */
+@media (max-width: 640px) {
+  :scope .fg-card .fg-panel .fg-actions {
+    position: static;
+  }
+}
+@keyframes fg-strike {
+  from {
+    opacity: 1;
+    transform: scale(0.35);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+@keyframes fg-result {
+  from {
+    filter: brightness(2.4);
+  }
+}
+@keyframes cache-turn {
+  from {
+    transform: perspective(900px) rotateY(88deg) scale(0.94);
+    filter: brightness(2.6);
+  }
+}
 }

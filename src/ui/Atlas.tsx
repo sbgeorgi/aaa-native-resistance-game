@@ -262,7 +262,7 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
         <div className="atlas-card" key={custom ? 'waypoint' : site}>
           <div
             className="isle-pic"
-            style={{ backgroundImage: `linear-gradient(0deg,#0a1b1bdd,transparent 60%),url(${a.image})` }}
+            style={{ backgroundImage: `linear-gradient(0deg,#0b0806e6,transparent 60%),url(${a.image})` }}
           >
             <span>
               {custom

@@ -460,6 +460,8 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(s.groundItems[0].item.ilvl, 20, 'drop ilvl is the fight AL')
   assert.equal(j.inventory.orb_transmute, inv + 1, 'the currency roll paid an orb')
   s.pickUp(0)
+  s.time += 3 // 0.27: a new drop is seen to land before walking takes it
+  s.pickUp(0)
   assert.deepEqual([s.groundItems.length, j.stash.length], [0, 1], 'the item is picked up out of battle')
   // Ground items (SPEC2 §9.1): at most 40 (0.26: 16 was for the old, thinner packs), the lowest rarity goes first; out of battle an unpicked drop expires at 60 s
   {

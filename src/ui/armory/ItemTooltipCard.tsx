@@ -1,5 +1,5 @@
 import { Anvil, Star } from 'lucide-react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { weapons } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID,
@@ -13,8 +13,10 @@ import {
   RARITY_COLORS,
   RITE_BY_ID,
   SET_BY_ID,
+  setIdOf,
   TEMPER_CHARGES,
   UNIQUE_BY_ID,
+  UNIQUES,
   aspectValues,
   compareItemWithEquipped,
   effectText,
@@ -34,22 +36,24 @@ import {
   weaponPower,
   type AspectDef,
   type CondId,
+  type ForgeJourney,
   type HookId,
   type ItemInstance,
-  type JourneyLike,
   type Slot,
   type StatKey,
 } from '@/game/items'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
-import { rollRange } from './bag'
+import type { Journey } from '@/game/journey'
+import { rollRange, verdict } from './bag'
+import { ItemIcon } from './ItemIcon'
 import './forge.css'
 import './loot.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
 export { STAT_LABEL, itemName }
 // Hook effects as the hooks apply them (items/uniques.ts, SPEC2 §6.6 and lead H12/H15).
-const HOOK_TEXT: Record<HookId, string> = {
+export const HOOK_TEXT: Record<HookId, string> = {
   parry_window_plus: 'Widens the parry window.',
   riposte_x3: 'Ripostes strike for ×3.2 instead of ×2.1.',
   rear_bonus_1_5: 'Strikes from behind deal ×1.5.',
@@ -104,6 +108,41 @@ export function poolText(e: { stat: StatKey; lo: number; hi: number; when?: Cond
   return `+${n2(e.lo)}–${n2(e.hi)}${rest}`
 }
 
+// Roll ranges show while Alt is held (touch screens always show them: character skin)
+function useAlt() {
+  const [alt, setAlt] = useState(false)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+        if (e.key !== 'Alt') return
+        e.preventDefault() // Windows would move focus to the browser menu
+        setAlt(e.type === 'keydown')
+      },
+      off = () => setAlt(false)
+    window.addEventListener('keydown', on)
+    window.addEventListener('keyup', on)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('keydown', on)
+      window.removeEventListener('keyup', on)
+      window.removeEventListener('blur', off)
+    }
+  }, [])
+  return alt
+}
+
+function Verdict({ label, pct }: { label: string; pct: number }) {
+  return (
+    <span className={pct > 0 ? 'up' : pct < 0 ? 'down' : 'same'}>
+      <b>
+        <i aria-hidden>{pct > 0 ? '▲' : pct < 0 ? '▼' : '='}</i>
+        {pct > 0 ? '+' : ''}
+        {pct}%
+      </b>
+      {label}
+    </span>
+  )
+}
+
 function Line({ mark, tag, className, children }: { mark?: ReactNode; tag?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={'fgt-line' + (className ? ' ' + className : '')}>
@@ -122,7 +161,7 @@ export function ItemTooltipCard({
   flash,
 }: {
   item: ItemInstance
-  j: Pick<JourneyLike, 'equipped' | 'level'>
+  j: ForgeJourney // every caller hands the live journey (the bench types it as ForgeJourney, and shows only worn or owned pieces)
   equipped?: boolean
   slot?: Slot // the slot being compared against (ring2), default: the slot the item would take
   flash?: { id: number; rows: readonly number[] } // rows (affixes, then tempers) to flash after a masterwork rank
@@ -131,12 +170,14 @@ export function ItemTooltipCard({
     c = RARITY_COLORS[item.rarity],
     at: Slot = slot ?? base?.slot ?? 'weapon',
     unique = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined,
-    set = item.setId ? SET_BY_ID[item.setId] : undefined,
-    wornIds = new Set(set ? Object.values(j.equipped).filter((e) => e?.setId === set.id).map((e) => e?.baseId) : []),
+    set = SET_BY_ID[setIdOf(item) ?? ''],
+    wornIds = new Set(set ? Object.values(j.equipped).filter((e) => e && setIdOf(e) === set.id).map((e) => e?.baseId) : []),
     aspect = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined,
     word = glyphWord(item),
     armor = itemArmor(item),
     cmp = equipped || !base ? null : compareItemWithEquipped(j, item, slot),
+    pct = equipped || !base ? null : verdict(j as Journey, item, slot),
+    alt = useAlt(),
     imp = base?.implicit,
     crits = item.mw?.crits ?? [],
     tempers = item.tempers ?? [],
@@ -154,37 +195,50 @@ export function ItemTooltipCard({
     ? ([
         [2, set.twoPiece],
         [3, set.threePiece],
+        [4, set.fourPiece ?? []],
         [5, set.fivePiece ?? []],
       ] as const).filter(([, mods]) => mods.length)
     : []
   const lowLevel = !!base && j.level < base.reqLevel
+  // the headline: what the piece is bought for. A weapon its damage, armour its armour, jewellery its item power
+  const [big, bigLabel] =
+    imp?.kind === 'weaponPower'
+      ? [Math.round(weaponPower(item, imp.weaponIndex)), `Damage · ${weapons[imp.weaponIndex]?.school ?? ''}`]
+      : armor > 0
+        ? [armor, 'Armor']
+        : [itemPower(item), 'Item power']
   return (
-    <div className="fgt" style={{ '--c': c.hex, '--cb': c.border } as CSSProperties}>
-      <header className="fgt-head" style={{ background: `linear-gradient(180deg, ${c.bg}, transparent)` }}>
-        <h3 className="fgt-name">{itemName(item)}</h3>
-        {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
+    <div className={'fgt' + (alt ? ' alt' : '')} style={{ '--c': c.hex, '--cb': c.border, '--cbg': c.bg } as CSSProperties}>
+      <header className="fgt-head">
+        <span className="fgt-art">
+          <ItemIcon item={item} size={84} />
+        </span>
+        <div className="fgt-band">
+          <h3 className="fgt-name">{itemName(item)}</h3>
+          {aspect && item.rarity === 'legendary' ? <div className="fgt-sub">{aspect.name}</div> : null}
+        </div>
         <div className="fgt-type">{type}</div>
       </header>
       <div className="fgt-body">
         <div className="fgt-big">
-          <span>
-            <b>{itemPower(item)}</b> Item power
+          <span className="fgt-head-num">
+            <b>{big}</b> {bigLabel}
           </span>
-          {armor > 0 && (
+          {bigLabel !== 'Item power' && (
             <span>
-              <b>{armor}</b> Armor
+              <b>{itemPower(item)}</b> Item power
             </span>
           )}
         </div>
-        {(imp || base?.extra?.length) && (
+        {pct && (
+          <div className="fgt-verdict" role="group" aria-label="Against the worn piece">
+            <Verdict label="Damage" pct={pct.damage} />
+            <Verdict label="Toughness" pct={pct.toughness} />
+          </div>
+        )}
+        {((imp && imp.kind !== 'weaponPower') || !!base?.extra?.length) && (
           <div className="fgt-g">
-            {imp && (
-              <Line tag="Base">
-                {imp.kind === 'weaponPower'
-                  ? `${Math.round(weaponPower(item, imp.weaponIndex))} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
-                  : modText(imp)}
-              </Line>
-            )}
+            {imp && imp.kind !== 'weaponPower' && <Line tag="Base">{modText(imp)}</Line>}
             {base?.extra?.map((m, i) => (
               <Line key={i} tag="Base">
                 {modText(m)}
@@ -281,7 +335,7 @@ export function ItemTooltipCard({
             <div className="fgt-pieces">
               {set.allowedBases.map((id) => (
                 <span key={id} className={wornIds.has(id) ? 'on' : ''}>
-                  {BASE_BY_ID[id]?.name ?? id}
+                  {(set.uniquesOnly && UNIQUES.find((u) => u.set === set.id && u.baseId === id)?.name) || BASE_BY_ID[id]?.name || id}
                 </span>
               ))}
             </div>

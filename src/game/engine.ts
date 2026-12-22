@@ -20,7 +20,6 @@ import { PropView } from './prop-view'
 import { DeepView } from './deep-view'
 import { deepFog } from './deep-look'
 import { SpellView } from './spell-view'
-import { itemName, RARITY_COLORS } from './items'
 import { maskKey } from './scars'
 import { landscape } from './village'
 import { weatheredStone } from './materials'
@@ -928,7 +927,7 @@ export class Engine {
     }, s.traffic.vessels)
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
-    this.beams.sync(s.groundItems)
+    this.beams.sync(s.groundItems, s)
     this.props.sync(s, dt, this.eye)
     this.deep.sync(s, dt, this.eye)
     this.spells.sync(s, dt, this.eye)
@@ -997,17 +996,6 @@ export class Engine {
         const q = this.project(o, o.y + 1.51)
         if (q.visible && q.d > 3) frame.labels.push({ ...q, name: o.name, danger: false })
       }
-    // Names over ground drops. Drops of one foe share a spot, so a plate that would sit on another is raised.
-    const plates: { x: number; y: number }[] = [],
-      wide = Math.max(0.14, 200 / this.w)
-    for (const { item, x, z } of s.groundItems) {
-      if (dist(s.j, { x, z }) > 30 || (!s.wanted(item) && c.vision <= 0)) continue
-      const q = this.project({ x, z }, Math.max(0, s.floor({ x, z })) + 0.9)
-      if (!q.visible) continue
-      while (plates.some((p) => Math.abs(p.x - q.x) < wide && Math.abs(p.y - q.y) < 0.03)) q.y -= 0.03
-      plates.push(q)
-      frame.labels.push({ ...q, name: itemName(item), danger: false, color: RARITY_COLORS[item.rarity].hex })
-    }
     this.callback.frame(frame)
     this.lastUI = performance.now()
   }

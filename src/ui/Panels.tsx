@@ -79,7 +79,7 @@ const headings: Record<Panel, [string, string]> = {
 }
 
 function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
-  const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText' | 'calmSea') => (
+  const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText' | 'calmSea' | 'numbers') => (
     <div className="setting">
       <span>{label}</span>
       <button
@@ -129,6 +129,7 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
             />
           </div>
           {switcher('Objective markers', 'labels')}
+          {switcher('Combat numbers', 'numbers')}
           {switcher('Large subtitles', 'largeText')}
           {switcher('Toggle sprint and crouch', 'toggle')}
           {switcher('Calm sea · no breath limit', 'calmSea')}
@@ -362,7 +363,8 @@ function Backup({ j, note, recover, open }: PanelProps) {
         </p>
         {j && (
           <div className="save-card">
-            <Sun />
+            {/* eslint-disable-next-line @next/next/no-img-element -- static art */}
+            <img src="/ui/kit/sun.webp" alt="" />
             <div>
               <h3>{getTitle(j)}</h3>
               <p>
@@ -450,7 +452,8 @@ function Backup({ j, note, recover, open }: PanelProps) {
 function Credits() {
   return (
     <div className="credits scroll-body">
-      <Sun />
+      {/* eslint-disable-next-line @next/next/no-img-element -- static art */}
+      <img className="credits-crest" src="/ui/kit/crest.webp" alt="" />
       <h2>Tideborn: Sovereign Isles</h2>
       <p>
         An original historical fantasy following Amana, her family, and the coastal communities of a fictional
@@ -746,7 +749,7 @@ function PromptPanel(props: PanelProps) {
   useModalFocus(box)
   return (
     <div className="prompt-layer">
-      <section ref={box} tabIndex={-1} className="prompt-card" role="dialog" aria-modal="true" aria-label={panel.title || headings[type][1]}>
+      <section ref={box} tabIndex={-1} className="prompt-card" role="dialog" aria-modal="true" aria-label={panel.title || headings[type][1]} data-type={type} data-night={type === 'rest' && (hour < 6 || hour > 18) ? '' : undefined}>
         {type !== 'defeat' && <Close onClick={close} />}
         {type === 'puzzle' ? (
           <StoneDial {...props} />
@@ -992,11 +995,9 @@ function PanelFrame(props: PanelProps) {
           </button>
           {p === 'atlas' ? (
             <span>{zoomHint(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)}</span>
-          ) : p === 'inventory' ? (
-            <span>Sunstone & guanín</span>
-          ) : (
+          ) : p === 'settings' ? (
             <span>Tideborn · v{VERSION}</span>
-          )}
+          ) : null}
         </footer>
       </section>
     </div>

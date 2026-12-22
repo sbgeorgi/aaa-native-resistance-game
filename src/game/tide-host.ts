@@ -563,7 +563,7 @@ export class SlotRuntime {
     }
     this.cast?.(this.sim, dt * n, this.keels)
     this.courtFx?.update(this.sim.time)
-    this.beams?.sync(this.sim.groundItems)
+    this.beams?.sync(this.sim.groundItems, this.sim)
     this.props?.sync(this.sim, dt * n, this.eye)
     this.deep?.sync(this.sim, dt * n, this.eye)
     this.spells?.sync(this.sim, dt * n, this.eye)

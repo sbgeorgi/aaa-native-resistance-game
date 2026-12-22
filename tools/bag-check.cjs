@@ -15,6 +15,12 @@ const j = { level: 10, equipped: { weapon: worn }, stash }
 assert.equal(B.isUpgrade(stash[6], j), true)
 assert.deepEqual(B.belowRare(j).map((i) => i.uid), ['n', 'm'])
 
+// best gear: the strongest piece per slot, junk left alone, rings replace the weaker one
+const ring = Object.values(D.BASE_BY_ID).find((b) => b.slot === 'ring1' && b.reqLevel === 1)
+const r = (uid, ilvl) => it(uid, 'rare', { baseId: ring.id, ilvl })
+const best = B.bestGear({ level: 10, weapon: base.weaponSchool, equipped: { weapon: worn, ring1: r('a', 30), ring2: r('b', 10) }, stash: [r('c', 20), r('d', 25), stash[6], { ...r('e', 90), junk: true }] })
+assert.deepEqual(best.map((p) => p.slot + ':' + p.item.uid), ['weapon:up', 'ring2:d'])
+
 assert.ok(B.barable('fire_gourd') && B.barable('salve') && !B.barable('tidestone'))
 
 // every rolled value lies inside the range the tooltip shows

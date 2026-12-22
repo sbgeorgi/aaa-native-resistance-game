@@ -921,3 +921,467 @@ def _(i):
     m.gem(0.0135, (0, 0.116, 0.006), (-1.0, 0, 0), seg=8, h=1.5)
     m.tube([(x, 0.086 + 0.006 * math.sin(x * 130), 0.02) for x in arc(15, -0.07, 0.07)], lambda t: 0.0042 * math.sin(PI * min(1, t * 0.98 + 0.01)) + 0.0006, '#fff', 'glow', 5)  # the first wave
     return m
+
+
+# ---------- 0.27 painted jewellery and the war conch ----------
+def facets(m, pts, faces, col, cls='gloss'):
+    """Flat faces with their own corners, so each one catches the light by itself. col: a colour or f(face index)."""
+    for n, f in enumerate(faces):
+        m.add([pts[i] for i in f], [list(range(len(f)))], col(n) if callable(col) else col, cls)
+
+
+def twine(m, pts, r, col, turns=14, cls='soft', col2=None):
+    """A two-strand rope along a smooth open path."""
+    P = [Vector(p) for p in pts]
+    L = [0.0]
+    for a, b in zip(P, P[1:]):
+        L.append(L[-1] + (b - a).length)
+    n = max(18, int(turns * 6))
+    out = [[], []]
+    for k in range(n + 1):
+        d = L[-1] * k / n
+        j = next((j for j in range(len(P) - 1) if L[j + 1] >= d), len(P) - 2)
+        t = (d - L[j]) / max(1e-9, L[j + 1] - L[j])
+        p, ax = P[j].lerp(P[j + 1], t), (P[j + 1] - P[j]).normalized()
+        u = ax.orthogonal().normalized() if abs(ax.z) > 0.9 else ax.cross(Vector((0, 0, 1))).normalized()
+        w = ax.cross(u)
+        for s in (0, 1):
+            a = TAU * turns * k / n + PI * s
+            out[s].append(p + (u * math.cos(a) + w * math.sin(a)) * r * 0.75)
+    for s in (0, 1):
+        m.tube(out[s], r, col if not (s and col2) else col2, cls, 4)
+
+
+def turbo(m, p, L, rot, col='#e9dcc0', dark='#6b4a34'):
+    """A little spiral shell, spire up the local +Y."""
+    with m.at(p, rot):
+        prof = [(0.001, -0.5), (0.16, -0.3), (0.3, -0.08), (0.27, 0.06), (0.2, 0.1), (0.22, 0.18), (0.12, 0.26), (0.14, 0.33), (0.06, 0.4), (0.001, 0.5)]
+        m.lathe([(r * L, -y * L) for r, y in prof][::-1], lambda v: mix(col, dark, 0.85 if math.sin(v[1] / L * 30 + math.atan2(v[0], v[2]) * 3) > 0.45 else 0.0), 'gloss', 10)
+
+
+@item('halfmoon_guanin', 'squall_glass', 'reefhunters_bib', 'little_canoa')
+def _(i):
+    if i == 'halfmoon_guanin':
+        m = Model(gem='#ffb24c', acc=GOLD)
+        with necklace(m, '#3a2417', 'soft', 0.0048, bail='#6a4226'):
+            def moon(u, v, z):  # u along the arc from the left horn to the right, v from the outer to the inner edge
+                a = PI * 0.5 + 0.36 + u * (TAU - 0.72)
+                o = Vector((0.092 * math.cos(a), -0.035 + 0.092 * math.sin(a), 0))
+                q = Vector((0.062 * math.cos(a), -0.014 + 0.062 * math.sin(a) * 0.96, 0))
+                k = math.sin(PI * min(1, max(0, u * 0.9 + 0.05)))
+                inner = o.lerp(q, 0.25 + 0.75 * k)
+                p = o.lerp(inner, v)
+                return (p.x, p.y, z)
+
+            rng = random.Random(11)
+            nu, nv = 30, 5
+            grid = {}
+            for side in (1, -1):
+                for j in range(nv + 1):
+                    for k in range(nu + 1):
+                        v = j / nv
+                        dome = 0.0075 * math.sin(PI * v)
+                        dent = rng.uniform(-0.0032, 0.0032) if 0 < j < nv and 0 < k < nu else 0
+                        x, y, z = moon(k / nu, v, side * (0.0035 + dome + dent))
+                        if 0 < j < nv and 0 < k < nu:
+                            x, y = x + rng.uniform(-0.002, 0.002), y + rng.uniform(-0.002, 0.002)
+                        grid[side, j, k] = (x, y, z)
+            pts = list(grid.values())
+            ix = {key: n for n, key in enumerate(grid)}
+            F = []
+            for side in (1, -1):
+                for j in range(nv):
+                    for k in range(nu):
+                        q = [ix[side, j, k], ix[side, j, k + 1], ix[side, j + 1, k + 1], ix[side, j + 1, k]]
+                        F += [q[:3], [q[0], q[2], q[3]]] if side > 0 else [q[2::-1], [q[3], q[2], q[0]]]
+            tone = [rng.random() for _ in F]
+            facets(m, pts, F, lambda n: mix('#b07a24', '#ffd66e', tone[n]), 'metal')
+            for j in (0, nv):
+                m.tube([grid[1, j, k] for k in range(nu + 1)], 0.0046, '#d9a63c', 'metal', 6, up=(0, 0, 1))
+            for x in (-1, 1):  # the cord is tied through a ring at each horn
+                h = Vector(moon(0.0 if x < 0 else 1.0, 0.5, 0))
+                h = Vector((x * abs(h.x), h.y, 0))
+                m.ring(0.0115, 0.004, GOLD, 'metal', h + Vector((0, 0.006, 0)), 'z', 12, 5)
+                top = Vector((x * 0.006, 0.07, 0))
+                twine(m, [h + Vector((0, 0.014, 0)), h.lerp(top, 0.55) + Vector((x * 0.008, 0.004, 0)), top], 0.0042, '#4a2e1c', 8)
+                with m.at(along(h + Vector((0, 0.016, 0)), top - h)):
+                    m.wrap(0, 0.02, 0.0046, '#8a5a32', 0.0026)
+            m.gem(0.0085, (0, -0.108, 0.012))
+        return m
+    if i == 'squall_glass':
+        m = Model(gem='#8fd8ff', acc='#dfe9f4', glow='#bfe8ff', gem_glow=0.8, glow_power=2.4)
+        with necklace(m, '#6a5a40', 'soft', 0.0045, bail='#9aa6b4'):
+            prof = [(0.001, -0.128), (0.026, -0.121), (0.044, -0.104), (0.052, -0.082), (0.05, -0.058), (0.04, -0.032), (0.025, -0.006), (0.012, 0.014), (0.004, 0.024)]
+            depth = 0.55
+
+            def front(x, y, out=0.0022):  # the glass surface over (x, y)
+                for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
+                    if y0 <= y <= y1:
+                        r = r0 + (r1 - r0) * (y - y0) / (y1 - y0)
+                        return (x, y, depth * math.sqrt(max(0, r * r - x * x)) + out)
+                return (x, y, out)
+
+            def sea(v):
+                d = math.hypot(v[0], (v[1] + 0.078) * 0.8)
+                swirl = 0.18 * math.sin(v[0] * 170 + v[1] * 90) * math.sin(v[1] * 140)
+                return mix('#4f9ae0', '#081a48', min(1, max(0, d / 0.052 + swirl)))
+
+            dense = []
+            for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
+                dense += [(r0 + (r1 - r0) * t / 3, y0 + (y1 - y0) * t / 3) for t in range(3)]
+            m.lathe(dense + [prof[-1]], sea, 'gloss', 28, depth)
+            jag = random.Random(17)
+            for path, w in (([(-0.006, -0.004), (0.006, -0.026), (-0.012, -0.047), (0.004, -0.064), (-0.008, -0.083), (0.007, -0.098), (-0.002, -0.114)], 0.0017),
+                            ([(-0.012, -0.047), (-0.028, -0.056), (-0.027, -0.074), (-0.038, -0.088)], 0.0011),
+                            ([(0.004, -0.064), (0.023, -0.07), (0.021, -0.089), (0.034, -0.102)], 0.0011),
+                            ([(0.006, -0.026), (0.022, -0.038), (0.033, -0.052)], 0.0009),
+                            ([(-0.012, -0.047), (-0.024, -0.036), (-0.022, -0.022)], 0.0008),
+                            ([(0.004, -0.064), (0.016, -0.054), (0.032, -0.074)], 0.0007),
+                            ([(-0.008, -0.083), (-0.022, -0.1), (-0.016, -0.112)], 0.0008)):
+                fine = [path[0]]
+                for a, b in zip(path, path[1:]):
+                    fine += [(a[0] + (b[0] - a[0]) * t / 3 + jag.uniform(-0.0035, 0.0035), a[1] + (b[1] - a[1]) * t / 3 + jag.uniform(-0.002, 0.002)) for t in (1, 2)] + [b]
+                m.tube([front(x, y, 0.0014) for x, y in fine], lambda t, w=w: w * (1 - 0.65 * t), '#fff', 'glow', 3)
+            silver = '#aab4c2'
+            for s in (-1, 1):  # the silver cage: the rim, then scrolls climbing from the foot
+                m.tube([(s * r * 1.05, y - (0.004 if y < -0.11 else 0), 0) for r, y in prof], 0.0052, silver, 'metal', 6)
+                for x0, y0, R, hand in ((0.021, -0.106, 0.017, 1), (0.037, -0.083, 0.012, -1), (0.012, -0.122, 0.009, -1)):
+                    turns = [(x0 + R * (1 - 0.8 * t) * math.cos(-PI / 2 + hand * t * TAU * 1.35), y0 + R * (1 - 0.8 * t) * math.sin(-PI / 2 + hand * t * TAU * 1.35)) for t in arc(20, 0, 1)]
+                    m.tube([front(s * x, y, 0.003) for x, y in turns], lambda t: 0.0034 * (1 - 0.5 * t), silver, 'metal', 5)
+                m.tube([front(s * x, y, 0.003) for x, y in ((0.004, 0.012), (0.017, -0.004), (0.022, -0.022), (0.031, -0.026), (0.034, -0.018))], [0.004, 0.0036, 0.0032, 0.0028, 0.0018], silver, 'metal', 5)
+            m.lathe([(0.015, 0.008), (0.012, 0.02), (0.006, 0.03), (0.008, 0.035), (0.004, 0.042)], silver, 'metal', 12)
+            m.ring(0.012, 0.0036, silver, 'metal', (0, 0.05, 0), 'x', 14, 5)
+            m.gem(0.0085, front(0, 0.002, 0.008))
+        return m
+    if i == 'reefhunters_bib':
+        m = Model(gem='#2fb5a3', acc='#c08a3c')
+        rng = random.Random(21)
+        cord_ = [Vector(p) for p in ((0, 0.096, -0.245), (0.04, 0.112, -0.236), (0.074, 0.15, -0.218), (0.096, 0.196, -0.186), (0.11, 0.236, -0.14), (0.118, 0.262, -0.07), (0.1, 0.266, 0.04), (0.05, 0.264, 0.1), (0, 0.264, 0.112))]
+        front_ = [Vector((-p.x, p.y, p.z)) for p in cord_[5:0:-1]] + cord_[:6]
+        m.tube(front_, 0.004, '#3a2417', 'soft', 5)
+        m.part('back').tube(cord_[5:] + [Vector((-p.x, p.y, p.z)) for p in cord_[-2:4:-1]], 0.004, '#3a2417', 'soft', 5)
+        m.part('body')
+        dense = [a.lerp(b, t / 5) for a, b in zip(front_, front_[1:]) for t in range(5)]
+        L = [0.0]
+        for a, b in zip(dense, dense[1:]):
+            L.append(L[-1] + (b - a).length)
+        d, k = 0.004, 0
+        while d < L[-1]:  # the beads: wood discs, dark sea beads and brass
+            j = next(j for j in range(len(dense) - 1) if L[j + 1] >= d)
+            col, cls, br = (('#5a3a24', 'soft', 0.0085), ('#2c5a50', 'gloss', 0.0095), ('#c9a878', 'soft', 0.0085), ('#8a6a30', 'metal', 0.008), ('#3a2a2a', 'gloss', 0.0095))[k % 5]
+            m.ball(br, col, cls, dense[j], seg=8, rings=5)
+            d += br * 1.75
+            k += 1
+
+        def hang(s):  # the point of the cord s metres from the middle, and the way out of the necklace there
+            d = L[-1] / 2 + s
+            j = next(j for j in range(len(dense) - 1) if L[j + 1] >= d)
+            p, t = dense[j], (dense[j + 1] - dense[j]).normalized()
+            out = Vector((p.x * 1.5, p.y - 0.25, 0)).normalized()
+            return p, out
+
+        for s in (-1, 1):
+            for off, kind, size in ((0.046, 'fang', 0.085), (0.026, 'shell', 0.052), (0.068, 'shell', 0.05), (0.09, 'fang', 0.074), (0.114, 'shell', 0.047), (0.138, 'fang', 0.052), (0.16, 'shell', 0.042), (0.185, 'shell', 0.032)):
+                p, out = hang(s * off)
+                z = Vector((0, 0, -0.014 - (0.004 if kind == 'shell' else 0)))
+                if kind == 'fang':  # an ivory tooth: thick at the cord, curving to its point
+                    side = Vector((-out.y, out.x, 0)) * s
+                    path = [p + z + out * size * t + side * size * 0.28 * t * t for t in (0.06, 0.3, 0.55, 0.8, 1.0)]
+                    m.tube(path, [size * 0.17, size * 0.165, size * 0.13, size * 0.075, 0.001], lambda v, p=p, size=size: mix('#b08a58', '#fff6e0', math.hypot(v[0] - p.x, v[1] - p.y) / size * 1.7), 'gloss', 9, flat=0.75)
+                    with m.at(along(p + z + out * size * 0.12, out)):
+                        m.wrap(-0.006, 0.006, size * 0.165, '#5a3418', 0.003, seg=9)
+                else:
+                    spire = (0, 0, math.atan2(out.x, -out.y) + PI + rng.uniform(-0.25, 0.25))
+                    dark = int(off * 1000) in (26, 114)
+                    turbo(m, p + out * size * 0.48 + z, size, spire, '#b9aa96' if dark else '#f1e4c8', '#27222c' if dark else '#7a4a2c')
+        with m.at((0, 0.092, -0.265), (0, PI, 0)):  # the great spotted shell, point down
+            m.ring(0.012, 0.0042, '#8a6a30', 'metal', (0, 0.002, -0.004), 'z', 12, 5)
+            prof = [(0.001, -0.172), (0.011, -0.156), (0.028, -0.134), (0.049, -0.104), (0.064, -0.074), (0.066, -0.052), (0.056, -0.036), (0.042, -0.028), (0.044, -0.021), (0.029, -0.012), (0.03, -0.006), (0.016, 0.002), (0.001, 0.01)]
+            fine = [(r0 + (r1 - r0) * t / 4, y0 + (y1 - y0) * t / 4) for (r0, y0), (r1, y1) in zip(prof, prof[1:]) for t in range(4)] + [prof[-1]]
+            g = random.Random(5)
+            dots = [((k * 2.4) % TAU - PI, -0.152 + 0.114 * (k + 0.5) / 40, g.uniform(0.0082, 0.0115)) for k in range(40)]
+
+            def spots(v):
+                a = math.atan2(v[0], v[2] / 0.62)
+                q = math.hypot(v[0], v[2] / 0.62)
+                for b, y, r in dots:
+                    d = (a - b + PI) % TAU - PI
+                    if math.hypot(d * q, (v[1] - y) * 1.25) < r:
+                        return mix('#4a2210', '#94522a', math.hypot(d * q, v[1] - y) / r)
+                return mix('#fbf2de', '#dfc096', 0.5 + 0.5 * math.sin(v[1] * 300 + a * 2))
+
+            m.lathe(fine, spots, 'gloss', 48, 0.66)
+            for y, r in ((-0.033, 0.053), (-0.018, 0.037)):  # the whorl seams
+                m.ring(r, 0.002, '#b98a5c', 'soft', (0, y, 0), 'y', 26, 4, 0.66)
+            m.gem(0.009, (0, 0.012, 0.008))
+        return m
+    m = Model(gem='#2fb5a3', acc='#c08a3c')  # little_canoa
+    with necklace(m, '#8a7048', 'soft', 0.0042, bail='#8a6a30'):
+        tilt = M((0, -0.04, 0.006), (0, 0, 0.2)) @ Matrix.Rotation(0.72, 4, 'X') @ Matrix.Rotation(0.18, 4, 'Y')
+
+        def hull(u, v, k=1.0):
+            s, a = (u - 0.5) * 2, (v - 0.5) * PI
+            w = 0.04 * (1 - abs(s) ** 2.6) * k + 0.0015
+            return (0.108 * s * (k * 0.06 + 0.94), 0.024 * abs(s) ** 3 - 0.04 * k * (1 - 0.5 * s * s) * math.cos(a), w * math.sin(a))
+
+        with m.at(tilt):
+            plank = lambda u, v: mix('#7a4a26', '#b98350', 0.5 + 0.5 * math.sin(v * 38 + math.sin(u * 17) * 0.8))
+            m.sheet(hull, 22, 12, plank, 'soft')
+            m.sheet(lambda u, v: hull(u, v, 0.8), 22, 10, lambda u, v: mix('#3e2414', '#6a4226', abs(v - 0.5) * 2), 'soft')
+            for v in (0, 1):
+                m.tube([hull(u, v) for u in arc(25, 0, 1)], 0.0046, '#c99460', 'soft', 6, up=(0, 0, 1))
+                m.sheet(lambda u, q, v=v: tuple(a + (b - a) * q for a, b in zip(hull(u, v), hull(u, v, 0.8))), 22, 1, '#a8743f', 'soft')
+                m.tube([hull(u, 0.22 if v == 0 else 0.78, 1.03) for u in arc(21, 0.05, 0.95)], 0.0014, '#4a2c18', 'soft', 4)
+            for u in (0.3, 0.52, 0.73):
+                x = hull(u, 0.5)[0]
+                w = abs(hull(u, 1, 0.9)[2]) * 2
+                m.box(0.013, 0.005, w, '#c99460', 'soft', (x, -0.006, 0))
+            m.gem(0.0075, (-0.1, 0.02, 0.006))
+        g = lambda x, y, z: tilt @ Vector((x, y, z))
+        twine(m, [(0, 0.064, 0), g(0.008, 0.02, -0.02), g(0.012, 0.004, -0.04)], 0.0038, '#b59a68', 7)
+        for x in (0.006, 0.02):  # two turns round the belly
+            u = 0.5 + x / 0.216
+            twine(m, [g(*hull(u, v, 1.1)) for v in arc(14, 0, 1)] + [g(x, 0.004, 0.04), g(x, 0.0, -0.042)], 0.004, '#c8ae7a', 16)
+        k = g(0.016, -0.034, 0.03)
+        twine(m, [g(0.014, -0.02, 0.04), k, k + Vector((0.03, -0.022, 0.012)), k + Vector((0.068, -0.03, 0.008)), k + Vector((0.074, -0.052, 0.008)), k + Vector((0.044, -0.06, 0.012)), k + Vector((0.008, -0.052, 0.014)), k + Vector((-0.014, -0.074, 0.012))], 0.004, '#c8ae7a', 24)
+        e = k + Vector((-0.014, -0.074, 0.012))
+        m.ball(0.009, '#b59a68', 'soft', e, seg=8, rings=5)
+        for x in (-1, 0, 1):
+            m.tube([e, e + Vector((-0.006 + x * 0.008, -0.022, x * 0.003))], [0.0036, 0.0008], '#c8ae7a', 'soft', 4)
+    return m
+
+
+@item('banked_ember', 'red_reef_crown', 'deepwater_claw')
+def _(i):
+    if i == 'banked_ember':
+        m = Model(gem='#ff7a2c', acc='#e0893c', gem_glow=1.6, glow='#ff6600', glow_power=0.85)
+        rng = random.Random(9)
+        n, J = 30, 14
+        q = lambda c, e: math.copysign(abs(c) ** e, c)
+
+        def rim(k, j, jit):
+            a, t = TAU * k / n, TAU * j / J
+            grow = 1 + 0.07 * max(0, math.cos(a))
+            r = (0.074 + 0.019 * q(math.cos(t), 0.65) + jit) * grow
+            return Vector((r * math.sin(a), r * math.cos(a), 0.043 * q(math.sin(t), 0.6) * grow))
+
+        V = [rim(k, j, rng.uniform(-0.0022, 0.0022)) for k in range(n) for j in range(J)]
+        F = []
+        for k in range(n):
+            for j in range(J):
+                a, b = k * J + j, k * J + (j + 1) % J
+                c, d = ((k + 1) % n) * J + j, ((k + 1) % n) * J + (j + 1) % J
+                F += [[a, c, d], [a, d, b]]
+        # a few planes are left polished, so the black stone still reads as a shape
+        facets(m, V, F, lambda f: mix('#030304', '#17171d', rng.random() ** 2) if rng.random() > 0.07 else mix('#383a48', '#6a6e82', rng.random()), 'gloss')
+
+        def on(u, v):  # the band's own surface at (u round, v across), a hair proud of it
+            k, j = int(u * n // 1), int(v * J // 1)
+            fu, fv = u * n - k, v * J - j
+            g = lambda k, j: V[(k % n) * J + j % J]
+            p = g(k, j).lerp(g(k + 1, j), fu).lerp(g(k, j + 1).lerp(g(k + 1, j + 1), fu), fv)
+            core = Vector((p.x, p.y, 0)).normalized() * 0.074
+            return p + (p - core).normalized() * 0.0005
+
+        W, H, nu, nv = 0.5, 0.21, 11, 5  # cell network in the unrolled band (metres), wrapping both ways
+        seeds = [((x + 0.5 * (y % 2) + rng.uniform(-0.48, 0.48)) * W / nu, (y + rng.uniform(-0.48, 0.48)) * H / nv) for x in range(nu) for y in range(nv)]
+        near = [(x + dx * W, y + dy * H) for x, y in seeds for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        done = set()
+        for sx, sy in seeds:
+            cell = [(sx - 0.09, sy - 0.09), (sx + 0.09, sy - 0.09), (sx + 0.09, sy + 0.09), (sx - 0.09, sy + 0.09)]
+            for ox, oy in near:  # clip by the bisector with every close seed
+                dx, dy = ox - sx, oy - sy
+                if not 0 < math.hypot(dx, dy) < 0.16:
+                    continue
+                side = lambda p: (p[0] - (sx + ox) / 2) * dx + (p[1] - (sy + oy) / 2) * dy
+                out = []
+                for a, b in zip(cell, cell[1:] + cell[:1]):
+                    fa, fb = side(a), side(b)
+                    if fa <= 0:
+                        out.append(a)
+                    if (fa < 0 < fb) or (fb < 0 < fa):
+                        t = fa / (fa - fb)
+                        out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                cell = out
+            for a, b in zip(cell, cell[1:] + cell[:1]):
+                key = (round((a[0] + b[0]) / 2 % W, 3), round((a[1] + b[1]) / 2 % H, 3))
+                length = math.hypot(b[0] - a[0], b[1] - a[1])
+                if key in done or length < 0.006:
+                    continue
+                done.add(key)
+                steps = max(2, int(length / 0.009))
+                path = []
+                for t in range(steps + 1):
+                    j = 0.0035 if 0 < t < steps else 0
+                    path.append(on((a[0] + (b[0] - a[0]) * t / steps + rng.uniform(-j, j)) / W, (a[1] + (b[1] - a[1]) * t / steps + rng.uniform(-j, j)) / H))
+                w = rng.choice((0.0006, 0.0008, 0.0011, 0.0016, 0.0022))
+                if rng.random() < 0.18:  # some fissures die out in the stone
+                    path = path[: len(path) // 2 + 1]
+                m.tube(path, lambda t, w=w: w * (1 - 0.55 * math.sin(PI * t)), '#fff', 'glow', 3)
+        with m.at(crown(0.3, 0.092, 0.022)):
+            m.gem(0.0085, (0, 0, 0.004), seg=6)
+        return m
+    if i == 'red_reef_crown':
+        m = Model(gem='#ff5a4a', acc=GOLD)
+        old = '#b98a34'
+        P = [(0.072 * math.sin(a), 0.072 * math.cos(a), 0) for a in [TAU * q / 40 for q in range(40)]]
+        m.tube(P, [0.0085 + 0.0085 * max(0, math.cos(TAU * q / 40)) ** 1.5 for q in range(40)], old, 'metal', 12, closed=True, flat=1.55, up=(0, 0, 1))
+        for k in range(30):  # filigree: scrolls on both faces, thicker toward the shoulders
+            a = TAU * k / 30
+            if abs(math.sin(a / 2)) < 0.12:
+                continue
+            w = 0.0085 + 0.0085 * max(0, math.cos(a)) ** 1.5
+            for z in (-1, 1):
+                with m.at((0.072 * math.sin(a), 0.072 * math.cos(a), z * w * 1.5), (0, 0, -a)):
+                    m.spiral((0, 0, 0), w * 0.7, 0.0021, '#e8bc58' if k % 2 else '#8a601e', 'metal', 1.3, hand=1 if k % 2 else -1, step=7, seg=4)
+        for z in (-1, 1):
+            m.tube([((0.072 + r) * math.sin(a), (0.072 + r) * math.cos(a), z * r * 1.35) for a in [TAU * q / 40 for q in range(40)] for r in [(0.0085 + 0.0085 * max(0, math.cos(a)) ** 1.5) * 0.72]], 0.0026, '#e8bc58', 'metal', 5, closed=True, up=(0, 0, 1))
+        rng = random.Random(8)
+        with m.at((0, 0.087, 0.008), (0.62, 0, 0)):  # the setting: local +Y up, tipped so the coral head faces the viewer
+            m.lathe([(0.026, -0.022), (0.043, -0.01), (0.053, 0.004), (0.052, 0.012), (0.044, 0.012), (0.02, 0.006)], old, 'metal', 24)
+            for k in range(18):
+                a = TAU * k / 18
+                m.ball(0.0052, '#e8bc58', 'metal', (0.052 * math.sin(a), 0.011, 0.052 * math.cos(a)), seg=6, rings=4)
+            for k in range(9):  # filigree round the collar
+                a = TAU * k / 9
+                with m.at((0.047 * math.sin(a), -0.004, 0.047 * math.cos(a)), (0, a, 0)):
+                    m.spiral((0, 0, 0), 0.009, 0.0022, '#e8bc58', 'metal', 1.4, hand=1 if k % 2 else -1, step=8, seg=4)
+            red = lambda y: mix('#6a0604', '#dc3a20', (y - 0.004) * 16)  # by the height in the setting
+
+            def bud(p, d, L, r, depth):  # a thick knobbed arm that forks once
+                end = p + d * L
+                mid = p.lerp(end, 0.5) + d.orthogonal().normalized() * r * 0.45
+                m.tube([p, mid, end], [r * 1.15, r * 0.96, r * 0.9], red(end.y), 'gloss', 7)
+                m.ball(r * 0.9, red(end.y), 'gloss', end, seg=6, rings=4)
+                if not depth:
+                    return
+                nub = d.orthogonal().normalized()  # a bud on the thick arms only: the triangle budget is 12,000
+                nub.rotate(Matrix.Rotation(rng.uniform(0, TAU), 3, d))
+                m.ball(r * 0.62, red(end.y), 'gloss', mid + nub * r * 0.8, seg=6, rings=4)
+                side = d.orthogonal().normalized()
+                side.rotate(Matrix.Rotation(rng.uniform(0, TAU), 3, d))
+                for s in (-1, 1):
+                    bud(end, (d + side * s * 0.95 + Vector((0, 0.1, 0))).normalized(), L * 0.75, r * 0.82, depth - 1)
+
+            m.ball(0.034, red(0.014), 'gloss', (0, 0.01, 0), s=(1.15, 0.7, 1.15), seg=14, rings=8)
+            for k in range(12):  # arms spread evenly over a low, wide head
+                h = 1 - 0.9 * (k + 0.5) / 12
+                a = k * 2.39996
+                d = Vector((math.sin(a) * math.sqrt(1 - h * h), h, math.cos(a) * math.sqrt(1 - h * h)))
+                bud(Vector((0, 0.01, 0)) + Vector((d.x * 1.2, d.y * 0.8, d.z * 1.2)) * 0.024, d, rng.uniform(0.02, 0.028), 0.0083, 1)
+            m.gem(0.0065, (0, -0.002, 0.054))
+        return m
+    m = Model(gem='#8fc0ff', acc='#dfe9f4')  # deepwater_claw
+    silver, dark = '#c3ccd6', '#6a7480'
+    for z in (-1, 1):  # two rails, splitting wide at the shoulders
+        P = [(0.072 * math.sin(a), 0.072 * math.cos(a), z * (0.009 + 0.02 * max(0, math.cos(a)) ** 2)) for a in [TAU * q / 48 for q in range(48)]]
+        m.tube(P, 0.0055, silver, 'metal', 8, closed=True, up=(0, 0, 1))
+    m.tube([(0.066 * math.sin(a), 0.066 * math.cos(a), 0) for a in [TAU * q / 36 for q in range(36)]], 0.0038, dark, 'metal', 6, closed=True, flat=3.0, up=(0, 0, 1))
+    for phase in (0, PI):  # the woven sea grass between them
+        P = []
+        for q in range(97):
+            a = 0.3 + (TAU - 0.6) * q / 96
+            w = 0.008 + 0.018 * max(0, math.cos(a)) ** 2
+            P.append((0.075 * math.sin(a), 0.075 * math.cos(a), w * math.sin(a * 6.5 + phase)))
+        m.tube(P, 0.0032, silver, 'metal', 5, up=(0, 0, 1))
+    with m.at((0, 0.092, 0.02), (-0.42, 0, 0)):  # the stone faces the viewer, long side up
+        W, H = 0.035, 0.05
+        rings_ = [(1.0, 0.0, 16, 0.0), (0.78, 0.012, 16, 0.5), (0.45, 0.019, 8, 0.0), (0.001, 0.021, 1, 0.0)]
+        V, start = [], []
+        for k, z, n, o in rings_:
+            start.append(len(V))
+            V += [Vector((W * k * math.sin(TAU * (q + o) / n), H * k * math.cos(TAU * (q + o) / n), z)) for q in range(n)]
+        F = []
+        for q in range(16):
+            a, b, c, d = q, (q + 1) % 16, start[1] + q, start[1] + (q - 1) % 16
+            F += [[a, b, c], [a, c, d]]
+        for q in range(8):
+            t, o0, o1, o2 = start[2] + q, start[1] + (2 * q - 1) % 16, start[1] + 2 * q, start[1] + 2 * q + 1
+            nxt = start[2] + (q + 1) % 8
+            F += [[t, o0, o1], [t, o1, o2], [t, o2, nxt], [t, nxt, start[3]]]
+        tone = random.Random(4)
+        facets(m, V, F, lambda q: mix('#04103f', '#2f6ae0', tone.random() ** 1.6), 'gloss')
+        m.tube([(W * 1.04 * math.sin(a), H * 1.04 * math.cos(a), -0.001) for a in [TAU * q / 32 for q in range(32)]], 0.0056, silver, 'metal', 8, closed=True, up=(0, 0, 1))
+        m.tube([(W * 1.22 * math.sin(a), H * 1.18 * math.cos(a), -0.008) for a in [TAU * q / 32 for q in range(32)]], 0.0042, dark, 'metal', 6, closed=True, up=(0, 0, 1))
+        for a in (0.0, 0.85, 2.29, PI, TAU - 2.29, TAU - 0.85):
+            x, y = math.sin(a), math.cos(a)
+            m.tube([(W * 1.3 * x, H * 1.24 * y, -0.006), (W * 1.16 * x, H * 1.12 * y, 0.009), (W * 0.84 * x, H * 0.85 * y, 0.016)], [0.0075, 0.0055, 0.0012], silver, 'metal', 6)
+        for x in (-1, 1):  # shoulder fronds reach down to the band
+            for dy, q in ((-0.012, 1.0), (-0.032, 0.6)):
+                m.tube([(x * W * 1.14, dy + 0.026, -0.008), (x * (W * 1.2 + 0.006 * q), dy + 0.008, -0.01), (x * (W * 1.1), dy - 0.01, -0.012), (x * (W * 0.72), dy - 0.02, -0.014), (x * (W * 0.55), dy - 0.01, -0.012)], [0.0058, 0.0055, 0.0045, 0.0032, 0.0012], silver, 'metal', 6)
+        m.gem(0.006, (0, -H * 1.34, 0.0))
+    return m
+
+
+@item('war_fotuto')
+def _(i):
+    m = Model(gem='#ffd27a', acc=GOLD, glow='#ffb34c', gem_glow=0.9, glow_power=0.6)
+    a, b = Vector((-0.2, -0.17, 0)), Vector((0.21, 0.23, 0))
+    L = (b - a).length
+    prof = [(0.0, 0.017), (0.07, 0.028), (0.14, 0.06), (0.24, 0.096), (0.34, 0.112), (0.46, 0.106), (0.54, 0.09), (0.58, 0.094), (0.66, 0.064), (0.69, 0.072), (0.76, 0.046), (0.79, 0.052), (0.86, 0.029), (0.885, 0.034), (0.94, 0.016), (0.96, 0.019), (1.0, 0.002)]
+
+    def R(t):
+        for (t0, r0), (t1, r1) in zip(prof, prof[1:]):
+            if t <= t1:
+                return r0 + (r1 - r0) * (t - t0) / (t1 - t0)
+        return prof[-1][1]
+
+    def nacre(v):
+        t = v[1] / L
+        w = 0.5 + 0.5 * math.sin(math.atan2(v[0], v[2]) * 2 + t * 55)
+        c = mix('#f3e3c6', '#d9b9a8', w)
+        return mix(c, '#b98a62', 0.75) if math.sin(t * 150) > 0.86 else c
+
+    def window(q, t):  # 1 deep inside the mouth, 0 outside it
+        d = math.hypot(math.atan2(math.sin(q + 0.12), math.cos(q + 0.12)) / 1.05, (t - 0.2) / 0.19)
+        return max(0.0, 1 - d * d), d
+
+    def shell(q, t, out=0.0):
+        k, d = window(q, t)
+        flare = math.exp(-((d - 1.08) / 0.2) ** 2) * (0.022 if math.sin(q) < 0.3 else 0.008) if t < 0.42 else 0.0
+        r = R(t) * (1 - 0.72 * k ** 0.6) + flare + out
+        return (r * math.sin(q), L * t, r * math.cos(q))
+
+    def skin(u, v):
+        q, t = u * TAU, v
+        d = window(q, t)[1]
+        if d < 1:
+            return mix(mix('#7a2408', '#ff9a24', d * 1.7), '#fff0d4', max(0, d - 0.55) * 2.4)
+        c = mix('#f6e8cc', '#d8b4a4', 0.5 + 0.5 * math.sin(q * 2 + t * 55))
+        return mix(c, '#a87850', 0.7) if math.sin(t * 150) > 0.86 else c
+
+    with m.at(along(a, b - a)):
+        m.sheet(lambda u, v: shell(u * TAU, v), 36, 56, skin, 'gloss', wrap=True)
+        lip = []
+        for k in range(36):  # the thick pale lip round the hollow
+            w = TAU * k / 36
+            q, t = -0.12 + 1.05 * 1.04 * math.sin(w), 0.2 + 0.19 * 1.04 * math.cos(w)
+            lip.append(shell(q, max(0.012, t), 0.003))
+        m.tube(lip, lambda t: 0.0085 - 0.003 * math.cos(t * TAU), lambda v: mix('#fdf0dc', '#eeb48c', 0.5 + 0.5 * math.sin(v[1] * 190)), 'gloss', 8, closed=True, up=(0, 0, 1))
+        m.tube([shell(-0.3 + 0.12 * math.sin(t * 4), 0.13 + 0.14 * t, 0.001) for t in arc(8, 0, 1)], lambda t: 0.0006 + 0.0034 * math.sin(PI * t), '#fff', 'glow', 5)
+        m.tube([(0, 0.012 * L, 0), (0.004, -0.03 * L, 0.006), (0.012, -0.075 * L, 0.01)], [0.018, 0.012, 0.004], '#f0d8b8', 'gloss', 9)  # the siphon canal
+        for t0 in (0.66, 0.76, 0.86):  # whorl seams and their knobs
+            m.ring(R(t0) * 0.99, 0.0036, '#a87a54', 'soft', (0, t0 * L, 0), 'y', 28, 5)
+        for t0, n in ((0.55, 11), (0.665, 9), (0.77, 8)):
+            for k in range(n):
+                q = TAU * k / n + t0 * 9
+                m.ball(R(t0) * 0.2, '#f0ddc0', 'gloss', (R(t0) * math.sin(q), t0 * L, R(t0) * math.cos(q)), seg=6, rings=4)
+        for t0, w, col in ((0.405, 0.008, GOLD), (0.435, 0.028, '#8a641c'), (0.492, 0.008, GOLD)):  # the carved band
+            y0 = t0 * L
+            m.lathe([(R(t0) + 0.001, y0 - w / 2), (R(t0) + 0.011, y0 - w / 4), (R(t0 + w / L / 2) + 0.011, y0 + w / 4), (R(t0 + w / L / 2) + 0.001, y0 + w / 2)], col, 'metal', 28)
+        for k in range(18):
+            q = TAU * k / 18
+            rr = R(0.44) + 0.012
+            with m.at((rr * math.sin(q), 0.435 * L, rr * math.cos(q)), (0, q, 0)):
+                m.ring(0.008, 0.0026, GOLD, 'metal', (0, 0, 0), 'z', 10, 4)
+                if k % 3 == 0:
+                    m.gem(0.0058, (0, 0, 0.002))
+                else:
+                    m.ball(0.0034, '#e8bc58', 'metal', (0, 0, 0.002), seg=6, rings=4)
+    d = (b - a).normalized()
+    m.ring(0.018, 0.0055, GOLD, 'metal', a + d * 0.012, 'y', 14, 6)
+    cord_ = [a + d * L * 0.53 + Vector((-0.07, 0.066, 0.05)), Vector((-0.17, 0.06, 0.04)), Vector((-0.2, -0.04, 0.03)), a + d * 0.014 + Vector((-0.012, 0.016, 0.012))]
+    twine(m, cord_, 0.0055, '#8a5a32', 14, col2='#b02f22')
+    for k, col in enumerate(('#c8402f', '#efe4ca', '#1c8a78')):
+        m.feather((-0.19, -0.02 - 0.012 * k, 0.03 + 0.004 * k), (-0.35 + 0.22 * k, -1, 0), 0.12 - 0.014 * k, 0.017, col, curl=0.03)
+    return m

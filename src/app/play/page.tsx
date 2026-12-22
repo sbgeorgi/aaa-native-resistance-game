@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { getScenario, isQuality, isScenario } from '@/lib/trials'
 import { GamePlay } from '@/ui/lab/GamePlay'
 import './game.css'
+import '@/app/campaign/skin-fx.css'
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ mode?: string }> }): Promise<Metadata> {
   const { mode } = await searchParams

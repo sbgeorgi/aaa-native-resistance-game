@@ -1760,3 +1760,523 @@ def _(i):
         flap(m, w, '#8a2020', 0.3, 0.17, back=False, hem='#5a1414', out=0.03)
         w.fringe(m, -0.27, 0.07, 18, ('#8a2020', '#5a1414'), 0.75, 2.4, 0.013, 0.01)
     return legs_done(m)
+
+
+# ---------- 0.27: the painted designs of the alternate runs (the cowrie set and five more uniques) ----------
+SHELL_IVORY = ('#f1e6cc', '#e4d2aa', '#dcc59c')
+LEATHER, STRAP, WORN_SKIN = '#452a1b', '#73472a', '#a8694a'
+
+
+def cowrie(m, L=0.05, k=0, out=0.0):
+    """A cowrie on the local XY plane, long along Y, its toothed mouth toward +Z."""
+    r, c = L / 2, SHELL_IVORY[k % 3]
+    m.ball(r, lambda v: mix(c, '#8a6038', max(0, abs(v[0]) / r - 0.55) * 1.8 + max(0, abs(v[1]) / r - 0.72) * 2.4), 'gloss', (0, 0, out), (0.72, 1, 0.55), 7, 5)
+    ts = (-0.78, -0.42, 0, 0.42, 0.78)
+    m.tube([(0.0016 * (-1) ** j * (L / 0.05), r * t, out + r * 0.55 * math.sqrt(1 - t * t) + 0.0004) for j, t in enumerate(ts)], [0.0008, r * 0.11, r * 0.15, r * 0.11, 0.0008], '#3a2212', 'soft', 4)
+
+
+def thread(m, frame, L, w, col, lean=0.0):
+    """One loose end of a frayed hem: a single triangle."""
+    with m.at(frame):
+        m.add([(-w, 0, 0), (w, 0, 0), (lean, -L, 0.003)], [(0, 1, 2)], col, 'soft')
+
+
+def twist(m, w, y, cols, r=0.007, turns=14, out=0.006, a0=0.0, a1=TAU):
+    """A twisted rope laid round a wall, one strand per colour."""
+    full, N = a1 - a0 >= TAU - 0.01, turns * 5
+    for j, c in enumerate(cols):
+        P = []
+        for k in range(N if full else N + 1):
+            a = a0 + (a1 - a0) * k / N
+            q = turns * TAU * k / N + j * TAU / len(cols)
+            P.append(w.at(a, y + r * 0.7 * math.sin(q), out + r * 0.6 * math.cos(q)).translation)
+        m.tube(P, r * 0.8, c, 'soft', 4, closed=full, up=(0, 1, 0))
+
+
+def cord_drop(m, pts, col, bead, shell=0.042, k=0, tuft=None):
+    """A hanging cord with beads, ending in a cowrie or a thread tuft."""
+    P = [Vector(p) for p in pts]
+    m.tube(P, 0.0042, col, 'soft', 4)
+    m.beads([P[-1].lerp(P[-2], t) for t in (0.35, 0.6)], 0.0062, [bead, '#2a201c'], 'soft')
+    end, out = P[-1], Vector((P[-1].x, 0, P[-1].z)).normalized()
+    if tuft:
+        for j in range(7):
+            q = j * TAU / 7
+            m.tube([end, end + Vector((0.008 * math.cos(q), -0.03, 0.008 * math.sin(q))), end + Vector((0.013 * math.cos(q), -0.058 - 0.008 * (j % 2), 0.013 * math.sin(q)))], [0.003, 0.0032, 0.0008], tuft, 'soft', 3)
+    else:
+        with m.at(along(end - Vector((0, shell * 0.45, 0)), (0, 1, 0), out)):
+            cowrie(m, shell, k)
+
+
+def scale(m, frame, w, h, col, lit, cls='gloss'):
+    """An overlapping glass scale: pointed tip low, a lit ridge."""
+    with m.at(frame):
+        m.add([(-w, h * 0.3, 0), (w, h * 0.3, 0), (w * 0.92, -h * 0.25, 0.006), (0, -h * 0.7, 0.012), (-w * 0.92, -h * 0.25, 0.006), (0, -h * 0.1, 0.014)],
+              [(0, 1, 5), (1, 2, 5), (2, 3, 5), (3, 4, 5), (4, 0, 5)], lambda v: lit if v[2] > 0.013 else col, cls)
+
+
+def narrow(m, y0=0.08, y1=0.3, f=0.74):
+    """The hero has no chest bone: her arms hang from 0.42 above the Torso anchor, so a chest piece reaches up there
+    and draws its sides in under the shoulders (depth unchanged). Only what is drawn before the call."""
+    for V, *_ in m.parts.values():
+        for v in V:
+            v.x *= 1 - (1 - f) * min(1, max(0, (v.y - y0) / (y1 - y0)))
+
+
+def loose_hem(m, at, n, cols, L=0.03, w=0.0022):
+    """A frayed hem of thin ends of uneven length; `at(u)` is the hem point at u in 0..1."""
+    for k in range(n):
+        u = (k + 0.5) / n
+        p = Vector(at(u))
+        t = Vector((p.z, 0, -p.x)).normalized() * w
+        low = p + Vector((0.004 * (k % 3 - 1), -L * (0.45 + 0.55 * ((k * 37) % 11) / 10), 0))
+        m.add([p - t, p + t, low], [(0, 1, 2)], cols[k % len(cols)], 'soft')
+
+
+def surf_frame(p, n):
+    """A frame at p on a curved surface: +Z along the normal n, +Y as upright as it can be."""
+    z = Vector(n).normalized()
+    y = Vector((0, 1, 0)) - z * z.y
+    y = y.normalized() if y.length > 1e-3 else Vector((0, 0, -1))
+    mat_ = Matrix((y.cross(z), y, z)).transposed().to_4x4()
+    mat_.translation = Vector(p)
+    return mat_
+
+
+@item('cowrie_band')
+def _(i):
+    m = Model(gem='#e0a030', acc=BRASS)
+    w = Wall([(0.134, 0.112), (0.14, 0.13), (0.141, 0.15), (0.139, 0.17), (0.133, 0.192)], 1.06, 0.01)
+    w.draw(m, '#a4916c', 'soft', 32)
+    for k, y in enumerate((0.118, 0.128, 0.171)):  # the weave
+        w.band(m, y, 0.006, ('#6e5c42', '#c3b391', '#8a7758')[k], 'soft', 0.004, seg=32)
+    twist(m, w, 0.183, ('#7e2524', '#b3a07c'), 0.0085, 15, 0.006)
+    twist(m, w, 0.197, ('#8c2e28', '#33261f'), 0.0075, 17, 0.0)
+    for k in range(13):  # the shells: one upright at the brow, the rest lying round
+        a = FR + k * TAU / 13
+        with m.at(w.at(a, 0.147, 0.008)):
+            with m.at(r=(0, 0, 0.06 * (-1) ** k if k == 0 else PI / 2 + 0.13 * (-1) ** k)):
+                cowrie(m, 0.052 if k == 0 else 0.047, k)
+        m.ball(0.0055, '#5a1c1a', 'soft', w.at(a + PI / 13, 0.147, 0.009).translation, seg=6, rings=4)
+    for k in range(110):
+        thread(m, w.at(k * TAU / 110, 0.115, 0.003), 0.01 + 0.007 * ((k * 7) % 5) / 4, 0.0022, ('#b3a383', '#7f6c4e', '#7e2a26')[k % 3], 0.002 * (k % 3 - 1))
+    for s in (-1, 1):  # the tassels at the temples
+        a = FR + s * 1.3
+        for j, (da, drop, tuft) in enumerate(((-0.2, 0.15, None), (0.0, 0.19, '#b8a685'), (0.2, 0.11, None))):
+            top = w.at(a + s * da, 0.115, 0.012).translation
+            out = Vector((top.x, 0, top.z - 0.01)).normalized()
+            cord_drop(m, [top, top + out * 0.014 - Vector((0, drop * 0.45, 0)), top + out * 0.017 - Vector((0, drop, 0))], ('#c3b391', '#7e2524', '#c3b391')[j], '#8c2e28', 0.046, j, tuft)
+    return m
+
+
+@item('cowrie_vest')
+def _(i):
+    m = Model(gem='#e0a030', acc=BRASS)
+    w = Wall([(0.234, -0.29), (0.214, -0.19), (0.215, -0.1), (0.236, 0.02), (0.246, 0.14), (0.24, 0.23), (0.226, 0.3), (0.204, 0.365), (0.174, 0.41)], 0.86, 0.0)
+    w.draw(m, LEATHER, 'soft', 32)
+    for q in (1.02, 1.3, -1.02, -1.3):  # stitched seams
+        for k in range(24):
+            with m.at(w.at(FR + q, 0.24 - 0.022 * k, 0.003)):
+                m.add([(-0.007, -0.004, 0), (0.007, 0.001, 0), (0.007, 0.004, 0), (-0.007, -0.001, 0)], [(0, 1, 2, 3)], '#a8845c', 'soft')
+    w.band(m, -0.276, 0.026, STRAP, 'soft', 0.007).band(m, -0.212, 0.02, STRAP, 'soft', 0.008)
+    loose_hem(m, lambda u: w.at(u * TAU, -0.288, 0.005).translation, 150, ('#4a2e1c', '#6b4428', '#5a3822'), 0.022, 0.005)
+    w.studs(m, -0.212, 20, 0.006, BRASS, 'metal', 0, TAU, 0.01)
+    neck = [w.at(FR + q, 0.408 - 0.075 * max(0, 1 - abs(q) / 0.8), 0.004).translation for q in arc(25, 0, TAU)[:-1] for q in [(q + PI) % TAU - PI]]
+    m.tube(neck, 0.014, STRAP, 'soft', 6, closed=True, up=(0, 1, 0))
+    for s in (-1, 1):  # armholes bound in leather, buckled shoulder straps
+        m.tube([w.at(s * (PI / 2 + 0.42 * math.sin(q)), 0.285 + 0.09 * math.cos(q), 0.004).translation for q in arc(21, 0, TAU)[:-1]], 0.016, '#6a4226', 'soft', 6, closed=True, up=(1, 0, 0))
+        front = [w.at(FR + s * 0.72, y, 0.016).translation for y in (0.3, 0.35, 0.39)]
+        back = [w.at(s * 0.72, y, 0.012).translation for y in (0.39, 0.35, 0.3)]
+        m.tube(front + [Vector((s * 0.13, 0.44, 0.0))] + back, 0.026, STRAP, 'soft', 8, flat=0.35, up=(0, 0, 1))
+        with m.at(w.at(FR + s * 0.72, 0.345, 0.027)):
+            m.box(0.056, 0.038, 0.008, BRASS, 'metal')
+            m.box(0.03, 0.018, 0.012, '#2e1c10', 'soft')
+    n = 0
+    for row, y in enumerate((0.29, 0.228, 0.166, 0.104, 0.042, -0.02, -0.082, -0.144)):  # the shell scales, each row half a shell over
+        cols = (4, 5)[row] if row < 2 else 7 - row % 2
+        for c in range(cols):
+            a = FR + (c - (cols - 1) / 2) * 0.228 + 0.012 * ((n * 5) % 3 - 1)
+            with m.at(w.at(a, y + 0.004 * ((n * 7) % 3 - 1), 0.011 + 0.0012 * row, 0.2)):
+                with m.at(r=(0, 0, 0.07 * ((n * 7) % 5 - 2))):
+                    cowrie(m, 0.08 - 0.004 * ((n * 3) % 3), n)
+            n += 1
+    for row, y in enumerate((0.21, 0.135, 0.06, -0.015, -0.09)):
+        for c in range(5):  # the back panel
+            with m.at(w.at((c - 2) * 0.22, y, 0.01, 0.12)):
+                cowrie(m, 0.07, n)
+            n += 1
+    for s in (-1, 1):
+        for k, y in enumerate((0.1, 0.035, -0.03, -0.095)):  # side shells
+            with m.at(w.at(FR + s * (1.16 + 0.04 * (k % 2)), y, 0.012)):
+                cowrie(m, 0.052, k)
+        for y in (-0.165, -0.24):  # side buckles and their tails
+            twist(m, w, y, (STRAP,), 0.008, 3, 0.006, FR + s * 0.62, FR + s * 1.5) if s > 0 else twist(m, w, y, (STRAP,), 0.008, 3, 0.006, FR - 1.5, FR - 0.62)
+            with m.at(w.at(FR + s * 0.8, y, 0.018)):
+                m.box(0.032, 0.03, 0.01, BRASS, 'metal')
+        top = w.at(FR + s * 1.02, -0.212, 0.022).translation
+        m.ball(0.018, STRAP, 'soft', top)
+        for j in (-1, 1):
+            m.tube([top, top + Vector((s * 0.012 + j * 0.012, -0.05, -0.012)), top + Vector((s * 0.02 + j * 0.02, -0.11, -0.006))], [0.008, 0.007, 0.004], STRAP, 'soft', 5)
+    w.band(m, -0.262, 0.008, '#fff', 'acc', 0.006)
+    with m.at(w.at(FR, -0.262, 0.012)):
+        m.set_gem(0.014, bezel=BRASS)
+    narrow(m)
+    return m
+
+
+@item('cowrie_bracers')
+def _(i):
+    m = Model(gem='#e0a030', acc=BRASS)
+    m.part('R')
+    hand(m, WORN_SKIN, bare=True)
+    w = Wall([(0.064, -0.296), (0.067, -0.25), (0.08, -0.17), (0.093, -0.082)], 1.0, 0.0, 0.012)
+    w.draw(m, LEATHER, 'soft', 24)
+    for y, h in ((-0.09, 0.024), (-0.272, 0.014), (-0.291, 0.014)):
+        w.band(m, y, h, STRAP, 'soft', 0.008, seg=24)
+    w.band(m, -0.105, 0.007, '#7e2524', 'soft', 0.01, seg=24)
+    w.studs(m, -0.272, 12, 0.0055, BRASS, 'metal', 0, TAU, 0.01)
+    for k in range(70):
+        thread(m, w.at(k * TAU / 70, -0.08, 0.006), -0.008 - 0.006 * ((k * 7) % 5) / 4, 0.0028, ('#4a2e1c', '#6b4428')[k % 2])
+    n = 0
+    for c, q in enumerate((-0.54, 0.0, 0.54, 1.08, 1.62)):  # three columns to the front, two down the outer side
+        a = FR - q if c > 2 else FR + q
+        for row, y in enumerate((-0.133, -0.171, -0.209, -0.247)):
+            if c > 2 and row == 3:
+                continue
+            with m.at(w.at(a, y - 0.017 * (c % 2) + 0.006, 0.008, 0.06)):
+                cowrie(m, 0.044, n)
+            n += 1
+    for y in (-0.14, -0.235):  # straps behind with their buckles, loose ties
+        w.band(m, y, 0.02, STRAP, 'soft', 0.009, FR + 0.85, FR + TAU - 2.0, 12)
+        with m.at(w.at(FR + 0.93, y, 0.016)):
+            m.box(0.028, 0.03, 0.009, BRASS, 'metal')
+            m.box(0.014, 0.016, 0.013, '#2e1c10', 'soft')
+    top = w.at(FR + 1.25, -0.2, 0.012).translation
+    for j in (-1, 1):
+        m.tube([top, top + Vector((0.022, -0.03, j * 0.012)), top + Vector((0.028, -0.075, j * 0.022))], [0.006, 0.005, 0.0015], '#5c3922', 'soft', 4)
+    w.band(m, -0.122, 0.005, '#fff', 'acc', 0.006, seg=24)
+    return m.pair('R', 'L', 0.13)
+
+
+@item('cowrie_skirt')
+def _(i):
+    m = legs_model(gem='#e0a030', acc=BRASS)
+    m.part('waist', (0, 0.06, 0))
+    linen, red, dark = '#bca98a', '#822a27', '#2c2422'
+
+    def cloth(u, v):
+        i, j = int(u * 96), int(v * 24)
+        grain = ((i * 7 + j * 3) % 5) / 14
+        if j in (2, 3, 11, 12):
+            return mix(red, '#4e1716', grain + 0.45 * ((i // 2) % 2))
+        if j in (5, 6, 9, 10) or 14 <= j < 20:
+            return mix(dark, '#8a7458', 0.65 if i % 4 == 0 else grain * 0.5)
+        if j in (7, 21):
+            return mix(dark, '#5e1e1d', grain * 2)
+        return mix(linen, '#6e5b40', grain + 0.4 * (i % 2))
+
+    def skirt(u, v):
+        a = u * TAU
+        r = 0.246 + 0.082 * v + 0.006 * math.sin(a * 17 + v * 2) * (0.3 + v) + 0.007 * math.sin(a * 7 + 1) * v
+        return (r * math.sin(a), -0.075 - 0.35 * v - (0.018 * math.sin(a * 5) + 0.01 * math.sin(a * 13)) * v ** 6, 0.01 + r * 0.95 * math.cos(a))
+
+    m.sheet(skirt, 96, 24, cloth)
+    loose_hem(m, lambda u: skirt(u, 1), 230, (linen, '#8a7758', '#d0bc94', red), 0.052)
+    for u in (0.5 - 0.085, 0.5 + 0.11):  # red braids down the front
+        for c, du in ((red, -0.004), ('#a8504a', 0.004)):
+            m.tube([Vector(skirt(u + du * (-1) ** j, j / 12)) * 1.02 for j in range(13)], 0.0065, c, 'soft', 4)
+    w = Wall([(0.252, -0.12), (0.246, -0.09), (0.236, -0.062)], 0.95, 0.01)
+    w.draw(m, '#7a6647', 'soft', 32)
+    twist(m, w, -0.075, ('#c0a574', '#8d7148', '#d4bd8c'), 0.012, 16, 0.006)
+    twist(m, w, -0.102, ('#b09465', '#7a2724'), 0.01, 18, 0.008)
+    w.band(m, -0.062, 0.006, '#fff', 'acc', 0.006, seg=32)
+    knot = w.at(FR + 0.42, -0.092, 0.03).translation
+    m.ball(0.032, '#b09465', 'soft', knot, (1.1, 0.85, 0.8))
+    for j, (dx, drop, tuft) in enumerate(((-0.04, 0.23, None), (-0.005, 0.3, '#c0a574'), (0.03, 0.19, None), (0.058, 0.27, '#7a2724'))):
+        mid = knot + Vector((dx * 0.7, -drop * 0.45, -0.035))
+        low = knot + Vector((dx, -drop, -0.052))
+        for o, c in ((-0.004, '#c0a574'), (0.004, '#8d7148')):
+            m.tube([knot + Vector((o, 0, 0)), mid + Vector((-o, 0, 0)), low + Vector((o, 0, 0))], 0.005, c, 'soft', 4)
+        cord_drop(m, [mid, low + Vector((0, 0.02, -0.006)), low + Vector((0, 0, -0.008))], '#c0a574', red, 0.058, j, tuft)
+    for k, q in enumerate((-0.95, -0.55, 1.3, 2.3, -2.0)):  # shells tied round the girdle
+        with m.at(w.at(FR + q, -0.125, 0.022)):
+            with m.at(r=(0, 0, 0.2 * (-1) ** k)):
+                cowrie(m, 0.046, k)
+    with m.at(w.at(FR - 0.15, -0.09, 0.025)):
+        m.set_gem(0.014, bezel=BRASS)
+    m.part('thighR')  # a garter and a knee cord, worn under the skirt
+    T = Wall([(0.108, -0.24), (0.114, -0.16)], 1.02, 0.005)
+    twist(m, T, -0.2, ('#c0a574', '#7a2724'), 0.007, 9, 0.004)
+    m.part('shinR')
+    S = Wall([(0.081, -0.08), (0.087, 0.06)], 1.15, 0.03)
+    twist(m, S, 0.035, ('#8d7148', '#c0a574'), 0.0065, 8, 0.0)
+    return legs_done(m)
+
+
+@item('farreef_shawl')
+def _(i):
+    m = Model(gem='#8fd8d0', acc='#c9a86a')
+    wool, deep = '#706150', '#2e261d'
+    prof = Wall([(0.342, -0.06), (0.35, 0.16), (0.345, 0.26), (0.328, 0.34), (0.29, 0.405), (0.225, 0.448), (0.15, 0.476), (0.11, 0.495)], 0.74, 0.0)
+
+    def hem(a):
+        return 0.225 - 0.3 * max(0, math.cos(a - (FR + 0.32))) ** 4 - 0.27 * max(0, math.cos(a)) ** 3 - 0.02 * math.sin(a * 3) ** 2
+
+    def swag(a, v):  # folds that hang from the knot at the shoulder
+        return math.sin(v * 19 - 3.2 * abs(math.remainder(a - (FR - 0.62), TAU)))
+
+    def cape(u, v, lift=0.0):
+        a = u * TAU
+        y = 0.49 + (hem(a) - 0.49) * v
+        r = prof.r(y) + lift + 0.012 * swag(a, v) * min(1, v * 3) + (0.009 * math.sin(a * 11 + v * 4) + 0.004 * math.sin(a * 23)) * v
+        return (r * math.sin(a), y, r * 0.74 * math.cos(a))
+
+    def weave(u, v, shade):
+        return mix(deep, wool, min(1, max(0, shade + 0.2 * ((int(u * 120) + int(v * 40)) % 2))))
+
+    m.sheet(cape, 80, 22, lambda u, v: weave(u, v, 0.4 + 0.34 * swag(u * TAU, v)))
+    m.tube([cape(k / 72, 1, 0.004) for k in range(72)], 0.0075, '#a8926a', 'soft', 5, closed=True, up=(0, 1, 0))
+    for k in range(46):  # the shell fringe
+        p = Vector(cape(k / 46, 1, 0.008))
+        out = Vector((p.x, 0, p.z)).normalized()
+        drop = 0.012 + 0.014 * (k % 2)
+        m.tube([p, p - Vector((0, drop, 0))], 0.0028, '#a8946e', 'soft', 3)
+        with m.at(along(p - Vector((0, drop + 0.02, 0)), (0, 1, 0), out)):
+            if k % 2:
+                cowrie(m, 0.046, k)
+            else:
+                m.shellfan(0.031, (0, -0.002, 0), col='#f0e4cc', col2='#c9a07a', ribs=5, d=0.3)
+
+    def cowl(u, v):  # one length of cloth twisted round the neck, sagging toward the knot's shoulder
+        a, t = u * TAU, v * TAU + u * TAU * 2
+        y = 0.447 - 0.085 * max(0, math.cos(a - (FR - 0.3))) ** 2
+        r = prof.r(y) + 0.012 + (0.026 + 0.009 * math.sin(3 * t + a * 4)) * math.cos(v * TAU)
+        return (r * math.sin(a), y + (0.042 + 0.008 * math.sin(a * 5)) * math.sin(v * TAU), r * 0.78 * math.cos(a))
+
+    m.sheet(cowl, 76, 14, lambda u, v: weave(u, v, 0.45 + 0.4 * math.sin(3 * (v * TAU + u * TAU * 2) + u * TAU * 4)))
+    k_a = FR - 0.62
+    brooch = Vector(cape(k_a / TAU, 0.34, 0.035))
+    with m.at(surf_frame(brooch, (math.sin(k_a), 0.3, math.cos(k_a)))):
+        m.shellfan(0.082, (0, 0, 0.01), col='#f3e6c8', col2='#c08f62', ribs=8, d=0.32)
+        m.ring(0.018, 0.0055, '#c9a86a', 'metal', (0, -0.035, 0.024), axis='z', seg=12)
+        m.gem(0.012, (0, -0.035, 0.03))
+    m.tube([cape(k / 48, 0.9, 0.012) for k in range(48)], 0.0035, '#fff', 'acc', 4, closed=True, up=(0, 1, 0))
+    return m
+
+
+GOLDEN, GOLD_LIT, GOLD_DEEP, TURQ = '#c99a3e', '#ecc76c', '#6e4c1c', '#2fc0b4'
+
+
+@item('noonray_diadem')
+def _(i):
+    m = Model(gem=TURQ, acc=GOLD, gem_glow=0.55)
+    w = Wall([(0.135, 0.124), (0.14, 0.15), (0.137, 0.19)], 1.06, 0.01)
+    w.draw(m, GOLDEN, 'metal', 40)
+    w.band(m, 0.155, 0.03, '#3b4448', 'gloss', 0.003, seg=40)
+    for y, h in ((0.127, 0.013), (0.187, 0.011)):
+        w.band(m, y, h, GOLD_LIT, 'metal', 0.008, seg=40)
+    for k, q in enumerate(arc(15, -2.75, 2.75)):  # the wavy rays of noon, tallest at the brow
+        mid = k == 7
+        h = 0.2 if mid else (0.085, 0.145)[k % 2] * (1 - 0.12 * abs(q))
+        sway = 1 if k < 7 else -1
+        with m.at(w.at(FR + q, 0.185, 0.004, 0.14)):
+            P = [(sway * (0.013 if not mid else 0.009) * math.sin(t * 2.4 * PI) * (1 - 0.4 * t), h * t, 0.012 * t * t) for t in arc(10, 0, 1)]
+            W = h * 0.1 + 0.006
+            m.tube(P, lambda t, W=W: max(0.0009, W * (1 - t) ** 0.8), GOLD_LIT if k % 2 else GOLDEN, 'metal', 6, flat=0.34, up=(0, 0, 1))
+    with m.at(w.at(FR, 0.16, 0.008)):  # the brow crest and its great stone
+        m.plate([(-0.056, 0.02), (-0.028, 0.05), (0, 0.075), (0.028, 0.05), (0.056, 0.02), (0.024, -0.03), (0, -0.058), (-0.024, -0.03)], 0.012, GOLDEN, 'metal')
+        m.tube([(x, y, 0.008) for x, y in ((0, 0.056), (0.028, 0.012), (0, -0.038), (-0.028, 0.012))], 0.0045, GOLD_LIT, 'metal', 5, closed=True, up=(0, 0, 1))
+        m.gem(0.026, (0, 0.01, 0.01), s=(0.85, 1.35, 1))
+    for s in (-1, 1):
+        for k, q in enumerate((0.55, 1.05, 1.55, 2.05)):
+            with m.at(w.at(FR + s * q, 0.157, 0.006)):
+                r = 0.016 - 0.0022 * k
+                m.plate([(-r * 1.3, 0), (0, r * 1.45), (r * 1.3, 0), (0, -r * 1.45)], 0.008, GOLD_LIT, 'metal')
+                m.gem(r * 0.72, (0, 0, 0.005), cls='gem')
+            with m.at(w.at(FR + s * (q - 0.25), 0.157, 0.008)):
+                m.spiral((0, 0, 0), 0.012, 0.0028, GOLD_LIT, 'metal', 1.4, hand=s)
+        m.ball(0.009, TURQ, 'gloss', w.at(FR + s * 0.3, 0.187, 0.012).translation, seg=6, rings=4)
+    w.band(m, 0.138, 0.005, '#fff', 'acc', 0.009, seg=40)
+    return m
+
+
+@item('blackglass_cuirass')
+def _(i):
+    m = Model(gem=TURQ, acc=GOLD, gem_glow=0.55)
+    black, lit = ('#14151c', '#1d2029', '#10111a'), ('#4a566c', '#5d6b82', '#384258')
+    w = Wall([(0.218, -0.265), (0.208, -0.19), (0.217, -0.09), (0.244, 0.02), (0.258, 0.14), (0.252, 0.23), (0.236, 0.3), (0.208, 0.365), (0.174, 0.41)], 0.86, 0.0)
+    w.draw(m, '#0d0e13', 'gloss', 32)
+    for row in range(16):  # obsidian scales, each row over the one below it
+        y = -0.228 + 0.0385 * row
+        n = max(18, int(TAU * w.r(y) * 0.92 / 0.047))
+        for k in range(n):
+            a = (k + 0.5 * (row % 2)) * TAU / n
+            j = (k * 5 + row * 3) % 3
+            scale(m, w.at(a, y, 0.004 + 0.0004 * row), 0.027, 0.056, black[j], lit[j])
+
+    def edge(q):  # the lower edge of the gold breast collar
+        return 0.305 - 0.11 * max(0, 1 - abs(q) / 0.6) + 0.016 * math.sin(abs(q) * 6) * (abs(q) > 0.6)
+
+    for c0, half in ((FR, 1.25), (0.0, 0.9)):
+        def plate_(u, v, c0=c0, half=half):
+            q = (u - 0.5) * 2 * half
+            y = 0.385 + (edge(q) - 0.385) * v
+            return w.at(c0 + q, y, 0.022).translation
+
+        m.sheet(plate_, 28, 6, lambda u, v: GOLDEN if 0.16 < v < 0.84 else GOLD_LIT, 'metal')
+        m.tube([plate_(k / 28, 1) for k in range(29)], 0.009, GOLD_LIT, 'metal', 6)
+        m.tube([plate_(k / 28, 0) for k in range(29)], 0.008, GOLD_LIT, 'metal', 6)
+    for q, r in ((0, 0.03), (-0.42, 0.014), (0.42, 0.014), (-0.8, 0.011), (0.8, 0.011)):
+        with m.at(w.at(FR + q, 0.315 if q else 0.3, 0.034)):
+            m.plate([(-r * 1.4, 0), (0, r * 1.5), (r * 1.4, 0), (0, -r * 1.5)], 0.008, GOLD_LIT, 'metal')
+            m.gem(r, (0, 0, 0.005))
+        if q:
+            with m.at(w.at(FR + q * 0.62, 0.343, 0.031)):
+                m.spiral((0, 0, 0), 0.02, 0.0036, GOLD_LIT, 'metal', 1.6, hand=1 if q > 0 else -1)
+
+    def vee(q, y, dip):
+        return y - dip * max(0, 1 - abs(q) / 0.75)
+
+    for y, dip, r, span in ((0.12, 0.07, 0.011, 1.3), (0.092, 0.07, 0.005, 1.1), (-0.242, 0.045, 0.012, PI)):
+        m.tube([w.at(FR + q, vee(q, y, dip), 0.024).translation for q in arc(33, -span, span)], r, GOLD_LIT, 'metal', 6)
+    with m.at(w.at(FR, 0.05, 0.026)):
+        m.plate([(-0.04, 0.02), (0, 0.045), (0.04, 0.02), (0, -0.035)], 0.01, GOLDEN, 'metal')
+        m.gem(0.014, (0, 0.01, 0.007))
+    C = Wall([(0.172, 0.405), (0.16, 0.432), (0.174, 0.466)], 0.86, 0.0)  # the high collar
+    C.draw(m, '#15161e', 'gloss', 24, -(PI - 0.5), PI - 0.5)
+    m.tube([C.at(a, 0.466, 0.0).translation for a in arc(25, -(PI - 0.5), PI - 0.5)], 0.0075, GOLD_LIT, 'metal', 6)
+    narrow(m)
+    for s in (-1, 1):  # the shoulder bridge from the collar to the pauldrons
+        for z, r, col, cls in ((0.0, 0.034, black[1], 'gloss'), (-0.062, 0.009, GOLD_LIT, 'metal'), (0.062, 0.009, GOLD_LIT, 'metal')):
+            m.tube([(s * 0.095, 0.405, z), (s * 0.15, 0.448, z), (s * 0.215, 0.455, z)], r, col, cls, 8, flat=0.35 if r > 0.02 else 1.0, up=(0, 1, 0))
+    for s in (-1, 1):  # three lapping pauldron plates, scaled and rimmed in gold
+        for k, (r, x, y, tilt) in enumerate(((0.09, 0.286, 0.318, 0.72), (0.1, 0.262, 0.366, 0.54), (0.11, 0.226, 0.414, 0.34))):
+            with m.at((x * s, y, 0.02), (0, 0, -s * tilt), (1.05, 0.7, 1.02)):
+                m.lathe(dome_prof(r, PI / 2, 1, 0, 5), black[1], 'gloss', 18)
+                m.ring(r, 0.0085, GOLD_LIT, 'metal', seg=22, tseg=6)
+                for phi, n in ((1.22, 18), (0.82, 13)) if k == 2 else ((1.22, 18),):
+                    for j in range(n):
+                        az = j * TAU / n
+                        p = (r * math.sin(phi) * math.sin(az), r * math.cos(phi), r * math.sin(phi) * math.cos(az))
+                        scale(m, surf_frame(Vector(p) * 1.03, p), 0.022, 0.044, black[j % 3], lit[j % 3])
+                if k == 2:
+                    m.ring(r * 0.42, 0.007, GOLD_LIT, 'metal', (0, r * 0.93, 0), seg=16, tseg=5)
+                    with m.at(surf_frame((0, r * 0.6, -r * 0.82), (0, 0.6, -0.8))):
+                        m.set_gem(0.02, (0, 0, 0.012), bezel=GOLD_LIT)
+        for y in (-0.06, -0.15):  # side buckles
+            m.tube([w.at(FR + s * q, y, 0.024).translation for q in arc(5, 1.2, 1.9)], 0.012, STRAP, 'soft', 6, flat=0.4)
+            with m.at(w.at(FR + s * 1.3, y, 0.034)):
+                m.box(0.028, 0.034, 0.008, GOLDEN, 'metal')
+    w.band(m, -0.275, 0.012, '#fff', 'acc', 0.012, seg=32)
+    return m
+
+
+@item('redsurf_warskirt')
+def _(i):
+    m = legs_model(gem='#e0573a', acc='#c9a86a')
+    m.part('waist', (0, 0.06, 0))
+    red, pleat, ink, ochre = '#96302a', '#5e1a1a', '#2a1416', '#c48a50'
+    gap = lambda v: 0.012 + 0.11 * v ** 1.4
+    slit = FR + 0.42
+
+    def skirt(u, v, lift=0.0):
+        a = slit + gap(v) + (TAU - 2 * gap(v)) * u
+        r = 0.248 + 0.076 * v + 0.012 * math.sin(a * 26) * (0.35 + v) + lift
+        return (r * math.sin(a), -0.115 - 0.34 * v, 0.01 + r * 0.95 * math.cos(a))
+
+    def cloth(u, v):
+        if 0.74 <= v < 0.93:
+            return ink
+        a = slit + gap(v) + (TAU - 2 * gap(v)) * u
+        return mix(pleat, red, 0.62 + 0.55 * math.sin(a * 26) - 0.12 * (int(u * 208) % 2))
+
+    m.sheet(skirt, 156, 21, cloth)
+    under = Wall([(0.29, -0.43), (0.25, -0.27), (0.236, -0.11)], 0.93, 0.01)  # the underskirt the slit shows
+    under.draw(m, '#4a1c18', 'soft', 24)
+    for k in range(40):  # woven diamonds along the hem band
+        u = (k + 0.5) / 40
+        c = Vector(skirt(u, 0.835, 0.004))
+        du = Vector(skirt(u + 0.009, 0.835, 0.004)) - c
+        m.add([c - du, c + Vector((0, 0.022, 0)), c + du, c - Vector((0, 0.022, 0))], [(0, 1, 2, 3)], ochre if k % 2 else red, 'soft')
+    for v in (0.74, 0.93):
+        m.tube([skirt(k / 80, v, 0.003) for k in range(81)], 0.0045, ochre, 'soft', 4)
+    loose_hem(m, lambda u: skirt(u, 1), 240, (red, pleat, ink, '#b0483a'), 0.036)
+    for u, du in ((0.0, 0.012), (1.0, -0.012)):  # the woven borders of the slit
+        m.tube([skirt(u + du, k / 14, 0.005) for k in range(15)], 0.014, ink, 'soft', 6, flat=0.3, up=(0, 0, 1))
+        for k in range(8):
+            v = 0.08 + 0.115 * k
+            c = Vector(skirt(u + du, v, 0.012))
+            out = Vector((c.x, 0, c.z - 0.01)).normalized()
+            with m.at(surf_frame(c, out)):
+                m.plate([(-0.009, 0), (0, 0.014), (0.009, 0), (0, -0.014)], 0.004, ochre, 'soft')
+    w = Wall([(0.258, -0.14), (0.252, -0.1), (0.24, -0.055)], 0.95, 0.01)  # the broad belt
+    w.draw(m, '#4c2f1d', 'soft', 32)
+    w.band(m, -0.138, 0.014, STRAP, 'soft', 0.01, seg=32).band(m, -0.058, 0.014, STRAP, 'soft', 0.008, seg=32)
+    w.band(m, -0.1, 0.034, '#6a4028', 'soft', 0.012, seg=32)
+    w.studs(m, -0.1, 18, 0.0095, GOLD, 'metal', FR + 0.75, FR + TAU - 0.4, 0.015)
+    with m.at(w.at(FR, -0.098, 0.022)):
+        m.tube([(x, y, 0) for x, y in ((-0.044, -0.034), (0.044, -0.034), (0.044, 0.034), (-0.044, 0.034))], 0.0095, '#c6ccd2', 'metal', 6, closed=True, up=(0, 0, 1))
+        m.box(0.066, 0.009, 0.012, '#c6ccd2', 'metal', (0.008, 0, 0.008))
+    tail = [w.at(FR - 0.26, -0.1, 0.028).translation]
+    tail += [Vector(w.at(FR - 0.3, -0.12, 0.03).translation) + Vector((0, -0.055 * k, -0.012 * k)) for k in range(1, 5)]
+    m.tube(tail, 0.024, '#6a4028', 'soft', 8, flat=0.28, up=(0, 0, 1))
+    for p in tail[1:4]:
+        m.ball(0.0055, '#1c100a', 'soft', (p.x, p.y, p.z - 0.009), seg=6, rings=4)
+    with m.at((tail[-1].x, tail[-1].y - 0.012, tail[-1].z - 0.002), (-0.2, 0, 0)):
+        m.plate([(-0.026, 0.022), (0.026, 0.022), (0.022, -0.012), (0, -0.04), (-0.022, -0.012)], 0.011, '#c6ccd2', 'metal')
+        m.gem(0.009, (0, 0.002, -0.008), (0, PI, 0))
+    w.band(m, -0.072, 0.005, '#fff', 'acc', 0.012, seg=32)
+    m.part('thighR')  # a thong and a knee lacing, worn under the skirt
+    T = Wall([(0.108, -0.24), (0.114, -0.16)], 1.02, 0.005)
+    T.band(m, -0.2, 0.03, '#4c2f1d', 'soft', 0.008).band(m, -0.2, 0.008, ochre, 'soft', 0.012)
+    m.part('shinR')
+    S = Wall([(0.081, -0.08), (0.087, 0.06)], 1.15, 0.03)
+    S.band(m, 0.035, 0.022, '#6a4028', 'soft', 0.002)
+    return legs_done(m)
+
+
+@item('guanin_breakers')
+def _(i):
+    m = Model(gem=TURQ, acc=GOLD)
+    m.part('R')
+    hand(m, WORN_SKIN, bare=True)
+    w = Wall([(0.064, -0.298), (0.069, -0.24), (0.083, -0.16), (0.094, -0.09)], 1.0, 0.0, 0.012)
+
+    def top(a):  # the plate runs to a point toward the elbow
+        return -0.105 + 0.06 * max(0, math.cos(a - FR)) ** 5 + 0.03 * max(0, math.cos(a - PI / 2)) ** 5
+
+    def shell_at(a, y, out=0.0):
+        r = w.r(y) + out
+        return Vector((0.012 + r * math.sin(a), y, r * math.cos(a)))
+
+    def face(u, v):
+        a = u * TAU
+        y = -0.298 + (top(a) + 0.298) * v
+        dent = noise.noise(Vector((math.sin(a) * 5, math.cos(a) * 5, y * 45)))
+        return shell_at(a, y, 0.005 + 0.0034 * dent)
+
+    m.sheet(face, 44, 20, lambda u, v: mix('#a87c2c', '#dcb054', 0.55 + 0.9 * noise.noise(Vector((math.sin(u * TAU) * 7, math.cos(u * TAU) * 7, v * 9)))), 'metal')
+    m.sheet(lambda u, v: shell_at(u * TAU, -0.298 + (top(u * TAU) + 0.298) * v, -0.004), 24, 4, GOLD_DEEP, 'metal')
+    m.tube([face(k / 48, 1) for k in range(48)], 0.0075, GOLD_LIT, 'metal', 6, closed=True, up=(0, 1, 0))
+    for drop in (0.02, 0.034):  # engraved lines follow the point
+        m.tube([shell_at(u * TAU, top(u * TAU) - drop, 0.0085) for u in (k / 48 for k in range(48))], 0.0028, GOLD_DEEP, 'metal', 4, closed=True, up=(0, 1, 0))
+    for y in (-0.296, -0.272, -0.244):
+        m.tube([shell_at(a, y, 0.008) for a in arc(33, 0, TAU)[:-1]], 0.0062 if y < -0.29 else 0.0036, GOLD_LIT if y < -0.29 else GOLD_DEEP, 'metal', 5, closed=True, up=(0, 1, 0))
+    m.tube([shell_at(a, -0.258 + 0.0075 * math.sin(a * 14), 0.0085) for a in arc(97, 0, TAU)[:-1]], 0.0028, GOLD_DEEP, 'metal', 4, closed=True, up=(0, 1, 0))
+    for q in (0.0, PI / 2):  # a wave curl engraved under each point
+        a = FR - q
+        for s in (-1, 1):
+            f = surf_frame(shell_at(a + s * 0.24, top(a) - 0.075, 0.0085), (math.sin(a + s * 0.24), 0, math.cos(a + s * 0.24)))
+            with m.at(f):
+                m.spiral((0, 0, 0), 0.017, 0.0032, GOLD_DEEP, 'metal', 1.7, hand=s)
+        with m.at(surf_frame(shell_at(a, top(a) - 0.047, 0.006), (math.sin(a), 0, math.cos(a)))):
+            m.gem(0.0085, (0, 0, 0.003))
+    for y in (-0.145, -0.228):  # leather straps buckle behind and to the side
+        m.tube([shell_at(a, y, 0.008) for a in arc(20, -1.75, 1.75)], 0.0115, '#5a3320', 'soft', 6, flat=0.35, up=(0, 1, 0))
+        for a in (-1.75, 1.75):
+            p = shell_at(a, y, 0.015)
+            with m.at(surf_frame(p, (math.sin(a), 0, math.cos(a)))):
+                m.box(0.026, 0.032, 0.008, GOLDEN, 'metal')
+                m.box(0.012, 0.016, 0.012, '#2e1c10', 'soft')
+    w.band(m, -0.286, 0.005, '#fff', 'acc', 0.012, seg=24)
+    return m.pair('R', 'L', 0.13)

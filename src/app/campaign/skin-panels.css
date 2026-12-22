@@ -1,3 +1,884 @@
 /* 0.27 skin, panels: see skin.css */
 @scope (.campaign-theme) {
+  /* one compact line above and below every panel */
+  :scope .panel {
+    --pad: clamp(14px, 2vw, 30px);
+  }
+  :scope .panel > .section-head {
+    gap: 12px;
+    padding-block: 10px 8px;
+  }
+  :scope .panel > .section-head > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    min-width: 0;
+  }
+  :scope .panel > .section-head h1 {
+    margin: 0;
+    font-size: clamp(18px, 1.7vw, 26px);
+    white-space: nowrap;
+  }
+  :scope .panel > .section-head .eyebrow {
+    margin: 0;
+    white-space: nowrap;
+  }
+  :scope .panel > .panel-foot {
+    min-height: 0;
+    padding-block: 5px;
+  }
+  :scope .panel > .panel-foot > button {
+    min-height: 26px;
+  }
+  :scope .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---- market and storage: picture tiles beside one large card ---- */
+  :scope .subnav .segments {
+    margin-left: auto;
+    align-self: center;
+  }
+  :scope .subnav .segments ~ .wallet {
+    margin-left: 18px;
+  }
+  :scope .pack-scroll.shop-host,
+  :scope .pack-scroll.tide-host-tree {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+    scrollbar-gutter: auto;
+  }
+  :scope .shop-host .items-layout {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(250px, 27%, 370px);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 16px;
+    margin: 0;
+    padding: 10px 0;
+  }
+  :scope .shop-host .items-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    grid-auto-rows: clamp(124px, 16.5vh, 164px);
+    align-content: start;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 6px 2px 2px;
+  }
+  :scope .shop-host .empty-pack {
+    grid-column: 1 / -1;
+  }
+  :scope .shop-host .item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 3px;
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 5px 7px;
+    font-size: 13px;
+    line-height: 1.2;
+    text-align: center;
+    color: #e4dac0;
+    border: 1px solid rgba(150, 120, 70, 0.4);
+    background: radial-gradient(ellipse at 50% 38%, #2a261f, #090909 82%);
+    box-shadow: inset 0 0 0 1px #000, inset 0 0 16px rgba(0, 0, 0, 0.7);
+  }
+  :scope .shop-host .item:hover {
+    border-color: var(--gold);
+  }
+  :scope .shop-host .item.selected {
+    border-color: #e9d3a0;
+    background: radial-gradient(ellipse at 50% 100%, rgba(214, 134, 48, 0.42), transparent 68%), radial-gradient(ellipse at 50% 38%, #322c22, #0b0a09 82%);
+    box-shadow: 0 0 0 1px #e9d3a0, 0 0 16px rgba(233, 190, 110, 0.45);
+  }
+  :scope .shop-art {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 64px;
+    height: 64px;
+  }
+  :scope .shop-art img,
+  :scope .shop-art svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.85));
+  }
+  :scope .shop-art svg {
+    width: 62%;
+    height: 62%;
+    color: var(--pale);
+  }
+  :scope .shop-host .item .shop-art {
+    flex: 1;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+  }
+  :scope .shop-host .item .shop-art img {
+    min-height: 0;
+  }
+  :scope .shop-host .item-name {
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+  :scope .shop-host .item em {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-style: normal;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--gold);
+  }
+  :scope .shop-host .item em svg {
+    width: 12px;
+    height: 12px;
+  }
+  :scope .shop-host .item em.dear {
+    color: #8d8a82;
+    text-decoration: line-through;
+  }
+  :scope .shop-host .item-count {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font: 800 12px var(--ui);
+    color: var(--pale);
+    text-shadow: 0 1px 3px #000, 0 0 4px #000;
+  }
+  :scope .shop-host .item-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px;
+    text-align: center;
+    border: 1px solid rgba(160, 128, 76, 0.45);
+    background: radial-gradient(ellipse 90% 45% at 50% 0%, rgba(176, 116, 46, 0.22), transparent), var(--well);
+    box-shadow: inset 0 0 40px #000;
+  }
+  :scope .shop-host .hero-art {
+    width: min(230px, 30vh, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    padding: 6px;
+    border: 24px solid transparent;
+    border-image: url('/ui/kit/slot-worn.webp') 66 / 24px stretch;
+    background: radial-gradient(ellipse at 50% 55%, rgba(214, 142, 60, 0.24), rgba(0, 0, 0, 0.55) 72%) padding-box;
+  }
+  :scope .shop-host .item-facts {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  :scope .shop-host .item-facts h3 {
+    font-size: 21px;
+    margin: 0;
+  }
+  :scope .shop-host .item-facts p {
+    margin: 0;
+    line-height: 1.5;
+  }
+  :scope .shop-host .item-gauge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mutegold);
+    font-variant-numeric: tabular-nums;
+  }
+  :scope .shop-host .item-gauge svg {
+    width: 15px;
+    height: 15px;
+  }
+  :scope .shop-host .item-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin-top: auto;
+  }
+  :scope .shop-host .item-actions .primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+  }
+  :scope .shop-host .item-actions .primary svg {
+    width: 18px;
+    height: 18px;
+  }
+  :scope .qty {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+  }
+  :scope .qty button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 8px;
+    color: #e0d2ad;
+    border: 1px solid rgba(160, 128, 76, 0.5);
+    background: linear-gradient(180deg, #2c2924, #11110f);
+  }
+  :scope .qty button:disabled {
+    opacity: 0.4;
+  }
+  :scope .qty svg {
+    width: 17px;
+    height: 17px;
+  }
+  :scope .qty output {
+    min-width: 46px;
+    text-align: center;
+    font: 600 22px var(--brand);
+    font-variant-numeric: tabular-nums;
+    color: #f0dfb6;
+  }
+  :scope .qty .qty-max {
+    font: 700 12px var(--ui);
+  }
+
+  /* ---- craft ---- */
+  :scope .recipe-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+    gap: 10px;
+    padding-block: 10px;
+  }
+  :scope .recipe-grid section {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 12px;
+    text-align: center;
+    border: 1px solid rgba(160, 128, 76, 0.4);
+    background: var(--well);
+    box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.7);
+  }
+  :scope .recipe-grid section > .shop-art {
+    width: 82px;
+    height: 82px;
+  }
+  :scope .recipe-grid h3 {
+    margin: 0;
+  }
+  :scope .recipe-grid ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  :scope .recipe-grid li {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-size: 13px;
+  }
+  :scope .recipe-grid li .shop-art {
+    width: 26px;
+    height: 26px;
+  }
+  :scope .recipe-grid li.short {
+    color: #cf9480;
+  }
+  :scope .recipe-grid section > button {
+    width: 100%;
+    min-height: 40px;
+    margin: auto 0 0;
+  }
+
+  /* ---- Tide Path: four node columns and the chosen node ---- */
+  :scope .tone-0 {
+    --tone: #4fd6c8;
+  }
+  :scope .tone-1 {
+    --tone: #ffc45a;
+  }
+  :scope .tone-2 {
+    --tone: #b48cff;
+  }
+  :scope .tone-3 {
+    --tone: #7fb4e6;
+  }
+  :scope .tide-tree {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 25%, 340px);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 14px;
+    padding: 10px 0;
+  }
+  :scope .tide-columns {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  :scope .tide-col {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 3px;
+    border: 1px solid color-mix(in srgb, var(--tone) 30%, #2a2218);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 13%, transparent), transparent 45%), var(--well);
+  }
+  :scope .tide-col h3 {
+    margin: 0;
+    text-align: center;
+    font: 600 18px var(--brand);
+    color: var(--tone);
+  }
+  :scope .tide-col ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  :scope .tide-col li {
+    position: relative;
+    padding-top: clamp(10px, 1.9vh, 22px);
+  }
+  :scope .tide-col li + li::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: calc(50% - 2px);
+    width: 4px;
+    height: clamp(10px, 1.9vh, 22px);
+    background: #3a3226;
+  }
+  :scope .tide-col li.lit + li::before {
+    background: var(--tone);
+    box-shadow: 0 0 10px var(--tone);
+  }
+  :scope .tide-col button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    min-height: 44px;
+    padding: 3px 2px;
+    text-align: center;
+    border: 1px solid transparent;
+    background: none;
+    color: #ddd3b8;
+  }
+  :scope .tide-col button[aria-pressed='true'] {
+    border-color: rgba(233, 211, 160, 0.7);
+    background: radial-gradient(ellipse at 50% 100%, rgba(214, 134, 48, 0.34), transparent 75%);
+  }
+  :scope .tide-col .node {
+    position: relative;
+    width: clamp(46px, 7.4vh, 74px);
+    aspect-ratio: 1;
+    border: 2px solid #4a4030;
+    border-radius: 50%;
+    box-shadow: 0 0 0 3px #060606, 0 3px 10px #000;
+  }
+  :scope .tide-col .node img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  :scope .tide-col .node svg {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    width: 21px;
+    height: 21px;
+    padding: 3px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    background: #0a0908;
+    color: #b9b3a4;
+  }
+  :scope .tide-col .owned .node {
+    border-color: var(--tone);
+    box-shadow: 0 0 0 3px #060606, 0 0 0 4px var(--tone), 0 0 18px var(--tone);
+  }
+  :scope .tide-col .owned .node svg {
+    color: var(--tone);
+  }
+  :scope .tide-col .next .node {
+    border-color: var(--tone);
+    animation: tide-next 1.7s ease-in-out infinite;
+  }
+  :scope .tide-col .open .node img {
+    filter: brightness(0.7);
+  }
+  :scope .tide-col .locked .node img {
+    filter: grayscale(1) brightness(0.38);
+  }
+  :scope .tide-col .locked strong {
+    color: #928d80;
+  }
+  :scope .tide-col strong {
+    max-width: 100%;
+    font: 700 13px/1.2 var(--ui);
+    margin-top: 5px;
+  }
+  :scope .tide-col small {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    color: var(--mutegold);
+  }
+  :scope .tide-col small svg {
+    width: 11px;
+    height: 11px;
+  }
+  @keyframes tide-next {
+    0%,
+    100% {
+      box-shadow: 0 0 0 3px #060606, 0 0 6px var(--tone);
+    }
+    50% {
+      box-shadow: 0 0 0 3px #060606, 0 0 22px var(--tone);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :scope .tide-col .next .node {
+      animation: none;
+      box-shadow: 0 0 0 3px #060606, 0 0 14px var(--tone);
+    }
+  }
+  :scope .tide-detail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 16px;
+    text-align: center;
+    border: 1px solid rgba(160, 128, 76, 0.45);
+    background: radial-gradient(ellipse 90% 45% at 50% 0%, color-mix(in srgb, var(--tone) 20%, transparent), transparent), var(--well);
+    box-shadow: inset 0 0 40px #000;
+  }
+  :scope .tide-detail > img {
+    width: min(170px, 22vh);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2px solid var(--tone);
+    box-shadow: 0 0 0 4px #060606, 0 0 0 5px var(--gold), 0 0 28px color-mix(in srgb, var(--tone) 55%, transparent);
+    margin: 6px 0 4px;
+  }
+  :scope .tide-detail .eyebrow {
+    justify-content: center;
+    color: var(--tone);
+  }
+  :scope .tide-detail h3 {
+    margin: 4px 0;
+    font-size: 22px;
+  }
+  :scope .tide-detail p {
+    margin: 0;
+    line-height: 1.5;
+  }
+  :scope .tide-detail .primary {
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+  }
+  :scope .tide-detail .tide-hint {
+    margin-top: auto;
+    font-size: 12px;
+    color: #9d998d;
+  }
+
+  /* ---- journal and codex: stone rows, the open one lit ---- */
+  :scope .section-list button {
+    min-height: 46px;
+    border: 1px solid transparent;
+    border-bottom-color: rgba(176, 142, 86, 0.2);
+  }
+  :scope .section-list button.selected {
+    color: #f3e2b6;
+    border-color: rgba(194, 162, 99, 0.55);
+    background: linear-gradient(90deg, rgba(196, 128, 52, 0.36), rgba(46, 34, 18, 0.3));
+    box-shadow: inset 3px 0 0 #e0b464, 0 0 14px rgba(222, 158, 72, 0.22);
+  }
+  :scope .codex-art,
+  :scope .journal-pic {
+    border: 11px solid transparent;
+    border-image: url('/ui/kit/slot.webp') 28 / 11px stretch;
+  }
+  :scope .codex-copy h2::after,
+  :scope .journal-mystery h2::after,
+  :scope .journal-done h2::after {
+    content: '';
+    display: block;
+    width: min(330px, 100%);
+    height: 30px;
+    background: url('/ui/kit/divider.webp') center / contain no-repeat;
+  }
+  :scope .journal-done {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  :scope .journal-done img {
+    width: min(430px, 80%);
+    height: auto;
+  }
+  :scope .story-grid section {
+    border: 1px solid rgba(160, 128, 76, 0.4);
+    background: var(--well);
+    box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.7);
+  }
+  :scope .story-grid .discovery {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    column-gap: 14px;
+    align-content: center;
+  }
+  :scope .story-grid .discovery > img {
+    grid-row: 1 / span 3;
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    border: 1px solid var(--gold);
+    box-shadow: 0 0 0 3px #060606;
+  }
+  :scope .story-grid .discovery > :not(img) {
+    grid-column: 2;
+    margin-block: 2px;
+  }
+  :scope .story-grid progress,
+  :scope .wallet progress {
+    accent-color: var(--gold);
+  }
+
+  /* ---- settings, controls, saves, credits ---- */
+  :scope .setting {
+    padding-inline: 10px;
+    border-bottom-color: rgba(176, 142, 86, 0.2);
+  }
+  :scope .setting:hover,
+  :scope .setting:focus-within {
+    background: linear-gradient(90deg, rgba(196, 128, 52, 0.22), transparent 80%);
+    box-shadow: inset 2px 0 0 #e0b464;
+  }
+  :scope .setting .switch::before {
+    background: #0a0908;
+    border-color: rgba(160, 128, 76, 0.65);
+  }
+  :scope .setting .switch[aria-checked='true']::before {
+    background: linear-gradient(180deg, #6d4a20, #c8904a);
+    border-color: #e0b464;
+  }
+  :scope .settings-nav {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  :scope .settings-nav button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid rgba(160, 128, 76, 0.45);
+    background: linear-gradient(180deg, rgba(44, 41, 36, 0.92), rgba(17, 17, 17, 0.94));
+  }
+  :scope .settings-nav svg {
+    color: var(--gold);
+  }
+  :scope .backup section {
+    padding: 16px;
+    border: 1px solid rgba(160, 128, 76, 0.4);
+    background: var(--well);
+    box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.7);
+    align-self: start;
+  }
+  :scope .backup input {
+    background: #0a0908;
+    border-color: rgba(160, 128, 76, 0.5);
+  }
+  :scope .save-card img {
+    width: 66px;
+    height: auto;
+  }
+  :scope .credits .credits-crest {
+    display: block;
+    width: min(400px, 82%);
+    height: auto;
+    margin: 0 auto 6px;
+  }
+  :scope .bindings button:hover {
+    background: linear-gradient(90deg, rgba(196, 128, 52, 0.22), transparent 80%);
+    box-shadow: inset 2px 0 0 #e0b464;
+  }
+
+  /* ---- atlas: the chart is the panel, in a carved frame ---- */
+  :scope .panel-atlas .atlas-content {
+    grid-template-columns: minmax(0, 1fr) clamp(270px, 23%, 380px);
+    gap: 14px;
+    padding-block: 8px;
+  }
+  :scope .chart-clip {
+    border: 0;
+  }
+  :scope .chart-clip::after {
+    z-index: 6;
+    border: 15px solid transparent;
+    border-image: url('/ui/kit/slot.webp') 28 / 15px stretch;
+    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.75);
+  }
+  :scope .chart-clip .chart-legend {
+    margin: 10px;
+  }
+  :scope .polar {
+    top: 24px;
+    right: 26px;
+  }
+  :scope .zoom-controls {
+    bottom: 24px;
+    right: 24px;
+  }
+  :scope .chart-scale {
+    bottom: 22px;
+    left: 24px;
+  }
+  :scope .island-label:not(.selected):not(:hover) > span {
+    background: #17130ee8;
+  }
+  :scope .zoom-controls button {
+    background: #0f0d0be6;
+  }
+  :scope .select-map option {
+    background: #15120e;
+  }
+  :scope .isle-pic {
+    flex: none;
+    border: 9px solid transparent;
+    border-image: url('/ui/kit/slot.webp') 28 / 9px stretch;
+  }
+
+  @media (min-width: 701px) and (min-height: 576px) {
+    :scope .panel-market,
+    :scope .panel-storage {
+      width: min(96vw, 1480px);
+      height: min(92vh, 900px);
+    }
+    :scope .panel-atlas {
+      width: min(98vw, 1900px);
+      height: 96vh;
+    }
+  }
+  @media (pointer: coarse) {
+    :scope .panel > .panel-foot > button,
+    :scope .subnav button,
+    :scope .zoom-controls button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 700px) {
+    :scope .panel > .section-head {
+      padding-block: 9px 6px;
+    }
+    /* the title alone names the panel here: one line beside a 44 px close */
+    :scope .panel:not(.panel-inventory) > .section-head .eyebrow {
+      display: none;
+    }
+    :scope .panel .head-actions .close {
+      width: 44px;
+      height: 44px;
+    }
+    :scope .panel > .panel-foot > button {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    :scope .panel > .panel-foot {
+      padding-block: 0;
+    }
+    :scope .subnav {
+      scrollbar-width: none;
+    }
+    :scope .subnav:not(:has(div.wallet)) {
+      mask-image: linear-gradient(90deg, #000 88%, transparent);
+    }
+    :scope .subnav button {
+      min-height: 44px;
+    }
+    :scope .subnav .segments {
+      margin-left: 0;
+    }
+    :scope .subnav .segments ~ .wallet {
+      margin-left: auto;
+    }
+    :scope .subnav .segments ~ div.wallet {
+      width: auto;
+    }
+    :scope .segments button {
+      min-height: 44px;
+    }
+    :scope .shop-host .items-layout {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 6px 0;
+    }
+    :scope .shop-host .items-grid {
+      flex: 1;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-auto-rows: 122px;
+      gap: 6px;
+      padding-right: 2px;
+    }
+    :scope .shop-host .item {
+      font-size: 12px;
+    }
+    :scope .shop-host .item-summary {
+      flex: none;
+      max-height: 48%;
+      display: grid;
+      grid-template-columns: 96px minmax(0, 1fr);
+      align-content: start;
+      gap: 8px 12px;
+      padding: 10px;
+      text-align: left;
+    }
+    :scope .shop-host .hero-art {
+      width: 96px;
+      border-width: 12px;
+      border-image-width: 12px;
+      padding: 2px;
+    }
+    :scope .shop-host .item-facts {
+      align-items: flex-start;
+      justify-content: center;
+      gap: 3px;
+      font-size: 13px;
+    }
+    :scope .shop-host .item-facts h3 {
+      font-size: 17px;
+    }
+    :scope .shop-host .item-actions {
+      grid-column: 1 / -1;
+    }
+    :scope .recipe-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    :scope .tide-tree {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 6px 0;
+    }
+    :scope .tide-columns {
+      flex: 1;
+      gap: 3px;
+    }
+    :scope .tide-col {
+      padding-inline: 0;
+    }
+    :scope .tide-col h3 {
+      font-size: 14px;
+    }
+    :scope .tide-col .node {
+      width: 46px;
+    }
+    :scope .tide-col strong {
+      font-size: 11px;
+    }
+    :scope .tide-detail {
+      flex: none;
+      display: grid;
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 6px 12px;
+      padding: 10px;
+      text-align: left;
+    }
+    :scope .tide-detail > img {
+      width: 56px;
+      margin: 4px;
+    }
+    :scope .tide-detail .eyebrow {
+      display: none;
+    }
+    :scope .tide-detail h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+    :scope .tide-detail > .primary,
+    :scope .tide-detail > .tide-hint {
+      grid-column: 1 / -1;
+    }
+    :scope .tide-detail .tide-hint {
+      font-size: 11px;
+    }
+    :scope .panel .journal-layout {
+      flex: 1;
+      min-height: 0;
+      margin: 8px 0;
+      gap: 10px;
+    }
+    :scope .section-list {
+      flex: none;
+      flex-direction: column;
+      max-height: 31%;
+      overflow: hidden auto;
+    }
+    :scope .section-list button {
+      white-space: normal;
+      text-align: left;
+    }
+    :scope .journal-layout > .journal-copy,
+    :scope .journal-layout > .codex-copy {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    :scope .panel-atlas .atlas-content {
+      padding-block: 6px;
+      gap: 8px;
+    }
+    :scope .panel-atlas .chart-clip {
+      flex: 0 0 58%;
+      height: auto;
+      min-height: 0;
+    }
+    :scope .chart-side {
+      flex: none;
+      overflow: visible;
+    }
+    :scope .backup section {
+      padding: 12px;
+    }
+  }
 }

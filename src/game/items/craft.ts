@@ -1,9 +1,10 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
-import { ANCESTRAL_MIN_ILVL, PITY, pickCurrency, pityGroup, type Band } from '../progression'
+import { ANCESTRAL_MIN_ILVL, LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, PITY, bandOf, pickCurrency, pityGroup, type Band } from '../progression'
 import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, EMBER_LINES, RARITY_COLORS, SALVAGE_TIDESTONES, SET_BY_ID, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import {
-  ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rollValue, validateItem,
+  ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rollItem, rollRarity, rollValue,
+  validateItem,
 } from './generate'
 import { STASH_MAX } from './migrate'
 import { targetSlot } from './stats'
@@ -491,6 +492,42 @@ export function toggleLock(j: JourneyLike, uid: string): Ok {
   return { ok: true }
 }
 
+// A favourite is kept from salvage and junk. The item is replaced, not edited (stats memo).
+export function toggleFav(j: JourneyLike, uid: string): Ok {
+  const hit = locate(j, uid)
+  if (!hit) return fail('item not found')
+  const { fav, ...rest } = hit.item
+  commit(j, hit.loc, fav ? rest : { ...rest, fav: true, junk: false })
+  bump(j)
+  return { ok: true }
+}
+
+// The trader's sealed bundle: one unseen piece for a chosen slot. It must never beat drops of the same level, so it rolls at the
+// player's own level on the elite drop row without magic find, and whatever that row puts above legendary is clamped to legendary.
+// Magic is the floor.
+export const BUNDLE_SLOTS = SLOTS.filter((s) => s !== 'ring2') // a ring base rolls as ring1
+const BUNDLE_MULT: Partial<Record<Slot, number>> = { amulet: 1.6, weapon: 1.35, ring1: 1.35 }
+// the base is the rack's price for a magic piece of this level
+export const bundlePrice = (level: number, slot: Slot): number => Math.round(6 * (20 + 6 * level) * (BUNDLE_MULT[slot] ?? 1))
+export function rollBundle(level: number, slot: Slot, school: number | undefined, rng: () => number): ItemInstance {
+  const ilvl = Math.max(1, Math.min(73, level))
+  const r = rollRarity('elite', 0, ilvl, slot, rng, undefined, bandOf(level))
+  const rarity: Rarity = r === 'normal' || r === 'magic' ? 'magic'
+    : ilvl >= LEGENDARY_MIN_ILVL && (r !== 'rare' || rng() < LEGENDARY_CHANCE.elite) ? 'legendary' : 'rare'
+  const item = rollItem({ ilvl, slot, kind: 'elite', magicFind: 0, rng, band: bandOf(level), school, sure: true, forceRarity: rarity })!
+  return { ...item, cx: { pol: 0, foc: 0, enc: 0, n: 1 } } // bought counts as crafted: no salvage bonus
+}
+export function buyBundle(j: JourneyLike, slot: Slot, rng: () => number): { ok: true; item: ItemInstance } | { ok: false; reason: string } {
+  if (j.stash.length >= STASH_MAX) return { ok: false, reason: 'your bag is full' }
+  const price = bundlePrice(j.level, slot)
+  if (gold(j) < price) return { ok: false, reason: `this bundle ${goldNote(price)}` }
+  const item = rollBundle(j.level, slot, j.weapon, rng)
+  pay(j, price)
+  j.stash.push(item)
+  bump(j)
+  return { ok: true, item }
+}
+
 // 0.19 character screen: a worn item goes back to the stash while it has room. The weapon slot is never empty (swap it instead).
 export function unequipItem(j: JourneyLike, slot: Slot): Ok {
   const it = j.equipped[slot]
@@ -509,12 +546,15 @@ export function unequipItem(j: JourneyLike, slot: Slot): Ok {
 // 0.24 (spec 4.4): an item that was found (cx.n absent or 0) also pays a bonus: a rare 20% one orb from the currency table, a legendary 1 essence and
 // 35% a whetstone, a set or unique 2 sigil shards, an ancestral 1 Pearl of Returning. A crafted or bought item (cx.n > 0) pays none, so crafting
 // then salvaging never turns a profit. The default roll is seeded by the item, so reloading does not reroll it.
-export function salvageItem(j: JourneyLike, uid: string, rng?: () => number): { tidestones: number; bonus: Record<string, number> } | null {
+// What was set into it (gems, glyphs) comes back whole. A favourite is never taken.
+export function salvageItem(j: JourneyLike, uid: string, rng?: () => number): { tidestones: number; bonus: Record<string, number>; gems: Record<string, number> } | null {
   const idx = j.stash.findIndex((i) => i.uid === uid)
   if (idx < 0) return null
   const item = j.stash[idx]
-  if (item.locked) return null
+  if (item.locked || item.fav) return null
   j.stash.splice(idx, 1)
+  const gems: Record<string, number> = {}
+  for (const id of item.sockets ?? []) if (id) gems[id] = (gems[id] ?? 0) + 1
   const tidestones = SALVAGE_TIDESTONES[item.rarity]
   const bonus: Record<string, number> = {}
   if (!item.cx?.n) {
@@ -525,6 +565,6 @@ export function salvageItem(j: JourneyLike, uid: string, rng?: () => number): { 
     else if (item.rarity === 'ancestral') bonus.orb_divine = 1
   }
   // stock cap: validJourney quarantines a count above 9999
-  for (const [id, n] of Object.entries({ tidestone: tidestones, ...bonus })) j.inventory[id] = Math.min(9999, (j.inventory[id] ?? 0) + n)
-  return { tidestones, bonus }
+  for (const [id, n] of Object.entries({ tidestone: tidestones, ...bonus, ...gems })) j.inventory[id] = Math.min(9999, (j.inventory[id] ?? 0) + n)
+  return { tidestones, bonus, gems }
 }

@@ -568,6 +568,7 @@ export function upgradeSettings(t: unknown) {
   const s = t as Settings | null, b = s?.binds as Record<string, string> | undefined
   if (!s || typeof s !== 'object' || !b || typeof b !== 'object') return t
   for (const k of ['slot1', 'slot2', 'slot3', 'slot4', 'swap'] as const) b[k] ??= binds[k]
+  s.numbers ??= true
   if (s.keys !== undefined) return t
   const free = (k: string) => !Object.values(b).includes(k)
   if (b.journal === 'tab') b.journal = ['y', 'o', 'm'].find(free) ?? 'y'
@@ -585,6 +586,7 @@ export function validSettings(t: unknown): t is Settings {
       (k) => typeof s[k as keyof Settings] === 'boolean',
     ) &&
     (s.calmSea === undefined || typeof s.calmSea === 'boolean') &&
+    (s.numbers === undefined || typeof s.numbers === 'boolean') &&
     (s.tips === undefined || (Array.isArray(s.tips) && s.tips.length < 20 && s.tips.every((t) => typeof t === 'string' && t.length < 20))) &&
     [s.volume, s.sensitivity].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) &&
     !!s.binds &&
@@ -669,7 +671,7 @@ export function validJourney(value: unknown): value is Journey {
     (j.lootFilter !== undefined && !LOOT_FILTERS.includes(j.lootFilter)) ||
     !validDeep(j.deep) ||
     !(j.contracts === undefined || (Number.isInteger(j.contracts) && j.contracts >= 0)) ||
-    !(j.left === undefined || (Array.isArray(j.left) && j.left.length <= 16 && j.left.every((it) => itemOk(it)))) ||
+    !(j.left === undefined || (Array.isArray(j.left) && j.left.length <= 40 && j.left.every((it) => itemOk(it)))) ||
     !validErrands(j.errands) ||
     !Array.isArray(j.found) || j.found.length > FOUND_MAX || !j.found.every((id) => typeof id === 'string' && id.length < 40) ||
     !j.slain ||

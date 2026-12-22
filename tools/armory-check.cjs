@@ -137,12 +137,13 @@ check('sets: no base in two sets; a 5-piece set has fivePiece and a capstone', (
     for (const id of s.allowedBases) { assert.ok(!seen.has(id), `${s.id}: base ${id} is in two sets`); seen.add(id); assert.ok(D.BASE_BY_ID[id] || !basesLanded, `${s.id}: base ${id}`) }
     for (const m of [...s.twoPiece, ...s.threePiece, ...(s.fivePiece ?? [])]) modOk(m, s.id)
     for (const p of s.capstone ?? []) procOk(p, s.id)
-    assert.ok([3, 5].includes(s.allowedBases.length), `${s.id}: ${s.allowedBases.length} pieces`)
+    assert.ok((s.uniquesOnly ? [4] : [3, 5]).includes(s.allowedBases.length), `${s.id}: ${s.allowedBases.length} pieces`)
     if (s.allowedBases.length === 5) assert.ok(s.fivePiece?.length && s.capstone?.length, `${s.id}: needs fivePiece and capstone`)
   }
 })
-check('10 sets; each 5-piece set sits on 5 different slots', () => {
-  assert.equal(D.SETS.length, 10)
+check('11 sets; each 5-piece set sits on 5 different slots', () => {
+  assert.equal(D.SETS.length, 11)
+  for (const s of D.SETS.filter((x) => x.uniquesOnly)) assert.deepEqual(D.UNIQUES.filter((u) => u.set === s.id).map((u) => u.baseId).sort(), [...s.allowedBases].sort(), `${s.id}: a unique for every piece`)
   for (const s of D.SETS.filter((x) => x.allowedBases.length === 5))
     assert.equal(new Set(s.allowedBases.map((id) => D.BASE_BY_ID[id].slot)).size, 5, `${s.id}: slots repeat`)
 }, D.SETS.length > 4 && basesLanded)
@@ -217,6 +218,15 @@ check('a naked, unallocated character has every stat at 0 (the 0.18 floor)', () 
   const a = S.computeStats({}, {}, 1)
   for (const [k, v] of Object.entries(a.stats)) assert.equal(v, 0, k)
   assert.equal(a.cond.length + a.procs.length + a.words.length, 0)
+})
+check('the cowrie set: its four uniques count, 2 and 4 piece bonuses apply, and no green cowrie item rolls', () => {
+  const ids = ['cowrie_band', 'cowrie_vest', 'cowrie_bracers', 'cowrie_skirt']
+  const worn = (n) => Object.fromEntries(ids.slice(0, n).map((id) => { const b = D.UNIQUE_BY_ID[id].baseId; return [D.BASE_BY_ID[b].slot, item(b, { rarity: 'unique', uniqueId: id })] }))
+  const tiers = (n) => new Set(Object.values(S.computeStats(worn(n)).sources).flat().filter((x) => x.label?.startsWith('The Cowrie Tally')).map((x) => x.label))
+  assert.deepEqual([1, 2, 3, 4].map((n) => tiers(n).size), [0, 1, 1, 2])
+  let seed = 7
+  const rng = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  for (let n = 0; n < 4000; n++) assert.notEqual(G.rollItem({ ilvl: 60, slot: ['helm', 'chest', 'gloves', 'legs'][n % 4], kind: 'boss', magicFind: 500, rng })?.setId, 'cowrie')
 })
 check('a 0.18 item gives the same stats as before; only armour is new', () => {
   const it = item('c_mail', { affixes: [{ family: 'lifeInc', side: 'prefix', tier: 1, value: 5 }] })

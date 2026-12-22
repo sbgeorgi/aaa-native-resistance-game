@@ -6,7 +6,7 @@ import { weapons } from '../catalog'
 import { BOARD } from '../skills'
 import { MAGIC_FIND_CAP, WEAPON_ILVL_SCALE } from '../progression'
 import {
-  AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, EMBER_LINE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SETS, UNIQUE_BY_ID,
+  AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, EMBER_LINE_BY_ID, GEM_BY_ID, INVOCATION_BY_ID, MANUAL_BY_ID, RITE_BY_ID, SETS, UNIQUE_BY_ID, setIdOf,
   socketKind, valueRange,
 } from './data'
 import {
@@ -269,13 +269,15 @@ export function computeStats(equipped: Equipped, allocated: Attrs = {}, weapon?:
     }
     const word = glyphWord(item)
     if (word && words.length < GLYPH_WORD_MAX) words.push({ key: `${slot}:w`, slot, ...word })
-    if (item.setId) (worn[item.setId] ??= new Set()).add(item.baseId)
+    const setId = setIdOf(item)
+    if (setId) (worn[setId] ??= new Set()).add(item.baseId)
   }
   for (const set of SETS) {
     const pieces = worn[set.id]?.size ?? 0
     const n = pieces && pieces + Number(worn1.has('m_firstcanoe')) // Ring of the First Canoe: one more piece of every set worn
     if (n >= 2) for (const m of set.twoPiece) add(m, `${set.name} (2)`, 'set')
     if (n >= 3) for (const m of set.threePiece) add(m, `${set.name} (3)`, 'set') // cumulative with twoPiece (data.ts)
+    if (n >= 4) for (const m of set.fourPiece ?? []) add(m, `${set.name} (4)`, 'set')
     if (n >= 5) for (const m of set.fivePiece ?? []) add(m, `${set.name} (5)`, 'set')
     if (n >= set.allowedBases.length) (set.capstone ?? []).forEach((proc, i) => procs.push({ key: `set:${set.id}:${i}`, name: set.name, proc }))
   }

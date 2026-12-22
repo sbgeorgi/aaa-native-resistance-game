@@ -6,6 +6,7 @@ import { TideHost, type SlotRuntime, type SlotView } from '@/game/tide-host'
 import { Landing } from '@/ui/lab/Landing'
 import { Front, type MenuCommand } from '@/ui/Title'
 import { Hud } from '@/ui/Hud'
+import { CombatText } from '@/ui/hud/CombatText'
 import { Panels } from '@/ui/Panels'
 import { ZoneStar } from '@/ui/ZoneStar'
 import { VERSION } from '@/game/version'
@@ -289,6 +290,7 @@ export function TideHostClient() {
                       height={h}
                       style={{ display: showCanvas ? 'block' : 'none', width: w, height: h }}
                     />
+                    {v && !v.panel && sr?.sim && <CombatText engine={slotEngineAdapter(sr)} />}
                     {v && (
                       <>
                         <div style={{ position: 'absolute', top: 8, left: 8, right: 8, display: 'flex', justifyContent: 'space-between', pointerEvents: 'none', fontSize: 11, textShadow: '0 1px 4px #000' }}>

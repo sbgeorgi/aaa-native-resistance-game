@@ -396,6 +396,7 @@ export const defaults = {
   volume: 45,
   motion: true,
   labels: true,
+  numbers: true, // floating combat numbers
   largeText: false,
   toggle: false,
   coached: false, // the one-time touch coach-mark has been dismissed

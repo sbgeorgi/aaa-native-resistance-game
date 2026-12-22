@@ -586,5 +586,81 @@ check('recipes: every part exists and no charm sells for more than its makings c
   assert.deepEqual([items.bone_key.kind, items.bone_key.buy, items.bone_key.sell], ['Relic', 0, 0])
 })
 
+// ---------- 0.27 ground loot: ship plunder and the no-loss rule ----------
+{
+  const { Simulation, GROUND_TTL_S } = req('src/game/simulation.ts'), { expedition, fresh } = req('src/game/journey.ts')
+  const { defaults } = req('src/game/catalog.ts'), { STASH_MAX } = req('src/game/items/migrate.ts')
+  const input = () => ({ x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), holding: () => false, hit: () => false, lifted: () => false, up() {}, reset() {}, clean() {} })
+  const make = () => {
+    const s = new Simulation(expedition({ ...defaults, binds: { ...defaults.binds } }, 0, false, fresh(defaults)), input(), () => {})
+    s.paused = false
+    s.groundItems.length = 0
+    s.j.stash.length = 0
+    return s
+  }
+  let uid = 0
+  const piece = (rarity) => ({ uid: `g${++uid}`, baseId: 'w_macana', ilvl: 10, rarity, affixes: [] })
+  const lay = (s, rarity, far = 20, age = 0) => { const g = { item: piece(rarity), x: s.j.x + far, z: s.j.z, age }; s.groundItems.push(g); return g }
+  const fill = (s) => { while (s.j.stash.length < STASH_MAX) s.j.stash.push(piece('normal')) }
+  const has = (s, g) => s.j.stash.some((i) => i.uid === g.item.uid)
+
+  check('an expired drop goes to the pack; with a full pack or filtered it is salvaged, and legendary stays', () => {
+    const s = make(), a = lay(s, 'rare', 20, GROUND_TTL_S)
+    s.pickUp(0.1)
+    assert.ok(has(s, a) && !s.groundItems.length, 'kept in the pack')
+    fill(s)
+    const b = lay(s, 'rare', 20, GROUND_TTL_S), keep = lay(s, 'legendary', 20, GROUND_TTL_S), stones = s.j.inventory.tidestone ?? 0
+    s.pickUp(0.1)
+    assert.ok(!has(s, b) && s.j.inventory.tidestone > stones && s.j.stash.length === STASH_MAX, 'salvaged')
+    assert.deepEqual(s.groundItems, [keep])
+    s.j.stash.length = 0
+    s.j.lootFilter = 'legendary'
+    const c = lay(s, 'magic', 20, GROUND_TTL_S), before = s.j.inventory.tidestone
+    s.pickUp(0.1)
+    assert.ok(!has(s, c) && s.j.inventory.tidestone > before, 'the filter means salvage, not the pack')
+  })
+  check('overflow and left-behind drops are never dropped on the floor', () => {
+    const s = make(), all = []
+    for (let i = 0; i < 46; i++) all.push(lay(s, 'normal', 20))
+    s.pickUp(0.1)
+    assert.ok(s.groundItems.length === 40 && all.filter((g) => has(s, g)).length === 6, `${s.groundItems.length} lie, ${s.j.stash.length} packed`)
+    for (const g of s.groundItems) g.x = s.j.x + 200
+    s.pickUp(0.1)
+    assert.ok(!s.groundItems.length && all.every((g) => has(s, g)), 'all carried along')
+  })
+  check('a new drop is seen to land before walking takes it, and a plate click reaches 9 m', () => {
+    const s = make(), near = lay(s, 'normal', 1), far = lay(s, 'normal', 8), out = lay(s, 'normal', 30)
+    s.pickUp(0.1)
+    assert.equal(s.groundItems.length, 3)
+    assert.ok(s.takeLoot(far.item.uid) && has(s, far))
+    assert.ok(!s.takeLoot(out.item.uid) && !has(s, out))
+    s.time += 3
+    s.pickUp(0.1)
+    assert.ok(has(s, near))
+  })
+  check('every drop on the ground is there again after a reload', () => {
+    const s = make()
+    for (let i = 0; i < 30; i++) lay(s, 'normal', 20)
+    s.store()
+    assert.equal(s.j.left.length, 30)
+    assert.ok(req('src/game/journey.ts').validJourney(JSON.parse(JSON.stringify({ ...fresh(defaults), left: s.j.left }))), 'the save is not quarantined')
+  })
+  check('a sunk ship spills gear where it went down, taken from the deck within 16 m', () => {
+    const s = make(), hull = { x: s.j.x + 10, z: s.j.z, name: 'Corsair sloop', boat: true, boss: false, level: 5, hp: 0 }
+    s.combat.rng = () => 0
+    const gems = () => Object.entries(s.j.inventory).filter(([id]) => /^(gem_|orb_)/.test(id)).reduce((n, [, c]) => n + c, 0), before = gems()
+    s.combat.plunder(hull, 0)
+    assert.ok(s.groundItems.length >= 1 && gems() > before, 'gear, a gem and an orb')
+    const g = s.groundItems[0]
+    assert.ok(Math.hypot(g.x - hull.x, g.z - hull.z) < 2)
+    g.born = -99
+    s.pickUp(0.1)
+    assert.equal(s.groundItems.length, 1, 'on foot 10 m is out of reach')
+    Object.defineProperty(s, 'sailing', { get: () => true })
+    s.pickUp(0.1)
+    assert.ok(has(s, g))
+  })
+}
+
 console.log(`loot-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

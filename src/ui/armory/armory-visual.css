@@ -25,7 +25,7 @@ img.av-icon {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 58%, rgba(58, 48, 34, 0.5), rgba(8, 12, 11, 0) 68%);
+  background: #07090b url('/ui/kit/alcove.webp') center bottom / cover no-repeat;
 }
 .av-doll-host {
   position: absolute;

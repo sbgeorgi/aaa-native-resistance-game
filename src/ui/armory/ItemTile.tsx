@@ -45,17 +45,20 @@ const GEM_COLOR: Record<string, string> = {
 export const socketColor = (id: string): string =>
   GEM_COLOR[GEM_BY_ID[id]?.kind ?? ''] ?? (id.startsWith('glyph_r') ? '#8fd6c9' : id.startsWith('glyph_i') ? '#c9a4ea' : '#eac079')
 
-type Journeyish = Pick<JourneyLike, 'equipped' | 'level'>
+const RARITY_PIPS: Record<ItemInstance['rarity'], number> = { normal: 0, magic: 1, rare: 2, legendary: 3, unique: 4, set: 3, ancestral: 5 }
+
+type Journeyish =Pick<JourneyLike, 'equipped' | 'level'>
 export type ItemTileProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   item?: ItemInstance                     // a gear piece (needs j)
   j?: Journeyish
   worn?: boolean                          // the piece is on the doll: no upgrade arrow
   stack?: { id: string; count: number }   // or a stackable
   selected?: boolean
+  fresh?: boolean                         // not yet looked at
   size?: number                           // art size in px; CSS scales it to the tile
 }
 
-export function ItemTile({ item, j, worn, stack, selected, size = 72, className, ...btn }: ItemTileProps) {
+export function ItemTile({ item, j, worn, stack, selected, fresh, size = 72, className, ...btn }: ItemTileProps) {
   const cls = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ')
   if (item) {
     const base = BASE_BY_ID[item.baseId],
@@ -74,6 +77,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       item.junk && 'marked as junk',
       better && 'better than worn',
       tooLow && `needs level ${base.reqLevel}`,
+      fresh && 'new',
     ]
       .filter(Boolean)
       .join(', ')
@@ -102,11 +106,24 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
           {item.junk && <Trash2 className="bin" />}
         </span>
         {tooLow && <Lock className="chr-lvl" aria-hidden />}
+        {fresh && <i className="chr-new" aria-hidden />}
+        {/* rarity by shape as well as colour: pips count the tier, hollow ones are a set */}
+        {RARITY_PIPS[item.rarity] > 0 && (
+          <span className={cls('chr-rar', item.rarity === 'set' && 'hollow')} aria-hidden>
+            {Array.from({ length: RARITY_PIPS[item.rarity] }, (_, i) => (
+              <i key={i} />
+            ))}
+          </span>
+        )}
         {sockets.length > 0 && (
           <span className="chr-m chr-sockets" aria-hidden>
-            {sockets.map((s, i) => (
-              <i key={i} className={s ? 'full' : ''} style={s ? { background: socketColor(s) } : undefined} />
-            ))}
+            {sockets.map((s, i) =>
+              s && hasStackArt(s) ? (
+                <StackIcon key={i} id={s} size={16} />
+              ) : (
+                <i key={i} className={s ? 'full' : ''} style={s ? { background: socketColor(s) } : undefined} />
+              ),
+            )}
           </span>
         )}
         {mw > 0 && (

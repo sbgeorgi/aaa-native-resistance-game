@@ -15,7 +15,7 @@ import {
   VolumeX,
   ShipWheel,
 } from 'lucide-react'
-import { CompassRose, Key, Rule, Sun } from './Ornaments'
+import { CompassRose, Key } from './Ornaments'
 import { islands } from '@/game/world'
 import { BUILD_NAME, VERSION } from '@/game/version'
 import { devChrome } from '@/game/ui-rules'
@@ -23,20 +23,19 @@ import { sound } from '@/game/sound'
 import type { Panel } from '@/game/simulation'
 
 export type MenuCommand = Panel | 'continue' | 'new'
-const vistas = [0, 3, 5, 6]
+// The key art is painted by skin-title.css (so only a mounted one is fetched); the rest are the island paintings.
+const vistas = [
+  { art: 'staff', name: 'Stormlight', epithet: 'The conch staff', image: '' },
+  { art: 'macana', name: 'The fleet', epithet: 'Obsidian edge', image: '' },
+  ...[0, 3, 5, 6].map((id) => ({ art: '', name: islands[id].name, epithet: islands[id].epithet, image: islands[id].image })),
+]
 export function Emblem() {
   return (
     <div className="emblem" aria-label="Tideborn: Sovereign Isles">
-      <div className="crest">
-        <span />
-        <Sun />
-        <span />
-      </div>
+      <span className="crest" aria-hidden="true" />
       <h1 aria-hidden="true">Tideborn</h1>
       <div className="subbrand">
-        <Rule />
         <span>Sovereign Isles</span>
-        <Rule reverse />
       </div>
       <small className="build">
         {VERSION}
@@ -95,7 +94,8 @@ export function Front({
   saveError: string
 }) {
   const [selection, setSelection] = useState(0),
-    [vista, setVista] = useState(0)
+    [vista, setVista] = useState(-1), // none until mounted: the server cannot know the player's hour
+    [seen, setSeen] = useState<number[]>([])
   const front = useRef<HTMLDivElement>(null)
   const [mx, setMx] = useState(0),
     [my, setMy] = useState(0)
@@ -109,10 +109,28 @@ export function Front({
     if (n !== selection) sound.play('hover')
     setSelection(n)
   }
+  const show = (n: number) => {
+    setVista(n)
+    setSeen((s) => (s.includes(n) ? s : [...s, n]))
+  }
   const flip = (dir: number) => {
-    setVista((n) => (n + dir + vistas.length) % vistas.length)
+    show((Math.max(0, vista) + dir + vistas.length) % vistas.length)
     sound.play('select')
   }
+  // by day the staff, by night the macana
+  useEffect(() => {
+    const hour = new Date().getHours()
+    show(hour >= 6 && hour < 18 ? 0 : 1)
+  }, [])
+  // the neighbours load once the first backdrop is up, so a flip crossfades onto a painted picture
+  useEffect(() => {
+    if (vista < 0) return
+    const t = setTimeout(() => {
+      const near = [vista + 1, vista + vistas.length - 1].map((n) => n % vistas.length)
+      setSeen((s) => [...s, ...near.filter((n) => !s.includes(n))])
+    }, 3500)
+    return () => clearTimeout(t)
+  }, [vista])
   useEffect(() => {
     if (!active) return
     const keydown = (e: KeyboardEvent) => {
@@ -134,10 +152,10 @@ export function Front({
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
   })
-  const scene = islands[vistas[vista]]
+  const scene = vistas[Math.max(0, vista)]
   return (
     <section
-      className={'front ' + (hasJourney ? 'returning' : '')}
+      className={'front' + (hasJourney ? ' returning' : '') + (scene.art ? ' art' : '')}
       ref={front}
       onPointerMove={(e) => {
         if (e.pointerType === 'mouse' && active) {
@@ -150,14 +168,25 @@ export function Front({
         <Link href="/" className="campaign-hub-link"><ChevronLeft size={14} /> Playtest Lab</Link>
       )}
       <div className="panorama" style={{ transform: `translate3d(${mx}px,${my}px,0)` }}>
-        {vistas.map((id, k) => (
-          <div
-            key={id}
-            className={'vista vista-' + k + (k === vista ? ' visible-vista' : '')}
-            style={{ backgroundImage: `url(${islands[id].image})` }}
-          />
-        ))}
+        {vistas.map(
+          (v, k) =>
+            (k === vista || seen.includes(k)) && (
+              <div
+                key={k}
+                className={'vista ' + (v.art ? 'vista-art vista-' + v.art : 'vista-' + (k - 2)) + (k === vista ? ' visible-vista' : '')}
+                style={v.art ? undefined : { backgroundImage: `url(${v.image})` }}
+              >
+                {v.art && (
+                  <div className="art-stage">
+                    <i className="art-glow" />
+                    <i className="art-glow art-glow-far" />
+                  </div>
+                )}
+              </div>
+            ),
+        )}
       </div>
+      {scene.art && <div className="front-rain" aria-hidden="true" />}
       <div className="front-light" />
       <div className="front-veil" />
       <Fireflies />
@@ -242,11 +271,11 @@ export function Front({
           <div className="vista-dots">
             {vistas.map((v, i) => (
               <button
-                key={v}
-                aria-label={'Show ' + islands[v].name}
+                key={v.name}
+                aria-label={'Show ' + v.name}
                 aria-pressed={i === vista}
                 onClick={() => {
-                  setVista(i)
+                  show(i)
                   sound.play('hover')
                 }}
               >

@@ -140,7 +140,7 @@ def png(ids, px=384):
         cam.rotation_euler = (PI / 2, 0, 0)
         cam.data.ortho_scale = 1
         shoot(f'{ROOT}/art/items/{i}.png', px, px, 'PNG')
-        if i not in SLOT:
+        if i not in SLOT and i not in PAINTED:  # the painted supplies keep their painting
             shoot(f'{ROOT}/public/items/icons/{i}.webp', 128, 128, 'WEBP')
     return len(ids)
 

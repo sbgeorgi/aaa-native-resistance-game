@@ -157,7 +157,7 @@ function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number, mythic = false)
   const ok = (id: string) => fits(id, slot) && BASE_BY_ID[id].reqLevel <= ilvl
   // a Mythic comes only from the Mythic roll and a plain unique roll never hands one out
   if (rarity === 'unique') return UNIQUES.filter((u) => !!u.mythic === mythic && (u.minIlvl ?? 1) <= ilvl && ok(u.baseId)).map((u) => ({ base: BASE_BY_ID[u.baseId], uniqueId: u.id }))
-  if (rarity === 'set') return SETS.flatMap((s) => s.allowedBases.filter(ok).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
+  if (rarity === 'set') return SETS.filter((s) => !s.uniquesOnly).flatMap((s) => s.allowedBases.filter(ok).map((b) => ({ base: BASE_BY_ID[b], setId: s.id })))
   if (rarity === 'ancestral' && !ANCESTRAL_SLOTS.includes(slot)) return []
   return BASES.filter((b) => ok(b.id)).map((base) => ({ base }))
 }

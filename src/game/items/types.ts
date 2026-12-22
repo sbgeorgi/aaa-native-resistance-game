@@ -230,6 +230,7 @@ export interface UniqueDef {
   text?: string                    // optional flavour line; the effect text is generated from mods and procs (labels.ts)
   mythic?: true                    // 0.24: a Mythic is a unique of this kind (a display tier, not a rarity id)
   minIlvl?: number                 // lowest item level it drops at (absent: the base's reqLevel decides)
+  set?: string                     // a SETS id this unique counts toward
   signature?: string               // a Mythic's special rule, shown as written (combat.ts implements it)
 }
 
@@ -240,6 +241,8 @@ export interface SetDef {
   twoPiece: readonly StatMod[]     // applies at 2 worn pieces
   threePiece: readonly StatMod[]   // applies at 3 worn pieces, on top of twoPiece (cumulative)
   fivePiece?: readonly StatMod[]   // 0.19: applies at 5 worn pieces, cumulative
+  fourPiece?: readonly StatMod[]   // applies at 4 worn pieces, cumulative
+  uniquesOnly?: true               // its pieces are uniques (UniqueDef.set): no set-rarity item rolls
   capstone?: readonly Proc[]       // 0.19: active while every piece in allowedBases is worn
   text?: string                    // optional flavour line; the capstone text is generated from its procs
 }

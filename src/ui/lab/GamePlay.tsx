@@ -13,6 +13,7 @@ import { maxHp, maxSpirit, maxStamina } from '@/game/journey'
 import { vessels } from '@/game/catalog'
 import { clamp, dist } from '@/game/world'
 import { ZoneStar } from '@/ui/ZoneStar'
+import { CombatText } from '@/ui/hud/CombatText'
 import { VERSION } from '@/game/version'
 
 const blank = { labels: [], fps: 0 } as Frame
@@ -155,6 +156,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
         <button type="button" className="lab-icon" title="Pause" aria-label="Pause game" onClick={() => player.current?.pause('pause')} disabled={!ready || !!panel}><Pause size={17} /></button>
       </div>
     </div>
+    {ready && !chart && engine && 'project' in engine && <CombatText engine={engine as Engine} />}
     {ready && !chart && engine?.sim.inBattle && <ZoneStar c={engine.sim.combat} />}
     {pop && <button className="lab-game-toast" onClick={() => setPop('')}>{pop} · Dismiss</button>}
     {ready && r && <>

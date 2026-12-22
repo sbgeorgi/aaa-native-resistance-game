@@ -36,8 +36,12 @@ for (const id of catalog) assert(slotOf.has(id), `CATALOG_MODELS names ${id}, wh
 // Stackables: the picture the inventory shows, and nothing left over
 const I = require('../src/game/items/index.ts')
 const stacks = [...I.GEM_KINDS.flatMap((k) => [1, 2, 3, 4, 5].map((g) => `gem_${k}_${g}`)), ...I.MATERIAL_IDS, ...[I.RITE_BY_ID, I.INVOCATION_BY_ID, I.MANUAL_BY_ID].flatMap((o) => Object.keys(o))]
+// the supplies (ItemIcon.tsx SUPPLY_ART): a painted or rendered icon, and a shipped model
+const supplies = /SUPPLY_ART = new Set\(\s*'([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'src', 'ui', 'armory', 'ItemIcon.tsx'), 'utf8'))[1].split(' ')
+for (const id of supplies) assert(legacy.has(id), `${id} has no model in assets.ts`)
+stacks.push(...supplies)
 const icons = fs.readdirSync(path.join(ROOT, 'public', 'items', 'icons')).map((f) => f.replace(/\.webp$/, ''))
-assert.deepStrictEqual(icons.sort(), stacks.sort(), 'public/items/icons does not match the gems, glyphs, manuals and materials')
+assert.deepStrictEqual(icons.sort(), stacks.sort(), 'public/items/icons does not match the gems, glyphs, manuals, materials and supplies')
 for (const id of stacks) assert(legacy.has(id) || fs.existsSync(path.join(ROOT, 'art', 'items', 'models', id + '.glb')), `art/items/models/${id}.glb is missing`)
 const PARTS = { gloves: ['R', 'L'], boots: ['R', 'L'], legs: ['thighR', 'shinR', 'thighL', 'shinL', 'waist'] }
 

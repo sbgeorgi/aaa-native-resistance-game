@@ -18,10 +18,32 @@ ok(/float rip = mix\(0\.3, 1\.0, tWet\)/.test(terrain), 'wind ripples fade on th
 // Leaves and gear use the same rule: brightness against the photo's average
 ok(/flutter\(leaf, \.195, !compact, compact \? undefined : wood\?\.leaf\)/.test(flora), 'phones skip the leaf detail')
 ok(/leaf: tx\.grass \}\)/.test(village), 'the island hands the leaf photo to the flora pack')
-ok(/if \(tx\) grain\(m, tx\[WEAR\[wear\]\[0\]\], WEAR\[wear\]\[1\], WEAR\[wear\]\[2\]\)/.test(gear), 'worn gear is dressed by the shared grain helper')
-const wear = /const WEAR[^\n]*= \{ plate: \['(\w+)', ([\d.]+), ([\d.]+)\], cloth: \['(\w+)', ([\d.]+), ([\d.]+)\], hide: \['(\w+)', ([\d.]+), ([\d.]+)\] \}/.exec(gear)
-ok(wear && [3, 6, 9].every((k) => +wear[k] > 0 && +wear[k] <= 0.6), 'gear wear stays a light layer (depth 0.6 at most), so a piece keeps its colour')
-ok(/export const loadedTextures = \(\) => assets\?\.textures/.test(assets), 'gear reads the texture table the game already loaded (no second download)')
+
+// Worn gear (0.27): one procedural surface array by material name (gear-surface.ts). Every layer tiles, and every item material is covered.
+const ts = require('typescript')
+require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: 1, target: 9, esModuleInterop: true } }).outputText, f)
+const { surfaceData, surfaceOf, SIZE, LAYERS } = require('../src/game/gear-surface.ts')
+ok(/if \(surface\) dress\(m, surface\)/.test(gear) && /finish\(piece, item, base\)/.test(gear), 'procedural and forged gear are both surfaced')
+const tex = surfaceData()
+ok(tex.length === SIZE * SIZE * 4 * LAYERS && SIZE <= 512, 'one small shared texture array')
+for (let layer = 0; layer < LAYERS; layer++)
+  for (let c = 0; c < 4; c++) {
+    const at = (x, y) => tex[(layer * SIZE * SIZE + y * SIZE + x) * 4 + c]
+    let inner = 0, seam = 0
+    for (let i = 0; i < SIZE; i++) {
+      seam += Math.abs(at(0, i) - at(SIZE - 1, i)) + Math.abs(at(i, 0) - at(i, SIZE - 1))
+      for (let j = 1; j < SIZE; j++) inner += (Math.abs(at(j, i) - at(j - 1, i)) + Math.abs(at(i, j) - at(i, j - 1))) / (SIZE - 1)
+    }
+    ok(seam <= inner * 2.5 + SIZE, `surface layer ${layer} channel ${c} tiles`)
+  }
+const names = new Set()
+for (const f of fs.readdirSync(`${root}/public/items/models`).filter((f) => f.endsWith('.glb'))) {
+  const b = fs.readFileSync(`${root}/public/items/models/${f}`)
+  for (const m of JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))).materials ?? []) names.add(m.name)
+}
+const bare = [...names].filter((n) => !surfaceOf(n) && !/^(gem|glow(_\w+)?|jade_glow)$/.test(n))
+ok(!bare.length, `item materials without a surface: ${bare}`)
+ok(surfaceOf('soft', 'cloth') === 'soft-cloth' && surfaceOf('soft', 'plate') === 'soft-hide' && surfaceOf('soft') === 'soft-mixed', 'the matte class follows the piece')
 
 // No test knobs and no trial texture folders ship
 for (const [name, source] of [['terrain.ts', terrain], ['flora-runtime.ts', flora], ['gear-visual.ts', gear], ['assets.ts', assets], ['village.ts', village]])

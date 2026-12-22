@@ -1036,3 +1036,477 @@ def _(i):
     m.set_gem(0.015, (0, 0.024, 0.028), bezel='#b9d6da')
     m.ring(0.02, 0.0045, '#fff', 'acc', (0, -0.15, 0), seg=10)
     return m
+
+
+# ---------- 0.27: uniques from the painted designs ----------
+def shard_faces(m, V, F, cols, cls='gloss', c=None, seed=3):
+    """Hard-edged faces, one tone each (no shared corners, so nothing smooths over); wound outward from c."""
+    rng = random.Random(seed)
+    c = Vector(c) if c else sum((Vector(v) for v in V), Vector()) / len(V)
+    for f in F:
+        P = [Vector(V[k]) for k in f]
+        if (P[1] - P[0]).cross(P[2] - P[0]).dot(sum(P, Vector()) / len(P) - c) < 0:
+            P = P[::-1]
+        m.add(P, [list(range(len(P)))], rng.choice(cols), cls)
+
+
+def crack_forks(paths, seed, amp=0.011):
+    """Each segment broken at its middle so a crack never runs straight."""
+    rng = random.Random(seed)
+    out = []
+    for pts, r in paths:
+        q = [pts[0]]
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            q += [((x0 + x1) / 2 + rng.uniform(-amp, amp), (y0 + y1) / 2 + rng.uniform(-amp, amp) * 0.6), (x1, y1)]
+        out.append((q, r))
+    return out
+
+
+def crack_lines(m, paths, col='#ffffff', cls='glow', faces=(1, -1)):
+    """Cracks lying on what the part already holds: paths = ([(x, y), ...], radius), dropped onto both flat faces."""
+    tree = BVHTree.FromPolygons(m.cur[0][:], m.cur[1][:])
+    for pts, r in paths:
+        for side in faces:
+            run = []
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                for i in range(7):
+                    x, y = x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6
+                    hit = tree.ray_cast(Vector((x, y, side)), Vector((0, 0, -side)))[0]
+                    if hit:
+                        run.append(hit + Vector((0, 0, side * r * 0.4)))
+                    elif len(run) > 1:
+                        m.tube(run, r, col, cls, 4)
+                        run = []
+                    else:
+                        run = []
+            if len(run) > 1:
+                m.tube(run, lambda t, r=r: r * (1 - 0.5 * t), col, cls, 4)
+
+
+def cross_bind(m, y0, y1, r, col, cord):
+    """A flat leather winding with two cords crossed over it."""
+    m.tube([(0, y, 0) for y in (y0, (y0 + y1) / 2, y1)], r + 0.0024, col, 'soft', 12)
+    m.wrap(y0, y1, r, col, 0.0036)
+    n = max(8, int((y1 - y0) / 0.008))
+    for h in (1, -1):
+        m.tube([((r + 0.0055) * math.sin(h * TAU * k * 0.008 / 0.095), y0 + (y1 - y0) * k / n, (r + 0.0055) * math.cos(h * TAU * k * 0.008 / 0.095)) for k in range(n + 1)], 0.0048, cord, 'soft', 5)
+    for y in (y0, y1):
+        m.ring(r + 0.004, 0.0062, cord, 'soft', (0, y, 0), seg=14, tseg=5)
+
+
+@item('moonwake_crescent')
+def _(i):
+    m = Model(gem='#3fd0bc', acc=BRASS)
+    wood, dark = '#6e3b28', '#4a2519'
+    spine = [(0.018 * math.sin(y * 7.5) * (1 if y < 0.6 else max(0, (0.78 - y) / 0.18)), y, 0) for y in arc(40, -0.5, 0.78)]
+    m.tube(spine, lambda t: 0.022 + 0.01 * t, wood, 'soft', 9)
+    m.tube([(x + 0.025 * math.cos(y * 22), y, 0.025 * math.sin(y * 22)) for x, y, _z in spine[10:]], 0.012, dark, 'soft', 6)
+    m.tube([(0.04 * math.cos(a), 0.3 + a * 0.024, 0.04 * math.sin(a)) for a in arc(64, 0, 19)], lambda t: 0.005 + 0.007 * math.sin(PI * t), '#4f9c84', 'gloss', 6)
+    for y in (-0.42, -0.37, -0.32):
+        m.ring(0.028, 0.009, CORD, 'soft', (0.018 * math.sin(y * 7.5), y, 0), seg=12, tseg=5)
+    m.ring(0.04, 0.019, dark, 'soft', (0.018 * math.sin(-0.5 * 7.5), -0.55, 0), 'z', 16, 7)
+    head = M((0, 0.76 * (1 - 1.4), 0), s=1.4)
+    m.stack.append(head)
+    # the moon: a faceted band of mother-of-pearl, horns up and to the right
+    cx, cy, R, N = 0.02, 0.96, 0.2, 14
+    V, F = [], []
+    for k in range(N + 1):
+        t = k / N
+        a = math.radians(70 + 282 * t)
+        w = 0.004 + 0.1 * math.sin(PI * min(1, max(0, t * 0.96 + 0.02))) ** 0.9
+        zig = 1 + 0.035 * (k % 2)
+        for r, z in ((R * zig, 0), (R - w * 0.45, 0.026 * math.sin(PI * t) + 0.004), (R - w, 0), (R - w * 0.45, -0.026 * math.sin(PI * t) - 0.004)):
+            V.append((cx + r * math.cos(a), cy + r * math.sin(a), z))
+    nacre = ['#ffffff', '#fdf3da', '#9fe0d4', '#f2bfd2', '#b9c8f4', '#fff6e6', '#c6f0d0']
+    for k in range(N):
+        mid = [sum(V[k * 4 + j][q] + V[(k + 1) * 4 + j][q] for j in (1, 3)) / 4 for q in range(3)]
+        Q = []
+        for j in range(4):
+            a, b = k * 4 + j, k * 4 + (j + 1) % 4
+            Q += [(a, b, b + 4), (a, b + 4, a + 4)]
+        shard_faces(m, V, Q, nacre, 'gloss', mid, seed=k + 5)
+    m.tube([(cx + (R + 0.004) * math.cos(a), cy + (R + 0.004) * math.sin(a), 0) for a in arc(24, math.radians(150), math.radians(318))], 0.008, BRASS, 'metal', 6)
+    # red coral standing in the hollow, carved wood curling round the moon's foot
+    rng = random.Random(11)
+    for d, L, rr in (((0.55, 0.8, 0), 0.13, 0.019), ((1, 0.22, 0.1), 0.14, 0.018), ((0.15, 1, -0.1), 0.09, 0.013)):
+        coral_branch(m, (0.0, 0.9, 0.008), d, L * 0.8, rr * 1.3, '#d8453c', 2, rng, '#ffab96')
+    foot = Vector((0.005, 0.76, 0))
+    for sx, sy, R1, R0, z in ((-1, 0.0, 0.1, 0.014, 0.012), (1, 0.01, 0.085, 0.012, 0.014), (-1, -0.07, 0.062, 0.01, -0.012), (1, -0.05, 0.05, 0.009, -0.014)):
+        pts = [(foot.x, foot.y + sy - 0.05, z)]
+        for k in range(20):
+            a = k / 19 * 4.3
+            q = R1 * (1 - 0.62 * k / 19)
+            pts.append((foot.x + sx * (R1 * 0.95 - q * math.cos(a)), foot.y + sy + 0.03 + q * math.sin(a), z))
+        m.tube(pts, lambda t, R0=R0: R0 * 1.35 * (1 - 0.65 * t), '#8a5436', 'soft', 7)
+    for p, r in (((0.004, 0.79, 0.032), 0.028), ((0.052, 0.9, 0.022), 0.02), ((-0.022, 0.6, 0.028), 0.016)):
+        m.ball(r, '#3fd0bc', 'gloss', p, seg=12, rings=8)
+        m.ring(r * 1.02, 0.0045, BRASS, 'metal', p, 'z', 14, 5)
+    m.stack.pop()
+    m.gem(0.02, (0.004, 0.71, 0.05))
+    m.ring(0.036, 0.008, '#fff', 'acc', (0.0, 0.66, 0), seg=14)
+    return m
+
+
+@item('squallglass_macana')
+def _(i):
+    m = Model(gem='#8fe6ff', acc='#9fb6c8', glow='#63e4ff', glow_power=1.6)
+    rng = random.Random(19)
+    glass = ['#1c2a40', '#2a4262', '#3d5f86', '#557ea6', '#31496a', '#7da2c2']
+    for prof, n, sz, jit in ((((-0.02, 0.012), (0.03, 0.04), (0.16, 0.062), (0.3, 0.09), (0.46, 0.118), (0.62, 0.134), (0.73, 0.102), (0.8, 0.04)), 7, 0.62, 0.16),
+                             (((-0.55, 0.01), (-0.52, 0.037), (-0.46, 0.046), (-0.41, 0.024)), 7, 0.85, 0.08)):
+        V = []
+        for j, (y, r) in enumerate(prof):
+            for k in range(n):
+                a = TAU * (k + 0.5 * (j % 2)) / n + rng.uniform(-0.15, 0.15)
+                q = r * (1 + rng.uniform(-jit, jit))
+                V.append((q * math.sin(a), y + rng.uniform(-0.022, 0.022), q * math.cos(a) * sz))
+        F = []
+        for j in range(len(prof) - 1):
+            for k in range(n):
+                a, b, c, d = j * n + k, j * n + (k + 1) % n, (j + 1) * n + k, (j + 1) * n + (k + 1) % n
+                F += [(a, b, c), (b, d, c)] if j % 2 == 0 else [(a, b, d), (a, d, c)]
+        top = len(prof) - 1
+        V.append((0.02 if top > 4 else 0, prof[-1][0] + (0.035 if top > 4 else 0.01), 0))
+        F += [(top * n + k, top * n + (k + 1) % n, len(V) - 1) for k in range(n)]
+        for f in F:  # the axis, not the centroid, says which way is out
+            shard_faces(m, V, [f], glass, 'gloss', (0, sum(V[x][1] for x in f) / 3, 0), seed=rng.randrange(999))
+    # lightning under the glass
+    crack_lines(m, crack_forks([([(0.0, 0.03), (-0.016, 0.14), (0.018, 0.23), (-0.012, 0.33), (0.022, 0.42), (-0.01, 0.53), (0.03, 0.62), (0.008, 0.72), (0.03, 0.79)], 0.0075),
+              ([(-0.012, 0.33), (-0.05, 0.4), (-0.062, 0.5), (-0.1, 0.55)], 0.0048),
+              ([(0.022, 0.42), (0.062, 0.47), (0.07, 0.56), (0.11, 0.62)], 0.0048),
+              ([(-0.01, 0.53), (-0.04, 0.63), (-0.028, 0.7), (-0.062, 0.74)], 0.0042),
+              ([(0.018, 0.23), (0.05, 0.28), (0.052, 0.34)], 0.0036),
+              ([(0.03, 0.62), (0.072, 0.69)], 0.0032),
+                     ([(-0.016, 0.14), (-0.042, 0.22), (-0.066, 0.3)], 0.0032), ([(-0.05, 0.4), (-0.09, 0.43)], 0.0026), ([(0.062, 0.47), (0.104, 0.49)], 0.0026), ([(0.008, 0.72), (-0.02, 0.77)], 0.003)], 7))
+    m.tube([(0, y, 0) for y in (-0.42, -0.2, 0.0, 0.05)], [0.021, 0.021, 0.025, 0.028], '#2a2018', 'soft', 9)
+    cross_bind(m, -0.38, -0.02, 0.026, '#5a4430', '#a5865a')
+    m.ring(0.031, 0.008, '#fff', 'acc', (0, -0.41, 0), seg=14)
+    return m
+
+
+@item('canoebreaker_macana')
+def _(i):
+    m = Model(gem='#3fa9d8', acc=COPPER)
+    wood, grain = '#8c5531', '#5a3019'
+    half = [(0.04, 0.026), (0.13, 0.062), (0.3, 0.074), (0.5, 0.082), (0.68, 0.092), (0.75, 0.086), (0.79, 0.052)]
+    m.plate([(x, y) for y, x in half] + [(-x, y) for y, x in reversed(half)], 0.036, wood, 'soft', bevel=0.22)
+    rng = random.Random(5)
+    for x in (-0.046, -0.018, 0.018, 0.048):
+        for z in (-0.0185, 0.0185):
+            y0, y1 = 0.12 + rng.uniform(0, 0.08), 0.68 + rng.uniform(0, 0.09)
+            m.tube([(x + 0.006 * math.sin(y * 17 + x * 90), y, z) for y in arc(14, y0, y1)], lambda t: 0.0008 + 0.0022 * math.sin(PI * t), grain, 'soft', 4, flat=0.5, up=(0, 0, 1))
+    stone = ['#2a3038', '#3d4550', '#58626e', '#79848f', '#98a2ac', '#1c2027']
+    for k in range(6):
+        y = 0.2 + 0.103 * k
+        w = 0.068 + 0.024 * min(1, (y - 0.14) / 0.5)
+        for s in (-1, 1):
+            h, L, up = 0.09, 0.068 * (1 + rng.uniform(-0.14, 0.2)), 0.022 + rng.uniform(-0.012, 0.012)
+            x0 = s * (w - 0.008)
+            V = [(x0, y - h / 2, 0), (x0 + s * L * 0.62, y - h * 0.36, 0), (x0 + s * L, y + up, 0), (x0 + s * L * 0.34, y + h * 0.5, 0), (x0, y + h / 2, 0),
+                 (x0 + s * L * 0.34, y + rng.uniform(-0.012, 0.012), 0.024), (x0 + s * L * 0.3, y + rng.uniform(-0.012, 0.012), -0.024)]
+            F = [(a, a + 1, z) for z in (5, 6) for a in range(4)] + [(4, 0, 5), (4, 0, 6)]
+            shard_faces(m, V, F, stone, 'gloss', (x0 + s * L * 0.3, y, 0), seed=k * 2 + (s > 0))
+    m.tube([(0, y, 0) for y in (-0.33, -0.2, -0.05, 0.08)], [0.028, 0.026, 0.027, 0.032], wood, 'soft', 9)
+    cross_bind(m, -0.27, 0.03, 0.028, '#8a6c44', '#cfae74')
+    m.ring(0.046, 0.022, wood, 'soft', (0, -0.39, 0), 'z', 22, 8)
+    m.ring(0.046, 0.0045, grain, 'soft', (0, -0.39, 0.021), 'z', 22, 4)
+    m.ring(0.033, 0.0085, '#fff', 'acc', (0, -0.312, 0), seg=14)
+    m.gem(0.018, (0, 0.105, 0.022))
+    return m
+
+
+@item('boneshoal_club')
+def _(i):
+    m = Model(gem='#d9603f', acc=COPPER)
+    pale, warm, pit = '#d9bd86', '#8a6234', '#2a1a0a'
+
+    def bone(v):
+        v = Vector(v)
+        a, b = noise.noise(v * 13), noise.noise(v * 41 + Vector((3, 1, 2)))
+        c = mix(pale, warm, 0.45 + 1.6 * a)
+        vein = abs(noise.noise(Vector((v.x * 30, v.y * 17, v.z * 30))))  # thin dry cracks, a few small pores
+        if vein < 0.07:
+            return mix(c, pit, 0.85 * (1 - vein / 0.07))
+        return mix(c, pit, min(1, (b - 0.22) * 5)) if b > 0.22 else c
+
+    prof = [(-0.34, 0.036), (-0.2, 0.033), (-0.02, 0.037), (0.12, 0.05), (0.24, 0.068), (0.36, 0.09), (0.48, 0.122), (0.58, 0.142), (0.68, 0.134), (0.74, 0.1), (0.775, 0.055), (0.785, 0.0)]
+    n, rows, V, F = 34, 56, [], []
+
+    def rad(y):
+        a = next(j for j in range(len(prof) - 1) if prof[j + 1][0] >= y - 1e-9)
+        t = (y - prof[a][0]) / (prof[a + 1][0] - prof[a][0])
+        return prof[a][1] + (prof[a + 1][1] - prof[a][1]) * t
+
+    for j in range(rows + 1):
+        y = -0.34 + (0.785 + 0.34) * j / rows
+        for k in range(n):
+            a = TAU * k / n
+            p = Vector((math.sin(a), 0, math.cos(a)))
+            q = rad(y) * (1 + (0.16 * noise.noise(Vector((p.x, y * 9, p.z)) * 2.1) + 0.11 * noise.noise(Vector((p.x * 3, y * 30, p.z * 3)))))
+            dent = max(0, noise.noise(Vector((p.x * q, y, p.z * q)) * 41 + Vector((3, 1, 2))) - 0.2)  # the pores bone() darkens
+            q *= 1 - min(0.16, dent * 0.55)
+            V.append((p.x * q, y, p.z * q))
+    for j in range(rows):
+        for k in range(n):
+            a, b = j * n + k, j * n + (k + 1) % n
+            F.append((a, b, b + n, a + n))
+    m.add(V, F, bone, 'soft')
+    crack_lines(m, crack_forks([([(-0.02, 0.12), (0.03, 0.24), (-0.01, 0.33), (-0.05, 0.42)], 0.0034), ([(0.03, 0.24), (0.07, 0.36), (0.05, 0.47), (0.09, 0.56)], 0.0034),
+        ([(-0.08, 0.52), (-0.04, 0.6), (0.01, 0.63)], 0.003), ([(0.02, 0.52), (0.05, 0.62), (0.03, 0.71)], 0.003), ([(-0.05, 0.42), (-0.09, 0.47)], 0.0026)], 41, 0.016), pit, 'soft')
+    for y, a, L in ((0.43, 1.5, 0.08), (0.45, -1.45, 0.075), (0.57, 1.75, 0.105), (0.59, -1.65, 0.11), (0.71, 1.3, 0.09), (0.72, -1.25, 0.085), (0.5, 0.15, 0.085), (0.65, -0.5, 0.09),
+                    (0.38, -0.3, 0.06), (0.67, 0.75, 0.085), (0.55, 2.8, 0.09), (0.66, 3.6, 0.085), (0.45, 3.9, 0.07), (0.76, 0.2, 0.075)):
+        out = Vector((math.sin(a), 0.34 if y < 0.7 else 0.9, math.cos(a))).normalized()
+        base = Vector((math.sin(a), 0, math.cos(a))) * rad(y) * 0.86 + Vector((0, y, 0))
+        with m.at(along(base, out)):
+            m.lathe([(0.046, -0.012), (0.037, 0.012), (0.025, 0.028), (0.013, L * 0.72), (0, L + 0.022)], lambda v, L=L, base=base: mix(mix(warm, pale, v[1] / 0.03), '#fbf2d8', (v[1] - L * 0.4) / L), 'soft', 8)
+    cross_bind(m, -0.27, 0.01, 0.039, '#3c2918', '#7d5a34')
+    m.lathe([(0, -0.42), (0.04, -0.41), (0.052, -0.375), (0.034, -0.34), (0.038, -0.32)], bone, 'soft', 14)
+    m.ring(0.041, 0.009, '#fff', 'acc', (0, -0.31, 0), seg=14)
+    m.gem(0.02, (0, 0.085, 0.052))
+    return m
+
+@item('redreef_fork')
+def _(i):
+    m = Model(gem='#3fd0bc', acc=BRASS)
+    rng = random.Random(23)
+    bronze, teal = '#a27b3c', '#2c9d8e'
+
+    def coral(v):
+        v = Vector(v)
+        t = noise.noise(v * 24)
+        return mix(mix('#a8301f', '#e2623a', 0.5 + 1.5 * t), '#ffc09a', max(0, noise.noise(v * 70) - 0.25) * 2.4)
+
+    def limb(pts, r0, r1, nubs):
+        P = []
+        for a, b in zip(pts, pts[1:]):
+            for k in range(5):
+                q = Vector(a).lerp(Vector(b), k / 5)
+                P.append(q + Vector((rng.uniform(-1, 1), 0, rng.uniform(-1, 1))) * 0.005)
+        P.append(Vector(pts[-1]))
+        R = [(r0 + (r1 - r0) * k / (len(P) - 1)) * (1 + rng.uniform(-0.14, 0.34)) for k in range(len(P))]
+        m.tube(P, R, coral, 'gloss', 9)
+        for p, r in zip(P[1:-1:2], R[1:-1:2]):
+            m.ball(r * 0.55, coral, 'gloss', p + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).normalized() * r * 0.85, seg=6, rings=4)
+        for t, d, L in nubs:
+            p, r = P[int(t * (len(P) - 1))], R[int(t * (len(P) - 1))]
+            d = Vector(d).normalized()
+            e = p + d * L
+            m.tube([p, p + d * L * 0.55 + Vector((0, 0.012, 0)), e + Vector((0, 0.022, 0))], [r * 0.8, r * 0.55, r * 0.22], coral, 'gloss', 7)
+        end, d = P[-1], (P[-1] - P[-4]).normalized()
+        with m.at(along(end - d * 0.02, d)):  # a barbed point
+            m.lathe([(r1 * 0.8, 0), (r1 * 1.75, 0.035), (r1 * 0.95, 0.06), (0, 0.13)], coral, 'gloss', 8)
+
+    m.stack.append(M((0, 0.62 * (1 - 1.3), 0), s=1.3))
+    limb([(0, 0.62, 0), (0.008, 0.78, 0), (-0.006, 0.94, 0), (0.0, 1.07, 0)], 0.034, 0.017, [(0.35, (-0.7, 0.6, 0.2), 0.055), (0.6, (0.75, 0.55, -0.2), 0.05)])
+    for s in (-1, 1):
+        limb([(s * 0.02, 0.64, 0), (s * 0.11, 0.69, 0), (s * 0.158, 0.8, 0), (s * 0.15, 0.91, 0), (s * 0.178, 0.99, 0)], 0.031, 0.014,
+             [(0.25, (s * 0.9, -0.2, 0.2), 0.065), (0.55, (s * 0.8, 0.5, -0.1), 0.06), (0.75, (-s * 0.7, 0.6, 0.1), 0.045)])
+    for s in (-1, 1):
+        limb([(s * 0.03, 0.645, 0), (s * 0.085, 0.63, 0), (s * 0.115, 0.665, 0)], 0.022, 0.009, [(0.6, (s * 0.3, -1, 0.1), 0.04)])
+    m.stack.pop()
+    m.tube([(0, y, 0) for y in (-0.36, -0.1, 0.2, 0.55)], [0.024, 0.026, 0.028, 0.032], '#7a5530', 'soft', 10)
+    for y in (-0.27, 0.27, 0.36):
+        m.ring(0.031, 0.008, bronze, 'metal', (0, y, 0), seg=14, tseg=5)
+    cross_bind(m, -0.2, 0.2, 0.029, '#3c2a1c', '#8a6a40')
+    m.lathe([(0, -0.48), (0.018, -0.44), (0.04, -0.39), (0.031, -0.36), (0.026, -0.345)], bronze, 'metal', 12)
+    m.stack.append(M((0, 0.645 * (1 - 1.35), 0), s=1.35))
+    m.lathe([(0.02, 0.45), (0.032, 0.47), (0.026, 0.5), (0.03, 0.54), (0.046, 0.6), (0.05, 0.645), (0.026, 0.67)], bronze, 'metal', 14)
+    for y, r in ((0.475, 0.032), (0.645, 0.05)):
+        m.ring(r, 0.008, '#c79c4d', 'metal', (0, y, 0), seg=18, tseg=5)
+    for s in (-1, 1):
+        m.plate([(0, -0.045), (0.024, 0), (0, 0.045), (-0.024, 0)], 0.012, teal, 'gloss', (0, 0.575, s * 0.048), bevel=0.9)
+        for x in (-1, 1):
+            m.spiral((x * 0.034, 0.6, s * 0.036), 0.018, 0.0045, '#c79c4d', 'metal', 1.6, hand=x)
+    m.gem(0.018, (0, 0.575, 0.056))
+    m.stack.pop()
+    m.ring(0.035, 0.009, '#fff', 'acc', (0, 0.34, 0), seg=14)
+    return m
+
+
+def voronoi_cells(outline, seeds, gap):
+    # each seed's share of the outline, shrunk so the glow under it shows as a crack
+    cells = []
+    for sx, sy in seeds:
+        P = outline
+        for tx, ty in seeds:
+            d = math.hypot(tx - sx, ty - sy)
+            if not d or not P:
+                continue
+            nx, ny = (tx - sx) / d, (ty - sy) / d
+            cut = (sx + tx) / 2 * nx + (sy + ty) / 2 * ny - gap / 2
+            Q = []
+            for a, b in zip(P, P[1:] + P[:1]):
+                u, v = a[0] * nx + a[1] * ny - cut, b[0] * nx + b[1] * ny - cut
+                if u <= 0:
+                    Q.append(a)
+                if u * v < 0:
+                    Q.append((a[0] + (b[0] - a[0]) * u / (u - v), a[1] + (b[1] - a[1]) * u / (u - v)))
+            P = Q
+        if len(P) > 2:
+            cells.append(((sx, sy), P))
+    return cells
+
+
+@item('emberglass_tooth')
+def _(i):
+    m = Model(gem='#ffa41c', acc='#c96a3a', glow='#ff4400', glow_power=-0.4, gem_glow=1.2)
+    iron, leather, rust = '#75686c', '#3a2422', '#b8441c'
+    #       y, spine x, belly x
+    edge = [(0.03, -0.028, 0.028), (0.08, -0.03, 0.036), (0.14, -0.026, 0.05), (0.21, -0.024, 0.076), (0.28, -0.031, 0.092), (0.35, -0.047, 0.09), (0.41, -0.066, 0.07), (0.46, -0.084, 0.032), (0.515, -0.106, -0.104)]
+
+    def side(y, k):
+        for a, b in zip(edge, edge[1:]):
+            if y <= b[0]:
+                return a[k] + (b[k] - a[k]) * (y - a[0]) / (b[0] - a[0])
+        return edge[-1][k]
+
+    saw = [(0.042, 0), (0.07, 0.026), (0.074, 0), (0.102, 0.026), (0.106, 0), (0.134, 0.025), (0.138, 0), (0.166, 0.023), (0.17, 0), (0.198, 0.021), (0.204, 0)]
+    spine = [(side(y, 1) - out, y) for y, out in saw]  # the sawn teeth are part of the blade's own outline
+    belly = [(r, y) for y, _l, r in edge[:-1]]
+    outline = belly + [(edge[-1][1], edge[-1][0])] + [(l, y) for y, l, _r in edge[-2:0:-1] if y > 0.21] + spine[::-1] + [(edge[0][1], edge[0][0])]
+    m.plate(outline, 0.012, '#ffffff', 'glow', bevel=0.06)
+    rng = random.Random(31)
+    seeds = []
+    for k in range(7):
+        y = 0.06 + 0.066 * k
+        l, r = side(y, 1), side(y, 2)
+        for f, dy in ((0.18, 0.0), (0.74, 0.033)):
+            seeds.append((l + (r - l) * f + rng.uniform(-0.012, 0.012), min(0.49, y + dy + rng.uniform(-0.022, 0.022))))
+    stone, hot = ['#4a4245', '#5c5154', '#6b5f60', '#544749'], ['#e8600e', '#c2420a', '#ff8414', '#a83408']
+    for (sx, sy), cell in voronoi_cells(outline, seeds, 0.0045):
+        f = (sx - side(sy, 1)) / max(0.01, side(sy, 2) - side(sy, 1))
+        col = rng.choice(stone if f < 0.45 else hot)
+        for z in (-0.0085, 0.0085):
+            m.plate(cell, 0.0075, col, 'gloss', (0, 0, z), bevel=0.55)
+    vein = [(0.0, 0.03), (-0.008, 0.075), (0.012, 0.11), (0.0, 0.15), (0.022, 0.19), (0.008, 0.235), (0.028, 0.28), (0.004, 0.32), (0.01, 0.355), (-0.026, 0.39), (-0.032, 0.43), (-0.075, 0.475)]
+    for z in (-0.0122, 0.0122):
+        m.tube([(x, y, z) for x, y in vein], [0.004, 0.0075, 0.006, 0.0095, 0.007, 0.0105, 0.0075, 0.009, 0.0065, 0.0075, 0.005, 0.0015], '#ffffff', 'glow', 6, flat=0.45, up=(0, 0, 1))
+    m.tube([(x + 0.002, y, 0) for x, y in [(edge[0][1], edge[0][0])] + spine + [(l, y) for y, l, _r in edge if y > 0.21]], 0.0065, iron, 'metal', 6)
+    # the whetted belly, white-hot
+    lip = belly[1:] + [(edge[-1][1], edge[-1][0])]
+    m.tube([(x - 0.004, y, 0) for x, y in lip], [0.004, 0.0065, 0.008, 0.009, 0.0095, 0.009, 0.0065, 0.0015], '#ffffff', 'gem', 6, flat=1.8, up=(0, 0, 1))
+    for k, (x, y) in enumerate(((0.1, 0.17), (0.125, 0.3), (0.105, 0.43), (0.05, 0.51), (0.085, 0.09))):  # embers lifting off
+        m.gem(0.006 if k % 2 else 0.0045, (x, y, 0.004), (0, 0, k), 'gem')
+    m.tube([(0.004, -0.185, 0), (-0.004, -0.11, 0), (0, -0.04, 0), (0, 0.02, 0)], [0.022, 0.025, 0.021, 0.022], leather, 'soft', 10)
+    for y in (-0.15, -0.1, -0.05):
+        m.tube([(0.0255 * math.sin(a), y + 0.02 * math.sin(a * 0.5) * 1.6, 0.0255 * math.cos(a)) for a in arc(14, -1.9, 1.9)], 0.0045, '#ffffff', 'glow', 5)
+        m.tube([(0.026 * math.sin(a), y - 0.014 + 0.02 * math.sin(a * 0.5) * 1.6, 0.026 * math.cos(a)) for a in arc(14, -2.2, 2.2)], 0.006, rust, 'soft', 5)
+    m.tube([(-0.078, 0.068, 0), (-0.062, 0.028, 0), (-0.03, 0.018, 0), (0, 0.024, 0), (0.034, 0.016, 0), (0.06, -0.004, 0), (0.066, -0.032, 0)], [0.003, 0.012, 0.016, 0.02, 0.016, 0.012, 0.003], iron, 'metal', 8, flat=1.3)
+    m.lathe([(0, -0.232), (0.022, -0.222), (0.031, -0.2), (0.02, -0.18), (0.022, -0.17)], iron, 'metal', 10)
+    m.tube([(0.012, -0.21, 0), (0.038, -0.222, 0), (0.05, -0.25, 0)], [0.015, 0.009, 0.002], iron, 'metal', 6)
+    for y, r, z in ((0.022, 0.013, 0.02), (-0.203, 0.011, 0.03)):
+        m.ball(r, '#ffffff', 'glow', (0, y, z), seg=10, rings=6)
+        m.ring(r * 1.1, 0.0036, iron, 'metal', (0, y, z), 'z', 12, 5)
+    m.ring(0.024, 0.0055, '#fff', 'acc', (0, -0.008, 0), seg=14)
+    return m
+
+
+@item('redplume_warbow')
+def _(i):
+    m = Model(gem='#d8432f', acc=BRASS)
+    dark, red = '#3a2016', '#a82a1a'
+    H = 0.72
+
+    def at_t(t, x=0.0, dz=0.0):
+        # a recurve: the grip swells away from the string, the tips curl back over it
+        z = -0.2 * math.cos(min(1, abs(t) / 0.86) * PI / 2) - 0.1 * (max(0, abs(t) - 0.8) / 0.2) ** 1.6
+        return Vector((x, H * t, z + 0.05 + dz))
+
+    def rad(t):
+        return 0.033 - 0.018 * min(1, abs(t)) ** 2
+
+    def limb(v):
+        k = noise.noise(Vector(v) * 22)
+        return mix(dark, '#6a3a22', max(0, k) * 1.2)
+
+    ts = arc(48, -1, 1)
+    m.tube([at_t(t) for t in ts], [rad(t) for t in ts], limb, 'gloss', 12)
+    for s in (-1, 1):
+        nock = at_t(s * 0.86)
+        d = (at_t(s) - at_t(s * 0.96)).normalized()
+        with m.at(along(at_t(s) - d * 0.01, d)):  # horn tip
+            m.lathe([(rad(1), 0), (0.014, 0.035), (0.008, 0.07), (0, 0.1)], '#181012', 'gloss', 8)
+        m.tube([nock + Vector((0, 0, rad(0.86))), Vector((0, 0, nock.z + rad(0.86)))], 0.0046, '#d8bc84', 'soft', 5)
+
+        def band(t, th, col, cls, t_=None):
+            d = (at_t(t + 0.01) - at_t(t - 0.01)).normalized()
+            with m.at(along(at_t(t), d)):
+                m.ring(rad(t) + th * 0.35, th, col, cls, seg=14, tseg=5)
+
+        for t in (0.72, 0.75, 0.78, 0.88, 0.91):
+            band(s * t, 0.0072, red, 'soft')
+        for t in (0.19, 0.64, 0.68):
+            band(s * t, 0.0085, GOLD, 'metal')
+        for x in (-1, 1):  # gilt chevrons and a rail let into each face of the limb
+            zz = [at_t(s * t, x * (rad(t) + 0.0012), (0.62 if k % 2 else -0.62) * rad(t)) for k, t in enumerate(arc(10, 0.23, 0.6))]
+            m.tube(zz, 0.0058, '#ffc85a', 'metal', 5)
+            m.tube([at_t(s * t, x * (rad(t) + 0.001), 0) for t in arc(8, 0.23, 0.6)], 0.0026, '#c89028', 'metal', 4)
+        # plumes tied under the grip collar, streaming along the limb on the string side
+        base = at_t(s * 0.2, 0, rad(0.2))
+        for k, (t, out, L, w) in enumerate(((0.56, 0.11, 0.3, 0.042), (0.48, 0.17, 0.23, 0.034), (0.62, 0.05, 0.25, 0.03))):
+            d = (at_t(s * t, 0, rad(t) + out) - base).normalized()
+            m.feather(((k - 1) * 0.01, base.y, base.z), d, L, w, red if k != 1 else '#d9502a', '#5e120e' if k != 1 else '#7a1c12', z=(-1, 0, 0), curl=0.06, quill='#e8dcc4')
+        m.feather((-0.02, base.y, base.z), (at_t(s * 0.4, 0, 0.13) - base).normalized(), 0.13, 0.022, '#b9ada0', '#7d7068', z=(-1, 0, 0), curl=0.05)
+    gz = at_t(0).z
+    m.tube([at_t(t) for t in arc(8, -0.16, 0.16)], 0.038, '#5a2a18', 'soft', 12)
+    for h in (1, -1):
+        m.tube([at_t(t, 0.041 * math.sin(h * t * 46), 0.041 * math.cos(h * t * 46)) for t in arc(40, -0.15, 0.15)], 0.0048, '#8a4a28', 'soft', 5)
+    for y in (-0.115, 0.115):
+        m.ring(0.04, 0.01, GOLD, 'metal', (0, y, at_t(y / H).z), seg=16)
+    m.gem(0.019, (-0.044, 0.0, gz), (0, -PI / 2, 0))
+    m.ring(0.04, 0.0075, '#fff', 'acc', (0, -0.14, at_t(-0.14 / H).z), seg=14)
+    return m
+
+
+@item('dawnfire_atlatl')
+def _(i):
+    m = Model(gem='#ffb020', acc='#e0b455', glow='#f04400', glow_power=-0.5)
+    gold, deep, hide = '#ffc95a', '#7a3f10', '#4d2a17'
+    body = [(-0.02, 0.018), (0.08, 0.029), (0.18, 0.052), (0.26, 0.06), (0.33, 0.048), (0.41, 0.023), (0.45, 0.027)]
+    outline = [(x, y) for y, x in body] + [(-x, y) for y, x in reversed(body)]
+    m.plate(outline, 0.024, gold, 'metal', bevel=0.35)
+    m.ring(0.033, 0.0135, gold, 'metal', (0, 0.475, 0), 'z', 22, 7)
+    m.plate([(-0.03, 0.51), (-0.055, 0.545), (-0.036, 0.6), (0, 0.69), (0.036, 0.6), (0.055, 0.545), (0.03, 0.51), (0, 0.5)], 0.022, gold, 'metal', bevel=0.5)
+    for s in (-1, 1):
+        z = s * 0.0135
+        m.tube([(x * 0.76, y, z) for y, x in body], 0.0032, deep, 'metal', 4)
+        m.tube([(-x * 0.76, y, z) for y, x in body], 0.0032, deep, 'metal', 4)
+        m.tube([(0, 0.52, z), (0, 0.66, z)], 0.0032, deep, 'metal', 4)
+        for x, y, h in ((-0.014, 0.12, 1), (0.014, 0.12, -1), (-0.012, 0.37, -1), (0.012, 0.37, 1), (-0.018, 0.555, 1), (0.018, 0.555, -1)):
+            m.spiral((x, y, z), 0.014, 0.003, deep, 'metal', 1.6, hand=h)
+        # a plain sun: a domed boss inside a ring of rays
+        m.ring(0.036, 0.0055, deep, 'metal', (0, 0.25, z), 'z', 24, 5)
+        m.ball(0.028, '#ffc75a', 'metal', (0, 0.25, z), (1, 1, 0.42), 16, 8)
+        for k in range(12):
+            a = TAU * k / 12
+            m.cone(0.0085, 0.034 if k % 2 == 0 else 0.024, '#ffc75a', 'metal', (0.038 * math.sin(a), 0.25 + 0.038 * math.cos(a), z), (0, 0, -a), 4)
+    m.gem(0.013, (0, 0.25, 0.028))
+    m.box(0.016, 0.05, 0.05, gold, 'metal', (0, 0.66, -0.022), (-0.5, 0, 0))  # the spur
+    m.tube([(0, y, 0) for y in (-0.27, -0.15, -0.01)], [0.018, 0.021, 0.02], hide, 'soft', 10)
+    for h in (1, -1):
+        m.tube([(0.0235 * math.sin(h * a), -0.235 + a * 0.0115, 0.0235 * math.cos(h * a)) for a in arc(48, 0, 17)], 0.0042, '#86502a', 'soft', 5)
+    for y in (-0.265, -0.245, -0.012, 0.008):
+        m.ring(0.024, 0.0075, gold, 'metal', (0, y, 0), seg=16, tseg=6)
+    m.ring(0.029, 0.0125, gold, 'metal', (0, -0.312, 0), 'z', 22, 7)
+    m.ring(0.029, 0.003, deep, 'metal', (0, -0.312, 0.012), 'z', 22, 4)
+    # the burning dart, pinched in the finger loop beside the thrower
+    x = 0.108
+    m.ring(0.043, 0.0068, gold, 'metal', (0.06, 0.03, 0), 'z', 20, 6)
+    m.tube([(x, y, 0) for y in (-0.3, 0.1, 0.5)], 0.0085, '#5c3520', 'soft', 8)
+    for k in range(3):
+        m.feather((x, -0.13, 0), (math.sin(TAU * k / 3 + 1.57) * 0.22, -1, math.cos(TAU * k / 3 + 1.57) * 0.22), 0.19, 0.027, '#b0391f', '#6a2a14', z=(math.sin(TAU * k / 3), 0, math.cos(TAU * k / 3)), curl=0.0, band='#e39b35')
+    m.wrap(-0.14, -0.1, 0.009, CRIM, 0.004, x=x)
+    m.wrap(0.45, 0.51, 0.01, '#b8402a', 0.0045, x=x)
+    for y in (0.445, 0.52):
+        m.ring(0.0135, 0.0045, gold, 'metal', (x, y, 0), seg=12)
+    with m.at((x, 0, 0)):
+        m.lathe([(0.011, 0.52), (0.024, 0.545), (0.02, 0.575), (0, 0.6)], '#2a1a14', 'gloss', 8)  # the charred head
+        m.lathe([(0.012, 0.55), (0.034, 0.59), (0.031, 0.625), (0.018, 0.665), (0.007, 0.7), (0, 0.73)], '#ffffff', 'glow', 10)
+    for dx, dz, r, h, b in ((-0.026, 0.008, 0.014, 0.1, 0.45), (0.028, -0.008, 0.013, 0.12, -0.5), (0.008, 0.024, 0.01, 0.085, -0.3)):
+        m.cone(r, h, '#ffffff', 'glow', (x + dx, 0.595, dz), (0, 0, -dx * 6), 7, bend=b)
+    for dz in (0.03, -0.03):  # the yellow heart of the flame
+        with m.at((x, 0, dz)):
+            m.lathe([(0, 0.562), (0.015, 0.59), (0.009, 0.625), (0, 0.665)], '#ffffff', 'gem', 8)
+    for k in range(5):  # sparks leaving the point
+        m.gem(0.006, (x + 0.03 * math.sin(k * 2.4), 0.68 + 0.022 * k, 0.012 * math.cos(k * 1.7)), (0, 0, k), 'glow')
+    return m

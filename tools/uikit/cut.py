@@ -68,6 +68,9 @@ save(st, 'kit/stone.webp', 768, 80)
 save(load('r10/art-src/alcove.png'), 'kit/alcove.webp', None, 84)
 save(load('r06/art-src/title_keyart.png'), 'kit/title-staff.webp', 1920, 82)
 save(load('r12/art-src/keyart.webp'), 'kit/title-macana.webp', 1920, 82)
+for nm, crop in (('staff', (1060, 40, 1870, 1080)), ('macana', (940, 90, 1880, 1080))):  # phone crops: the hero, 900 px high
+    a = np.asarray(Image.open(OUT + f'kit/title-{nm}.webp').convert('RGB').crop(crop))
+    save(a, f'kit/title-{nm}-tall.webp', (round(a.shape[1] * 900 / a.shape[0]), 900), 80)
 
 # skill icons: two 4x4 sheets in one painted style
 A = 'wave sun eye conch dash vortex ward whirl club spear arrow blade prow anchor gather bolt'.split()

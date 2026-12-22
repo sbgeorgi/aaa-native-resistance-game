@@ -312,5 +312,34 @@ check('rollItem keeps the one-call drop gate and is deterministic in its rng', (
   assert.deepEqual({ ...a, uid: 0 }, { ...b, uid: 0 })
 })
 
+// ---------- 0.27 the relic and set log (items/collection.ts): foundUniques holds unique ids and "setId/baseId" ----------
+const L = req('src/game/items/collection.ts')
+const setPiece = (set = D.SETS[0], b = set.allowedBases[0]) => mk(b, { rarity: 'set', setId: set.id })
+check('the log records a unique and a set piece once, seeds from bag, worn and vault, and never a plain item', () => {
+  const u = D.UNIQUES[0], s = D.SETS[0]
+  const j = { equipped: { helm: setPiece(s, s.allowedBases[1]) }, stash: [mk(u.baseId, { rarity: 'unique', uniqueId: u.id }), mk(WEAPON.id)], gearVault: [setPiece(s, s.allowedBases[0])] }
+  L.syncFound(j); L.syncFound(j)
+  assert.deepEqual([...j.foundUniques].sort(), [u.id, `${s.id}/${s.allowedBases[0]}`, `${s.id}/${s.allowedBases[1]}`].sort())
+  assert.equal(L.wornPieces(j, s.id), 1)
+})
+check('a uniques-only set lists its uniques, and worn pieces count as stats.ts counts them', () => {
+  const c = L.RELIC_SETS.find((x) => x.set.uniquesOnly)
+  assert.ok(c.pieces.every((r) => D.UNIQUES.find((u) => u.id === r.key)?.set === c.set.id))
+  const [a, b] = c.pieces, ring = mk('r_serpent', { rarity: 'unique', uniqueId: 'm_firstcanoe' })
+  assert.equal(L.wornPieces({ equipped: { helm: a.item, chest: b.item } }, c.set.id), 2)
+  assert.equal(L.wornPieces({ equipped: { helm: a.item, ring1: ring } }, c.set.id), 2)
+  assert.equal(L.wornPieces({ equipped: { ring1: ring } }, c.set.id), 0)
+})
+check('claiming a War Cache card logs a set piece', () => {
+  const piece = setPiece(), j = { cache: [piece], stash: [], inventory: {}, foundUniques: [] }
+  assert.ok(F.claimCache(j, 0).ok); assert.deepEqual(j.foundUniques, [L.findKey(piece)])
+})
+check('every logged key fits the save format, and a save with set keys loads unchanged', () => {
+  const keys = [...new Set([...L.RELICS, ...L.RELIC_SETS.flatMap((x) => x.pieces)])].map((r) => r.key)
+  assert.equal(new Set(keys).size, keys.length); assert.ok(keys.length <= 400 && keys.every((k) => k.length < 64))
+  const back = load({ ...J.fresh(C.defaults), foundUniques: keys })
+  assert.deepEqual(back.journey.foundUniques, keys)
+})
+
 console.log(`armory-save-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

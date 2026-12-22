@@ -97,8 +97,6 @@
 .dialogue-line h2,
 .pause-layer,
 .segments,
-.pack-top,
-.pack-top span,
 .field-row,
 .eyebrow,
 .boat-options button,
@@ -700,8 +698,7 @@
   box-shadow: inset 2px 0 var(--gold);
 }
 .section-list small,
-.equipment-list button em,
-.skill-grid em {
+.equipment-list button em {
   display: block;
   color: var(--muted);
   font-size: max(12px, 0.84em);
@@ -769,7 +766,6 @@
   margin-top: 1.48em;
 }
 .story-grid,
-.skill-grid,
 .recipe-grid,
 .bindings {
   display: grid;
@@ -778,7 +774,6 @@
   padding-block: 1.71em;
 }
 .story-grid section,
-.skill-grid section,
 .recipe-grid section,
 .item-summary {
   padding: 1.5em;
@@ -820,22 +815,6 @@
   padding-top: 0.91em;
   padding-bottom: 1.46em;
 }
-.pack-top {
-  justify-content: space-between;
-  color: var(--gold);
-  font-size: max(12px, 0.98em);
-  gap: 10px;
-  padding: 0.42em 0;
-}
-.pack-top span {
-  gap: 0.5em;
-}
-.pack-top svg {
-  width: 16px;
-}
-.pack-top svg + svg {
-  margin-left: 10px;
-}
 .segments button {
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -875,31 +854,10 @@
   font-style: normal;
   font-weight: 700;
 }
-.item-icon {
-  display: grid;
-  place-items: center;
-  width: clamp(46px, 5.3vw, 91px);
-  height: clamp(46px, 5.3vw, 91px);
-  color: #cdb17b;
-}
-.item-icon svg {
-  width: 54%;
-  height: 54%;
-  stroke-width: 1.04;
-}
-.item-icon img {
-  object-fit: contain;
-  max-height: 100%;
-  max-width: 100%;
-}
 .item-summary {
   align-items: center;
   text-align: center;
   gap: 0.94em;
-}
-.item-summary .item-icon {
-  width: min(19vh, 165px);
-  height: min(19vh, 165px);
 }
 .item-summary .eyebrow {
   font-size: max(12px, 0.8em);
@@ -939,48 +897,8 @@
   font: 500 16px var(--brand);
   color: var(--gold);
 }
-.skill-grid {
-  grid-template-columns: repeat(4, 1fr);
-}
-.skill-grid section {
-  gap: 0;
-  padding: 1em 1.31em;
-  display: block;
-}
-.skill-grid h3 {
-  display: flex;
-  align-items: center;
-  gap: 0.7em;
-}
-.skill-grid button {
-  text-align: left;
-  width: 100%;
-  padding: 0.78em 0;
-  font-size: max(12px, 0.92em);
-  border-bottom: 1px solid var(--line);
-}
-.skill-grid small {
-  color: var(--gold);
-  font-size: max(12px, 0.87em);
-  display: block;
-  margin-top: 0.41em;
-}
-.skill-grid button:hover:not(:disabled) {
-  color: var(--gold);
-}
-.skill-grid .unlocked {
-  opacity: 1;
-  color: var(--teal);
-}
 /* locked nodes stay readable: the grey colour says "locked", not 45% opacity on top of already-muted text */
-.skill-grid button:disabled:not(.unlocked),
-.skill-grid button:disabled:not(.unlocked) small {
-  opacity: 1;
-  color: var(--muted);
-}
-.skill-grid button:last-child {
-  border: 0;
-}
+
 .recipe-grid section {
   align-items: center;
   text-align: center;
@@ -1449,8 +1367,7 @@
   .items-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .story-grid,
-  .skill-grid {
+  .story-grid {
     grid-template-columns: repeat(2, 1fr);
   }
   .chart-side {
@@ -1792,18 +1709,6 @@
     padding: 0.89em;
     gap: 0.61em;
   }
-  .item-summary .item-icon {
-    display: none;
-  }
-  .pack-top {
-    font-size: 12px;
-  }
-  .pack-top svg {
-    width: 12px;
-  }
-  .skill-grid {
-    grid-template-columns: 1fr;
-  }
   .wallet {
     font-size: 12px;
   }
@@ -2058,7 +1963,6 @@
   .equipment-list button,
   .bindings button,
   .boat-options button,
-  .skill-grid button,
   .segments button,
   .subtle-link,
   .mini-actions button,

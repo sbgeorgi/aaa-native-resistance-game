@@ -2,11 +2,11 @@ import { angle, clamp, delta, dist, step, type Point } from './world'
 import { add, earn, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
-import {
+import { type ItemInstance,
   activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, moreMult, newProcState, pityForce, recordDrop, resolveStats, weaponPower, wearsUnique, openCache, BOSS_LEDGER,
   rollItem, SLOTS, CACHE_MAX, RARITY_COLORS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type Rarity, type StatMod, type Stats,
 } from './items'
-import { EMBER_MIN_LEVEL, rollStackDrops } from './items/loot'
+import { EMBER_MIN_LEVEL, gemDrop, rollStackDrops } from './items/loot'
 import { ownsNode, resolveSeat, SKILL_GATE } from './skills'
 import { bandOf, CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale } from './progression'
 import { sound } from './sound'
@@ -50,6 +50,13 @@ const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_E
 export { earn }
 export const foeKind = (name: string, boss: boolean): Kind => (boss || SPECIES[name]?.boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 // 0.25: what a foe counts as for loot, XP and gear conditions; a ranked roaming foe counts for its rank
+export type FloatKind = 'hit' | 'crit' | 'tide' | 'burn' | 'proc' | 'hurt' | 'heal' | 'block'
+/** One floating combat number or word, drawn by ui/hud/CombatText. t: when it last grew (sim.time), born: when it appeared */
+export type Float = { id: number; x: number; z: number; y: number; kind: FloatKind; n: number; word?: string; t: number; born: number; key: object }
+const FLOAT_MAX = 28 // on screen at once; the oldest goes first
+const FLOAT_MERGE_S = 0.25, FLOAT_MERGE_MAX_S = 0.7 // ticks this close add up in one number, which still ends
+const PLUNDER_GEAR = 0.8, PLUNDER_FIND = 80, PLUNDER_GEM = 0.2, PLUNDER_ORB = 0.18
+const GEM_COLOR = 0x6fe0c4, ORB_COLOR = 0xc58bff, STACK_COLOR = 0xffc978
 const kindOf = (m: Mob): Kind => (m.boss || m.rank === 'unique' ? 'boss' : m.rank ? 'elite' : foeKind(m.name, m.boss))
 // A roaming foe over a story foe of its level (a unique's hp starts from its own row), and its guanín. tools/leveling-sim.cjs holds these.
 // charm: the chance that it carried one for keys 1-4 (satchel.ts). 0.26 pays less XP a head: there are four times the packs
@@ -186,6 +193,8 @@ export class Combat {
   pending: Windup | null = null
   buffered: Windup | null = null
   parryFlash = 0
+  floats: Float[] = []
+  private floatId = 0
   reload = [0, 0]
   rounds: { delay: number; target?: Mob; aim: Point; damage: number; at?: number }[] = [] // no target: the ball lands in the sea. at: a show round, and where along the target's hull it strikes
   // Guns 2-6 of a broadside, each a beat after the last. They are for show: the first gun's round carries all the damage
@@ -299,10 +308,30 @@ export class Combat {
     j.storm = Math.min(100, j.storm + n)
     if (over > 0 && ownsNode(j, 50)) this.stormOver = Math.min(100, this.stormOver + over)
   }
+  float(key: object, at: Point, y: number, kind: FloatKind, n = 0, word?: string) {
+    const t = this.sim.time
+    const last = this.floats.find((f) => f.key === key && f.kind === kind && f.word === word && t - f.t < FLOAT_MERGE_S && t - f.born < FLOAT_MERGE_MAX_S)
+    if (last) {
+      last.n += n
+      last.t = t
+      return
+    }
+    if (this.floats.length >= FLOAT_MAX) this.floats.shift()
+    this.floats.push({ id: ++this.floatId, x: at.x, z: at.z, y, kind, n, word, t, born: t, key })
+  }
+  heroFloat(kind: FloatKind, n: number, word?: string) {
+    const s = this.sim
+    // under one point is regeneration ticking, not news
+    if (n >= 1 || word) this.float(s.j, s.j, s.y + (s.sailing ? 4 : 1.9), kind, n, word)
+  }
+  private foeFloat(m: Mob, kind: FloatKind, n: number, word?: string) {
+    this.float(m, m, (m.y ?? Math.max(0, this.sim.floor(m))) + (m.boat ? 6 : m.boss ? 2.7 : 1.8), kind, n, word)
+  }
   // Every healing goes through here, so healInc makes all of it larger (food is scaled in simulation.ts)
   heal(n: number, S: Stats = this.gear().stats) {
-    const j = this.sim.j
+    const j = this.sim.j, hp = j.hp
     j.hp = Math.min(maxHp(j), j.hp + n * (1 + S.healInc / 100))
+    this.heroFloat('heal', j.hp - hp)
   }
   // Report one event to the proc engine and apply what it returns. strike: the triggering strike's damage; at: the foe it was against.
   // A proc's own damage fires no event (inProc).
@@ -772,6 +801,7 @@ export class Combat {
       this.stormGain(10)
       this.safe = 0.42
       s.pulse('spark', 2.2, j, sun)
+      this.heroFloat('block', 0, 'Parried')
       sound.play('parry')
       s.brief('Perfect Parry · Riposte ready', 1.5)
       if (j.tidePath.includes(12)) {
@@ -816,6 +846,8 @@ export class Combat {
         s.brief('Vessel lost · Call another from the water')
       }
     } else j.hp = Math.max(0, j.hp - amount)
+    if (block && !s.sailing) this.heroFloat('block', amount, 'Blocked')
+    else this.heroFloat('hurt', amount)
     this.safe = 0.41
     this.outOfDanger = 0
     this.flash = 0.31
@@ -879,10 +911,25 @@ export class Combat {
   private spoils(m: Mob) {
     const { j, life } = this.sim, give = (id: keyof typeof items) => {
       add(j.inventory, id)
-      life.say(items[id].name)
+      life.say(items[id].name, 1, undefined, id)
     }
     if (this.rng() < FOOD_CHANCE) give(FOOD[Math.floor(this.rng() * FOOD.length)])
     if (this.rng() < rowOf(m).charm) give(CHARM_IDS[Math.floor(this.rng() * CHARM_IDS.length)])
+  }
+  // A sunk hull spills its hold where it went down (r01): a piece of gear 80% of the time with +80% magic find, a gem 20%, a forge orb 18%.
+  // Sailing within 16 m takes it
+  private plunder(m: Mob, magicFind: number) {
+    const { j } = this.sim, level = m.level ?? this.al
+    if (this.rng() < PLUNDER_GEAR) this.drop({ x: m.x, z: m.z, level, sure: true }, kindOf(m), magicFind + PLUNDER_FIND)
+    const gem = this.rng() < PLUNDER_GEM ? gemDrop(j.level, this.rng) : null
+    if (gem) this.stack(m, gem, 1, GEM_COLOR)
+    if (this.rng() < PLUNDER_ORB) this.stack(m, pickCurrency(level, level, this.rng), 1, ORB_COLOR)
+  }
+  /** A gem, orb or material: in the pack at once (nothing to lose), shown as a mote flying over and a feed line */
+  private stack(at: Point, id: string, n: number, color: number) {
+    add(this.sim.j.inventory, id, n)
+    this.sim.mote(at, color)
+    this.sim.life.say(items[id as keyof typeof items]?.name ?? id, n, undefined, id)
   }
   /** The fight is off: its foes go, and the dead sink */
   disband() {
@@ -902,7 +949,11 @@ export class Combat {
   }
   // byPlayer false: a blow the player did not land (the crew's shot); lifeOnHit (§4) skips it
   hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0, byPlayer = true) {
-    if (m.hp <= 0 || this.under(m)) return
+    if (m.hp <= 0) return
+    if (this.under(m)) {
+      if (byPlayer && knock > 0) this.foeFloat(m, 'block', 0, 'Immune')
+      return
+    }
     const s = this.sim,
       j = s.j,
       g = this.gear(m),
@@ -922,11 +973,14 @@ export class Combat {
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
     const master = this.counter > 0 && !this.inProc, // thorns and proc damage never spend the riposte window
       riposte = master || m.stun > 0.65
-    let broke = false
+    let broke = false, crit = this.blowCrit
     if (master) {
       amount *= applyHook('riposte_x3', g, 2.1) * (1 + S.riposteDmg / 100) // H12: the unique replaces 2.1, never adds
       // 0.24 riposteCrit: extra crit chance on this blow alone (a roll of its own; a swing that already crit is not rolled again)
-      if (S.riposteCrit > 0 && byPlayer && !this.blowCrit && this.rng() < S.riposteCrit / 100) amount *= 1.5 + S.critDamage / 100
+      if (S.riposteCrit > 0 && byPlayer && !this.blowCrit && this.rng() < S.riposteCrit / 100) {
+        amount *= 1.5 + S.critDamage / 100
+        crit = true
+      }
       this.counter = 0
     } else if (m.stun > 0.65) {
       amount *= 1.35
@@ -941,10 +995,13 @@ export class Combat {
     // Thorned: a strike it can see coming cuts back, never to death; a reeling foe or one hit from the side does not
     if (this.has(m, 'thorns') && byPlayer && knock > 0 && !energy && !this.inProc && m.stun <= 0.65 && Math.abs(delta(m.yaw, angle(m, j))) < 1.1) {
       j.hp = Math.max(1, j.hp - m.power * 0.3)
+      this.heroFloat('hurt', m.power * 0.3)
       this.flash = 0.2
       s.pulse('hurt', 0.7, j, 0xc8e06a)
     }
     if (S.lifeOnHit && byPlayer && !this.inProc) this.heal(S.lifeOnHit, S)
+    // -11 guardPoise marks a tick (smite): burning, not a blow
+    if (amount >= 0.5) this.foeFloat(m, crit ? 'crit' : guardPoise === -11 ? 'burn' : this.inProc ? 'proc' : energy ? 'tide' : 'hit', amount)
     this.note()
     m.hurt = 0.26
     // Posture / poise stagger accumulation (non-boat enemies)
@@ -1008,6 +1065,8 @@ export class Combat {
       // a swarm would bury you in gear: only some of it carries any
       if (!m.boat && (!isFodder(m) || this.rng() < 0.4)) this.drop(m, kindOf(m), m.loot?.mf ?? S.magicFind)
       if (s.living && !m.boat) this.spoils(m)
+      if (m.boat) this.plunder(m, m.loot?.mf ?? S.magicFind)
+      if (purse) s.mote(m, 0xffd45e)
       s.life.did('kill', m, { name: m.name, rank: m.rank ?? 'common', boss: m.boss, undersea: m.y !== undefined })
       if (m.unique) {
         this.drop(m, 'elite', m.loot?.mf ?? S.magicFind) // a second piece
@@ -1075,7 +1134,8 @@ export class Combat {
       done.push(step)
     }
     recordDrop(j, kind, item, band, ilvl)
-    if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
+    if (item) this.land(item, m)
+    if (item) s.life?.dropped(item)
     if (m.boss && (trial || (this.mode === 'quest' && WAR_CACHE_BOSSES.includes(m.name ?? '')))) {
       // the Prologue's cache is three legendary cards at item level 6
       const cards = openCache('boss', Math.max(6, this.al + 3), band, magicFind, j.weapon, this.rng, m.name === 'Captain Vela' ? 3 : 1)
@@ -1085,15 +1145,22 @@ export class Combat {
     // A migrated save's one-time weapon at its own level (spec 10.2)
     if (kind === 'boss' && !open('mig_weapon')) {
       const owed = rollItem({ ...opts, ilvl: al + 3, slot: 'weapon', forceRarity: undefined, sure: true })
-      if (owed) s.groundItems.push({ item: owed, x: m.x, z: m.z, age: 0 })
+      if (owed) this.land(owed, m)
       j.firstRun = done.filter((id) => id !== 'mig_weapon')
     }
     const shard = trial ? (BOSS_LEDGER[m.name ?? '']?.emberShard ?? 0) : 0
     if (shard && j.level >= EMBER_MIN_LEVEL && this.rng() < shard) add(j.inventory, 'ember_shard')
     // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
-    if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, pickCurrency(al, ilvl, this.rng))
+    if (this.rng() < CURRENCY_CHANCE[kind]) this.stack(m, pickCurrency(al, ilvl, this.rng), 1, ORB_COLOR)
     // 0.19: stackable drops (gems, glyphs, manuals, materials) at the player's level
-    for (const [id, n] of Object.entries(rollStackDrops(kind, j.level, this.rng))) add(j.inventory, id, n)
+    for (const [id, n] of Object.entries(rollStackDrops(kind, j.level, this.rng))) this.stack(m, id, n, id.startsWith('gem_') ? GEM_COLOR : STACK_COLOR)
+  }
+  // A drop flies from where the foe stood to a spot beside it, never off the land into the water
+  private land(item: ItemInstance, at: Point) {
+    const s = this.sim, a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.1
+    let to: Point = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }
+    if (s.floor(to) < -0.3 && s.floor(at) >= -0.3) to = at
+    s.groundItems.push({ item, x: to.x, z: to.z, age: 0, from: { x: at.x, z: at.z } })
   }
   broadside(side: -1 | 1) {
     const s = this.sim, j = s.j, bank = side === -1 ? 0 : 1, label = bank === 0 ? 'Port' : 'Starboard'
@@ -1254,6 +1321,7 @@ export class Combat {
       if (guardCov === 1) {
         amount *= 0.25
         poise = named?.gb ? 40 : 16
+        this.foeFloat(m, 'block', 0, 'Blocked')
         if (this.blockT <= 0) { s.brief('Blocked', 1); s.pulse('spark', 1.6, m, sea); this.blockT = 1.5 }
       } else if (guardCov > 0) amount *= HALF_MULT
       if (surge && ownsNode(j, 22) && dist(m, j) < 3) poise += 25 // Reef Break

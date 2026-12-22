@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, Check, Circle, Compass, MapPin } from 'lucide-react'
+import { Check, Circle, Compass, MapPin } from 'lucide-react'
 import { acts, campaign, chapters } from '@/game/missions'
 import { charts, count, current, duration, has, routeTo, unity } from '@/game/journey'
 import { UNITY_GOAL, totals, unityLabel } from '@/game/ui-rules'
@@ -80,7 +80,7 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               <div
                 className="journal-pic"
                 style={{
-                  backgroundImage: `linear-gradient(90deg,#0a1d1bde,transparent),url(${islands[m.site].image})`,
+                  backgroundImage: `linear-gradient(90deg,#0b0806ee,transparent 80%),url(${islands[m.site].image})`,
                 }}
               >
                 <div className="eyebrow">{chapters[m.act]}</div>
@@ -130,7 +130,9 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               )}
             </section>
           ) : (
-            <section className="journal-copy">
+            <section className="journal-copy journal-done">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static art */}
+              <img src="/ui/kit/crest.webp" alt="" />
               <h2>Open Waters</h2>
               <p>The islands are sovereign. The rest of the chart is yours.</p>
             </section>
@@ -247,26 +249,30 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
       ) : (
         <div className="story-grid">
           {[
-            ['Islands', j.discovered.length, totals.islands],
-            ['Wildlife', j.fauna.length, totals.wildlife],
-            ['Sun courts', count(j, 'court_'), totals.courts],
-            ['Watches', count(j, 'outpost_'), totals.watches],
-            ['Lost cargo', count(j, 'cargo_'), totals.cargo],
-            ['Echoes', count(j, 'echo_'), totals.echoes],
-            ['Songs', count(j, 'song_'), totals.songs],
-            ['Fleet bounties', count(j, 'bounty_'), totals.bounties],
-            ['Chambers', count(j, 'ruin_'), totals.chambers],
-            ['Sacred returns', count(j, 'zemi_returned_'), totals.zemi],
-          ].map(([name, n, t]) => (
-            <section key={name}>
+            ['Islands', j.discovered.length, totals.islands, 'surge'],
+            ['Wildlife', j.fauna.length, totals.wildlife, 'claws'],
+            ['Sun courts', count(j, 'court_'), totals.courts, 'sun'],
+            ['Watches', count(j, 'outpost_'), totals.watches, 'clash'],
+            ['Lost cargo', count(j, 'cargo_'), totals.cargo, 'anchor'],
+            ['Echoes', count(j, 'echo_'), totals.echoes, 'eddy'],
+            ['Songs', count(j, 'song_'), totals.songs, 'conch'],
+            ['Fleet bounties', count(j, 'bounty_'), totals.bounties, 'prow'],
+            ['Chambers', count(j, 'ruin_'), totals.chambers, 'vortex'],
+            ['Sacred returns', count(j, 'zemi_returned_'), totals.zemi, 'spirit'],
+          ].map(([name, n, t, art]) => (
+            <section key={name} className="discovery">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static art */}
+              <img src={`/ui/skills/${art}.webp`} alt="" />
               <h3>{name}</h3>
               <strong>
                 {n} / {t}
               </strong>
-              <progress max={t} value={n} />
+              <progress max={Number(t)} value={Number(n)} />
             </section>
           ))}
-          <section>
+          <section className="discovery">
+            {/* eslint-disable-next-line @next/next/no-img-element -- static art */}
+            <img src="/ui/skills/maw.webp" alt="" />
             <h3>Named foes</h3>
             <strong>
               {UNIQUES.filter((q) => j.slain[q.id]).length} / {UNIQUES.length}
@@ -375,7 +381,7 @@ export function Codex({ j }: PanelProps) {
         <nav className="section-list">
           {topics.map(([title], i) => (
             <button key={title} className={idx === i ? 'selected' : ''} onClick={() => setIdx(i)}>
-              {j?.fauna.includes(i) && tab === 'Wildlife' ? <Check /> : <BookOpen />}
+              {j?.fauna.includes(i) && tab === 'Wildlife' ? <Check /> : <GoldDiamond size={13} />}
               <span>{title}</span>
             </button>
           ))}

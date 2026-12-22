@@ -29,7 +29,7 @@ export const MASTERWORK_TOP = 0.7
 
 const pick = <T>(list: readonly T[], rng: () => number): T => list[Math.min(list.length - 1, Math.floor(rng() * list.length))]
 
-function gemDrop(level: number, rng: () => number): string | null {
+export function gemDrop(level: number, rng: () => number): string | null {
   const ok = GEMS.filter((g) => g.reqLevel <= level)
   if (!ok.length) return null
   const grades = [...new Set(ok.map((g) => g.grade))].sort((a, b) => a - b)

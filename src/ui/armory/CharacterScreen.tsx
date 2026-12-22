@@ -4,12 +4,13 @@
 import './character.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
-  ArrowDownWideNarrow, Diamond, Eye, Feather, Gem, Hammer, Lock, Package, Plus, CircleDollarSign, Sparkles, Trash2, Waves, Wheat,
+  ArrowDownWideNarrow, ArrowUpFromLine, Diamond, Eye, Feather, Gem, Hammer, Heart, HeartPulse, Lock, Package, Plus, CircleDollarSign, Shield, Sparkles, Swords, Trash2, Waves,
+  Wheat, X,
 } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, isMythic, itemPower, rarityLabel, weaponPower, salvageItem,
+  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, isMythic, itemPower, rarityLabel, weaponPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -23,10 +24,11 @@ import { HeroDoll } from './HeroDoll'
 import { Item3DViewer } from './Item3DViewer'
 import { ItemTile, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
+import { ItemIcon } from './ItemIcon'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
 import { KeyPick, SLOT_KEYS } from './KeyPick'
-import { barable, belowRare } from './bag'
+import { barable, belowRare, bestGear, rate, withItem } from './bag'
 import { CHARMS, type CharmId } from '@/game/satchel'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
@@ -45,6 +47,18 @@ const CHIPS: Slot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', '
 const LEFT: Slot[] = ['helm', 'chest', 'gloves', 'legs', 'boots', 'weapon']
 const RIGHT: (Slot | null)[] = ['amulet', 'ring1', 'ring2', null, null, 'offhand']
 const PRECIOUS = ['legendary', 'set', 'unique', 'ancestral'] // these ask twice before Salvage
+const KEY_HINTS = [
+  ['E', 'equip'], ['F', 'lock'], ['X', 'junk'], ['Z', 'salvage'], ['Shift', 'click junk'], ['Ctrl', 'click lock'], ['Alt', 'roll ranges'],
+] as const
+const SEEN_KEY = 'tideborn.seenGear'
+// The piece engraved into an empty slot: the first base that fits it
+const ghostOf = (slot: Slot) => ({ baseId: Object.values(BASE_BY_ID).find((b) => baseFitsSlot(b, slot))?.id ?? '', rarity: 'normal' }) as ItemInstance
+const HEAD = [
+  ['damage', 'Damage', Swords],
+  ['toughness', 'Toughness', HeartPulse],
+  ['armor', 'Armor', Shield],
+  ['life', 'Life', Heart],
+] as const
 const isRing = (s: Slot) => s === 'ring1' || s === 'ring2'
 const slotName = (s: Slot) => SLOT_LABEL[s] + (isRing(s) ? ' ' + s.slice(4) : '')
 const catOf = (id: string): Cat => {
@@ -82,6 +96,9 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
     const el = ref.current,
       r = root.current
     if (!el || !r) return
+    // a card taller than the screen lays its body out in two columns
+    el.classList.remove('wide')
+    if (el.offsetHeight > r.clientHeight - 8) el.classList.add('wide')
     const a = anchor.getBoundingClientRect(),
       // a worn piece's card goes beside the whole doll, not beside its slot, so the hero stays in view
       side = (anchor.closest('.chr-doll') ?? anchor).getBoundingClientRect(),
@@ -149,7 +166,20 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [drag, setDrag] = useState<Drag | null>(null),
     [inspect, setInspect] = useState(false),
     [forge, setForge] = useState(''),
-    [sheet, setSheet] = useState(false)
+    [sheet, setSheet] = useState(false),
+    [flash, setFlash] = useState<string[]>([]), // pieces just put on
+    // shortcut: looked-at gear is kept per browser, not in the save; move it into the journey if saves ever sync between devices
+    [seen, setSeen] = useState<Set<string>>(() => {
+      const old = new Set<string>(JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')),
+        ids = j.stash.map((it) => it.uid)
+      // nothing in common with this journey (first visit, another save): none of its gear counts as new
+      const known = [...ids, ...Object.values(j.equipped).map((it) => it?.uid ?? '')].some((id) => old.has(id))
+      return known ? old : new Set([...old, ...ids])
+    })
+  useEffect(() => {
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-500)))
+  }, [seen])
+  const see = (uid: string) => setSeen((old) => (old.has(uid) ? old : new Set(old).add(uid)))
   const root = useRef<HTMLDivElement>(null),
     s = game.sim
   // Stable closers: the overlays refocus themselves whenever their onClose changes.
@@ -232,6 +262,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     setSel(it.uid)
     setSlotSel(null)
     setConfirm('')
+    setFlash([it.uid])
+    setHover(null) // the tile under the pointer moves away
     done(itemName(it) + ' equipped')
   }
   function unequip(slot: Slot) {
@@ -240,6 +272,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     if (!r.ok) return note(r.reason ?? 'Cannot unequip')
     clampVitals(j)
     setSlotSel(null)
+    setHover(null)
     done(it ? itemName(it) + ' unequipped' : undefined)
   }
   function eat(id: string) {
@@ -266,18 +299,68 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     if (!r.ok) return note(r.reason ?? 'Cannot mark')
     done()
   }
+  const lock = (it: ItemInstance) => {
+    toggleLock(j, it.uid)
+    setConfirm('')
+    done()
+  }
+  function salvage(it: ItemInstance) {
+    if (it.locked) return note('Unlock to salvage')
+    if (it.fav) return note('A favourite is never salvaged')
+    // Legendary, set, unique and ancestral items ask twice: salvage cannot be undone
+    if (PRECIOUS.includes(it.rarity) && confirm !== it.uid) {
+      setSel(it.uid)
+      setConfirm(it.uid)
+      return note(`Salvage again to destroy ${itemName(it)}`)
+    }
+    setConfirm('')
+    const r = salvageItem(j, it.uid)
+    if (r) {
+      setSel('')
+      setHover(null)
+      done(`Salvaged · +${r.tidestones} tidestones${Object.keys(r.gems).length ? ', socketed gems returned' : ''}`)
+    }
+  }
+  // A locked worn piece is a favourite: replacing one asks first
+  const best = bestGear(j),
+    favourites = best.filter((p) => j.equipped[p.slot]?.locked).length
+  function equipBest() {
+    if (favourites && confirm !== 'best') return setConfirm('best')
+    setConfirm('')
+    const on = best.filter((p) => equipItem(j, p.item, p.slot).ok)
+    if (!on.length) return
+    clampVitals(j)
+    setSel('')
+    setSlotSel(null)
+    setFlash(on.map((p) => p.item.uid))
+    done(`${on.length} better piece${on.length > 1 ? 's' : ''} equipped`)
+  }
 
   const assign = (slot: number, id: string) => {
     s.satchel.assign(slot, id)
     done()
   }
-  // An action bar key over a focused or hovered charm or food puts it on that key
+  // Keys over a focused or hovered tile: E equips, F locks, X junks, Z salvages gear; an action bar key takes a charm or food
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const slot = SLOT_KEYS.findIndex((k) => j.settings.binds[k] === e.key.toLowerCase())
-      if (slot < 0 || e.ctrlKey || e.metaKey || e.altKey || inspect || sheet || forge) return
-      const id = hover?.key ?? (document.activeElement as HTMLElement | null)?.dataset.tile
-      if (id && barable(id) && (j.inventory[id] || 0) > 0) assign(slot, id)
+      if (e.ctrlKey || e.metaKey || e.altKey || inspect || sheet || forge) return
+      const key = e.key.toLowerCase(),
+        id = hover?.key ?? (document.activeElement as HTMLElement | null)?.dataset.tile
+      if (!id) return
+      const it = gearOf(id)
+      if (it) {
+        if (e.repeat || key === j.settings.binds.inventory) return
+        const worn = wornSlotOf(it.uid)
+        if (key === 'e') primary(it, worn)
+        else if (key === 'f') lock(it)
+        else if (key === 'x' && !worn) junk(it)
+        else if (key === 'z' && !worn) salvage(it)
+        else return
+        e.preventDefault()
+        return
+      }
+      const slot = SLOT_KEYS.findIndex((k) => j.settings.binds[k] === key)
+      if (slot >= 0 && barable(id) && (j.inventory[id] || 0) > 0) assign(slot, id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -285,9 +368,15 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 
   // ---- hover and drag plumbing ----
   const hoverProps = (key: string) => ({
-    onMouseEnter: (e: { currentTarget: HTMLElement }) => setHover({ key, el: e.currentTarget }),
+    onMouseEnter: (e: { currentTarget: HTMLElement }) => {
+      see(key)
+      setHover({ key, el: e.currentTarget })
+    },
     onMouseLeave: () => setHover(null),
-    onFocus: (e: { currentTarget: HTMLElement }) => setHover({ key, el: e.currentTarget }),
+    onFocus: (e: { currentTarget: HTMLElement }) => {
+      see(key)
+      setHover({ key, el: e.currentTarget })
+    },
     onBlur: () => setHover(null),
   })
   const fitsDrop = (slot: Slot) => !!drag && drag.from === null && !!BASE_BY_ID[drag.item.baseId] && baseFitsSlot(BASE_BY_ID[drag.item.baseId], slot)
@@ -310,7 +399,14 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       j={j}
       worn={!!slot}
       selected={sel === it.uid}
-      onClick={() => (junkMode && !slot ? junk(it) : slot ? pickSlot(slot, it) : pickGear(it, null))}
+      fresh={!slot && !seen.has(it.uid)}
+      className={slot && flash.includes(it.uid) ? 'chr-flash' : undefined}
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) return lock(it)
+        if (slot) return pickSlot(slot, it)
+        if (e.shiftKey || junkMode) return junk(it)
+        pickGear(it, null)
+      }}
       onDoubleClick={() => !junkMode && primary(it, slot)}
       onContextMenu={(e) => {
         e.preventDefault()
@@ -327,7 +423,6 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   )
   const slotCell = (slot: Slot) => {
     const it = j.equipped[slot],
-      Icon = SLOT_ICON[slot],
       fit = fitsDrop(slot)
     return (
       <div
@@ -355,7 +450,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             aria-label={`${slotName(slot)}: empty`}
             onClick={() => pickSlot(slot)}
           >
-            <Icon />
+            <span className="chr-ghost" aria-hidden>
+              <ItemIcon item={ghostOf(slot)} size={72} />
+            </span>
             <span className="chr-slotname">{SLOT_LABEL[slot]}</span>
           </button>
         )}
@@ -365,7 +462,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const spacer = (k: string) => <div key={k} className="chr-slot chr-gap" aria-hidden />
 
   const w = weapons[j.weapon],
-    head = headline(aggregateStats(j).stats, weaponPower(j.equipped.weapon, j.weapon), maxHp(j)),
+    head = rate(j),
+    tried = tryOn && BASE_BY_ID[tryOn.baseId] ? rate(withItem(j, tryOn, tryTo(tryOn))) : null,
     attrs = aggregateStats(j).attrs,
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
@@ -483,17 +581,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 {why || (ringTo ? `Equip · ${slotName(ringTo)}` : 'Equip')}
               </button>
             )}
-            <button
-              type="button"
-              className="chr-btn"
-              aria-pressed={!!it.locked}
-              title="A locked item cannot be salvaged or annulled"
-              onClick={() => {
-                toggleLock(j, it.uid)
-                setConfirm('')
-                done()
-              }}
-            >
+            <button type="button" className="chr-btn" aria-pressed={!!it.locked} title="A locked item cannot be salvaged or annulled" onClick={() => lock(it)}>
               <Lock />
               {it.locked ? 'Locked' : 'Lock'}
             </button>
@@ -509,16 +597,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 className="chr-btn"
                 disabled={!!it.locked}
                 title={it.locked ? 'Unlock to salvage' : undefined}
-                onClick={() => {
-                  // Legendary, set, unique and ancestral items ask twice: salvage cannot be undone
-                  if (PRECIOUS.includes(it.rarity) && confirm !== it.uid) return setConfirm(it.uid)
-                  setConfirm('')
-                  const r = salvageItem(j, it.uid)
-                  if (r) {
-                    setSel('')
-                    done(`Salvaged · +${r.tidestones} tidestones`)
-                  }
-                }}
+                onClick={() => salvage(it)}
               >
                 {confirm === it.uid ? `Destroy ${isMythic(it) ? 'mythic' : it.rarity}? Confirm` : 'Salvage'}
               </button>
@@ -597,7 +676,19 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </>
       )
     }
-    return <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
+    if (docked) return null
+    return cat === 'gear' ? (
+      <div className="chr-keys">
+        {KEY_HINTS.map(([k, what]) => (
+          <span key={k}>
+            <kbd>{k}</kbd>
+            {what}
+          </span>
+        ))}
+      </div>
+    ) : (
+      <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to use it.</div>
+    )
   }
 
   const modal = inspect || sheet || (!!forge && !!gearOf(forge))
@@ -606,7 +697,25 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     opener.current?.focus()
     opener.current = null
   }, [modal])
-  const detailCard = <div className="chr-detail">{detail()}</div>
+  const body = detail()
+  const detailCard = body && (
+    <div className={'chr-detail' + (selGear || selStack ? ' open' : '')}>
+      {docked && (selGear || selStack) && (
+        <button
+          type="button"
+          className="chr-btn chr-close"
+          aria-label="Close item"
+          onClick={() => {
+            setSel('')
+            setConfirm('')
+          }}
+        >
+          <X />
+        </button>
+      )}
+      {body}
+    </div>
+  )
   const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
@@ -635,18 +744,20 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           </span>
         </div>
         <div className="chr-head">
-          {(
-            [
-              ['Attack power', head.attack],
-              ['Armor', head.armor],
-              ['Life', head.life],
-            ] as const
-          ).map(([label, v]) => (
-            <div key={label}>
-              <strong>{v.toLocaleString('en-US')}</strong>
-              <span>{label}</span>
-            </div>
-          ))}
+          {HEAD.map(([key, label, Icon]) => {
+            const v = Math.round(head[key]),
+              d = tried ? Math.round(tried[key]) - v : 0
+            return (
+              <div key={key}>
+                <strong>{v.toLocaleString('en-US')}</strong>
+                <span>
+                  <Icon aria-hidden />
+                  {label}
+                </span>
+                {d !== 0 && <em className={d > 0 ? 'up' : 'down'}>{(d > 0 ? '▲ +' : '▼ ') + d.toLocaleString('en-US')}</em>}
+              </div>
+            )
+          })}
         </div>
         <div className="chr-doll">
           <div className="chr-col">{LEFT.map(slotCell)}</div>
@@ -720,51 +831,21 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               <ArrowDownWideNarrow />
               {SORT_LABEL[sort]}
             </button>
-            <button type="button" className="chr-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
-              <Trash2 />
-              Junk mode
-            </button>
             <button
               type="button"
-              className="chr-btn"
-              disabled={!lesser.length}
-              title="Marks plain and magic pieces that are not an upgrade. Locked ones stay"
-              onClick={() => {
-                lesser.forEach((it) => toggleJunk(j, it.uid))
-                done(`Marked ${lesser.length} as junk`)
-              }}
+              className="chr-btn pri chr-best"
+              disabled={!best.length}
+              title="Wears the strongest piece you have for every slot"
+              onBlur={() => setConfirm((c) => (c === 'best' ? '' : c))}
+              onClick={equipBest}
             >
-              Junk below rare ({lesser.length})
-            </button>
-            <button
-              type="button"
-              className="chr-btn"
-              title="Which gear drops you pick up"
-              onClick={() => {
-                j.lootFilter = LOOT[(LOOT.indexOf(loot) + 1) % LOOT.length]
-                done()
-              }}
-            >
-              {LOOT_LABEL[loot]}
-            </button>
-            <button
-              type="button"
-              className="chr-btn"
-              disabled={!junkCount}
-              onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
-              onClick={() => {
-                if (confirm !== 'junk') return setConfirm('junk')
-                setConfirm('')
-                const r = salvageJunk(j)
-                done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
-              }}
-            >
-              {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
+              <ArrowUpFromLine />
+              {confirm === 'best' ? `Replace ${favourites} locked? Confirm` : `Best gear${best.length ? ` (${best.length})` : ''}`}
             </button>
           </div>
         )}
         <div
-          className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '')}
+          className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '') + (drag?.from ? ' dropping' : '')}
           onDragOver={(e) => {
             if (!drag?.from) return
             e.preventDefault()
@@ -782,6 +863,51 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </div>
         {!short && detailCard}
         <div className="chr-foot">
+          {cat === 'gear' && (
+            <div className="chr-bulk">
+              <button type="button" className="chr-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
+                <Trash2 />
+                Junk mode
+              </button>
+              <button
+                type="button"
+                className="chr-btn"
+                disabled={!lesser.length}
+                title="Marks plain and magic pieces that are not an upgrade. Locked ones stay"
+                onClick={() => {
+                  lesser.forEach((it) => toggleJunk(j, it.uid))
+                  done(`Marked ${lesser.length} as junk`)
+                }}
+              >
+                Junk below rare ({lesser.length})
+              </button>
+              <button
+                type="button"
+                className="chr-btn"
+                title="Which gear drops you pick up"
+                onClick={() => {
+                  j.lootFilter = LOOT[(LOOT.indexOf(loot) + 1) % LOOT.length]
+                  done()
+                }}
+              >
+                {LOOT_LABEL[loot]}
+              </button>
+              <button
+                type="button"
+                className="chr-btn"
+                disabled={!junkCount}
+                onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
+                onClick={() => {
+                  if (confirm !== 'junk') return setConfirm('junk')
+                  setConfirm('')
+                  const r = salvageJunk(j)
+                  done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
+                }}
+              >
+                {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
+              </button>
+            </div>
+          )}
           <span title="Guanín" aria-label={`${j.gold} guanín`}>
             <CircleDollarSign />
             {j.gold}
