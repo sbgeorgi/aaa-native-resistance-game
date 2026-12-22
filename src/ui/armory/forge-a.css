@@ -846,11 +846,12 @@
     padding: var(--a-s1) var(--a-s3);
     max-height: 34dvh;
   }
-  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt :is(.fgt-role, [data-sec='big'], [data-sec='inherent'], [data-sec='meta'], [data-sec='flavour'], [data-sec='set']) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt :is(.fgt-role, [data-sec='meta'], [data-sec='flavour'], [data-sec='set']) {
     display: none;
   }
-  .fg-scrim[data-ui-forge='a'] .fg-card .fg-work:has(#fg-panel[aria-labelledby='fg-tab-hone']) .fg-tipcol .fgt :is([data-sec='big'], [data-sec='inherent']) {
-    display: block;
+  /* power, armour and the inherent weapon power stay on the tabs that change them: Hone, and Orbs (a Divine rerolls base quality) */
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-work:not(:has(#fg-panel:is([aria-labelledby='fg-tab-hone'], [aria-labelledby='fg-tab-orbs']))) .fg-tipcol .fgt :is([data-sec='big'], [data-sec='inherent']) {
+    display: none;
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt .fgt-head {
     padding-block: var(--a-s1);
