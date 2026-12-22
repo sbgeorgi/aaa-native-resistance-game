@@ -5,7 +5,7 @@ import type { ButtonHTMLAttributes, CSSProperties } from 'react'
 import { Crown, Feather, Fish, Gem, Heart, Leaf, Lock, PackageOpen, Shell, Sparkle, Sparkles, Star, Trash2, Trees, Wheat, ArrowUp } from 'lucide-react'
 import { items } from '@/game/catalog'
 import {
-  BASE_BY_ID, GEM_BY_ID, MATERIALS, MATERIAL_IDS, RARITY_COLORS, isMythic, isSovereign, itemPower, targetSlot, type ItemInstance, type JourneyLike,
+  BASE_BY_ID, GEM_BY_ID, MATERIALS, MATERIAL_IDS, RARITY_COLORS, isMythic, isSovereign, itemPower, rarityLabel, targetSlot, type ItemInstance, type JourneyLike,
 } from '@/game/items'
 import { ItemIcon, StackIcon, hasStackArt } from './ItemIcon'
 import { itemName } from './ItemTooltipCard'
@@ -72,7 +72,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
       sockets = item.sockets ?? []
     const label = [
       itemName(item),
-      mythic ? 'Mythic' : c.label,
+      rarityLabel(item),
       sovereign && 'Sovereign',
       `item level ${item.ilvl}`,
       worn && 'worn',

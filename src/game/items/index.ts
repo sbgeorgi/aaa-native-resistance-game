@@ -4,7 +4,7 @@ export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'
 export {
-  applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, mulberry32,
+  applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, mulberry32, rarityLabel,
   pityForce, polishAffix, recordDrop, salvageItem, sealAffix, unequipItem, BRAND_ODDS, RARITY_FEE,
 } from './craft'
 export { BRAND_OUTCOMES, CRAFT_LIMIT, OVERFLOW_MULT } from './generate'
@@ -24,7 +24,7 @@ export {
 } from './data'
 // ---- 0.19 Armory ----
 export {
-  aspectValues, attrPointsLeft, attrPointsTotal, armorReduction, computeStats, glyphWord, headline, itemArmor, itemMods, itemPower, weaponPower, rollQuality, affixLevel, itemPerfection, isSovereign,
+  aspectValues, attrPointsLeft, attrPointsTotal, armorReduction, computeStats, idleTenets, glyphWord, headline, itemArmor, itemMods, uniqueMods, itemPower, weaponPower, rollQuality, affixLevel, itemPerfection, isSovereign,
   mwMult, resolveStats, ATTR_LABEL, ATTR_RULES, AWAKENINGS, CAPS, MORE_CAP, MORE_CLASS_CAP, moreBreakdown, moreMult, GLYPH_WORD_MAX, MAIN_ATTR_DMG, MW_MAX_RANK, SCHOOL_ATTR,
 } from './stats'
 export type { Awakening, CondMod, GlyphWord, ProcSource, StatSource, TenetUse } from './stats'

@@ -1,7 +1,7 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
 import { ANCESTRAL_MIN_ILVL, PITY, pickCurrency, pityGroup, type Band } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, EMBER_LINES, SALVAGE_TIDESTONES, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
+import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, EMBER_LINES, RARITY_COLORS, SALVAGE_TIDESTONES, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import {
   ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rollValue, validateItem,
 } from './generate'
@@ -49,6 +49,8 @@ function take(j: JourneyLike, id: string, n = 1): boolean {
 export const RARITY_FEE: Readonly<Record<Rarity, number>> = { normal: 0.5, magic: 1, rare: 1.5, legendary: 2, set: 2.5, unique: 3, ancestral: 3 }
 const MYTHIC_FEE = 4
 export const isMythic = (item: ItemInstance): boolean => !!item.uniqueId && !!UNIQUE_BY_ID[item.uniqueId]?.mythic
+// What the player reads for an item's rarity: a Mythic is a unique by rarity id but never says Unique.
+export const rarityLabel = (item: ItemInstance): string => (isMythic(item) ? 'Mythic' : RARITY_COLORS[item.rarity].label)
 export function fee(item: ItemInstance): number {
   return Math.ceil((20 + 6 * item.ilvl) * (isMythic(item) ? MYTHIC_FEE : RARITY_FEE[item.rarity]))
 }

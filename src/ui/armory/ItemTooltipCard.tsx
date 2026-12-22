@@ -18,7 +18,7 @@ import {
   UNIQUE_BY_ID,
   aspectValues,
   compareItemWithEquipped,
-  computeStats,
+  idleTenets,
   effectText,
   fillText,
   glyphWord,
@@ -27,14 +27,15 @@ import {
   itemMods,
   itemPerfection,
   itemPower,
-  weaponPower,
   familyText,
   modText,
   mwMult,
   procText,
+  rarityLabel,
   socketKind,
   statText,
   type AffixRoll,
+  weaponPower,
   type AspectDef,
   type CondId,
   type HookId,
@@ -235,15 +236,11 @@ export function ItemTooltipCard({
   const fixed = unique ? itemMods(item, at).filter((m) => m.label === unique.name) : [] // the rolled values of ranged mods
   // a tenet counts only at its highest roll: read it as worn (in its own slot when it already is)
   const wornAt = (equipped && (Object.keys(j.equipped) as Slot[]).find((s) => j.equipped[s]?.uid === item.uid)) || at
-  const idle = new Set(
-    item.affixes.some((a) => AFFIX_FAMILY_BY_ID[a.family]?.group === 'tenet')
-      ? computeStats(equipped ? j.equipped : { ...j.equipped, [at]: item })
-          .tenets.filter((t) => t.slot === wornAt && !t.active)
-          .map((t) => t.family)
-      : [],
-  )
+  const idle = item.affixes.some((a) => AFFIX_FAMILY_BY_ID[a.family]?.group === 'tenet')
+    ? idleTenets(equipped ? j.equipped : { ...j.equipped, [at]: item }, wornAt)
+    : new Set<string>()
   const type = [
-    `${unique?.mythic ? 'Mythic' : c.label} ${SLOT_NAME[at]}`,
+    `${rarityLabel(item)} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
   ]
@@ -416,8 +413,8 @@ export function ItemTooltipCard({
         )}
         {unique && (unique.procs?.length || unique.hook || unique.signature) && (
           <div className="fgt-g fgt-accent">
-            <div className="fgt-sec bx">{unique.mythic ? 'Mythic power' : 'Unique power'}</div>
-            {unique.signature && <div>{unique.signature}</div>}
+            <div className="fgt-sec bx">{unique.mythic ? 'Mythic Power' : 'Unique power'}</div>
+            {unique.signature && <div>{accent(unique.signature)}</div>}
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}
