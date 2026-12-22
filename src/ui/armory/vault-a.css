@@ -1400,3 +1400,17 @@
     border-right: 1px solid var(--a-bronze);
   }
 }
+
+/* stats drawer: stops above the panel's Esc line; on a phone it takes the whole screen, so there is one header and one close button */
+[data-ui-inventory='a'] > .fg-scrim {
+  bottom: var(--a-modal-foot);
+}
+@media (max-width: 560px) {
+  [data-ui-inventory='a'] > .fg-scrim {
+    position: fixed;
+    inset: 0 0 calc(var(--a-inset) + var(--a-modal-foot));
+    z-index: 70;
+    padding: var(--a-inset) var(--a-inset) 0;
+    background: var(--a-obsidian-800);
+  }
+}
