@@ -2,7 +2,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { animRate, jawOpen, leapLift, locoClip, scrubTime, timeScaleFor, topple, type AttackTiming, type Loco } from './creature-anim'
+import { animRate, flash, jawOpen, leapLift, locoClip, scrubTime, timeScaleFor, topple, type AttackTiming, type Loco } from './creature-anim'
 
 // 0.18 creature runtime (SPEC 5): one skinned GLB per model (public/creatures, written by T1's forge), loaded lazily on first request on
 // the gear-visual.ts requestForged pattern, never in the boot loader. The sidecar /creatures/creatures.json holds stride, attack timing
@@ -172,11 +172,7 @@ export class CreatureActor {
 
   pose(dt: number, p: CreaturePose, castShadow: boolean) {
     if (this.mesh) this.mesh.castShadow = castShadow
-    if (this.material) {
-      const k = clamp01(p.hurt) * 0.26, // the soldiers' flash strength (actor.ts flash = mob.hurt, at most 0.26)
-        warn = p.wind01 >= 0 && p.dead01 < 0 ? (p.heavy ? 0.58 : 0.3) : 0
-      this.material.emissive.setRGB(k * 0.92 + warn, k * 0.24 + warn * 0.68, k * 0.06)
-    }
+    this.material?.emissive.setRGB(...flash(p.hurt, p.wind01, p.heavy, p.dead01 >= 0))
     this.tilt.rotation.x += (p.pitch - this.tilt.rotation.x) * clamp01(dt * 8)
     this.tilt.rotation.z = p.dead01 >= 0 && !this.actions.has('death') ? topple(p.dead01) : this.tilt.rotation.z + (p.roll - this.tilt.rotation.z) * clamp01(dt * 8)
     this.root.position.y += leapLift(p.dash01, p.leap, (this.meta.attack?.peak ?? 0) * this.root.scale.y)

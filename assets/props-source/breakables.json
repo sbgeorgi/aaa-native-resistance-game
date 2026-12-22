@@ -1,0 +1,48 @@
+{
+ "id": "breakables",
+ "atlas_fill": 0.54,
+ "full": {
+  "file": "breakables.glb",
+  "kb": 396,
+  "rawKb": 468,
+  "tris": 4333,
+  "nodes": {
+   "barrel": 576,
+   "basket": 872,
+   "bones": 687,
+   "crate": 898,
+   "trap": 816,
+   "urn": 484
+  },
+  "textures": [
+   "normal 1024x1024 132KB",
+   "orm 512x512 33KB",
+   "base 1024x1024 149KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "lod": {
+  "file": "breakables-lod.glb",
+  "kb": 182,
+  "rawKb": 213,
+  "tris": 1889,
+  "nodes": {
+   "barrel": 251,
+   "basket": 382,
+   "bones": 297,
+   "crate": 392,
+   "trap": 356,
+   "urn": 211
+  },
+  "textures": [
+   "normal 512x512 58KB",
+   "orm 256x256 16KB",
+   "base 512x512 59KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "seconds": 143,
+ "peak_mb": 1488
+}

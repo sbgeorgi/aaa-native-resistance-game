@@ -23,7 +23,7 @@ export const trials = [
     subtitle: 'Dive below the surf, glide from jungle cliffs, and channel the tide.',
     image: '/images/traversal-trial.jpg', tag: 'FLOW & MOTION',
     scenarios: [
-      { id: 'swim', name: 'Below the Reef', detail: 'Hold dive, watch your breath, and release to surface. Strokes change as you move between depths.' },
+      { id: 'swim', name: 'Below the Reef', detail: 'Press dive to go under, watch your breath, and press it again to surface. Strokes change as you move between depths.' },
       { id: 'glide', name: 'The Clifftop Glide', detail: 'Step off the ledge and hold jump as you descend. Pitch and steer into the glide.' },
       { id: 'magic', name: 'Tide Arts', detail: 'Shape tide, light, and wind against targets. Each gift uses spirit and has its own reach.' },
     ],
@@ -91,7 +91,7 @@ export const bindings: Record<TrialId, { key: string; label: string; text: strin
   ],
   traversal: [
     {key: 'WASD', label: 'Move', text: 'Travel on land or use directional strokes in the water.'},
-    {key: 'G', label: 'Dive', text: 'Hold to dive, release to surface before your breath runs out.'},
+    {key: 'G', label: 'Dive', text: 'Press to dive, again to surface before your breath runs out.'},
     {key: 'Space', label: 'Jump / glide', text: 'Hold as you descend to catch the wind; steer with movement.'},
     {key: 'F / Q / T', label: 'Tide arts', text: 'Use Tidecall, Sunburst, and Spirit Vision to control space.'},
   ],

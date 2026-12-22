@@ -16,7 +16,10 @@ import { bodyHold, bodySink, fallOf, type Body, type Mob } from './combat'
 import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
 import type { Rank } from './packs'
 import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
-import { CUES } from './creature-anim'
+import { CUES, isCritter } from './creature-anim'
+import { CritterActor } from './critters'
+import { bindFigure } from './rig'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { sound } from './sound'
 import type { Zone } from './zones'
 
@@ -158,13 +161,30 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     used = new Map<string, number>(),
     attachments = new WeakMap<
       Actor,
-      { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[] }
+      { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[]; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean }
     >(),
     feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
     drawAt: Point = { x: 0, z: 0 }
   let citizens = 0,
     foes = 0,
-    boats = 0
+    boats = 0,
+    frame = 0
+  // 0.26 LOD: only bosses and the nearest few soldiers wear the full build (82k triangles), the rest the 1.8k one on the same bones,
+  // their pivots match
+  const troops: (Dressed & { skin: T.SkinnedMesh; full: T.BufferGeometry })[] = []
+  let lite: T.BufferGeometry | undefined,
+    liteAsked = a.compact // phones already load the light build as the only one
+  const askLite = () => {
+    liteAsked = true
+    new GLTFLoader().loadAsync('/models/expedition-lod.glb').then(
+      (g) => {
+        const { figure, material } = bindFigure(g.scene)
+        lite = (figure.getObjectByName('GuardianSurface') as T.SkinnedMesh).geometry
+        material.dispose()
+      },
+      () => (liteAsked = false),
+    )
+  }
   const npc = (
     p: Point,
     y: number,
@@ -240,10 +260,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       const arms = hostile ? FOE_ARMS.map((n) => a.arms.getObjectByName(n)!.clone()) : []
       for (const w of arms) act.figure.getObjectByName('HandR')?.add(w)
       const limbs = ['ArmL', 'ElbowL', 'ArmR', 'ElbowR'].map((n) => act.figure.getObjectByName(n))
-      attachments.set(act, { crest: cap, cape, guard, arms, kit: new Map(), limbs })
+      const skin = act.figure.getObjectByName('GuardianSurface') as T.SkinnedMesh
+      attachments.set(act, { crest: cap, cape, guard, arms, kit: new Map(), limbs, skin, full: skin.geometry, lag: 0, posed: false })
+      if (hostile && !liteAsked) askLite()
     }
     const act = pool[idx],
-      extra = attachments.get(act)!
+      extra = attachments.get(act)!,
+      fresh = !act.root.visible || !extra.posed,
+      away = hostile ? dist(p, me) : 0
+    // which build is settled once every soldier of the frame is in (below)
+    if (hostile && lite) troops.push({ skin: extra.skin, full: extra.full, away, boss: !!options.boss, dead: !!options.death, on: extra.skin.geometry === extra.full })
     act.root.visible = true
     act.root.position.set(p.x, y, p.z)
     act.root.rotation.y = -yaw
@@ -304,7 +330,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           : (options.tint ?? 0xffffff)
         : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
     act.tint(color, options.shade ? 0x4c0d74 : 0)
-    act.pose(dt, t, move, strike, {
+    // Far foes move their limbs every other frame (the body still moves every frame); the skipped time is handed to the next pose
+    extra.lag += dt
+    if (!fresh && away > 27 && (frame + idx) & 1) return act
+    const elapsed = extra.lag
+    extra.lag = 0
+    extra.posed = true
+    act.pose(elapsed, t, move, strike, {
       boat: options.rowing,
       rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
@@ -391,17 +423,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }
   // 0.18 creatures (SPEC 5): one CreatureActor per live mob or body, bound by identity so its mixer keeps its phase, pooled per model
   // file (at most 4 live plus the body cap); a dying mob hands its actor to its body so the death clip crossfades from the last pose
-  const beasts = new Map<Mob | Body, CreatureActor>(),
-    spare = new Map<string, CreatureActor[]>(),
+  const beasts = new Map<Mob | Body, CreatureActor | CritterActor>(),
+    spare = new Map<string, (CreatureActor | CritterActor)[]>(),
     made = new Map<string, number>(),
     beastSeen = new Set<Mob | Body>(),
     voice = new WeakMap<object, { wind: number; dash: number; action: number }>()
   let beastIdle = 0,
     drumNear = Infinity
-  const beast = (owner: Mob | Body, sp: Species, p: Point, y: number, yaw: number, dt: number, pose: CreaturePose, cap: number) => {
-    const model = requestCreature(sp.model!, a.compact)
+  const beast = (owner: Mob | Body, sp: Species | undefined, p: Point, y: number, yaw: number, dt: number, pose: CreaturePose, cap: number) => {
+    // a critter is built in code, so it has nothing to wait for
+    const name = owner.name,
+      model = isCritter(name) ? undefined : requestCreature(sp!.model!, a.compact)
     if (typeof model === 'string') return false // not loaded: not drawn, and never drawn as a soldier
-    const file = model.meta.file
+    const file = model ? model.meta.file : name
     let c = beasts.get(owner)
     if (!c && !('hp' in owner))
       for (const [o, x] of beasts)
@@ -415,7 +449,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (c) c.reset()
       else if ((made.get(file) ?? 0) >= 4 + cap) return false
       else {
-        c = new CreatureActor(model)
+        c = isCritter(name) ? new CritterActor(name) : new CreatureActor(model!)
         scene.add(c.root)
         made.set(file, (made.get(file) ?? 0) + 1)
       }
@@ -425,7 +459,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     c.root.visible = true
     c.root.position.set(p.x, y, p.z)
     c.root.rotation.y = -yaw
-    c.look((sp.scale ?? 1) * (owner.size ?? 1), sp.tint ?? 1, owner.tint, sp.model === 'hog' ? 9 : 1.5)
+    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint, sp?.model === 'hog' ? 9 : 1.5)
     c.pose(dt, pose, !fast && pose.dist < 25)
     return true
   }
@@ -768,13 +802,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         continue
       }
       const sp = SPECIES[b.name]
-      if (sp?.creature) {
-        const y = Math.max(s.floor(b), -0.72),
+      if (sp?.creature || isCritter(b.name)) {
+        const y = sp?.swim ? s.floor(b) : Math.max(s.floor(b), -0.72),
           [pitch, roll] = lean(b, y, b.yaw),
           d = dist(b, s.j)
         if (beast(b, sp, b, y - 0.8 * out, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
           voice.set(b, { wind: 0, dash: -1, action: 0 })
-          if (age < 0.5 && d < 45) sound.play(CUES[sp.model!].death)
+          if (age < 0.5 && d < 45) sound.play(CUES[isCritter(b.name) ? b.name : sp!.model!].death)
         }
         continue
       }
@@ -822,7 +856,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       c = s.combat,
       water = s.swimming,
       aboard = s.sailing
-    citizens = foes = boats = 0
+    citizens = foes = boats = troops.length = 0
+    frame++
     me = j
     // Re-mount the body gear only when the gear changed (gear-visual.ts attachGear is idempotent per slot). Gear mutators replace
     // the equipped map and bump gearVersion (a craft keeps the uid but changes the rarity), so identity checks suffice, with no
@@ -925,7 +960,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hero.inertiaRoll * 0.72 + Math.sin(t * 2.2) * 0.042 * gust,
     )
     // Draw and stow: the weapon travels between the hand grip and the back sheath over 0.25 s (it is never hidden); it rides the back while swimming, climbing, sailing and out of a club's battle
-    const stowed = water || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
+    const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
     draw = clamp(draw + (stowed ? -dt : dt) / 0.25)
     if (draw < 1) hero.root.updateMatrixWorld(true)
     for (let i = 0; i < 7; i++) {
@@ -1061,6 +1096,25 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
     }
     for (const o of s.points) loose(o, s, dist(o, j), dt)
+    // Side quests: the people, the sign over whoever has one or waits for you, and what is there to pick up or touch
+    for (const p of s.errands.people) {
+      const h = s.floor(p), d = dist(p, j), top = h + (p.small ? 2.15 : 2.65)
+      if (d > 73) continue
+      npc(p, h, d < 9 ? angle(p, j) : p.yaw, p.speed, 0, false, p.index, dt, t + clock, { small: p.small, talking: s.paused && s.talking && d < 4.4 })
+      if (!p.sign) continue
+      reuse('glyph', () => kit('SunRelief'), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
+      light(p, top, p.sign === 'offer' ? 1.3 + Math.sin(t * 3) * 0.12 : 0.8, 0xffd363)
+    }
+    for (const m of s.errands.marks) {
+      const h = s.floor(m)
+      if (m.prop === 'pot') reuse('vase', () => kit('Vessel'), m, h, m.x, 0.66)
+      else if (m.prop === 'bundle') reuse('cache', () => shortcut('CampCache'), m, h, m.x, 0.6)
+      else if (m.prop === 'flag') reuse('watchFlag', () => kit('Banner'), m, h, m.x, 1.1)
+      else if (m.prop === 'plant') reuse('flowers', () => kit('Flowers'), m, h, m.x, 0.95)
+      else if (m.prop === 'stone') reuse('glyph', () => kit('SunRelief'), m, h + 0.35, m.x, 0.3)
+      if (m.live) light(m, h + 0.8, 0.95 + Math.sin(t * 4 + m.x) * 0.2, 0xffd363)
+      else if (m.prop === 'glow') light(m, h + 0.4, 1.1 + 0.2 * Math.sin(t * 7), 0xffaf24)
+    }
     for (const e of s.collected) pop(e, t)
     if (task && goal && s.questPresent && dist(j, goal) < (task.kind === 'race' ? 109 : 73)) {
       const y = s.drowning ? -3.66 : task.kind === 'dive' ? -2.8 : Math.max(-0.11, s.floor(goal)),
@@ -1139,7 +1193,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
         continue
       }
-      const h = Math.max(s.floor(mob), -0.72)
+      const h = mob.y ?? Math.max(s.floor(mob), -0.72)
       // Render-only slide: a knockback moves the logic position at once, the body slides there over about 0.18 s
       let f = feel.get(mob)
       if (!f) feel.set(mob, (f = { x: mob.x, z: mob.z, sx: 0, sz: 0, until: 0, fall: 0 }))
@@ -1160,11 +1214,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (!heard) voice.set(mob, (heard = { wind: 0, dash: -1, action: 0 }))
       if (sp?.kit?.worn?.includes('Drum')) drumNear = Math.min(drumNear, dist(mob, j))
       let tellY = 1.24
-      if (sp?.creature) {
+      if (sp?.creature || isCritter(mob.name)) {
         // 0.18 creature: drawn by its own skinned model, or not at all while that loads
         const d01 = dash01(mob),
           wind01 = mob.wind > 0 ? clamp(1 - mob.wind / (mob.windMax || 1)) : -1,
-          [pitch, roll] = lean(drawAt, h, mob.yaw)
+          [pitch, roll] = mob.y === undefined ? lean(drawAt, h, mob.yaw) : [0, 0]
         const drawn = beast(mob, sp, drawAt, h, mob.yaw, dt, {
           speed: mob.speed,
           wind01,
@@ -1178,15 +1232,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           pitch,
           roll,
           dist: dist(mob, j),
-          leap: sp.leap ?? 0,
+          leap: sp?.leap ?? 0,
         }, Infinity) // a live foe always has a body: the pack budget bounds them, the cap is for corpses
         // Voice: a tell as the wind-up starts, a cry as the lunge lands
-        if (drawn && near && mob.wind > 0 && heard.wind <= 0) sound.play(CUES[sp.model!].tell)
-        if (drawn && near && d01 < 0 && heard.dash >= 0) sound.play(CUES[sp.model!].impact)
+        const cue = CUES[isCritter(mob.name) ? mob.name : sp!.model!]
+        if (drawn && near && mob.wind > 0 && heard.wind <= 0) sound.play(cue.tell)
+        if (drawn && near && d01 < 0 && heard.dash >= 0) sound.play(cue.impact)
         heard.wind = mob.wind
         heard.dash = d01
         if (!drawn) continue
-        tellY = sp.tellY ?? 0.7
+        tellY = sp?.tellY ?? 0.7
       } else {
         // Knockdown (a kd hit or a poise break): it topples, lies for the stun and gets up as the stun ends
         const rem = Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
@@ -1225,7 +1280,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         heard.action = mob.action
       }
       if (mob.rank)
-        ring('rank-' + mob.rank, RANK_COLOR[mob.rank], s, mob, Math.max(s.floor(mob), -0.72) + 0.06, 0.85 * (mob.size ?? 1) * (sp?.creature ? 1.25 : 1))
+        ring('rank-' + mob.rank, RANK_COLOR[mob.rank], s, mob, h + 0.06, 0.85 * (mob.size ?? 1) * (sp?.creature || isCritter(mob.name) ? 1.25 : 1))
       if (mob.wind > 0) {
         light(mob, h + tellY, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
         const danger = reuse(
@@ -1252,7 +1307,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     }
     // Announced blasts: the rim stands where it will land, the disc fills to it as the time runs out
     for (const z of c.hazards) {
-      const y = Math.max(s.floor(z), -0.72) + 0.14
+      const y = (s.diving ? s.y - 0.5 : Math.max(s.floor(z), -0.72)) + 0.14
       ring('blast-rim', 0xff5a30, s, z, y, z.r)
       lay(reuse(
         'blast-disc',
@@ -1300,7 +1355,20 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     })
     for (let i = citizens; i < allies.length; i++) allies[i].root.visible = false
     for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
+    if (lite) {
+      fullBuilds(troops)
+      for (const o of troops) o.skin.geometry = o.on ? o.full : lite
+    }
   }
+}
+type Dressed = { away: number; boss: boolean; dead: boolean; on: boolean }
+export const FULL_SOLDIERS = 4
+/** Sets `on` for who wears the full build: bosses and the nearest FULL_SOLDIERS, within 27 m (25 to come back). The living come first,
+ *  and one already in it counts a metre nearer, or two near equals would swap builds every frame */
+export function fullBuilds(list: Dressed[]) {
+  const score = (o: Dressed) => o.away - (o.on ? 1 : 0) + (o.dead ? 100 : 0)
+  let worn = 0
+  for (const o of [...list].sort((a, b) => score(a) - score(b))) o.on = o.away <= (o.on ? 27 : 25) && (o.boss || worn++ < FULL_SOLDIERS)
 }
 const RANK_COLOR: Record<Rank, number> = { champion: 0x5a9bff, leader: 0xffc94a, unique: 0xd873ff }
 const seaColor = (isSea: boolean) => (isSea ? 0x39eee3 : 0xfac862)

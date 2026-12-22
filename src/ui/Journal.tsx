@@ -41,11 +41,12 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
     q = current(j),
     on = selected === j.mission,
     tasks = campaign.slice(0, j.mission + 1)
-  const stars = unity(j)
+  const stars = unity(j),
+    log = tab === 'Side quests' ? game.sim.errands.log : null
   return (
     <>
       <div className="subnav">
-        {['Journey', 'Island stories', 'The Quiet', 'Discoveries'].map((n) => (
+        {['Journey', 'Side quests', 'Island stories', 'The Quiet', 'Discoveries'].map((n) => (
           <button key={n} onClick={() => setTab(n)} className={tab === n ? 'selected' : ''}>
             {n}
           </button>
@@ -134,6 +135,48 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               <p>The islands are sovereign. The rest of the chart is yours.</p>
             </section>
           )}
+        </div>
+      ) : tab === 'Side quests' ? (
+        <div className="story-grid">
+          {!log!.open.length && !log!.done.length && <p>People with a gold sign above them have something to ask.</p>}
+          {log!.open.map((q) => (
+            <section key={q.id}>
+              <small className="eyebrow">{islands[q.site].name}</small>
+              <h3>{q.name}</h3>
+              <p>
+                {q.step}
+                {q.of > 1 && ` · ${q.n}/${q.of}`}
+              </p>
+              <button
+                className="secondary"
+                aria-pressed={q.tracked}
+                onClick={() => {
+                  game.sim.errands.track(q.id)
+                  refresh()
+                }}
+              >
+                {q.tracked ? <Check /> : <Circle />}
+                {q.tracked ? 'Tracked' : 'Track'}
+              </button>
+              <button
+                className="secondary"
+                onClick={() => {
+                  routeTo(j, q.at, q.name)
+                  close()
+                }}
+              >
+                <MapPin />
+                Show the way
+              </button>
+            </section>
+          ))}
+          {log!.done.map((q) => (
+            <section key={q.id}>
+              <small className="eyebrow">{islands[q.site].name} · Finished</small>
+              <h3>{q.name}</h3>
+              <p>{q.after.split('|').join(': ')}</p>
+            </section>
+          ))}
         </div>
       ) : tab === 'Island stories' ? (
         <div className="story-grid">

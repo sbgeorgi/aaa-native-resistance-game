@@ -1,12 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowRightLeft, CircleDollarSign, Gem, HandCoins, Heart, Sparkles } from 'lucide-react'
 import { items, tidePath, recipes, skillGroups, type Stock } from '@/game/catalog'
+import { earn } from '@/game/combat'
 import { add, has, maxHp, maxSpirit } from '@/game/journey'
 import { sound } from '@/game/sound'
 import type { PanelProps } from './Panels'
 import { GoldDiamond } from './Ornaments'
 import { CharacterScreen, GearVault } from './armory/CharacterScreen'
 import { itemIcon } from './armory/ItemTile'
+import { Trader } from './armory/Trader'
+import { WarCache } from './armory/WarCache'
+import { CHARMS, type CharmId } from '@/game/satchel'
 
 export { itemIcon }
 export function Pack({ panel, game, j, refresh, note }: PanelProps) {
@@ -14,11 +18,12 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
     storage = panel.type === 'storage'
   const [tab, setTab] = useState(market ? 'Buy' : storage ? 'Village vault' : 'Character'),
     [item, setItem] = useState('guava'),
-    [mode, setMode] = useState<'items' | 'inventory'>('items')
+    [mode, setMode] = useState<'items' | 'inventory'>('items'),
+    [cacheShut, setCacheShut] = useState(false) // a waiting War Cache opens with the bag until it is closed
   if (!j || !game) return null
   const unlocked = has(j, 'ship_caravel'),
     tabs = market
-      ? ['Buy', 'Sell', 'Barter', 'Craft']
+      ? ['Buy', 'Sell', 'Barter', 'Gear', 'Craft']
       : storage
         ? ['Village vault', 'Gear vault', ...(unlocked ? ['Ship hold'] : []), 'Craft']
         : ['Character', 'Tide Path', 'Craft', ...(game.sim.sailing && unlocked ? ['Ship hold'] : [])]
@@ -88,7 +93,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
         <button
           className="primary"
           onClick={() => {
-            j.gold += v.sell
+            earn(j, v.sell)
             add(j.inventory, id, -1)
             done()
           }}
@@ -128,6 +133,9 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             {n}
           </button>
         ))}
+        {!!j.cache?.length && (
+          <button onClick={() => setCacheShut(false)}>War Cache ({Math.ceil(j.cache.length / 3)})</button>
+        )}
         {tab !== 'Character' && (
           <div className="wallet">
             <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
@@ -144,6 +152,8 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
       <div className={tab === 'Character' || tab === 'Gear vault' ? 'pack-scroll chr-host' : 'pack-scroll'}>
         {tab === 'Character' ? (
           <CharacterScreen j={j} game={game} done={done} note={note} />
+        ) : tab === 'Gear' ? (
+          <Trader j={j} done={done} onCache={() => setCacheShut(false)} />
         ) : tab === 'Gear vault' ? (
           <GearVault j={j} done={done} note={note} />
         ) : tab === 'Tide Path' ? (
@@ -265,6 +275,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
                     <span className="eyebrow">
                       {v.kind} · Held {j.inventory[id] || 0}
                     </span>
+                    {v.kind === 'Charm' && <p>{CHARMS[id as CharmId].text} Ready again after {CHARMS[id as CharmId].cd} s.</p>}
                     {v.heal && <p>{v.heal > 0 ? `Restores ${v.heal} vitality.` : 'Restores all spirit.'}</p>}
                   </>
                 )}
@@ -274,6 +285,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
           </>
         )}
       </div>
+      {!cacheShut && !!j.cache?.length && <WarCache j={j} done={done} onClose={() => setCacheShut(true)} />}
     </div>
   )
 }

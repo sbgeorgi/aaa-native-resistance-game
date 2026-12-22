@@ -23,6 +23,8 @@ import type { Barrier } from './simulation'
 import { wildCuts, wildProps } from './wild-scenery'
 import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
+import { floraFill } from './flora-fill'
+import { atLandmark, landmarks, trailAt } from './flora-trails'
 
 export function install(
   parent: T.Object3D,
@@ -205,10 +207,20 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     roughness: 0.96,
     envMapIntensity: 0.85,
   })
+  // busy() is asked tens of thousands of times a build, so the barriers are binned on 8 m squares (0.26)
+  const bins = new Map<number, Barrier[]>(), bin = (n: number) => Math.floor(n / 8)
+  let widest = 4 // no barrier is wider; a forest trunk grows to 1.6 after it is filed
+  const file = (b: Barrier) => {
+    const at = bin(b.x) * 8192 + bin(b.z), list = bins.get(at)
+    widest = Math.max(widest, b.r)
+    if (list) list.push(b); else bins.set(at, [b])
+  }
+  const rebin = () => { bins.clear(); barriers.forEach(file) }
   // k and id say what a swing hit; solid props (house, stall, fire) are too tall for any jump to clear
   const mark = (p: Point, r: number, h: number, k?: Kind, solid = false) => {
     const b: Barrier = { ...p, r, h: solid ? 99 : h + ground(p, a), ...(k && { k, id: barrierId(i, p.x, p.z, k) }) }
     barriers.push(b)
+    file(b)
     return b
   }
   // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
@@ -218,10 +230,13 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     props: { obj: T.Object3D; k: Kind; r: number; h: number }[] = []
   const prop = (obj: T.Object3D, k: Kind, r: number, h: number) => (props.push({ obj, k, r, h }), obj)
   const unique = (b: Barrier, taken: Map<number, unknown>) => { while (taken.has(b.id!)) b.id! += 8 }
-  const busy = (p: Point, r: number) =>
-    barriers.some(
-      (o) => Math.abs(p.x - o.x) < o.r + r && Math.abs(p.z - o.z) < o.r + r && dist(p, o) < o.r + r,
-    )
+  const busy = (p: Point, r: number) => {
+    const wide = widest + r
+    for (let x = bin(p.x - wide); x <= bin(p.x + wide); x++)
+      for (let z = bin(p.z - wide); z <= bin(p.z + wide); z++)
+        if (bins.get(x * 8192 + z)?.some((o) => dist(p, o) < o.r + r)) return true
+    return false
+  }
   const put = (src: T.Object3D, u: number, v: number, rot = 0, size = 1, dy = 0, par: T.Group = village) => {
     const p = place(i, u, v)
     return install(par, src, p, bare(p, a) + dy, rot, size)
@@ -488,15 +503,49 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       if (g.children.length) { parent.add(g); camps.push({ at: w, g }) }
     }
   }
+  // 0.26 Paths and landmarks (flora-trails.ts): what grows on them gives way, then the landmark's rocks, dead tree or flowers go in
+  const dead: Scatter[] = []
+  if (i < 26) {
+    const shut = (p: Point, part: number, path: number) => trailAt(a, p.x, p.z) < path || atLandmark(a, p, part)
+    const keep = (points: Scatter[], part: number, path: (p: Scatter) => number) => { let n = 0; for (const q of points) if (!shut(q, part, path(q))) points[n++] = q; points.length = n }
+    keep(palms, 1, () => 2.5); keep(boulders, 1, (q) => q.scale * 0.69 + 1.2); keep(leaves[0], 1, () => 3)
+    for (let k = 1; k < 4; k++) keep(leaves[k], 0.6, () => 1.5)
+    for (let k = barriers.length - 1; k >= 0; k--) {
+      const b = barriers[k]
+      if ((b.k === 'palm' && shut(b, 1, 2.5)) || (b.k === 'boulder' && shut(b, 1, b.r + 1.2))) barriers.splice(k, 1)
+    }
+    rebin()
+    for (const l of landmarks(a)) {
+      if ((clearing && dist(l, clearing) < 24) || busy(l, 1.2)) continue
+      for (const q of l.rocks) {
+        boulders.push({ x: q.x, z: q.z, y: bare(q, a) + q.lift, yaw: (q.size * 37) % tau, scale: q.size, light: 1.16 })
+        if (q.size > 1.2 && q.lift < 0) mark(q, q.size * 0.69, q.size * (l.kind === 'stones' ? 1.8 : 0.43), 'boulder')
+      }
+      if (l.trunk) {
+        dead.push({ x: l.x, z: l.z, y: bare(l, a) - 0.2, yaw: l.trunk * 4, scale: l.trunk, light: 1.7 })
+        Object.assign(mark(l, 0.25 * l.trunk, 0, undefined, true), { tree: true })
+      }
+      for (const q of l.flowers) install(hill, kit('Flowers'), q, bare(q, a), q.yaw, q.size)
+    }
+  }
   // The forest (0.20): a real tree stands at every tree plate that keeps `gap` from the last one, off the paths and the map's points.
   // Chosen after the scatter with no rng draw, so nothing above moves. Its circle is 0 until the model is in (flora-runtime sets it).
   const forest: Scatter[] = []
   if (i < 26) {
-    const gap = fast ? 12.5 : 8.5, grid = new Map<number, Scatter[]>(), cell = (v: number) => Math.floor(v / gap)
-    const spots = markers.filter((o) => o.site === i)
-    for (const p of leaves[0]) {
+    const gap = fast ? 11.6 : 7.9, grid = new Map<number, Scatter[]>(), cell = (v: number) => Math.floor(v / gap)
+    const spots = new Map<number, Point[]>(), bin = (p: Point) => Math.floor(p.x / 6) * 8192 + Math.floor(p.z / 6)
+    for (const o of markers) if (o.site === i) spots.get(bin(o))?.push(o) ?? spots.set(bin(o), [o])
+    // The plates are a quarter as close together on the wider island (0.26), too few to seed the forest: more places are tried, from a
+    // stream of their own so nothing placed above moves
+    const more: Scatter[] = [], seed = rand(5119 + i * 89), grounds = wild?.flatMap(wildCuts) ?? []
+    for (let k = 0; k < (main ? 11400 : 1300); k++) {
+      const x = (seed() * 2 - 1) * a.rx * 1.12, z = (seed() * 2 - 1) * a.rz * 1.12, p = { x: a.x + x, z: a.z + z }, h = bare(p, a)
+      if (h < 1.44 || (z + a.rz < 50 && Math.abs(x) < 42) || (volcano && h > 50) || (main && dist(p, temple(i)) < 14) || trailAt(a, p.x, p.z) < 3 || atLandmark(a, p) || (clearing && dist(p, clearing) < 21) || grounds.some((c) => dist(p, c) < c.r)) continue
+      more.push({ ...p, y: h, yaw: seed() * tau, scale: 1, light: 0.74 + seed() * 0.48 })
+    }
+    for (const p of [...leaves[0], ...more]) {
       const cx = cell(p.x), cz = cell(p.z)
-      let free = !busy(p, 1.6) && road(a, p.x - a.x, p.z - a.z) > 7.5 && !spots.some((o) => dist(o, p) < 6)
+      let free = !busy(p, 1.6) && road(a, p.x - a.x, p.z - a.z) > 7.5 && ![-8193, -8192, -8191, -1, 0, 1, 8191, 8192, 8193].some((d) => spots.get(bin(p) + d)?.some((o) => dist(o, p) < 6))
       for (let dx = -1; free && dx <= 1; dx++) for (let dz = -1; free && dz <= 1; dz++) if (grid.get((cx + dx) * 8192 + cz + dz)?.some((o) => dist(o, p) < gap)) free = false
       if (!free) continue
       const tree: Scatter = { x: p.x, z: p.z, y: bare(p, a), yaw: p.yaw, scale: 1, light: p.light }
@@ -562,18 +611,13 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   })
   const rock = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], volcano ? 0x676465 : 0xc3b79d, 0.37, fast)
   const plates = [tx.tree, tx.banana, tx.fern, tx.grassTuft]
-  const trunks = grove(woods, palmGeometry(false), bark, palms, true),
+  const shapes = [1.21, 1.23, 1.47, 1.12].map(sprays), stoneShape = cliffShape(fast)
+  // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
+  const greens = plates.map((map, n) => canopy(map, clock, [0.074, 0.068, 0.05, 0.074][n], n === 3 ? 2 : fast ? 0 : 1, n ? (n === 1 ? under : undefined) : plateNear))
+  const trunks = grove(woods, palmGeometry(false), bark, [...palms, ...dead], true), // the dead trees are trunks no frond ever grew back on
     crowns = grove(woods, palmGeometry(true), canopy(tx.frond, clock, 0.19), palms, true),
-    leafGroves = leaves.map((all, n) =>
-      grove(
-        woods,
-        sprays([1.21, 1.23, 1.47, 1.12][n]),
-        canopy(plates[n], clock, [0.074, 0.068, 0.05, 0.074][n], n === 3 ? 2 : fast ? 0 : 1, n ? (n === 1 ? under : undefined) : plateNear), // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
-        all,
-        n <= 1,
-      ),
-    )
-  const draw = [trunks, crowns, grove(woods, cliffShape(fast), rock, boulders, !fast), ...leafGroves]
+    leafGroves = leaves.map((all, n) => grove(woods, shapes[n], greens[n], all, n <= 1))
+  const draw = [trunks, crowns, grove(woods, stoneShape, rock, boulders, !fast), ...leafGroves]
   for (const p of lopped) crowns.hide(palms.indexOf(p)) // fronds down, trunk stands
   // Stumps and felled logs: one small mesh per island, 256 (64 on phones), oldest replaced first
   const cap = fast ? 64 : 256, timber = new T.Object3D()
@@ -612,6 +656,39 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   if (fallen.length) regionalPlants.hideWhere((t) => fallen.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
   if (lopped.length) regionalPlants.hideWhere((t) => t.crown && lopped.some((f) => Math.hypot(t.x - f.x, t.z - f.z) < 0.4))
   if (cuts.size) regionalPlants.hideWhere((t) => cuts.has(subKey(i, t.x, t.z)))
+  // 0.26 What the bigger island is short of, round the hero only (flora-fill.ts). Tries a square metre = the first map's less those above
+  const short = main ? 3 : i < 26 ? 1.56 : 0
+  const tries = (n: number, span: number) => (short * n) / (span * a.rx * a.rz)
+  const clear = wild?.flatMap(wildCuts) ?? []
+  const shut = (p: Point, r: number, part: number, path: number) =>
+    busy(p, r) || trailAt(a, p.x, p.z) < path || atLandmark(a, p, part) || (!!clearing && dist(p, clearing) < 21) || clear.some((c) => dist(p, c) < c.r * part)
+  const outside = (p: Point, over: number) => Math.abs(p.x - a.x) > a.rx * over || Math.abs(p.z - a.z) > a.rz * over
+  const at = (p: Point, y: number, scale: number, r: () => number): Scatter => ({ x: p.x, z: p.z, y, yaw: r() * tau, scale, light: 0.74 + r() * 0.48 })
+  const tuft = (size: number) => (p: Point, r: () => number) => {
+    const h = bare(p, a), key = subKey(i, p.x, p.z)
+    if (outside(p, 1) || h < 1.17 || (main && (road(a, p.x - a.x, p.z - a.z) < 1.1 + r() * 1.56 || dist(p, temple(i)) < 10)) || (volcano && h > 50) || cuts.has(key) || shut(p, 0.21, 0.6, 1.5)) return null
+    plants.add(key)
+    return at(p, h - 0.063, (0.39 + r() * 0.77) * size, r)
+  }
+  const fill = short ? floraFill(woods, a, [
+    { geometry: stoneShape, material: rock, per: tries(main ? 2850 : 470, 5.11), reach: 72, plant: (p, r) => {
+      const h = bare(p, a), x = p.x - a.x, v = p.z - a.z + a.rz
+      // nothing you could bump into: these have no barrier
+      let size = r() ** 3 * (volcano ? 1.3 : 0.93) + 0.17
+      if (outside(p, 1.13) || h < -2.5 || (main && dist(p, temple(i)) < 14)) return null
+      if (road(a, x, p.z - a.z) < 2.1 || (main && v < 64 && Math.abs(x) < 28)) size *= 0.086
+      return size > 0.31 && shut(p, 0.43, 1, 1.2) ? null : at(p, h - size * 0.28, size, r)
+    } },
+    { geometry: shapes[0], material: greens[0], per: tries(main ? 11400 : 1300, 5.02), reach: 130, plant: (p, r) => {
+      const h = bare(p, a), x = p.x - a.x, v = p.z - a.z + a.rz
+      if (outside(p, 1.12) || h < 1.44 || (v < 50 && Math.abs(x) < 42) || (main && (road(a, x, p.z - a.z) < 5 || dist(p, temple(i)) < 14)) || (volcano && h > 50) || shut(p, 0.86, 1, 3)) return null
+      const size = (3.7 + r() * 7.9) * (i === 2 ? 1.36 : 1) * (v < 75 ? 0.78 : 1)
+      return at(p, h - size * 0.161, size, r)
+    } },
+    { geometry: shapes[1], material: greens[1], per: tries(main ? 4600 : 1100, 4) * 0.145, reach: 54, plant: tuft(1.84) },
+    { geometry: shapes[2], material: greens[2], per: tries(main ? 4600 : 1100, 4) * 0.34, reach: 42, plant: tuft(0.99) },
+    { geometry: shapes[3], material: greens[3], per: tries(main ? 4600 : 1100, 4) * 0.515, reach: 31, plant: tuft(0.69) },
+  ]) : null
   const cullTown = batch(village, watch),
     cullHill = batch(hill, hillWatch)
   parent.updateMatrixWorld(true)
@@ -634,7 +711,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         for (const key of keys) {
           for (const [k, n] of cells.get(key) ?? []) leafGroves[k].hide(n)
           cells.delete(key)
+          cuts.add(key)
         }
+        fill?.forget([-4, 4].flatMap((x) => [-4, 4].map((z) => ({ x: ev.x + x, z: ev.z + z }))))
         regionalPlants.hideWhere((t) => keys.has(subKey(i, t.x, t.z)))
       } else if (ev.k === 'palm') {
         const p = palmOf.get(ev.id)
@@ -656,7 +735,18 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       }
     },
     parent,
+    fill,
     dispose: regionalPlants.dispose,
+    /** Frees what this island holds on the GPU once the hero is far gone (0.26); the engine builds it again on the way back */
+    unload() {
+      regionalPlants.dispose()
+      fill?.dispose()
+      parent.removeFromParent()
+      parent.traverse((o) => {
+        if (o instanceof T.InstancedMesh) o.dispose()
+        if (o instanceof T.Mesh && !o.geometry.userData.sharedAsset) o.geometry.dispose()
+      })
+    },
     update(cam: T.PerspectiveCamera, p: Point, d: number, quality: number) {
       parent.visible = d < 245
       if (!parent.visible) return
@@ -671,6 +761,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       const range = (fast ? 0.55 : 1) * quality
       draw.forEach((v, k) => v(f, cam, [145, 145, 72, 195, 54, 42, 31][k] * range))
       regionalPlants.update(f, cam, quality)
+      fill?.update(f, p, range)
     },
   }
 }

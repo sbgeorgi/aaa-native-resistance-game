@@ -42,7 +42,9 @@ import {
 } from '@/game/items'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
+import { rollRange } from './bag'
 import './forge.css'
+import './loot.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
 export { STAT_LABEL, itemName }
@@ -209,6 +211,7 @@ export function ItemTooltipCard({
                   tag={`${a.side === 'prefix' ? 'P' : 'S'}·T${a.tier}${a.tier >= 8 ? ' greater' : ''}${crit ? ' MW +' + MW_CRIT_PCT * crits.filter((x) => x === i).length + '%' : ''}`}
                 >
                   {f ? familyText(f, value) : a.family}
+                  <span className="fgt-range">{rollRange(a.family, a.tier, mwMult(item, i))}</span>
                 </Line>
               )
             })}

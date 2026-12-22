@@ -14,6 +14,7 @@ import {
   type Site,
 } from './world'
 import { makeOcean, makeWake, seabirds } from './sea'
+import { trailAt } from './flora-trails'
 import type { Textures } from './assets'
 
 // Coast data shared with shaders. Cached across Engine resets / shared-world slots (avoids re-rasterizing 1.96M pixels).
@@ -191,7 +192,7 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
        caustTerm = submerged * aqua * (0.045 + 0.34 * caust) * caFade;
      }
    }
-   diffuseColor.rgb = soil * biome.z * (1.0 + submerged * 0.16) + caustTerm;`,
+   diffuseColor.rgb = (soil * biome.z * (1.0 + submerged * 0.16) + caustTerm) * exp(-vec3(0.14, 0.04, 0.02) * max(0.0, -gWorld.y));`,
       )
     if (!fast) {
       s.fragmentShader = s.fragmentShader.replace(
@@ -246,22 +247,46 @@ function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<numbe
   return mat
 }
 
+// A main island's near tile is some 290 000 vertices, so it is made in steps (0.26): update() runs a few a frame, tile() runs them all
 function tile(a: Site, skip: number, mat: T.Material) {
+  const job = tiler(a, skip, mat)
+  let step = job.next()
+  while (!step.done) step = job.next()
+  return step.value
+}
+export function* tiler(a: Site, skip: number, mat: T.Material): Generator<undefined, T.Mesh, undefined> {
   const { heights, rx, rz, w } = groundGrid(a),
     xs = Math.ceil((2 * rx) / skip),
     zs = Math.ceil((2 * rz) / skip)
-  const geo = new T.PlaneGeometry(rx * 2, rz * 2, xs, zs).rotateX(-Math.PI / 2),
-    pos = geo.getAttribute('position')
+  // the lattice PlaneGeometry would lay, filled in place (building it takes one long step of its own)
+  const geo = new T.BufferGeometry(),
+    pos = new T.BufferAttribute(new Float32Array((xs + 1) * (zs + 1) * 3), 3),
+    normals = new T.BufferAttribute(new Float32Array(pos.count * 3), 3),
+    uv = new T.BufferAttribute(new Float32Array(pos.count * 2), 2)
+  geo.setAttribute('position', pos)
+  geo.setAttribute('normal', normals)
+  geo.setAttribute('uv', uv)
   const eco = new Float32Array(pos.count * 4)
+  if (skip <= 3) trailAt(a, a.x, a.z) // lays the island's paths once
+  yield
   for (let k = 0; k < pos.count; k++) {
-    const x = Math.round(pos.getX(k)),
-      z = Math.round(pos.getZ(k)),
+    if (k % 4000 === 3999) yield
+    const col = k % (xs + 1), row = (k - col) / (xs + 1)
+    uv.setXY(k, col / xs, 1 - row / zs)
+    const x = Math.round((col * 2 * rx) / xs - rx),
+      z = Math.round((row * 2 * rz) / zs - rz),
       i = (z + rz) * w + x + rx,
       y = heights[i]
     pos.setXYZ(k, x, y, z)
+    // the slope across one tile step either side, off the height grid (computeVertexNormals walks the whole tile in one go)
+    const sx = (heights[i + Math.min(skip, rx - x)] - heights[i - Math.min(skip, x + rx)] || 0) / (2 * skip),
+      sz = (heights[i + Math.min(skip, rz - z) * w] - heights[i - Math.min(skip, z + rz) * w] || 0) / (2 * skip),
+      len = Math.hypot(sx, 1, sz)
+    normals.setXYZ(k, -sx / len, 1 / len, -sz / len)
     const gravel = noise(x * 0.34 + a.id, z * 0.34),
       moss = noise(x * 0.053, z * 0.056),
-      r = road(a, x, z)
+      // the island's paths are worn into the near tiles only; 10 m vertices could not show them
+      r = skip > 3 ? road(a, x, z) : Math.min(road(a, x, z), trailAt(a, a.x + x, a.z + z) + 0.4)
     const grass =
       smooth(0.68, 2.65, y + gravel * 0.52) * (0.042 + 0.958 * smooth(1.21, 3.48, r + gravel * 1.32 - 0.6))
     const normal =
@@ -279,41 +304,52 @@ function tile(a: Site, skip: number, mat: T.Material) {
     eco[4 * k + 3] = a.id === 6 ? smooth(3, 36, y) * 0.97 : 0
   }
   geo.setAttribute('ecology', new T.BufferAttribute(eco, 4))
-  geo.computeVertexNormals()
-  const indices = geo.index!.array,
-    visible = []
-  for (let i = 0; i < indices.length; i += 3)
-    if (pos.getY(indices[i]) > -13.8 || pos.getY(indices[i + 1]) > -13.8 || pos.getY(indices[i + 2]) > -13.8)
-      visible.push(indices[i], indices[i + 1], indices[i + 2])
-  geo.setIndex(visible)
+  // triangles above the deep, filed by 28 m square so the ones out of view are left out of the index
+  const buckets = new Map<number, { bounds: T.Box3; idx: number[] }>(), corner = [0, 0, 0]
+  let total = 0
+  for (let t = 0; t < xs * zs * 2; t++) {
+    if (t % 8000 === 7999) yield
+    // two triangles a square, split on the diagonal the collision grid uses
+    const cell = t >> 1, p0 = cell + Math.floor(cell / xs), below = p0 + xs + 1
+    corner[0] = t & 1 ? below : p0
+    corner[1] = t & 1 ? below + 1 : below
+    corner[2] = p0 + 1
+    const p = corner[0]
+    if (!(pos.getY(p) > -13.8 || pos.getY(corner[1]) > -13.8 || pos.getY(corner[2]) > -13.8)) continue
+    const id = Math.floor(pos.getX(p) / 28) * 100 + Math.floor(pos.getZ(p) / 28)
+    let bucket = buckets.get(id)
+    if (!bucket) {
+      bucket = { bounds: new T.Box3(), idx: [] }
+      buckets.set(id, bucket)
+    }
+    for (let l = 0; l < 3; l++) {
+      const n = corner[l]
+      bucket.idx.push(n)
+      const x = pos.getX(n) + a.x,
+        y = pos.getY(n),
+        z = pos.getZ(n) + a.z
+      const { min, max } = bucket.bounds
+      min.x = Math.min(x, min.x)
+      min.y = Math.min(y, min.y)
+      min.z = Math.min(z, min.z)
+      max.x = Math.max(x, max.x)
+      max.y = Math.max(y, max.y)
+      max.z = Math.max(z, max.z)
+    }
+    total += 3
+  }
+  yield
+  const all = new Uint32Array(total)
+  let at = 0
+  for (const { idx } of buckets.values()) {
+    all.set(idx, at)
+    at += idx.length
+  }
+  geo.setIndex(new T.BufferAttribute(all, 1))
   const mesh = new T.Mesh(geo, mat)
   mesh.position.set(a.x, 0, a.z)
   mesh.receiveShadow = true
-  if (visible.length > 36000) {
-    const buckets = new Map<number, { bounds: T.Box3; idx: number[] }>()
-    for (let j = 0; j < visible.length; j += 3) {
-      const p = visible[j],
-        id = Math.floor(pos.getX(p) / 28) * 100 + Math.floor(pos.getZ(p) / 28)
-      let bucket = buckets.get(id)
-      if (!bucket) {
-        bucket = { bounds: new T.Box3(), idx: [] }
-        buckets.set(id, bucket)
-      }
-      for (let l = 0; l < 3; l++) {
-        const n = visible[j + l]
-        bucket.idx.push(n)
-        const x = pos.getX(n) + a.x,
-          y = pos.getY(n),
-          z = pos.getZ(n) + a.z
-        const { min, max } = bucket.bounds
-        min.x = Math.min(x, min.x)
-        min.y = Math.min(y, min.y)
-        min.z = Math.min(z, min.z)
-        max.x = Math.max(x, max.x)
-        max.y = Math.max(y, max.y)
-        max.z = Math.max(z, max.z)
-      }
-    }
+  if (total > 36000) {
     const chunks = Array.from(buckets.values()),
       front = new T.Frustum(),
       mat4 = new T.Matrix4(),
@@ -451,7 +487,7 @@ export function createTerrain(
     trees.count = n
     if (trees.instanceColor) trees.instanceColor.needsUpdate = true
     scene.add(trees)
-    return { site, low, trees, high: null as T.Mesh | null }
+    return { site, low, trees, high: null as T.Mesh | null, job: null as ReturnType<typeof tiler> | null }
   })
   return {
     keels,
@@ -466,14 +502,26 @@ export function createTerrain(
           d = dist(p, site) - Math.max(site.rx, site.rz)
         const nearby = d < (site.id < 8 ? 112 : 78) || (nearest === site && d < 180)
         group.trees.visible = d > 23 && d < (fast ? 390 : 580)
-        low.visible = !nearby && d < (fast ? 455 : 760)
         if (nearby && !group.high) {
-          group.high = tile(site, site.id >= 8 || !fast ? 2 : 3, mat)
-          scene.add(group.high)
+          // a few steps a frame on the way in (the 10 m tile stands meanwhile); all at once when it is already underfoot
+          const job = (group.job ??= tiler(site, site.id >= 8 || !fast ? 2 : 3, mat)), start = performance.now()
+          let step = job.next()
+          while (!step.done && (d < 24 || performance.now() - start < 8)) step = job.next()
+          if (step.done) {
+            group.high = step.value
+            group.job = null
+            scene.add(group.high)
+          }
         }
+        low.visible = !(nearby && group.high) && d < (fast ? 455 : 760)
         if (group.high) {
           group.high.visible = nearby
           if (nearby) group.high.userData.clip?.(cam)
+          else if (d > 420) {
+            scene.remove(group.high)
+            group.high.geometry.dispose()
+            group.high = null
+          }
         }
       }
       flock(clock.value, night ? 4100 : p.x, p.z)

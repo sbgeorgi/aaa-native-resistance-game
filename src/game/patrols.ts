@@ -2,7 +2,7 @@
 import { SPECIES, SQUADS } from './bestiary'
 import { court } from './field'
 import { campaign } from './missions'
-import { markers, populateMap } from './places'
+import { markers, populateMap, type POI } from './places'
 import { AL_CAP, expeditionAl } from './progression'
 import { bare, clamp, dist, ground, islands, outpost, place, step, village, type Point } from './world'
 
@@ -23,9 +23,15 @@ export function levelAt(tier: 0 | 1 | 2 | 3, site: number, depth: number, p: Poi
 }
 
 let camps: Point[] | undefined
+// A site's own markers, kept apart: placement asks clear() thousands of times and the map holds thousands of pickups
+const own: { at: number; list: POI[] }[] = []
+function ownMarkers(site: number) {
+  if (own[site]?.at !== markers.length) own[site] = { at: markers.length, list: markers.filter((m) => m.site === site) }
+  return own[site].list
+}
 // A patrol keeps off the story: on land, 40 m from the landing, 25 m from every POI, watch, camp and village point of its site
-// (a loot pickup keeps `loot` metres: the 0.20 wild sites would otherwise have no ground left among the 100 pickups of an island)
-export function clear(site: number, p: Point, loot = 25) {
+// (a loot pickup is no story point and keeps `loot` metres: hundreds lie on an island, thick along the paths and the shore)
+export function clear(site: number, p: Point, loot = 4) {
   populateMap()
   camps ??= campaign.flatMap((m) =>
     m.steps.filter((b) => b.kind === 'touch' && /logging camps|salt pans|terraces/.test(b.label)).flatMap((b) => b.points),
@@ -36,7 +42,7 @@ export function clear(site: number, p: Point, loot = 25) {
     far(place(site, 0, 40), 40) &&
     far(village(site), 25) &&
     camps.every((q) => far(q, 25)) &&
-    markers.every((m) => m.site !== site || far(m, m.kind === 'loot' ? loot : 25)) &&
+    ownMarkers(site).every((m) => far(m, m.kind === 'loot' ? loot : 25)) &&
     (site >= 6 || far(outpost(site, 0), 25) && far(outpost(site, 1), 25)) &&
     (site !== 7 || far(place(7, 0, 24), 25)) // found_77's Sentinels
   )

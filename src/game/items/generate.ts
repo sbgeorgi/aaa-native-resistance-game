@@ -164,9 +164,12 @@ function candidatesFor(rarity: Rarity, slot: Slot, ilvl: number, mythic = false)
 
 // Bases weigh 3^tier (BaseDef.tier, default 1): the best tier in reach is the most common, lower tiers stay possible. Uniques and sets
 // are picked flat, except that a trial boss's chase ids weigh x3 (spec 4.3).
-function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => number, chase?: readonly string[]): Choice {
-  if (rarity === 'set' || (rarity === 'unique' && !chase)) return pick(choices, rng)
-  const w = choices.map((c) => (rarity === 'unique' ? (chase?.includes(c.uniqueId as string) ? 3 : 1) : 3 ** (c.base.tier ?? 1)))
+// 0.26: a weapon of the school in hand weighs x4 against each other school's.
+function pickChoice(rarity: Rarity, choices: readonly Choice[], rng: () => number, chase?: readonly string[], school?: number): Choice {
+  const flat = rarity === 'set' || (rarity === 'unique' && !chase)
+  const lean = (c: Choice) => (school !== undefined && c.base.weaponSchool === school ? 4 : 1)
+  if (flat && !choices.some((c) => lean(c) > 1)) return pick(choices, rng)
+  const w = choices.map((c) => lean(c) * (flat ? 1 : rarity === 'unique' ? (chase?.includes(c.uniqueId as string) ? 3 : 1) : 3 ** (c.base.tier ?? 1)))
   let x = rng() * w.reduce((s, n) => s + n, 0)
   for (let i = 0; i < choices.length; i++) {
     x -= w[i]
@@ -251,7 +254,7 @@ export function rollItem(opts: RollOpts): ItemInstance | null {
     const fresh = choices.filter((c) => c.uniqueId && !opts.seen?.includes(c.uniqueId))
     if (fresh.length) choices = fresh
   }
-  const c = pickChoice(rarity, choices, rng, ledger?.chase)
+  const c = pickChoice(rarity, choices, rng, ledger?.chase, opts.school)
   const [lo, hi] = affixBounds(rarity, slot)
   const count = lo + Math.floor(rng() * (hi - lo + 1))
   const sovereign = rarity === 'ancestral' && rng() < SOVEREIGN_CHANCE

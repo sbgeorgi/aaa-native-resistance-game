@@ -154,7 +154,7 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   pick.persist = () => {}
   pick.groundItems.push({ item: crown, x: pick.j.x, z: pick.j.z, age: 0 })
   pick.pickUp(0)
-  assert(pick.notice.title.endsWith('(mythic)'), 'the pickup toast says mythic: ' + pick.notice.title)
+  assert(pick.life.feed.at(-1)?.text.endsWith('(mythic)'), 'the pickup line in the loot feed (0.26: no toast) says mythic: ' + pick.life.feed.at(-1)?.text)
 
   const { StatSheet } = require('../src/ui/armory/StatSheet.tsx')
   const { maxHp } = require('../src/game/journey.ts'), { BOARD } = require('../src/game/skills.ts')
@@ -167,6 +167,35 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   j.gearVersion++
   assert(attack() > bare, 'fixture: the board node raises Attack')
   assert(html(h(StatSheet, { j, onChange: () => {}, onClose: () => {} })).includes(`<b>${attack()}</b> Attack`), 'the stats drawer shows the Attack of the character header')
+  // 0.26 living world: the action bar, the loot feed, the banner and the map marks render from the sim
+  {
+    const { Simulation } = require('../src/game/simulation.ts')
+    const { Input } = require('../src/game/input.ts')
+    const { Hud } = require('../src/ui/Hud.tsx')
+    const V = require('../src/ui/hud/view.ts')
+    const press = []
+    const input = { ...Object.fromEntries(Object.getOwnPropertyNames(Input.prototype).map((k) => [k, () => false])), x: 0, z: 0, keys: new Set(), press: new Set(), release: new Set(), down: (k) => press.push(k) }
+    const sim = new Simulation(fieldJourney('duel', 'Balanced'), input, () => {}, 'duel')
+    sim.j.bar = ['salve', 'fire_gourd', '', 'glass_ward']
+    sim.j.inventory = { salve: 2, fire_gourd: 0 }
+    const bar = V.barView(sim)
+    assert.deepEqual(bar.map((v) => [v.id, v.n, v.usable]), [['salve', 2, true], ['fire_gourd', 0, false], ['', 0, false], ['glass_ward', 0, false]], 'an empty satchel view draws the bar from j.bar and the pack')
+    sim.life.say('Old line')
+    sim.time = 10
+    for (const t of ['a', 'b', 'c', 'd', 'e']) sim.life.say(t)
+    sim.life.say('e', 2)
+    assert.deepEqual(V.feedLines(sim).map((l) => l.text + l.n), ['b1', 'c1', 'd1', 'e3'], 'the feed shows the last four young lines')
+    sim.life.herald('Level 9', 'A point to spend', 'level')
+    sim.life.update()
+    const at = { x: sim.j.x, z: sim.j.z, yaw: 0 }, pin = (id, dz, state = 'ready') => ({ id, x: at.x, z: at.z + dz, kind: 'chest', label: id, state })
+    const ahead = -Math.sign(Math.cos(at.yaw)) * 20
+    assert(V.compassPins([pin('a', ahead), pin('b', -ahead), pin('c', ahead, 'spent')], at).every((v) => Math.abs(v.at) <= 46 && v.pin.id !== 'c'), 'the compass marks only what lies ahead and is not spent')
+    assert(V.places(sim, 0).some((p) => V.pinGroup(p.kind) === 'wild'), 'the Atlas shows the wild sites')
+    const out = html(h(Hud, { engine: { sim, pause() {} }, frame: { labels: [], fps: 0 }, coached() {}, seen() {} }))
+    assert.equal((out.match(/class="slot[ "]/g) || []).length, 4, 'four keys on the bar')
+    assert(out.includes('aria-label="Action bar"') && out.includes('aria-label="Recent loot"') && out.includes('A point to spend') && out.includes('bag ') && / of 60/.test(out), 'bar, feed, banner and bag count are on screen')
+  }
+
   for (const f of fs.readdirSync(__dirname + '/../src/ui', { recursive: true }))
     if (/\.tsx?$/.test(f)) assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
 }

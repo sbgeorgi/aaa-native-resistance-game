@@ -1,10 +1,10 @@
 import { angle, clamp, delta, dist, step, type Point } from './world'
 import { add, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
-import { bosses, enemies, type Action, vessels, weapons } from './catalog'
+import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
   activeBuffs, addBuff, aggregateStats, applyHook, armorReduction, fireEvent, hookActive, moreMult, newProcState, pityForce, recordDrop, resolveStats, weaponPower, wearsUnique, openCache, BOSS_LEDGER,
-  rollItem, SLOTS, CACHE_MAX, RARITY_COLORS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type StatMod, type Stats,
+  rollItem, SLOTS, CACHE_MAX, RARITY_COLORS, type CondId, type EventId, type Fired, type HookCtx, type Kind, type ProcState, type Rarity, type StatMod, type Stats,
 } from './items'
 import { EMBER_MIN_LEVEL, rollStackDrops } from './items/loot'
 import { ownsNode, resolveSeat, SKILL_GATE } from './skills'
@@ -15,6 +15,7 @@ import { sideOf } from './marine'
 import { ZONE_CONTROL } from './input'
 import { BESTIARY_ELITES, isCreature, SPECIES, SQUADS, type Dash } from './bestiary'
 import { AFFIXES, type AffixId, type Rank, type Unique } from './packs'
+import { CHARM_IDS } from './satchel'
 import {
   brainOf,
   CHAIN_WINDOW,
@@ -46,19 +47,27 @@ const isRanged = (m: Mob) => (m.range > 5 && !isCreature(m.name)) || (m.phase ==
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
 // SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
 const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_ELITES]
-export const foeKind = (name: string, boss: boolean): Kind => (boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
+/** How guanín comes in: validJourney refuses a save above a million */
+export const earn = (j: { gold: number }, n: number) => { j.gold = Math.min(1000000, j.gold + n) }
+export const foeKind = (name: string, boss: boolean): Kind => (boss || SPECIES[name]?.boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 // 0.25: what a foe counts as for loot, XP and gear conditions; a ranked roaming foe counts for its rank
 const kindOf = (m: Mob): Kind => (m.boss || m.rank === 'unique' ? 'boss' : m.rank ? 'elite' : foeKind(m.name, m.boss))
-// A roaming foe over a story foe of its level (a unique's hp starts from its own row), and its guanín. tools/leveling-sim.cjs holds these
-const RANK: Record<Rank | 'common', { hp: number; power: number; xp: number; gold: number }> = {
-  common: { hp: 1.25, power: 1.6, xp: 1, gold: 5 },
-  champion: { hp: 2.4, power: 1.75, xp: 2.5, gold: 9 },
-  leader: { hp: 5, power: 2, xp: 6, gold: 18 },
-  unique: { hp: 4.5, power: 2.1, xp: 12, gold: 60 },
+// A roaming foe over a story foe of its level (a unique's hp starts from its own row), and its guanín. tools/leveling-sim.cjs holds these.
+// charm: the chance that it carried one for keys 1-4 (satchel.ts). 0.26 pays less XP a head: there are four times the packs
+const RANK: Record<Rank | 'common' | 'fodder', { hp: number; power: number; xp: number; gold: number; charm: number }> = {
+  fodder: { hp: 0.42, power: 1, xp: 0.17, gold: 2, charm: 0.07 },
+  common: { hp: 4.5, power: 1.3, xp: 0.65, gold: 5, charm: 0.2 },
+  champion: { hp: 6, power: 1.75, xp: 1.7, gold: 9, charm: 0.6 },
+  leader: { hp: 9, power: 2, xp: 4, gold: 18, charm: 1 },
+  unique: { hp: 4.5, power: 2.1, xp: 12, gold: 60, charm: 1 },
 }
+const isFodder = (m: Mob) => !m.rank && !!SPECIES[m.name]?.swarm
+const rowOf = (m: Mob) => RANK[m.rank ?? (isFodder(m) ? 'fodder' : 'common')]
+const FOOD_CHANCE = 0.14, FOOD = ['guava', 'bread', 'reef_fish', 'salve'] as const
 // The packs never run out, so one pays a share of the story's kill XP that shrinks as levels take longer
 const packXp = (al: number) => 1 / (3 + 0.35 * al)
-const PACK_MAX = 8 // foes in one pack fight; no other pack joins and no adds come past it
+const PACK_MAX = 14 // foes in one pack fight; no other pack joins and no adds come past it
+const CROWD = 6 // with this many on you two of them may strike at once, never three
 const LEASH = 46, LEASH_HOME = 75 // metres: from the nearest foe, and from where the fight began
 // A blast that is announced on the ground first: it hurts whoever still stands in the ring when it fills
 export type Hazard = Point & { r: number; left: number; total: number; power: number; color: number; by: string }
@@ -107,6 +116,8 @@ export type Mob = Point & {
   reactT: number
   brain: ReturnType<typeof brainOf>
   feinted: boolean
+  // Depth of a foe that swims (deep.ts moves it); none for anything that walks or floats
+  y?: number
   // A grapple takes the hull whole, so no wreck or corpse is left behind
   claimed?: boolean
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
@@ -134,7 +145,7 @@ export type Mob = Point & {
   calls?: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
-export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number }
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number }
 // A wreck of your own ship (keep) lies on the surface for the whole session
 export const bodyHold = (b: Body) => (b.keep ? Infinity : b.boat ? 60 : 25)
 // Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
@@ -192,6 +203,7 @@ export class Combat {
   bolt = 0
   second = false
   outOfDanger = 8
+  coil: (Point & { by: Mob; left: number }) | null = null // a boa's coils pin you here until they tire, it dies or you dodge
   private afloat = 0 // seconds you have swum in a pack fight that cannot reach you
   crewTime = 0
   cool = { tidecall: 0, sunburst: 0, call: 0, vision: 0, storm: 0 }
@@ -333,7 +345,7 @@ export class Combat {
           if (!o.boat && dist(o, j) < 4) { o.stun = Math.max(o.stun, v); o.staggered = Math.max(o.staggered, v); o.wind = 0 }
         break
       case 'haste': case 'fury': case 'focus': case 'ward': addBuff(this.procState, f.effect, v, s.time); break
-      case 'gold': j.gold += Math.round(v); break
+      case 'gold': earn(j, Math.round(v)); break
       default: break
     }
     // One short line, throttled so a busy build cannot flood the toast
@@ -387,12 +399,18 @@ export class Combat {
     this.stormBuff = 0
     this.sunHits = 0
     this.mendAt = 0
+    this.coil = null
   }
   // al: area level of the fight (SPEC2 C3); a caller that passes none fights at the journey's current area level
   start(name: string, n: number, p: Point, mode: Encounter, reward = '', al = storyLevel(this.sim.j)) {
-    if (this.mobs.length) return
     const s = this.sim,
       j = s.j
+    // The story takes over from a roaming pack, which walks home; nothing else does
+    if (this.mobs.length) {
+      if (!this.pack || mode === 'optional') return
+      this.mobs = []
+      s.packs.released()
+    }
     this.al = al
     this.pack = false
     this.mode = mode
@@ -481,12 +499,12 @@ export class Combat {
   }
   /** 0.25: makes a foe a roaming one of a level and, for a rank, gives it its affixes and, for a unique, its name and look */
   promote(m: Mob, level: number, rank?: Rank, affixes: AffixId[] = [], unique?: Unique) {
-    const r = RANK[rank ?? 'common']
     m.level = level
+    m.rank = rank
+    const r = rowOf(m)
     m.max = m.hp = Math.round(m.max * r.hp)
     m.power = Math.round(m.power * r.power)
     if (!rank) return
-    m.rank = rank
     m.traits = affixes
     m.unique = unique
     m.title = unique?.name ?? (affixes.length ? `${AFFIXES[affixes[0]].name} ${m.name}` : m.name)
@@ -497,9 +515,71 @@ export class Combat {
   }
   /** 0.25: a roaming pack steps into the fight as it stands, or joins a pack fight that has room for it */
   // --- 0.26 charms, traps and the sea hit through here (satchel.ts, props.ts, deep.ts); the SPELLS track owns this block ---
-  /** Every foe within r of a point takes `power` x the hero's weapon hit; returns how many were touched */
-  blast(_at: Point, _r: number, _power: number, _o: { stun?: number; root?: number; burn?: number; knock?: number; max?: number } = {}): number {
-    return 0
+  /** Foes that vines or a trap hold where they were caught, and foes on fire (`next`: seconds to the next tick) */
+  held: { m: Mob; x: number; z: number; left: number }[] = []
+  burning: { m: Mob; left: number; next: number }[] = []
+  /** Every foe within r of a point takes `power` x the hero's weapon hit; returns how many were touched. Seconds: stun (elites half, bosses a
+   * stagger), root (cannot move, can still strike), burn (0.3 of a hit a second). knock 0 marks a tick: no poise, procs or riposte. max: nearest first */
+  blast(at: Point, r: number, power: number, o: { stun?: number; root?: number; burn?: number; knock?: number; max?: number } = {}): number {
+    const s = this.sim, d = dist(s.j, at)
+    if (s.packs.idle.some((m) => dist(m, at) < r)) s.packs.rouse(d + r, d > r ? Math.abs(delta(s.facing, angle(s.j, at))) + Math.asin(r / d) : Math.PI)
+    const foes = this.live.filter((m) => dist(m, at) < r + (m.boat ? 3 : 0.5)).sort((a, b) => dist(a, at) - dist(b, at)).slice(0, o.max)
+    for (const m of foes) this.smite(m, power, at, o)
+    return foes.length
+  }
+  /** One foe takes `power` x a good hit: weapon, level, gear and crit as a strike has them. A hull takes it by the ship's guns, or a high level would sink it at a touch */
+  smite(m: Mob, power: number, from: Point, o: { stun?: number; root?: number; burn?: number; knock?: number } = {}) {
+    if (m.hp <= 0) return
+    const { j } = this.sim, S = this.gear(m).stats, tick = o.knock === 0,
+      chance = Math.min(60, S.skillCrit + 0.5 * S.critChance),
+      crit = chance > 0 && this.rng() * 100 < chance,
+      n = (m.boat ? 50 + 14 * j.ship.tiers[2] : weaponPower(j.equipped.weapon, j.weapon) * (1 + 0.075 * (j.level - 1))) * power *
+        (1 + S.dmgInc / 100) * (1 + S.dmgMore / 100) * (1 + S.skillDmg / 100) * (crit ? 1.5 + S.critDamage / 100 : 1)
+    if (tick) this.inProc++
+    this.blowCrit = crit
+    try {
+      if (power > 0) this.hit(m, n, o.knock ?? 2, angle(from, m), true, tick ? -11 : 0) // -11 takes back the poise every hit adds
+      if (crit) this.event('crit', n, m)
+    } finally {
+      this.blowCrit = false
+      if (tick) this.inProc--
+    }
+    if (m.hp <= 0) return
+    if (o.stun) {
+      const kind = kindOf(m), hold = kind === 'boss' ? Math.min(0.9, o.stun) : kind === 'elite' || m.boat ? o.stun / 2 : o.stun
+      m.stun = Math.max(m.stun, hold)
+      if (!m.boat) m.staggered = Math.max(m.staggered, hold)
+      m.wind = 0
+    }
+    if (o.root && !m.boat) {
+      const h = this.held.find((q) => q.m === m)
+      if (h) h.left = Math.max(h.left, o.root)
+      else this.held.push({ m, x: m.x, z: m.z, left: o.root })
+    }
+    if (o.burn) {
+      const b = this.burning.find((q) => q.m === m)
+      if (b) b.left = Math.max(b.left, o.burn)
+      else this.burning.push({ m, left: o.burn, next: 0.5 })
+    }
+  }
+  /** What outlasts a blast (satchel.update calls it each tick): the held stay put, the burning take their ticks */
+  linger(dt: number) {
+    const on = (m: Mob) => m.hp > 0 && this.mobs.includes(m)
+    if (this.held.length)
+      this.held = this.held.filter((h) => {
+        if ((h.left -= dt) <= 0 || !on(h.m)) return false
+        Object.assign(h.m, { x: h.x, z: h.z, dash: undefined }) // it strains a few centimetres a tick and is pulled back
+        return true
+      })
+    if (this.burning.length)
+      this.burning = this.burning.filter((b) => {
+        if (!on(b.m)) return false
+        if ((b.next -= dt) <= 0) {
+          b.next += 0.5
+          this.smite(b.m, 0.15, b.m, { knock: 0 })
+        }
+        return (b.left -= dt) > 0
+      })
   }
   // --- end of the charms block ---
   engage(foes: Mob[], p: Point, name: string) {
@@ -792,7 +872,26 @@ export class Combat {
           z = o.z + Math.sin(a) * 1.5
         }
       }
-    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size })
+    // A foe of the open world is thrown by the blow that kills it, fodder the farthest
+    const fling = !this.sim.living || m.boat ? undefined : isFodder(m) ? 3 : m.rank ? 0.6 : 1
+    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling })
+  }
+  // What a foe on foot carried besides gear: food and, for keys 1-4, charms. A leader always has one
+  private spoils(m: Mob) {
+    const { j, life } = this.sim, give = (id: keyof typeof items) => {
+      add(j.inventory, id)
+      life.say(items[id].name)
+    }
+    if (this.rng() < FOOD_CHANCE) give(FOOD[Math.floor(this.rng() * FOOD.length)])
+    if (this.rng() < rowOf(m).charm) give(CHARM_IDS[Math.floor(this.rng() * CHARM_IDS.length)])
+  }
+  /** The fight is off: its foes go, and the dead sink */
+  disband() {
+    this.mobs = []
+    this.lock = false
+    this.sim.packs.released()
+    for (const b of this.bodies) this.sinkOut(b)
+    this.sim.brief('You left the encounter')
   }
   sinkOut(b: Body) {
     b.t0 = Math.min(b.t0, this.sim.time - bodyHold(b))
@@ -809,6 +908,12 @@ export class Combat {
     if (m.name === 'Cage Shade' && !energy && s.night) amount = 1
     if (m.name === 'Ironclad' && !energy && n < 48) amount *= 0.58
     if (this.has(m, 'ironhide') && !energy && knock <= 4 && this.counter <= 0 && m.stun <= 0.65) amount *= 0.5
+    // A shell takes a plain strike from the front; its side, a riposte, a gift and a reeling moment go through
+    const shell = SPECIES[m.name]?.armour
+    if (shell && !energy && this.counter <= 0 && m.stun <= 0.65 && Math.abs(delta(m.yaw, angle(m, j))) < 1.1) {
+      amount *= shell
+      if (byPlayer && knock > 0 && this.blockT <= 0) { s.brief('Shell · strike its side', 1); this.blockT = 1.5 }
+    }
     if (this.led(m)) amount *= 0.7
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
     const master = this.counter > 0 && !this.inProc, // thorns and proc damage never spend the riposte window
@@ -875,9 +980,16 @@ export class Combat {
       if (this.stormBuff > 0) this.addStorm(6)
       const al = m.level ?? this.al
       // raw: xp() applies xpGain and the overlevel factor. A roaming foe above you pays 5% more a level, up to 25%
-      xp(j, killXp(al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot') * (m.level ? RANK[m.rank ?? 'common'].xp * packXp(al) * (1 + clamp((al - j.level) * 0.05, 0, 0.25)) : 1), m.loot?.xg, al)
+      xp(j, killXp(al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot') * (m.level ? rowOf(m).xp * packXp(al) * (1 + clamp((al - j.level) * 0.05, 0, 0.25)) : 1) * s.contracts.zeal, m.loot?.xg, al)
       if (this.has(m, 'volatile')) this.mark(m, 3.6, 1.4, m, fire, 1.4)
-      j.gold += Math.round((m.rank ? RANK[m.rank].gold : m.boss ? 24 : 5) * applyHook('xp_gold_split', g, 1 + (m.loot?.gf ?? S.goldFind) / 100))
+      const purse = Math.round((m.rank || !m.boss ? rowOf(m).gold : 24) * applyHook('xp_gold_split', g, 1 + (m.loot?.gf ?? S.goldFind) / 100))
+      earn(j, purse)
+      if (s.living) s.life.say('Guanín', purse, '#ffd45e')
+      // The blow that kills lands heavier than the rest
+      if (byPlayer && !m.boat) {
+        this.impact = Math.max(this.impact, isFodder(m) ? 0.06 : m.rank || m.boss ? 0.15 : 0.11)
+        s.shake = Math.max(s.shake, isFodder(m) ? 0.12 : 0.26)
+      }
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')
       const pulse = applyHook('kill_pulse', g, 0),
         kh = applyHook('life_on_kill', g, 0)
@@ -889,15 +1001,17 @@ export class Combat {
         if (S.spiritOnKill) j.spirit = Math.min(maxSpirit(j), j.spirit + S.spiritOnKill)
         if (S.staminaOnKill) j.stamina = Math.min(maxStamina(j), j.stamina + S.staminaOnKill)
       }
-      if (!m.boat) this.drop(m, kindOf(m), m.loot?.mf ?? S.magicFind)
-      s.life.did('kill', m, { name: m.name, rank: m.rank ?? 'common', boss: m.boss })
+      // a swarm would bury you in gear: only some of it carries any
+      if (!m.boat && (!isFodder(m) || this.rng() < 0.4)) this.drop(m, kindOf(m), m.loot?.mf ?? S.magicFind)
+      if (s.living && !m.boat) this.spoils(m)
+      s.life.did('kill', m, { name: m.name, rank: m.rank ?? 'common', boss: m.boss, undersea: m.y !== undefined })
       if (m.unique) {
         this.drop(m, 'elite', m.loot?.mf ?? S.magicFind) // a second piece
         s.packs.record(m.unique) // with the kill: its crew may still stand when you save
       }
       m.dead = 0.66
       if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
-      if (!m.boat) s.pulse('stain', 1, m)
+      if (!m.boat && m.y === undefined) s.pulse('stain', 1, m)
       s.persist() // a kill and its reward are saved at once
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
       if (byPlayer) {
@@ -929,14 +1043,14 @@ export class Combat {
   }
   // SPEC2 C4, §6.2, §6.5: one item roll per kill on foot (a boat's would sink) at ilvl = AL (+2 elite, +3 boss), pity on elite
   // and up, and a currency roll. The item lies where the foe fell until it is picked up (simulation groundItems, session only)
-  drop(m: Point & { level?: number; boss?: boolean; name?: string; sure?: boolean }, kind: Kind, magicFind: number) {
+  drop(m: Point & { level?: number; boss?: boolean; name?: string; sure?: boolean; rarity?: Rarity }, kind: Kind, magicFind: number) {
     const s = this.sim,
       j = s.j
     const slot = SLOTS[Math.floor(this.rng() * SLOTS.length)]
     const al = m.level ?? this.al,
       ilvl = al + (kind === 'elite' ? 2 : kind === 'boss' ? 3 : 0),
       band = bandOf(al)
-    const forceRarity = pityForce(j.pity, kind, band, ilvl)
+    const forceRarity = m.rarity ?? pityForce(j.pity, kind, band, ilvl)
     const trial = this.reward.startsWith('tide_trial_') && m.boss
     const opts = {
       ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al, level: j.level,
@@ -946,7 +1060,7 @@ export class Combat {
     // The first 30 minutes (spec 8), once per save: a rare weapon and an Etching from the first elite, then nothing below magic in the first three drops
     const done = (j.firstRun ??= []),
       open = (id: string) => !done.includes(id)
-    if (kind === 'elite' && open('fr_elite')) {
+    if (kind === 'elite' && !m.rarity && open('fr_elite')) {
       item = rollItem({ ...opts, slot: 'weapon', forceRarity: 'rare', sure: true })
       add(j.inventory, 'orb_transmute')
       done.push('fr_elite', 'fr_orb')
@@ -1073,7 +1187,7 @@ export class Combat {
     if (named) s.brief(named.name, 1.4)
     if (!naval) s.packs.rouse(d + (melee ? 1.45 : 0), surge ? Math.PI : 1.1)
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
-    if (!naval && !energy && !s.swimming) {
+    if (!naval && !energy && (!s.swimming || s.diving)) {
       const cand = this.live
         .filter((m) => !m.boat && dist(m, j) < d + 1.45 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1) && !s.blocked(j, m, true))
         .sort((u, v) => dist(u, j) - dist(v, j))[0]
@@ -1314,7 +1428,18 @@ export class Combat {
       i = s.input
     if (this.bodies.length) {
       this.bodies = this.bodies.filter((b) => s.time - b.t0 < bodyHold(b) + bodySink(b))
-      for (const b of this.bodies) if (dist(b, j) > (b.boat ? 150 : 90)) this.sinkOut(b)
+      for (const b of this.bodies) {
+        if (dist(b, j) > (b.boat ? 150 : 90)) this.sinkOut(b)
+        if (!b.fling) continue
+        const go = Math.min(b.fling, Math.max(0.6, b.fling * 9) * dt), to = step(b, b.knockDir, go)
+        b.fling = s.shove(b, to) && b.fling > go ? b.fling - go : 0
+        if (s.floor(to) > -0.6) Object.assign(b, to)
+      }
+    }
+    const grip = this.coil
+    if (grip) {
+      if ((grip.left -= dt) <= 0 || this.dodge > 0 || grip.by.hp <= 0 || grip.by.stun > 0 || !this.mobs.includes(grip.by)) this.coil = null
+      else Object.assign(j, { x: grip.x, z: grip.z })
     }
     this.flash = Math.max(0, this.flash - dt)
     this.dodge = Math.max(0, this.dodge - dt)
@@ -1501,12 +1626,7 @@ export class Combat {
     // Deep water is no free shooting stand: a pack with no one near enough to bite or shoot gives up and heals
     this.afloat = this.pack && s.swimming && !this.live.some((m) => dist(m, j) < (isRanged(m) ? Math.max(12, m.range) + 1 : 4)) ? this.afloat + dt : 0
     if (this.afloat > 5 || dist(nearest, j) > (nearest.boat ? 150 : this.pack ? LEASH : 83) || (this.pack && dist(j, this.at) > LEASH_HOME && !s.packs.holds(LEASH_HOME))) {
-      this.mobs = []
-      this.lock = false
-      s.packs.released()
-      for (const b of this.bodies) this.sinkOut(b)
-      s.brief('You left the encounter')
-      return
+      return this.disband()
     }
     if (!s.sailing && this.lock && s.time - s.lastLook > 0.65) {
       j.yaw += delta(j.yaw, angle(j, nearest)) * clamp(dt * 4.2)
@@ -1527,6 +1647,7 @@ export class Combat {
     // Attack tokens held by mobs winding up now, counted once per frame; a stunned mob holds none
     let winding = 0
     for (const o of this.mobs) if (o.hp > 0 && !o.boat && (o.wind > 0 || o.dash) && o.stun <= 0) winding++
+    const tokens = this.pack && this.live.filter((m) => dist(m, j) < 10).length >= CROWD ? 2 : 1
     for (const m of this.mobs) {
       m.hurt = Math.max(0, m.hurt - dt)
       if (m.blockFx) m.blockFx = Math.max(0, m.blockFx - dt)
@@ -1534,7 +1655,7 @@ export class Combat {
       m.staggered = Math.max(0, m.staggered - dt)
       m.action = Math.max(0, m.action - dt * 2.8)
       m.dead = Math.max(0, m.dead - dt)
-      m.speed = 0
+      m.speed = (m as { run?: number }).run ?? 0 // an event walks it (a fleeing runner)
       if (m.hp <= 0 || m.stun > 0) {
         m.dash = undefined
         continue
@@ -1572,8 +1693,13 @@ export class Combat {
         if (D.left <= 0 || near < 1.15) {
           m.dash = undefined
           const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.5 || !!sp?.leap)
-          if (hits && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
-          else {
+          if (hits && this.dodge < .045) {
+            this.damage(m.power * (m.heavy ? 1.37 : 1), m)
+            if (sp?.holds && m.stun <= 0 && !this.guard && s.dying <= 0) {
+              this.coil = { x: j.x, z: j.z, by: m, left: sp.holds }
+              s.brief(`Held · ${s.key('dodge')} to break free`, 1.2)
+            }
+          } else {
             if (hits) this.slip()
             if (sp?.skid) m.stun = 0.95
           }
@@ -1595,7 +1721,7 @@ export class Combat {
         if (m.wind <= 0) {
           m.action = 1
           m.timer = m.interval * (s.crouch ? 1.26 : 1)
-          if (sp?.creature) {
+          if (sp?.creature && !sp.slam) {
             // No pulse and no damage yet: the bite lands at the end of the dash
             const reach = Math.max(0.6, d - 0.9) + (sp.skid ? 2.2 : 0),
               total = clamp(reach / sp.lunge!, 0.16, 0.7)
@@ -1637,7 +1763,7 @@ export class Combat {
       const circling = !!sp?.circle && d <= desiredRange && m.timer > 0.25
       if (d > desiredRange || circling) {
         m.speed = speed * rate * (circling ? 0.4 : 1)
-        const flank = circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
+        const flank = circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : sp?.sidle ? Math.sin(s.time * 1.7 + m.index * 2.1) * 1.05 : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
         const to = step(m, (m.boat ? m.yaw : turn) + flank, circling ? dt * m.speed : Math.min(d - 0.75, dt * m.speed))
         for (const a of this.mobs)
           if (m !== a && a.hp > 0) {
@@ -1652,11 +1778,11 @@ export class Combat {
       // Whiff punish: a swing that hit nothing lets nearby mobs swing soon
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
-      const canSwing = m.boat || m.boss || winding < 1
+      const canSwing = m.boat || m.boss || winding < tokens
       if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
         m.swings++
         m.heavy = sp?.creature
-          ? !!sp.heavyEvery && m.swings % sp.heavyEvery === 0
+          ? !!sp.slam || !!sp.heavyEvery && m.swings % sp.heavyEvery === 0
           : d < 4.7 && (m.boss && m.phase >= 2 || !m.boat && (m.name === 'Officer' || m.name === 'Ironclad' || !!sp?.heavyEvery) && m.swings % (sp?.heavyEvery ?? 3) === 0)
         m.wind = m.windMax = m.heavy ? Math.max(1.05, sp?.wind ?? 0) : sp?.wind ?? (m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52)
         m.intent = turn

@@ -461,14 +461,14 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   assert.equal(j.inventory.orb_transmute, inv + 1, 'the currency roll paid an orb')
   s.pickUp(0)
   assert.deepEqual([s.groundItems.length, j.stash.length], [0, 1], 'the item is picked up out of battle')
-  // Ground items (SPEC2 §9.1): at most 16, the lowest rarity goes first; out of battle an unpicked drop expires at 60 s
+  // Ground items (SPEC2 §9.1): at most 40 (0.26: 16 was for the old, thinner packs), the lowest rarity goes first; out of battle an unpicked drop expires at 60 s
   {
     const { GROUND_TTL_S } = require('../src/game/simulation.ts')
     const lie = (rarity, uid, age = 0) => ({ item: { uid, baseId: 'r_brass', ilvl: 1, rarity, affixes: [] }, x: j.x + 50, z: j.z, age })
-    s.groundItems.push(lie('unique', 'u0', 5), ...Array.from({ length: 16 }, (_, k) => lie('normal', 'n' + k, k)))
+    s.groundItems.push(lie('unique', 'u0', 5), ...Array.from({ length: 40 }, (_, k) => lie('normal', 'n' + k, k)))
     s.pickUp(0)
-    assert.equal(s.groundItems.length, 16, 'the ground holds at most 16 drops')
-    assert.ok(s.groundItems.some((g) => g.item.uid === 'u0') && !s.groundItems.some((g) => g.item.uid === 'n15'), 'the cap drops the oldest plain item, never the unique')
+    assert.equal(s.groundItems.length, 40, 'the ground holds at most 40 drops')
+    assert.ok(s.groundItems.some((g) => g.item.uid === 'u0') && !s.groundItems.some((g) => g.item.uid === 'n39'), 'the cap drops the oldest plain item, never the unique')
     s.groundItems.splice(0, s.groundItems.length, lie('rare', 'r0', GROUND_TTL_S - 1))
     s.pickUp(0.5)
     assert.equal(s.groundItems.length, 1, 'a drop lies until its beam has faded')

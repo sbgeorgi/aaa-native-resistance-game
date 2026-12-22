@@ -60,7 +60,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, isMythic, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -68,11 +68,12 @@ import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
 import { creatureGate } from './bestiary'
 import { levelAt, patrolsOf } from './patrols'
-import { Wilds } from './wilds'
+import { Wilds, wildSites } from './wilds'
 import { Packs } from './packs'
 import { Props } from './props'
 import { Events } from './events'
 import { Contracts } from './contracts'
+import { Errands } from './errands'
 import { Deep } from './deep'
 import { Satchel } from './satchel'
 import { Life } from './living'
@@ -84,7 +85,8 @@ export type GroundItem = Point & { item: ItemInstance; age: number }
 const TRIAL_FLAGS = ['', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss']
 // SPEC2 §9.1: a drop's beam fades after 60 s unpicked (out of battle); the item expires with it. At most 16 lie on the ground.
 export const GROUND_TTL_S = 60
-const GROUND_MAX = 16
+const GROUND_MAX = 40
+const DROP_CUES = ['drop-normal', 'drop-magic', 'drop-rare', 'drop-legend'] as const // by rarity, legendary and better share the chord
 export type Panel =
   | 'dialogue'
   | 'rest'
@@ -150,6 +152,7 @@ export class Simulation {
   readonly props = new Props(this) // 0.26 things to smash, open and find
   readonly events = new Events(this)
   readonly contracts = new Contracts(this)
+  readonly errands = new Errands(this) // side quests
   readonly deep = new Deep(this) // the sea floor
   readonly satchel = new Satchel(this) // keys 1-4
   readonly life: Life // their shared board; the HUD reads it
@@ -197,6 +200,9 @@ export class Simulation {
   breath = 20
   swimming = false
   diving = false
+  private dove = false // the dive key is a latch: once down, once up. A held key works too
+  private lift = 0 // metres Jump has raised a diver over the sea bed
+  private gasped = false // this breath has run out already
   climb = false
   crouch = false
   first = false
@@ -204,6 +210,8 @@ export class Simulation {
   // Your ship that sank this session stays on the surface as a wreck
   wrecks: Body[] = []
   groundItems: GroundItem[] = []
+  private readonly rung = new WeakSet<GroundItem>() // drops that already made their sound
+  private bagSaid = -99
   sailSpeed = 0
   boatYaw = 0
   dockTimer = 0
@@ -297,7 +305,7 @@ export class Simulation {
     return this.combat.live.length > 0
   }
   get maxBreath() {
-    return has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 20
+    return (has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 45) + this.deep.extra
   }
   get atSea() {
     return this.swimming || this.sailing
@@ -309,7 +317,7 @@ export class Simulation {
     return !!this.task && !!this.task.inside === this.below
   }
   floor(p: Point) {
-    return this.below ? caveFloor(p) : ground(p)
+    return this.below ? caveFloor(p) : this.deep.floorAt(p)
   }
   get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : 1 }
   surface(p: Point) {
@@ -411,6 +419,8 @@ export class Simulation {
     this.y = this.drowning ? -3.5 : j.aboard >= 0 ? 0 : Math.max(-0.87, this.floor(j))
     this.swimming = !this.sailing && this.y < -0.58
     this.diving = this.drowning
+    this.dove = this.gasped = false
+    this.lift = 0
     this.combat.reset()
     this.refresh()
   }
@@ -425,6 +435,17 @@ export class Simulation {
     this.warp(site < 8 ? place(site, 0, 40) : place(site, 0, islands[site].rz * 0.4), site < 8 ? 0 : Math.PI)
     this.brief('Arrived · ' + islands[site].name)
     sound.play('water')
+  }
+  /** A found hamlet is a travel point (Atlas), with the guards of island travel */
+  travelTo(id: string) {
+    const w = wildSites().find((w) => w.id === id && w.kind === 'hamlet')
+    if (!w || !this.j.found.includes(id) || this.inBattle || !this.living) return false
+    this.j.home = w.site
+    const at = { x: w.x, z: w.z + 3 } // beside the fire, within reach of Rest
+    this.warp(at, angle(at, w))
+    this.brief('Arrived · ' + w.name)
+    sound.play('water')
+    return true
   }
   rest(hour: number) {
     // a night's rest moves the sea, traffic and weather on: one game hour is a minute of play time
@@ -900,6 +921,7 @@ export class Simulation {
     this.reachAt = o
     this.pulse('spark', 2, o, gold)
     if (['loot', 'flotilla', 'relic', 'song', 'echo'].includes(o.kind)) this.collected.push({ o, t0: this.time })
+    if (o.kind === 'loot') this.life.did('gather', o)
     xp(j, o.kind === 'loot' ? 4 : 25)
   }
   refresh() {
@@ -967,7 +989,8 @@ export class Simulation {
     this.prompt = null
     this.focus = undefined
     if (this.trigger > 0 || (this.paused && dt > 0)) return
-    if (this.combat.mobs.length) {
+    // a story fight in reach takes over from a pack fight (14 is its range below)
+    if (this.combat.mobs.length && !(this.combat.pack && t?.kind === 'fight' && this.questPresent && d < 14)) {
       if (this.sailing && this.combat.canGrapple())
         offer('Board the vessel', () => this.combat.grapple(), 'dive')
       return
@@ -1042,6 +1065,7 @@ export class Simulation {
     if (
       ship &&
       this.atSea &&
+      !this.diving &&
       !this.drowning &&
       this.dockTimer <= 0 &&
       t?.kind !== 'race' &&
@@ -1091,13 +1115,19 @@ export class Simulation {
                   : o.kind === 'bounty'
                     ? 22
                     : 4.3
-      if (delta > r) continue
+      if (delta > r || (this.diving && /^(pier|outpost|bounty|door)$/.test(o.kind))) continue
       if (t?.speaker === o.name && this.goal && dist(o, this.goal) < 6) continue
       const score = delta + (o.kind === 'loot' ? 0.5 : 0) + (o.kind === 'animal' ? 1 : 0)
       if (score < best) {
         this.focus = o
         best = score
       }
+    }
+    const quest = this.errands.prompt() // a story spot nearer to you keeps its prompt
+    if (quest && quest.d < best) {
+      this.focus = undefined
+      offer(quest.label, quest.use)
+      return
     }
     if (this.focus) {
       const o = this.focus
@@ -1163,7 +1193,7 @@ export class Simulation {
     }
     if (i === 0 && j.weapon === 0 && has(j, 'spirit_ray')) this.combat.chain = !this.combat.chain
     if (!selectSchool(j, i)) {
-      this.brief('Stash full · Salvage or drop an item first', 1.7)
+      this.brief('Bag full · Salvage or drop an item first', 1.7)
       return
     }
     this.brief(i === 0 && this.combat.chain ? 'Stormsong' : weapons[i].name, 1.7)
@@ -1236,7 +1266,7 @@ export class Simulation {
     const gear = c.gear().stats,
       dodgeCost = 18 * (1 - gear.staminaCostRed / 100) // the gate and the charge use the same reduced cost
     this.crouch = i.holding('crouch') && !this.swimming
-    if (i.hit('dodge') && !this.swimming && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
+    if (i.hit('dodge') && (!this.swimming || this.diving) && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
       c.pending = null
       c.dodge = 0.36 * (1 + gear.dodgeWindow / 100) // dodgeWindow stretches the roll and its safe window together
       c.safe = Math.max(0.3 * (1 + gear.dodgeWindow / 100), c.safe)
@@ -1253,7 +1283,10 @@ export class Simulation {
       seaHeight = this.surface(j),
       water = !this.below && floor < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
     this.swimming = water
-    this.diving = water && (i.holding('dive') || this.drowning)
+    if (!water) this.dove = this.gasped = false
+    else if (i.hit('dive') && this.breath > 0) this.dove = !this.dove
+    this.diving = water && (this.dove || i.holding('dive') || this.drowning)
+    if (!this.diving) this.lift = 0
     if (!prevWater && water) {
       sound.play('water')
       this.pulse('spray', 1.4)
@@ -1263,8 +1296,8 @@ export class Simulation {
     this.glideBank = mix(this.glideBank, this.glide ? i.x * .38 : 0, 1 - Math.exp(-dt * 4.1))
     const max = water
       ? sprint
-        ? 5.05
-        : this.diving ? 3.15 : 3.65
+        ? this.diving ? 6.6 : 5.05
+        : this.diving ? 5 : 3.65
       : this.glide
         ? 10.2
         : this.crouch
@@ -1274,7 +1307,7 @@ export class Simulation {
             : sprint
               ? 8.8
               : 5.05
-    const moved = max * (1 + gear.moveSpeed / 100) // SPEC2 §4 moveSpeed; sailing returned above
+    const moved = max * (1 + gear.moveSpeed / 100) * (water ? 1 : this.contracts.haste) // SPEC2 §4 moveSpeed; sailing returned above
     const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1),
       amount = 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : this.air > 0.27 ? 5.6 : 16))
     this.vx = mix(this.vx, Math.sin(dir) * sp, amount)
@@ -1287,6 +1320,11 @@ export class Simulation {
       this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * 15)
     const next = { x: j.x + dx, z: j.z + dz }
     this.confine(next, water)
+    if (water && this.deep.walled(next, this.y)) {
+      next.x = j.x
+      next.z = j.z
+      if (this.diving) this.lift += 8.6 * dt
+    }
     const nextY = this.floor(next),
       slope = (nextY - floor) / Math.max(0.003, Math.hypot(dx, dz))
     this.climb = slope > 1.18 && nextY > this.y - 0.12 && norm > 0 && !water
@@ -1304,18 +1342,25 @@ export class Simulation {
     if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : 12))
     const under = this.floor(j)
     if (water) {
-      const desired = this.drowning ? -3.5 : this.diving ? Math.max(-9, under + .34) : seaHeight - .74
-      const ascent = clamp((desired - this.y) * (this.diving ? .9 : 2.8), -2.9, 4.3)
+      const roof = seaHeight - 1.9
+      if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6) * dt, 0, Math.max(0, roof - under - .9))
+      const desired = this.drowning ? -3.5 : this.diving ? Math.min(roof, under + .9 + this.lift) : seaHeight - .74
+      const ascent = clamp((desired - this.y) * 2.8, this.diving ? -3.6 : -2.9, this.diving ? 5 : 4.3)
       this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))
       this.y = Math.max(under, this.y + this.vy * dt)
       this.air = 0
-      this.breath = this.y < -1.72 && !this.drowning ? Math.max(0, this.breath - dt) : this.maxBreath
-      if (!this.breath) {
-        this.diving = false
-        this.y = -1
+      if (this.y >= -1.72 || this.drowning) {
         this.breath = this.maxBreath
-        this.combat.damage(12)
+        this.gasped = false
+      } else if (!this.deep.endless && !this.deep.air) this.breath = Math.max(0, this.breath - dt)
+      if (!this.breath) {
+        this.dove = false
         i.up('dive')
+        if (!this.gasped) {
+          this.gasped = true
+          if (j.settings.difficulty !== 'Story' && j.hp > 1) this.combat.damage(Math.min(8, j.hp - 1))
+          this.brief('Out of breath · you make for the surface', 2.4)
+        }
       }
     } else {
       if (i.hit('jump') && (this.air < 0.13 || this.climb) && this.y <= floor + 0.13) {
@@ -1378,14 +1423,15 @@ export class Simulation {
   // Cover: a solid circle above the strike height between a and b, or (melee) a step of 1.6 m or more between their floors
   blocked(a: Point, b: Point, melee: boolean) {
     if (this.below) return false
-    const base = a === this.j ? this.y : this.floor(a)
-    return (melee && Math.abs(this.floor(a) - this.floor(b)) >= 1.6) || !!blocker(this.barriers, a, b, base + 0.9)
+    const base = a === this.j ? this.y : this.floor(a), swimmer = (a as { y?: number }).y ?? (b as { y?: number }).y
+    const apart = swimmer === undefined ? Math.abs(this.floor(a) - this.floor(b)) >= 1.6 : Math.abs(swimmer - this.y) > 1.8 || this.y > this.surface(this.j) - 1.2 // head up, nothing below bites
+    return (melee && apart) || !!blocker(this.barriers, a, b, base + 0.9)
   }
   // A foe's step (chase or knockback) stops at barriers and at the shoreline; never deeper than where it stands
   shove(m: Point, to: Point) {
     if (!this.below) {
       for (const w of this.barriers) if (Math.abs(w.x - to.x) < w.r + 0.46 && Math.abs(w.z - to.z) < w.r + 0.46) this.resolve(to, w)
-      if (this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
+      if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
     return true
   }
@@ -1405,32 +1451,53 @@ export class Simulation {
     this.combat.start(tier.trialBoss, 1, j, 'optional', TRIAL_FLAGS[tier.id], tier.base + 6)
     return true
   }
-  // Ground items are picked up out of battle within the loot reach (4.3 m, seek()); a full stash leaves them lying
+  /** The loot filter (journey.lootFilter): what it hides is never picked up by itself. Uniques and sets outrank every setting */
+  wanted(item: ItemInstance) {
+    const f = this.j.lootFilter ?? 'all'
+    return f === 'all' || RARITIES_ORDER.indexOf(item.rarity) >= RARITIES_ORDER.indexOf(f)
+  }
+  // Ground items are picked up within the loot reach (4.3 m, seek()), fights included; a full bag leaves them lying
   pickUp(dt: number) {
     const j = this.j,
-      ground = this.groundItems
-    // Cap: the lowest rarity goes first, the oldest among equals, so a flood of plain drops never pushes a unique out
+      ground = this.groundItems,
+      rank = (g: GroundItem) => RARITIES_ORDER.indexOf(g.item.rarity),
+      keep = RARITIES_ORDER.indexOf('legendary')
+    // New drops ring once, only the best of them
+    let best = -1
+    for (const g of ground)
+      if (!this.rung.has(g)) {
+        this.rung.add(g)
+        if (this.wanted(g.item)) best = Math.max(best, rank(g))
+      }
+    if (best >= 0) sound.play(DROP_CUES[Math.min(best, keep)])
+    // Cap: the lowest rarity goes first, the oldest among equals; legendary and better are never pushed out
     while (ground.length > GROUND_MAX) {
-      let k = 0
-      for (let i = 1; i < ground.length; i++) {
-        const d = RARITIES_ORDER.indexOf(ground[i].item.rarity) - RARITIES_ORDER.indexOf(ground[k].item.rarity)
+      let k = -1
+      for (let i = 0; i < ground.length; i++) {
+        if (rank(ground[i]) >= keep) continue
+        const d = k < 0 ? -1 : rank(ground[i]) - rank(ground[k])
         if (d < 0 || (d === 0 && ground[i].age > ground[k].age)) k = i
       }
+      if (k < 0) break
       ground.splice(k, 1)
     }
-    // The clock runs only out of battle, where pickup is possible; the item leaves with its faded beam (loot-beam.ts)
-    if (this.inBattle) return
-    for (let i = ground.length - 1; i >= 0; i--) if ((ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
-    const near = ground.find((g) => dist(j, g) < 4.3)
+    // The clock runs only out of battle and with room in the bag; the item leaves with its faded beam (loot-beam.ts)
+    const full = j.stash.length >= STASH_MAX
+    if (!this.inBattle && !full)
+      for (let i = ground.length - 1; i >= 0; i--) if (rank(ground[i]) < keep && (ground[i].age += dt) >= GROUND_TTL_S) ground.splice(i, 1)
+    const near = ground.find((g) => dist(j, g) < 4.3 && this.wanted(g.item))
     if (!near) return
-    if (j.stash.length >= STASH_MAX) {
-      if (this.notice.title !== 'Stash full') this.brief('Stash full', 2)
+    if (full) {
+      if (this.time - this.bagSaid >= 6) {
+        this.bagSaid = this.time
+        this.brief('Bag full', 2)
+      }
       return
     }
     ground.splice(ground.indexOf(near), 1)
     j.stash.push(near.item)
-    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${isMythic(near.item) ? 'mythic' : near.item.rarity})`, 2)
-    sound.play('clear')
+    this.life.picked(near.item) // the loot feed, so a kill's own notice stays up
+    sound.play('pickup')
     this.persist()
   }
   update(dt: number) {
@@ -1521,6 +1588,8 @@ export class Simulation {
     this.props.update(free, dt)
     this.events.update(free, dt)
     this.contracts.update(dt)
+    this.errands.update(dt)
+    if (this.paused) return // someone spoke
     this.deep.update(dt)
     this.satchel.update(dt)
     this.life.update()

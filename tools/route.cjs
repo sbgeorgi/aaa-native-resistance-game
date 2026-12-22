@@ -48,7 +48,7 @@ for (const bad of [false, true]) {
       const p = panel
       panel = null
       s.paused = false
-      p.finish?.(p.choice ? p.choice[bad ? 3 : 2] : undefined)
+      p.finish?.(p.choice ? p.choice[p.choice.length / 2 + (bad ? 1 : 0)] : undefined) // labels first, then their flags; two or three of each
     }
   }
   while (s.task) {
@@ -112,6 +112,11 @@ for (const bad of [false, true]) {
         }
         s.combat.action(true, true)
       }
+    } else if (s.goal && !s.sailing && t.kind !== 'dive' && dist(j, s.goal) > 7 && s.combat.mode === 'optional') {
+      // a wild pack drew the pilot off (the fight above moves it to its foe): walk back to the errand
+      const back = step(s.goal, 0.2, 1.6)
+      j.x = back.x
+      j.z = back.z
     } else if (t.kind === 'cast') {
       i.down(t.key)
       i.up(t.key)

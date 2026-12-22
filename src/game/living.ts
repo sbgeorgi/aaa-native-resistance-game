@@ -1,8 +1,9 @@
 // 0.26 The open world's shared board (Simulation.life). Chests, events, contracts, the sea floor and the HUD talk through it and never
 // import each other: a system reports what was done (`did`), the HUD reads the feed, the banner and the pins.
+import { earn } from './combat'
 import { add, xp } from './journey'
 import type { Kind } from './items'
-import { itemName, RARITY_COLORS, type ItemInstance } from './items'
+import { isMythic, itemName, RARITY_COLORS, type ItemInstance, type Rarity } from './items'
 import { items } from './catalog'
 import type { Rank } from './packs'
 import type { Simulation } from './simulation'
@@ -17,6 +18,7 @@ export type PinKind =
   | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hunt' | 'patrol' | 'hamlet' // wild places
   | 'chest' | 'hoard' | 'spring' | 'event' | 'hunter' | 'lair' | 'loot'
   | 'reef' | 'wreck' | 'ruin' | 'seacave' | 'pearl' // under the sea
+  | 'quest' // a side quest: its giver (ready) or where it wants you (live)
 export type Pin = Point & { id: string; kind: PinKind; label: string; state: 'ready' | 'live' | 'spent'; color?: string; site?: number }
 
 export type FeedLine = { id: number; text: string; n: number; color?: string; t: number }
@@ -56,14 +58,14 @@ export class Life {
     this.sim.contracts.did(deed, at, info)
   }
   /** Loot on the ground at a point: `rolls` item rolls of a kind at an area level, guanín, XP and materials (which go straight to the pack) */
-  spill(at: Point, o: { al?: number; rolls?: Kind[]; gold?: number; xp?: number; give?: Record<string, number>; magicFind?: number }) {
+  spill(at: Point, o: { al?: number; rolls?: Kind[]; gold?: number; xp?: number; give?: Record<string, number>; magicFind?: number; rarity?: Rarity }) {
     const { sim } = this, j = sim.j, al = o.al ?? this.al(at)
     for (const [k, kind] of (o.rolls ?? []).entries()) {
       const turn = k * 2.4
-      sim.combat.drop({ x: at.x + Math.sin(turn) * (0.7 + k * 0.12), z: at.z + Math.cos(turn) * (0.7 + k * 0.12), level: al, sure: true }, kind, o.magicFind ?? 0)
+      sim.combat.drop({ x: at.x + Math.sin(turn) * (0.7 + k * 0.12), z: at.z + Math.cos(turn) * (0.7 + k * 0.12), level: al, sure: true, rarity: o.rarity }, kind, o.magicFind ?? 0)
     }
     if (o.gold) {
-      j.gold += Math.round(o.gold)
+      earn(j, Math.round(o.gold))
       this.say('Guanín', Math.round(o.gold), '#ffd45e')
     }
     if (o.xp) xp(j, o.xp, undefined, al)
@@ -78,12 +80,12 @@ export class Life {
     return this.sim.landLevel(at)
   }
   picked(item: ItemInstance) {
-    this.say(itemName(item), 1, RARITY_COLORS[item.rarity].hex)
+    this.say(itemName(item) + (isMythic(item) ? ' (mythic)' : ''), 1, RARITY_COLORS[item.rarity].hex)
   }
   /** Everything worth a marker near the hero (`r` metres), or on a whole island for the Atlas (`site`) */
   pins(r = 120, site?: number): Pin[] {
     const s = this.sim
-    return [...s.props.pins(r, site), ...s.events.pins(r, site), ...s.deep.pins(r, site)]
+    return [...s.props.pins(r, site), ...s.events.pins(r, site), ...s.deep.pins(r, site), ...s.errands.pins(r, site)]
   }
   update() {
     const s = this.sim, t = s.time

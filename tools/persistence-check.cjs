@@ -184,4 +184,21 @@ function step0(j, d) { return { x: j.x, z: j.z - d } }
   const ws = mk(fieldJourney('duel', 'Balanced')); ws.cut = () => seen.push(['cut']); ws.douse = () => seen.push(['bad'])
   ws.combat.action(false); assert(seen.some((e) => e[0] === 'cut') && !seen.some((e) => e[0] === 'bad'), 'a melee swing cuts grass and never douses')
 }
+// 0.26: the action bar, the loot filter and the places found are saved, bounded, and absent from older saves
+{
+  const { FOUND_MAX } = require('../src/game/journey.ts')
+  const { defaults } = require('../src/game/catalog.ts') // a copy: the checks above write into fresh()'s shared settings
+  const now = () => JSON.parse(JSON.stringify(fresh({ ...defaults, difficulty: 'Normal' })))
+  const old = now()
+  delete old.bar
+  delete old.lootFilter
+  delete old.found
+  assert(validJourney(old), 'a save from before them loads')
+  assert.deepEqual([old.bar, old.found, old.lootFilter], [fresh().bar, [], undefined])
+  assert(validJourney({ ...now(), lootFilter: 'rare', found: ['wild_0_hamlet_0'], bar: ['', 'fire_gourd', 'bread', 'pearl'] }))
+  for (const bad of [
+    { bar: ['salve'] }, { bar: ['nothing', '', '', ''] }, { bar: 'salve' }, { lootFilter: 'legendary' }, { lootFilter: 1 },
+    { found: 'wild_0_hamlet_0' }, { found: [3] }, { found: ['x'.repeat(40)] }, { found: Array(FOUND_MAX + 1).fill('a') },
+  ]) assert(!validJourney({ ...now(), ...bad }), 'refused: ' + JSON.stringify(bad).slice(0, 60))
+}
 console.log('R6: a rest moves time and playtime on; burnt huts persist through a reload; a boulder stops a hull.')

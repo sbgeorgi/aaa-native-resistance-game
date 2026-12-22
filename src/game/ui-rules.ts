@@ -63,7 +63,7 @@ export function pickTip(v: TipView, seen: readonly string[], key: (a: Action) =>
   if (v.busy) return null
   const tips: [string, boolean, string][] = [
     ['eat', v.food && v.hp < v.maxHp * 0.5, `${key('eat')} to eat`],
-    ['dive', v.shore, `Hold ${key('dive')} in the water to dive`],
+    ['dive', v.shore, `Press ${key('dive')} in the water to dive, again to rise`],
     ['glide', v.glideKnown && v.falling, `Hold ${key('jump')} while falling to glide`],
   ]
   const t = tips.find(([id, on]) => on && !seen.includes(id))

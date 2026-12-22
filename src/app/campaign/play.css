@@ -768,7 +768,7 @@
   .powers em {
     display: none;
   }
-  .powers button:last-child {
+  .powers > button:last-child {
     display: none;
   }
   .touch-actions {
@@ -998,6 +998,421 @@
     display: block;
   }
   .quick-food .key-hint {
+    display: none;
+  }
+}
+
+/* 0.26 living world: the action bar, loot feed, banner, streak, contracts and map marks */
+.hud .lead {
+  position: absolute;
+  top: 5.5%;
+  left: var(--margin);
+  max-width: min(28vw, 380px);
+}
+.hud .lead .quest {
+  position: relative;
+  top: auto;
+  left: auto;
+  max-width: none;
+}
+.board {
+  margin-top: 6px;
+  font: 600 12px/16px var(--ui);
+  color: #f4ecd2;
+  text-shadow:
+    0 1px 3px #081513,
+    0 0 8px #081513;
+}
+.board p,
+.board ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-event {
+  color: #ffc58a;
+}
+.board-quest {
+  overflow: hidden;
+  max-width: min(440px, 40vw);
+  color: #ffe9b0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.contracts {
+  transition: opacity 0.6s;
+}
+.contracts.idle {
+  opacity: 0.45;
+}
+.contracts li {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.contracts span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.contracts b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.contracts em {
+  font-style: normal;
+  opacity: 0.75;
+}
+.hud.fighting .board {
+  opacity: 0.6;
+}
+.hud.fighting .contracts.idle {
+  opacity: 1; /* kill contracts count up now; the board's 0.6 is dim enough */
+}
+.satchel-bar {
+  display: flex;
+  gap: inherit;
+  margin-right: 8px;
+}
+.powers .satchel-bar button {
+  border-radius: 9px;
+}
+.powers .satchel-bar button.spent {
+  color: #8d9692;
+  border-color: #8d969280;
+}
+.powers .satchel-bar button.spent svg {
+  opacity: 0.45;
+}
+.powers .satchel-bar button.low {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.slot b {
+  position: absolute;
+  top: -7px;
+  right: -4px;
+  font: 700 12px var(--ui);
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 3px #000,
+    0 1px 2px #000;
+}
+.slot .sweep {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  font: 700 14px var(--ui);
+  font-style: normal;
+  background: conic-gradient(#020a0bd9 calc(var(--cd) * 1turn), transparent 0);
+  pointer-events: none;
+}
+.loot-feed {
+  margin: 0 0 9px;
+  padding: 0;
+  list-style: none;
+  font: 700 12px/16px var(--ui);
+  color: #f4ecd2;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 6px #000;
+  pointer-events: none;
+}
+.loot-feed li {
+  white-space: nowrap;
+  animation: show 0.2s;
+}
+.herald-live {
+  position: absolute;
+  top: 10.6%;
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: 90vw;
+  text-align: center;
+  pointer-events: none;
+}
+.herald {
+  --tone: #ffb46b;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 3px 34px;
+  background: linear-gradient(90deg, transparent, #071e20e0 18%, #071e20e0 82%, transparent);
+  animation: herald-in 0.2s both;
+}
+.herald.out {
+  animation: herald-out 0.2s both;
+}
+.herald b {
+  font: 600 16px var(--brand);
+  letter-spacing: 0.06em;
+  color: var(--tone);
+}
+.herald span {
+  font: 600 12px var(--ui);
+  color: #f4ecd2;
+}
+.herald.level {
+  --tone: #ffd45e;
+}
+.herald.streak {
+  --tone: #ff8e3c;
+}
+.herald.contract {
+  --tone: #74e0d8;
+}
+.herald.secret {
+  --tone: #d9a6ff;
+}
+.herald.danger {
+  --tone: #ff7a66;
+}
+.herald-live:has(.herald) ~ .game-toast {
+  margin-top: 30px;
+}
+@keyframes herald-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes herald-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+/* not .streak: the streak banner is .herald.streak */
+.kill-streak {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16% + 64px); /* always above the use prompt */
+  translate: -50%;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.large-text .kill-streak {
+  bottom: calc(16% + 76px);
+}
+.kill-streak b {
+  font: 700 16px var(--brand);
+  color: #ffb46b;
+  text-shadow: 0 1px 4px #000;
+}
+.kill-streak i {
+  width: 70px;
+  height: 3px;
+  background: #061918bf;
+}
+.kill-streak u {
+  display: block;
+  height: 100%;
+  background: #ffb46b;
+  transition: width 0.12s linear;
+}
+.hud.still .herald,
+.hud.still .loot-feed li {
+  animation: none;
+}
+.quick-nav .bag {
+  position: relative;
+}
+.bag em {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% -7px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #112326;
+  font: 700 12px var(--ui);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.bag.full em {
+  background: #6b1f14;
+  color: #ffd0b8;
+}
+.bag > i {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffcf4d;
+  border: 1px solid #101819;
+}
+/* Map marks: each group has its own shape as well as its colour */
+.mark {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e7c789;
+}
+.hud-map > b.mark {
+  width: 8%;
+  height: auto;
+}
+.compass-bar > i.mark {
+  position: absolute;
+  top: 26px;
+  translate: -50% 0;
+}
+.mark.g-wild {
+  background: #e7c789;
+}
+.hud-map > b.mark.g-loot {
+  width: 6%;
+}
+.mark.g-chest {
+  background: #ffd45e;
+  border-radius: 1px;
+}
+.mark.k-hoard {
+  border-radius: 0;
+  clip-path: polygon(20% 0, 50% 30%, 80% 0, 100% 20%, 70% 50%, 100% 80%, 80% 100%, 50% 70%, 20% 100%, 0 80%, 30% 50%, 0 20%);
+}
+.mark.g-event {
+  background: #ff9a4d;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.mark.k-hunter {
+  background: #d873ff;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.mark.g-spring {
+  background: #7fe3ff;
+  border-radius: 0;
+  clip-path: polygon(33% 0, 67% 0, 67% 33%, 100% 33%, 100% 67%, 67% 67%, 67% 100%, 33% 100%, 33% 67%, 0 67%, 0 33%, 33% 33%);
+}
+.mark.g-sea {
+  background: #5fd6c4;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.mark.g-quest {
+  width: 12px;
+  height: 12px;
+  background: #ffe07a;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 62% 35%, 100% 38%, 71% 60%, 81% 97%, 50% 76%, 19% 97%, 29% 60%, 0 38%, 38% 35%);
+}
+.mark.g-loot {
+  width: 6px;
+  height: 6px;
+}
+.mark.live {
+  filter: brightness(1.35);
+  scale: 1.35;
+}
+.mark.spent {
+  opacity: 0.35;
+}
+.chart-pin {
+  position: absolute;
+  z-index: 2;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.chart-pin .mark {
+  width: 11px;
+  height: 11px;
+}
+.chart-legend {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 76px);
+}
+.chart-legend button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #ffd39575;
+  border-radius: 12px;
+  background: #081a19d9;
+  font: 600 12px var(--ui);
+  color: #f4ecd2;
+}
+.chart-legend button[aria-pressed='false'] {
+  opacity: 0.45;
+}
+.large-text .board,
+.large-text .loot-feed {
+  font-size: 15px;
+  line-height: 19px;
+}
+.large-text .herald b {
+  font-size: 20px;
+}
+.large-text .herald span,
+.large-text .slot b,
+.large-text .bag em,
+.large-text .chart-legend button {
+  font-size: 15px;
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .hud .lead {
+    top: 4%;
+    max-width: 40vw;
+  }
+  .hud .gear-hud .powers {
+    max-width: 200px;
+  }
+  .satchel-bar {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    gap: 4px;
+    margin: 0;
+  }
+  .chart-pin {
+    width: 30px;
+    height: 30px;
+  }
+  .chart-legend button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  .hud .lead {
+    top: 4.5%;
+    max-width: 54vw;
+  }
+  .herald-live {
+    top: 17%;
+  }
+  .hud .kill-streak {
+    bottom: calc(5% + 290px);
+  }
+}
+@media (max-height: 475px) {
+  .hud .lead {
+    max-width: 34vw;
+  }
+  .herald-live {
+    top: 18%;
+  }
+  .loot-feed li:nth-last-child(n + 3) {
     display: none;
   }
 }

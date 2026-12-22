@@ -31,9 +31,14 @@ import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
 import { FOODS, items, weapons } from '@/game/catalog'
+import { RARITY_COLORS } from '@/game/items'
+import { STASH_MAX } from '@/game/items/migrate'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { GoldDiamond, Key, Sun } from './Ornaments'
 import { ZoneStar } from './ZoneStar'
+import { ActionBar } from './hud/ActionBar'
+import { Banner, Board, Feed, Streak } from './hud/Notices'
+import { barView, compassPins, pinClass } from './hud/view'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -144,7 +149,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
-  const food = FOODS.find((k) => j.inventory[k])
+  const food = FOODS.find((k) => j.inventory[k]),
+    bar = barView(s),
+    bag = j.stash.length,
+    cards = j.cache?.length ?? 0,
+    pins = s.below ? [] : s.life.pins(120)
   const picked = pickTip(
     {
       hp: j.hp,
@@ -191,11 +200,13 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         'hud' +
         (s.inBattle ? ' fighting' : '') +
         (c.vision > 0 ? ' spirit-view' : '') +
-        (s.y < -1.72 ? ' underwater' : '')
+        (s.y < -1.72 ? ' underwater' : '') +
+        (j.settings.motion ? '' : ' still')
       }
     >
       <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
       <div className="sky-shade" />
+      <div className="lead">
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
@@ -211,6 +222,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           )}
         </p>
       </button>
+      <Board sim={s} />
+      </div>
       <div className="compass-bar">
         <div className="bearings">
           {Array.from({ length: 11 }, (_, k) => {
@@ -224,6 +237,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           })}
         </div>
         <i className="compass-tick" />
+        {compassPins(pins, j).map(({ pin, at, d }) => (
+          <i key={pin.id} className={pinClass(pin)} style={{ left: `${50 + at}%`, backgroundColor: pin.color }} title={`${pin.label} · ${Math.round(d)} m`} />
+        ))}
         {active && (
           <div className="needle" style={{ left: `${50 + offset}%` }}>
             <GoldDiamond size={17} />
@@ -237,10 +253,15 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </button>
         <button
           title={`Inventory (${s.key('inventory')})`}
-          aria-label="Inventory"
+          aria-label={`Inventory, bag ${bag} of ${STASH_MAX}${cards ? ', War Cache waiting' : ''}`}
+          className={'bag' + (bag >= STASH_MAX - 5 ? ' full' : '')}
           onClick={() => engine.pause('inventory')}
         >
           <PackageOpen />
+          <em>
+            {bag}/{STASH_MAX}
+          </em>
+          {cards > 0 && <i />}
         </button>
         <button title="Pause" aria-label="Pause" onClick={() => engine.pause('pause')}>
           <Menu />
@@ -286,6 +307,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
       )}
       {s.inBattle && <ZoneStar c={c} />}
+      <Banner sim={s} />
+      <Streak sim={s} />
       <div className="vitals">
         <button
           className="hud-map"
@@ -304,6 +327,17 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
                   <GoldDiamond size={12} />
                 </span>
               )}
+              {pins
+                .filter((p) => (p.state === 'live' || dist(j, p) < 71) && !s.wilds.nearby.some((w) => w.id === p.id))
+                .map((p) => (
+                  <b key={p.id} className={pinClass(p)} style={{ ...spot(p), backgroundColor: p.color }} />
+                ))}
+              {s.groundItems.map(({ item, x, z }) =>
+                item.rarity === 'normal' || item.rarity === 'magic' || dist(j, { x, z }) > 71 ? null : (
+                  <b key={item.uid} className="mark g-loot" style={{ ...spot({ x, z }), backgroundColor: RARITY_COLORS[item.rarity].hex }} />
+                ),
+              )}
+              {c.mobs.map((e, k) => (e.hp > 0 && dist(j, e) < 71 ? <b key={k} className="pack" style={spot(e)} /> : null))}
               {s.wilds.nearby.map((w) => (
                 <b key={w.id} className={w.kind + (s.wilds.state(w.id) === 'spent' ? ' spent' : '')} style={spot(w)} />
               ))}
@@ -347,8 +381,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
       </div>
       <div className="gear-hud">
+        <Feed sim={s} />
         <div className="powers">
-          {food && (
+          <ActionBar sim={s} view={bar} />
+          {food && !bar.some((v) => v.id === food) && (
             <Hold
               input={input}
               action="eat"
@@ -416,7 +452,12 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'
             : s.swimming
               ? s.diving
-                ? 'Breath · ' + Math.ceil(s.breath) + ' s'
+                ? (s.deep.endless
+                    ? 'Calm sea'
+                    : s.deep.air
+                      ? 'Breathing'
+                      : (s.breath <= 6 ? 'Surface now · ' : s.breath <= 15 ? 'Low breath · ' : 'Breath · ') + Math.ceil(s.breath) + ' s') +
+                  ` · ${Math.max(0, Math.round(-s.y))} m`
                 : 'Swimming'
               : s.climb
                 ? 'Climbing'
@@ -489,6 +530,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               <span>
                 <Key>{s.key('sprint')}</Key> Full sail
               </span>
+              <span>
+                <Key>{s.key('atlas')}</Key> Map
+              </span>
             </>
           ) : (
             <>
@@ -499,7 +543,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
                 <Mouse /> Drag to look
               </span>
               <span>
-                <Key>{s.key(s.swimming ? 'dive' : 'interact')}</Key> {s.swimming ? 'Dive' : 'Interact'}
+                <Key>{s.key(s.swimming ? 'dive' : 'interact')}</Key> {s.diving ? 'Rise' : s.swimming ? 'Dive' : 'Interact'}
+              </span>
+              <span>
+                <Key>{s.key('atlas')}</Key> Map
               </span>
             </>
           )}
@@ -508,7 +555,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <div className="touch-controls">
         <Pad input={input} />
         <div className="touch-actions">
-          <Hold input={input} action={s.swimming ? 'dive' : 'jump'} label={s.swimming ? 'Dive' : 'Jump'}>
+          <Hold input={input} action={s.swimming ? 'dive' : 'jump'} label={s.diving ? 'Rise' : s.swimming ? 'Dive' : 'Jump'}>
             <MoveUp />
           </Hold>
           <Hold input={input} action="dodge" label="Dodge">

@@ -39,10 +39,30 @@ export const leapLift = (dash01: number, leap: number, clipPeak: number) =>
 export const jawOpen = (wind01: number, dash01: number) =>
   dash01 >= 0 ? 0.42 * (1 - clamp01((dash01 - 0.75) / 0.15)) : wind01 >= 0 ? 0.3 * clamp01(wind01) : 0
 
+// 0.26 the beasts built in code (critters.ts), told apart by foe name
+export type Critter = 'Land crab' | 'Cave bat' | 'Boa' | 'Giant crab'
+export const isCritter = (name: string): name is Critter => name === 'Land crab' || name === 'Cave bat' || name === 'Boa' || name === 'Giant crab'
+
+// Emissive glow of a foe: the hit flash, and the warning while it winds up
+export const flash = (hurt: number, wind01: number, heavy: boolean, dead: boolean): [number, number, number] => {
+  const k = clamp01(hurt) * 0.26, // the soldiers' flash strength (actor.ts flash = mob.hurt, at most 0.26)
+    warn = wind01 >= 0 && !dead ? (heavy ? 0.58 : 0.3) : 0
+  return [k * 0.92 + warn, k * 0.24 + warn * 0.68, k * 0.06]
+}
+
 // Voice per model (SPEC-AMEND 25): a tell while it winds up, a cry as the lunge lands, one on death
-export const CUES: Record<'hog' | 'alano' | 'crocodile' | 'jaguar', { tell: Cue; impact: Cue; death: Cue }> = {
+export const CUES: Record<'hog' | 'alano' | 'crocodile' | 'jaguar' | 'barracuda' | 'moray' | 'shark' | 'octopus' | 'oldtooth' | Critter, { tell: Cue; impact: Cue; death: Cue }> = {
   hog: { tell: 'snort', impact: 'squeal', death: 'squeal' },
   alano: { tell: 'growl', impact: 'bark', death: 'yelp' },
   crocodile: { tell: 'hiss', impact: 'snap', death: 'hiss' },
   jaguar: { tell: 'growl', impact: 'snarl', death: 'yelp' },
+  barracuda: { tell: 'snap', impact: 'snap', death: 'hiss' },
+  moray: { tell: 'hiss', impact: 'snap', death: 'hiss' },
+  shark: { tell: 'snort', impact: 'snap', death: 'hiss' },
+  octopus: { tell: 'hiss', impact: 'snap', death: 'hiss' },
+  oldtooth: { tell: 'snort', impact: 'snap', death: 'hiss' },
+  'Land crab': { tell: 'snap', impact: 'snap', death: 'snap' },
+  'Cave bat': { tell: 'squeal', impact: 'snap', death: 'squeal' },
+  Boa: { tell: 'hiss', impact: 'snap', death: 'hiss' },
+  'Giant crab': { tell: 'snort', impact: 'snap', death: 'hiss' },
 }

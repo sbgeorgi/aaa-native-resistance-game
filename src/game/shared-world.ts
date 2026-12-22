@@ -15,6 +15,7 @@ import { wildSites } from './wilds'
 import { maskKey } from './scars'
 import { campfire } from './places'
 import { clamp, daylight, dist, ground, islands, mix, nearSite, type Point } from './world'
+import { deepFog } from './deep-look'
 import type { Simulation } from './simulation'
 import type { LabQuality } from '@/lib/trials'
 
@@ -392,8 +393,10 @@ export class SharedWorld {
     haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x21394e), dim)
     haze.density = inside ? 0.018 : water ? 0.058 : sim.weather === 'Mist' ? 0.0076 : storm ? 0.0052 : sim.night ? 0.0042 : 0.00265
     if (inside) haze.color.setHex(0x143136)
-    else if (water) haze.color.setHex(0x144b5a)
-    ;(this.scene.background as T.Color).setHex(water ? 0x144b5a : inside ? 0x15272a : 0x98c7cd)
+    else if (water) haze.density = deepFog(haze.color, eye.position, sim.deep.near, sim.deep.boss?.silt)
+    const back = this.scene.background as T.Color
+    if (water) back.copy(haze.color)
+    else back.setHex(inside ? 0x15272a : 0x98c7cd)
     this.terrain.sky.visible = !water && !inside
     this.sea.visible = !inside
     this.terrain.keels.forEach((k, i) => k.copy(keels[i]))

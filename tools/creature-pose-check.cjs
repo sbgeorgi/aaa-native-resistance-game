@@ -111,6 +111,93 @@ ok(/\n {2}drum\(/.test(soundSrc), 'sound.ts has the drum roll loop')
   } finally { delete globalThis.window }
 }
 
+// 0.26 the beasts built in code (critters.ts): posed for real in node
+{
+  const T = require('three')
+  const { CritterActor } = load('src/game/critters.ts')
+  const NAMES = ['Land crab', 'Cave bat', 'Boa', 'Giant crab']
+  const rest = { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: 0, hitDir: 0, stun: 0, dead01: -1, deadAge: -1, pitch: 0, roll: 0, dist: 5, leap: 0 }
+  // `seen` is what onBeforeRender sets in the game
+  const step = (a, p = {}) => { a.seen = true; a.pose(1 / 60, { ...rest, ...p }, true) }
+  const make = (n, frames = 40, p) => { const a = new CritterActor(n); a.look(1, 1); for (let i = 0; i < frames; i++) step(a, p); return a }
+  const verts = (a) => {
+    a.root.updateMatrixWorld(true)
+    a.mesh.skeleton.update()
+    const P = a.mesh.geometry.attributes.position
+    return Array.from({ length: P.count }, (_, i) => a.mesh.applyBoneTransform(i, new T.Vector3().fromBufferAttribute(P, i)).applyMatrix4(a.mesh.matrixWorld))
+  }
+  const box = (a) => new T.Box3().setFromPoints(verts(a))
+  const sizes = { 'Land crab': ['x', 0.45, 0.6], 'Cave bat': ['x', 0.55, 0.75], Boa: ['z', 3.3, 3.7], 'Giant crab': ['x', 2, 2.45] }
+  for (const n of NAMES) {
+    ok(['tell', 'impact', 'death'].every((k) => cues.has(CUES[n]?.[k])), `${n} has tell, impact and death cues`)
+    const a = make(n), [axis, lo, hi] = sizes[n], size = box(a).getSize(new T.Vector3())[axis]
+    let meshes = 0
+    a.root.traverse((o) => o.isMesh && meshes++)
+    ok(meshes === 1 && a.mesh.geometry.groups.length === 0, `${n}: one draw call`)
+    ok(size > lo && size < hi, `${n}: ${axis} extent ${size.toFixed(2)} m in ${lo}..${hi}`)
+    ok(a.mesh.geometry === new CritterActor(n).mesh.geometry, `${n}: geometry shared by the swarm`)
+    ok(a.mesh.castShadow === (n === 'Boa' || n === 'Giant crab'), `${n}: only the big ones add a shadow draw`)
+    const dead = make(n, 60, { dead01: 1, deadAge: 1 })
+    const b = box(dead)
+    ok(dead.frozen && b.max.y < a.kind.size * 0.75 && b.min.y > -0.15 * a.kind.size, `${n}: the body settles on the ground (${b.min.y.toFixed(2)}..${b.max.y.toFixed(2)} m) and stops posing`)
+    ok(verts(make(n, 5, { wind01: 0.5, hurt: 1, stun: 0.3, hitDir: 1 })).every((v) => Number.isFinite(v.x + v.y + v.z)), `${n}: no NaN under a hit`)
+  }
+  // Telegraph: the wind-up reads high, the strike lands low and forward
+  for (const n of ['Land crab', 'Giant crab']) {
+    const top = (p) => box(make(n, 40, p)).max.y
+    ok(top({ wind01: 1 }) > top() * 1.2 && top({ dash01: 1 }) < top({ wind01: 1 }) * 0.85, `${n}: claws up in the tell, down on the strike`)
+  }
+  const slammer = make('Giant crab', 40, { wind01: 0.95 }), high = box(slammer).max.y
+  for (let i = 0; i < 6; i++) step(slammer)
+  ok(box(slammer).max.y < high * 0.7, `Giant crab: a slam with no lunge still smashes down (${high.toFixed(2)} -> ${box(slammer).max.y.toFixed(2)} m in 0.1 s)`)
+  const alt = (p) => box(make('Cave bat', 60, p)).getCenter(new T.Vector3()).y
+  ok(Math.abs(alt() - 1.4) < 0.3 && alt({ wind01: 1 }) > alt() + 0.15 && alt({ dash01: 1 }) < alt() - 0.25, `bat: hovers at ${alt().toFixed(2)} m, climbs, dives to bite`)
+  const snout = (p) => { const a = make('Boa', 60, p); a.root.updateMatrixWorld(true); return a.bones[a.kind.spine[0].bone].getWorldPosition(new T.Vector3()) }
+  ok(snout({ wind01: 1 }).y > snout().y + 0.6 && snout({ dash01: 1 }).z < snout().z - 0.45, 'boa: lifts its head, then lunges')
+  // Feet planted: a crab on the move, the foot tips that touch the ground stay where they are
+  for (const [n, speed, hx, hz] of [['Land crab', 3, 0, -1], ['Land crab', 1.2, 0.7, -0.7], ['Giant crab', 2, 0, -1]]) {
+    const a = make(n, 1), k = a.kind, v = new T.Vector3()
+    let prev = [], worst = 0, planted = 0
+    for (let i = 0; i < 180; i++) {
+      a.root.position.set((hx * speed * i) / 60, 0, (hz * speed * i) / 60)
+      step(a, { speed })
+      a.root.updateMatrixWorld(true)
+      const tips = k.legs.map((l) => { const at = k.joints[l.knee].at; return a.bones[l.knee].localToWorld(v.set(l.f[0] - at[0], l.f[1] - at[1], l.f[2] - at[2])).clone() })
+      if (i > 90) tips.forEach((t, j) => {
+        if (t.y > 0.001 * k.size || prev[j].y > 0.001 * k.size) return
+        planted++
+        worst = Math.max(worst, Math.hypot(t.x - prev[j].x, t.z - prev[j].z))
+      })
+      prev = tips
+    }
+    ok(planted > 100 && worst < 0.012, `${n} at ${speed} m/s: planted feet drift ${(worst * 1000).toFixed(1)} mm a frame (${planted} contacts)`)
+  }
+  // Far and unseen foes animate less
+  const posed = (dist, seen) => {
+    const a = make('Land crab', 2)
+    let n = 0, t = a.time
+    for (let i = 0; i < 20; i++) { a.seen = seen; a.pose(1 / 60, { ...rest, dist }, false); if (a.time !== t) n++; t = a.time }
+    return n
+  }
+  ok(posed(10, true) === 20 && posed(40, true) === 10 && posed(70, true) === 0 && posed(10, false) === 0, 'full rate near, half past 25 m, none past 60 m or off screen')
+  // Script cost of 28 awake critters: pose, world matrices and bone matrices
+  const crowd = Array.from({ length: 28 }, (_, i) => make(NAMES[i % 4], 1))
+  const frames = 300, t0 = performance.now()
+  for (let f = 0; f < frames; f++)
+    crowd.forEach((a, i) => {
+      a.root.position.set(i + f * 0.04, 0, 0)
+      step(a, { speed: 2.4, wind01: i % 5 ? -1 : (f % 60) / 60 })
+      a.root.updateMatrixWorld(true)
+      a.mesh.skeleton.update()
+    })
+  const ms = (performance.now() - t0) / frames
+  const tris = NAMES.map((n) => new CritterActor(n).mesh.geometry.index.count / 3)
+  ok(ms < 6, `28 critters cost ${ms.toFixed(2)} ms of script a frame (triangles ${tris.join(', ')})`)
+  const cast = src('src/game/actors.ts')
+  ok(cast.includes('isCritter(mob.name)') && cast.includes('isCritter(b.name)') && cast.includes('new CritterActor('), 'actors.ts draws critters and their bodies through beast()')
+  ok(cast.includes('/models/expedition-lod.glb') && fs.existsSync(path.join(ROOT, 'public/models/expedition-lod.glb')), 'far soldiers wear the light model')
+}
+
 // Leap: the dash lift tops up the attack clip's own root rise (sidecar attack.peak, at the creature's scale) to the species leap
 const sidecar = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/creatures/creatures.json'), 'utf8'))
 const jag = SPECIES.Jaguar, jagScale = jag.scale ?? 1, jagPeak = sidecar.jaguar.attack.peak * jagScale

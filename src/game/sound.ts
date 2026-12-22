@@ -4,6 +4,8 @@ type Settings = { volume: number; sound: boolean }
 type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 'clear' | 'water' | 'step' | 'slash' | 'parry' | 'chop' | 'clink' | 'crash'
   // 0.18 creatures and troops: voices (creature-anim.ts CUES) and the two missile weapons
   | Cue | 'thunk' | 'report'
+  // 0.26 loot: a drop by rarity, and the pickup
+  | 'drop-normal' | 'drop-magic' | 'drop-rare' | 'drop-legend' | 'pickup'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
 class Soundscape {
@@ -273,6 +275,26 @@ class Soundscape {
         this.tone(1180 * (0.92 + Math.random() * 0.16), 960, 0.26, 0.1, 0.003)
         this.tone(2310, 2100, 0.14, 0.05, 0.003)
         this.gust(3400, 1200, 0.06, 0.12)
+        break
+      case 'drop-normal': // a dull clink
+        this.tone(520, 390, 0.11, 0.07, 0.003)
+        this.gust(1100, 500, 0.05, 0.08)
+        break
+      case 'drop-magic':
+        this.tone(1040, 960, 0.2, 0.09, 0.003)
+        this.tone(1560, 1500, 0.14, 0.04, 0.003)
+        break
+      case 'drop-rare': // two rising notes
+        this.tone(784, 784, 0.3, 0.1, 0.004)
+        this.tone(1175, 1175, 0.55, 0.1, 0.004, 0.11)
+        break
+      case 'drop-legend': // a bright rolled chord that hangs
+        for (const [k, hz] of [523, 659, 784, 1047, 1568].entries()) this.tone(hz, hz, 1.5 - k * 0.12, 0.09, 0.006, k * 0.07)
+        this.gust(5200, 2600, 0.7, 0.05)
+        break
+      case 'pickup':
+        this.tone(1500, 1900, 0.07, 0.06, 0.002)
+        this.tone(2500, 2500, 0.06, 0.025, 0.002, 0.03)
         break
       case 'crash': // a pot breaking
         this.gust(3100, 420, 0.3, 0.42)

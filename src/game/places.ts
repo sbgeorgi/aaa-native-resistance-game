@@ -10,8 +10,10 @@ import {
   outpost,
   place,
   rand,
+  road,
   temple,
   type Point,
+  type Site,
 } from './world'
 export type PoiType =
   | 'market'
@@ -45,6 +47,7 @@ export type POI = Point & {
   flag: string
 }
 export const markers: POI[] = []
+const ids = new Set<string>()
 // A ship ties up beside the deck: pier half-width + hull half-beam + 0.4 (canoe 2.5, launch 3.4, caravel 8.5, galleon at 1.26x scale 10.2)
 export const berth = (type: number) => (type >= 5 ? 10.2 : type === 4 ? 8.5 : type === 3 ? 3.4 : 2.5)
 export const dockPoint = (i: number) => place(i, 4.5, -11)
@@ -75,7 +78,8 @@ export const header = (id: number) =>
 export const catches = ['guava', 'leaf', 'cord', 'wood', 'yuca', 'shell', 'jade', 'conch', 'pearl']
 export function addPOI(p: Point, site: number, kind: PoiType, name: string, n = 0, flag = '') {
   let id = `${kind}_${site}_${Math.round(p.x)}_${Math.round(p.z)}` // coordinates, so adding a POI never shifts saved ids
-  while (markers.some((o) => o.id === id)) id += 'b' // two pickups on one rounded spot
+  while (ids.has(id)) id += 'b' // two pickups on one rounded spot
+  ids.add(id)
   markers.push({
     ...p,
     id,
@@ -86,6 +90,30 @@ export function addPOI(p: Point, site: number, kind: PoiType, name: string, n = 
     y: ground(p, islands[site]),
     flag,
   })
+}
+// 0.26 Pickups grow with the land: scattered over it, thicker by the paths (main islands) and along the shore
+function pickups(a: Site, rng: () => number) {
+  const i = a.id, main = i < 8, n = Math.round((Math.PI * a.rx * a.rz) / (main ? 1300 : 2000)), t = temple(i), inland = t.z - a.z + a.rz
+  const one = <T>(list: T[]) => list[Math.floor(rng() * list.length)]
+  let j = 0
+  const sow = (want: number, at: () => [x: number, v: number], fits: (x: number, v: number, y: number) => boolean, what: () => string) => {
+    for (let tries = 0, got = 0; got < want && tries < want * 40; tries++) {
+      const [x, v] = at(), p = place(i, x, v), y = ground(p, a)
+      if (y < 0.2 || (main && (Math.abs(x) < 7 || dist(p, t) < 12)) || !fits(x, v, y)) continue
+      addPOI(p, i, 'loot', what(), j++)
+      got++
+    }
+  }
+  const paths = main ? Math.round(n / 6) : 0, shore = Math.round(n / (main ? 6 : 3))
+  sow(n - paths - shore, () => [(rng() - 0.5) * a.rx * 1.61, (rng() * 0.97 + 0.019) * a.rz * 1.61], () => true, () => {
+    const item = one(catches), third = j % 3 === 0
+    return third && i === 6 ? 'shard' : third && i === 4 ? 'pearl' : third && i === 3 ? 'jade' : item
+  })
+  sow(paths, () => [(rng() - 0.5) * 180, 30 + rng() * (inland - 30)], (x, v) => {
+    const d = road(a, x, v - a.rz)
+    return d > 2 && d < 14
+  }, () => one(['guava', 'leaf', 'yuca', 'wood']))
+  sow(shore, () => [(rng() - 0.5) * a.rx * 2, rng() * a.rz * 2], (_x, _v, y) => y < 2.6, () => one(['shell', 'shell', 'conch', 'wood', 'cord']))
 }
 export const ECHOES = 12, SONGS = 10 // how many echoes and fisher songs the map holds
 let ready = false
@@ -129,18 +157,7 @@ export function populateMap() {
         addPOI(place(i, b ? -11 : 47, b ? 16 : 39), i, 'song', 'Recover a fisher song', n, `song_${n}`)
     }
     if (i < 6) addPOI(place(i, a.rx * 0.6, -104), i, 'bounty', foesOfTheFleet[i], i, `bounty_${i}`)
-    for (let j = 0; j < 96; j++) {
-      const x = (rng() - 0.5) * a.rx * 1.61,
-        v = (rng() * 0.97 + 0.019) * a.rz * 1.61
-      const p = place(i, x, v),
-        y = ground(p, a)
-      if (y < 0.2 || Math.abs(x) < 7 || dist(p, temple(i)) < 12) continue
-      let item = catches[Math.floor(rng() * catches.length)]
-      if (i === 6 && j % 3 === 0) item = 'shard'
-      if (i === 4 && j % 3 === 0) item = 'pearl'
-      if (i === 3 && j % 3 === 0) item = 'jade'
-      addPOI(p, i, 'loot', item, j)
-    }
+    pickups(a, rng)
     for (let k = 0; k < 7; k++)
       addPOI(
         place(i, (k % 2 ? 1 : -1) * (6 + Math.floor(k / 2) * 3), 18 + k * 3.61),
@@ -155,6 +172,7 @@ export function populateMap() {
   }
   for (let i = 8; i < 26; i++) {
     addPOI(wildCache(i), i, 'flotilla', 'Lost flotilla cargo', i - 8, `cargo_${i - 8}`)
+    pickups(islands[i], rng)
     if (i === 11 || i === 25)
       addPOI(place(i, 8, 48), i, 'animal', i === 11 ? 'Sunbird' : 'Dreamray', i === 11 ? 6 : 5)
   }

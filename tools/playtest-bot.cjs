@@ -1,5 +1,7 @@
 // Headless playtest bot: plays the real Simulation like a curious new player and reports how often anything happens.
-// node tools/playtest-bot.cjs [--mode campaign|roam] [--site N] [--minutes M] [--seeds K] [--json]
+// node tools/playtest-bot.cjs [--mode campaign|explore|roam] [--site N | --sites 0,1,14] [--minutes M] [--seeds K] [--jobs N] [--json]
+// explore: the open world on one island, story ignored, hero matched to the land's level (the design.md gate).
+// Exit code 1 when a design.md target is missed.
 // Steers only through sim.input. Fixed 1/30 s step, seeded Math.random, one process per seed.
 // Limits: no renderer, so no barriers (boulders, walls) and creature models count as loaded; dialogs cost no time.
 // New systems: add a row to SYSTEMS (a counter that rises when engaged, and spots worth walking to).
@@ -16,6 +18,8 @@ const num = (v) => (typeof v === 'number' ? v : v?.size ?? v?.length ?? 0)
 const listOf = (v) => (v ? [...(v.values?.() ?? v)] : [])
 const open = (o) => !(o.opened || o.used || o.done || o.spent)
 
+const mid = (a) => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null)
+
 // Optional systems: done() is a monotonic count (a rise is an engaging moment), spots() are things to walk to
 const SYSTEMS = [
   { name: 'wilds', done: (s) => num(s.wilds?.until) },
@@ -25,15 +29,20 @@ const SYSTEMS = [
 ]
 
 function run(seed) {
+  const EXPLORE = MODE === 'explore'
   Math.random = seeded(seed) // before the Simulation: packs and combat capture it
   const store = new Map()
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }
   console.warn = () => {}
   const { Simulation } = require('../src/game/simulation.ts')
-  const { expedition, fresh, maxHp } = require('../src/game/journey.ts')
+  const { expedition, fresh, maxHp, equipGear, restore } = require('../src/game/journey.ts')
   const { defaults, weapons } = require('../src/game/catalog.ts')
-  const { dist, ground, angle, step, islands, LIMIT } = require('../src/game/world.ts')
+  const { dist, ground, angle, step, islands, village, LIMIT } = require('../src/game/world.ts')
   const { options } = require('../src/game/missions.ts')
+  const { itemPower, BASE_BY_ID } = require('../src/game/items/index.ts')
+  const { SPECIES } = require('../src/game/bestiary.ts')
+  const { packSpots } = require('../src/game/packs.ts')
+  const { BREAKABLES } = require('../src/game/props.ts')
 
   const input = {
     x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), press: new Set(), release: new Set(),
@@ -47,9 +56,39 @@ function run(seed) {
   const s = new Simulation(journey, input, (p) => { panel = p })
   const j = () => s.j
   const bury = s.combat.bury.bind(s.combat)
-  s.combat.bury = (m, dir) => { kills++; bury(m, dir) }
+  s.combat.bury = (m, dir) => {
+    kills++
+    at0.kill.push(t)
+    if (!m.rank && SPECIES[m.name]?.swarm) fodderHits.push(hits.get(m)?.size ?? 1)
+    bury(m, dir)
+  }
   s.followStory?.()
+  const onSite = () => dist(j(), islands[SITE]) < Math.max(islands[SITE].rx, islands[SITE].rz) * 1.25
+  if (EXPLORE) {
+    s.paused = false
+    s.travel(SITE)
+    // Level-matched: the land at the landing on a main island, the median pack on an islet
+    const level = Math.max(1, Math.round(SITE < 8 ? s.landLevel(j()) : mid(packSpots(SITE).map((p) => p.level)) ?? 1))
+    j().level = level
+    restore(j())
+  }
 
+  // What design.md gates on
+  const at0 = { kill: [], chest: [], break: [], drop: [], event: [], contract: [], action: [] }, deeds = {}
+  const did = s.life.did.bind(s.life)
+  s.life.did = (deed, p, info) => {
+    deeds[deed] = (deeds[deed] ?? 0) + 1
+    if (deed !== 'kill' && deed !== 'event') at0[deed === 'secret' ? 'chest' : deed]?.push(t)
+    at0.action.push(t)
+    did(deed, p, info)
+  }
+  const hits = new Map(), fodderHits = [], fights = { swarm: [], pack: [], elite: [] }
+  const hit = s.combat.hit.bind(s.combat)
+  s.combat.hit = (m, ...a) => { hits.set(m, (hits.get(m) ?? new Set()).add(s.time)); return hit(m, ...a) }
+  const uids = new Set(j().stash.map((i) => i.uid))
+  let worst = { s: 0 }, fightFrom = null, fightKind = 'swarm', eventId = null, castAt = 0, deathsAt = 0
+
+  const sec = (v) => (v == null ? null : +v.toFixed(1))
   const first = { foeSeen: null, foeFought: null, item: null, interact: null }
   const gaps = [], mix = {}, used = {}, blocked = new Map(), ids = new WeakMap()
   let nextId = 0
@@ -82,7 +121,10 @@ function run(seed) {
     for (const g of s.groundItems) if (at.stash.length < 60) add('drop:' + idOf(g), g, 'pickup')
     if (s.sailing) return out
     for (const p of s.packs?.nearby ?? []) if (p.state !== 'fight') for (const m of p.foes) if (m.hp > 0) add('pack:' + p.spot.id, m, 'foe')
-    for (const o of s.nearby) if (['loot', 'ruin', 'animal', 'chief', 'guide', 'market', 'cache', 'outpost', 'bounty'].includes(o.kind) && !(o.flag && at.flags.includes(o.flag))) add('poi:' + o.id, o, o.kind)
+    for (const o of s.props.nearby) if (o.state === 'ready' && !(o.kind === 'stash' && o.hint < 0.3)) add('prop:' + o.id, o, BREAKABLES.includes(o.kind) ? 'break' : 'chest')
+    // A running event is on the minimap however far it is
+    for (const p of s.events.pins(100)) if (free('event:' + p.id)) out.push({ key: 'event:' + p.id, p, d: dist(at, p), kind: 'events' })
+    for (const o of s.nearby) if ((EXPLORE ? ['loot', 'ruin', 'animal', 'cache'] : ['loot', 'ruin', 'animal', 'chief', 'guide', 'market', 'cache', 'outpost', 'bounty']).includes(o.kind) && !(o.flag && at.flags.includes(o.flag))) add('poi:' + o.id, o, o.kind)
     for (const w of s.wilds?.nearby ?? []) if (s.wilds.state(w.id) === 'ready') add('wild:' + w.id, w, 'wild-' + w.kind)
     for (const y of SYSTEMS) for (const o of y.spots?.(s) ?? []) { const p = o.spot ?? o; if (Number.isFinite(p.x)) add(y.name + ':' + (o.id ?? idOf(o)), p, y.name) }
     return out.sort((a, b) => (a.kind === 'pickup' ? 0 : 1) - (b.kind === 'pickup' ? 0 : 1) || a.d - b.d)
@@ -162,6 +204,9 @@ function run(seed) {
       else { input.down('guard'); guardUntil = t + winding.wind + 0.1 }
     }
     if (t >= guardUntil) input.up('guard')
+    // Keys 1-4: heal when low, a charm into a crowd
+    if (at.hp < maxHp(at) * 0.5 && t > sideAt) { input.press.add('eat'); sideAt = t + 4 }
+    if (t > castAt && c.live.filter((m) => dist(at, m) < 10).length >= 3) { input.press.add('slot' + (2 + Math.floor(Math.random() * 3))); castAt = t + 10 }
     turn(angle(at, foe))
     if (d > reach * (ranged ? 0.8 : 0.85)) { if (!s.sailing) go(foe, 0) }
     else if (input.keys.has('attack')) input.up('attack') // light: released at once
@@ -177,16 +222,19 @@ function run(seed) {
     input.x = input.z = input.spin = 0
     wantedMove = false
     let state = 'idle'
+    if (EXPLORE && s.dying <= 0 && !s.combat.live.length && !onSite()) s.travel(SITE) // woke at home, or drifted off
     const fighting = s.combat.live.length > 0 && s.dying <= 0
     if (s.dying > 0) state = 'dying'
     else if (fighting) { state = 'fight'; fight() }
     else {
       input.up('attack'); input.up('guard')
-      const found = interests()[0], goal = s.goal, task = s.task
+      const found = interests()[0], goal = EXPLORE ? null : s.goal, task = EXPLORE ? null : s.task
       if (found) {
         state = 'to-interest'
         if (chase !== found.key) { chase = found.key; chaseFrom = t }
         go(found.p, found.kind === 'foe' || found.kind === 'pickup' ? 0.8 : 1.6)
+        // A swing bursts it (walking past does not)
+        if (found.kind === 'break' && dist(at, found.p) < 2.2 && t > strikeAt) { turn(angle(at, found.p)); input.down('attack'); strikeAt = t + 0.5 }
         if (t - chaseFrom > (dist(at, found.p) < 2 ? 2 : 20)) block(found.key, 120)
       } else if (goal) {
         state = 'to-story'
@@ -197,10 +245,10 @@ function run(seed) {
         state = 'explore'
         chase = null
         if (!explore || t > exploreUntil || dist(at, explore) < 4) {
-          const home = islands[s.location]
+          const home = islands[EXPLORE ? SITE : s.location]
           for (let k = 0; k < 40; k++) {
             explore = step(at, Math.random() * Math.PI * 2, 40 + Math.random() * 90)
-            if (ground(explore) > 0.8 && Math.abs(explore.x) < LIMIT && Math.abs(explore.z) < LIMIT) break
+            if (ground(explore) > 0.8 && Math.abs(explore.x) < LIMIT && Math.abs(explore.z) < LIMIT && (!EXPLORE || dist(explore, home) < Math.max(home.rx, home.rz))) break
             explore = { x: home.x, z: home.z }
           }
           exploreUntil = t + 45
@@ -210,7 +258,7 @@ function run(seed) {
       const pr = s.prompt
       if (pr) {
         const story = task && (pr.label === task.label || pr.label === 'Speak with ' + task.speaker || (task.kind === 'collect' && pr.label === 'Pick up wild guava'))
-        const key = `prompt:${pr.label}@${Math.round(at.x / 15)},${Math.round(at.z / 15)}`
+        const key = `prompt:${pr.label}@${Math.round(at.x / 4)},${Math.round(at.z / 4)}`
         const inland = goal && ground(goal) > -0.5
         let press = false
         if (story && task.kind === 'cast') { if (input.keys.has(task.key)) input.up(task.key); else if (free(key)) { input.down(task.key); block(key, 2) } } // press and release, as F is cast on release
@@ -221,6 +269,7 @@ function run(seed) {
         else if (pr.label.startsWith('Enter ')) press = !!task?.inside
         else if (pr.label.startsWith('Cast fishing') || pr.hold) press = false
         else if (/^(Leave|Exit|Climb)/.test(pr.label)) press = !task?.inside && free(key)
+        else if (/^(Rest|Sleep|Set sail|Trade|Speak)/.test(pr.label)) press = !EXPLORE && free(key)
         else press = free(key)
         if (press) {
           input.press.add('interact')
@@ -253,10 +302,17 @@ function run(seed) {
 
     // PLAYTEST_TRACE=1: one line every 15 s to stderr, to see where a run stalls
     if (process.env.PLAYTEST_TRACE && frames % 450 === 0) console.error(Math.round(t), state, beatKey(), s.task?.kind, s.task?.label, 'at', Math.round(at.x), Math.round(at.z), Math.round(ground(at) * 10) / 10, 'goal', s.goal && [Math.round(s.goal.x), Math.round(s.goal.z), Math.round(dist(at, s.goal))], s.prompt?.label ?? '', s.sailing ? 'sailing' : s.swimming ? 'swim' : '', chase ?? '')
+    // Upgrades are worn, as a player would (leveling-sim does the same)
+    if (frames % 90 === 0 && !s.combat.live.length)
+      for (const it of [...j().stash]) {
+        const base = BASE_BY_ID[it.baseId], worn = j().equipped[it.slot]
+        if (base.reqLevel <= j().level && (it.slot !== 'weapon' || base.weaponSchool === j().weapon) && (!worn || itemPower(it) > itemPower(worn))) equipGear(j(), it)
+      }
     const before = s.time
     s.update(DT)
     input.clean()
-    const dt = s.time - before
+    let dt = s.time - before
+    if (dt > 1) dt = DT // a night's rest is not a minute of walking
     if (!dt) continue
     t += dt
     const activity = state === 'fight' ? state : s.sailing ? 'sailing' : s.swimming ? 'swimming' : state
@@ -268,10 +324,25 @@ function run(seed) {
     let near = Infinity
     for (const m of foes) near = Math.min(near, dist(now, m))
     if (near < FOE_SEEN) { foeTime += dt; first.foeSeen ??= t }
-    if (s.combat.live.length) first.foeFought ??= t
+    if (s.combat.live.length) {
+      first.foeFought ??= t
+      at0.action.push(t)
+      if (fightFrom == null) { fightFrom = t; fightKind = 'swarm'; deathsAt = deaths }
+      for (const m of s.combat.live) {
+        if (m.rank || m.boss) fightKind = 'elite'
+        else if (!SPECIES[m.name]?.swarm && fightKind === 'swarm') fightKind = 'pack'
+      }
+    } else if (fightFrom != null) {
+      if (s.dying <= 0 && deaths === deathsAt) fights[fightKind].push(t - fightFrom)
+      fightFrom = null
+    }
+    for (const it of [...s.groundItems.map((g) => g.item), ...now.stash]) if (!uids.has(it.uid)) { uids.add(it.uid); at0.drop.push(t) }
+    const ev = s.events.view?.id ?? null
+    if (ev && ev !== eventId) at0.event.push(t)
+    eventId = ev
     let engaged = near < FOE_NEAR || held.engaged
     const inv = sum(), stash = now.stash.length, got = Math.max(0, stash - held.stash) + Math.max(0, inv - held.inv)
-    if (got) { items += got; engaged = true; first.item ??= t }
+    if (got) { items += got; engaged = true; first.item ??= t; at0.action.push(t) }
     if (s.groundItems.length > ground0) drops += s.groundItems.length - ground0
     ground0 = s.groundItems.length
     gold += Math.max(0, now.gold - held.gold)
@@ -281,13 +352,27 @@ function run(seed) {
     const sys = SYSTEMS.map((y) => y.done(s))
     if (sys.some((v, i) => v > held.sys[i])) engaged = true
     held = { stash, inv, gold: now.gold, level: now.level, beat, sys }
+    // Where the longest quiet ended: when, what the bot was doing, how far from the village
+    if (engaged && t - lastEngaged > worst.s) worst = { s: sec(t - lastEngaged), at: Math.round(t), state, village: Math.round(dist(now, village(s.location))), site: s.location }
     if (engaged) { if (t - lastEngaged > 1) gaps.push(t - lastEngaged); lastEngaged = t }
   }
   if (t - lastEngaged > 1) gaps.push(t - lastEngaged)
   gaps.sort((a, b) => a - b)
-  const per10 = (v) => +(v / t * 600).toFixed(1), sec = (v) => (v == null ? null : +v.toFixed(1))
+  const per10 = (v) => +(v / t * 600).toFixed(1)
+  const between = (a) => a.map((v, i) => v - (i ? a[i - 1] : 0))
+  const longest = (a) => sec(Math.max(0, ...between([...a, t])))
+  const actions = between([...at0.action, t]).filter((g) => g > 1)
+  const perMin = (a) => +(a.length / t * 60).toFixed(2)
   return {
-    seed, mode: MODE, site: MODE === 'roam' ? SITE : j().mission, minutes: +(t / 60).toFixed(2),
+    level: startLevel, firstKill: sec(at0.kill[0]), firstChest: sec(at0.chest[0]),
+    actionGap: sec(Math.max(0, ...actions)), actionMedian: sec(mid(actions) ?? 0),
+    killsMin: perMin(at0.kill), chestsMin: perMin(at0.chest), breaksMin: perMin(at0.break),
+    dropMedian: sec(mid(between(at0.drop))), dropLongest: longest(at0.drop),
+    events: at0.event.length, eventGap: longest(at0.event), contracts: at0.contract.length, contractEvery: at0.contract.length ? sec(t / at0.contract.length) : null,
+    swarmS: sec(mid(fights.swarm)), packS: sec(mid(fights.pack)), eliteS: sec(mid(fights.elite)), nFights: [fights.swarm.length, fights.pack.length, fights.elite.length],
+    fodderHits: fodderHits.length ? +(fodderHits.reduce((a, v) => a + v, 0) / fodderHits.length).toFixed(2) : null,
+    deeds, worst,
+    seed, mode: MODE, site: MODE !== 'campaign' ? SITE : j().mission, minutes: +(t / 60).toFixed(2),
     firstFoeSeen: sec(first.foeSeen), firstFoeFought: sec(first.foeFought), firstItem: sec(first.item), firstInteract: sec(first.interact),
     longestGap: sec(gaps.at(-1) ?? 0), medianGap: sec(gaps[gaps.length >> 1] ?? 0), gaps: gaps.length,
     foePct: +(foeTime / t * 100).toFixed(1),
@@ -297,21 +382,53 @@ function run(seed) {
   }
 }
 
+// design.md "Targets": [name, ok(summary), mode that measures it]
+const TARGETS = [
+  ['first foe seen <= 20 s', (m) => m.firstFoeSeen != null && m.firstFoeSeen <= 20, 'campaign'],
+  ['first kill <= 45 s', (m) => m.firstKill != null && m.firstKill <= 45, 'campaign'],
+  ['first chest <= 60 s', (m) => m.firstChest != null && m.firstChest <= 60, 'campaign'],
+  ['longest gap <= 15 s', (m) => m.longestGap <= 15, 'explore'],
+  ['median gap <= 6 s', (m) => m.medianGap <= 6, 'explore'],
+  ['longest gap without an action <= 15 s', (m) => m.actionGap <= 15, 'explore'],
+  ['kills/min 10-25', (m) => m.killsMin >= 10 && m.killsMin <= 25, 'explore'],
+  ['chest or stash/min >= 1', (m) => m.chestsMin >= 1, 'explore'],
+  ['breakables/min >= 6', (m) => m.breaksMin >= 6, 'explore'],
+  ['item drop every <= 45 s', (m) => m.dropMedian != null && m.dropMedian <= 45, 'explore'],
+  ['an event within any 3 min', (m) => m.eventGap <= 180, 'explore'],
+  ['a contract every 2-3 min', (m) => m.contractEvery != null && m.contractEvery >= 120 && m.contractEvery <= 180, 'explore'],
+  ['ordinary pack 8-15 s', (m) => m.packS == null || (m.packS >= 8 && m.packS <= 15), 'explore'],
+  ['fodder in <= 2 swings', (m) => m.fodderHits == null || m.fodderHits <= 2, 'explore'],
+  ['deaths/10 min < 1', (m) => m.deaths10 < 1, 'explore'],
+]
+
 async function main() {
   if (args.includes('--worker')) return process.send(run(+opt('worker')), () => process.exit(0))
-  const runs = await Promise.all(Array.from({ length: SEEDS }, (_, i) => new Promise((done, fail) => {
-    const child = fork(__filename, [...args, '--worker', String(i + 1)], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 480000 })
+  const sites = String(opt('sites', SITE)).split(',').map(Number), jobs = +opt('jobs', 3)
+  const queue = sites.flatMap((site) => Array.from({ length: SEEDS }, (_, i) => ({ site, seed: i + 1 })))
+  const all = []
+  const spawn = ({ site, seed }) => new Promise((done, fail) => {
+    const rest = args.filter((a, i) => a !== '--site' && args[i - 1] !== '--site')
+    const child = fork(__filename, [...rest, '--site', String(site), '--worker', String(seed)], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], timeout: 480000 })
     let out
     child.on('message', (m) => { out = m })
-    child.on('exit', (code) => (out ? done(out) : fail(new Error(`seed ${i + 1} exited ${code} with no result`))))
-  })))
-  // Median over seeds; a "first" that never happened counts as never (null)
-  const median = (k) => { const v = runs.map((r) => r[k] ?? Infinity).sort((a, b) => a - b); const m = v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; return Number.isFinite(m) ? +m.toFixed(1) : null }
-  const keys = ['firstFoeSeen', 'firstFoeFought', 'firstItem', 'firstInteract', 'longestGap', 'medianGap', 'foePct', 'kills10', 'items10', 'drops10', 'gold10', 'levels10', 'deaths10', 'distance', 'beats']
-  const summary = Object.fromEntries(keys.map((k) => [k, median(k)]))
-  if (args.includes('--json')) return console.log(JSON.stringify({ mode: MODE, site: MODE === 'roam' ? SITE : null, minutes: MINUTES, seeds: SEEDS, summary, runs }))
-  console.log(`playtest ${MODE}${MODE === 'roam' ? ' site ' + SITE : ''} · ${MINUTES} min · ${SEEDS} seed(s)  (seconds; null = never)`)
-  for (const r of runs) console.log(JSON.stringify(r))
-  console.log('median', JSON.stringify(summary))
+    child.on('exit', (code) => (out ? done(out) : fail(new Error(`site ${site} seed ${seed} exited ${code} with no result`))))
+  })
+  await Promise.all(Array.from({ length: jobs }, async () => { for (let q; (q = queue.shift()); ) all.push({ ...(await spawn(q)), askedSite: q.site }) }))
+  const keys = ['level', 'firstFoeSeen', 'firstFoeFought', 'firstKill', 'firstChest', 'firstItem', 'firstInteract', 'longestGap', 'medianGap', 'actionGap', 'actionMedian', 'foePct', 'killsMin', 'chestsMin', 'breaksMin', 'dropMedian', 'dropLongest', 'events', 'eventGap', 'contracts', 'contractEvery', 'swarmS', 'packS', 'eliteS', 'fodderHits', 'items10', 'drops10', 'gold10', 'levels10', 'deaths10', 'distance', 'beats']
+  let missed = 0
+  for (const site of sites) {
+    const runs = all.filter((r) => r.askedSite === site).sort((a, b) => a.seed - b.seed)
+    // Median over seeds; a "first" that never happened counts as never (null)
+    const median = (k) => { const v = runs.map((r) => r[k] ?? Infinity).sort((a, b) => a - b); const m = v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2; return Number.isFinite(m) ? +m.toFixed(2) : null }
+    const summary = Object.fromEntries(keys.map((k) => [k, median(k)]))
+    const fail = TARGETS.filter(([, ok, mode]) => mode === MODE && !ok(summary)).map(([name]) => name)
+    missed += fail.length
+    if (args.includes('--json')) { console.log(JSON.stringify({ mode: MODE, site, minutes: MINUTES, seeds: SEEDS, summary, missed: fail, runs })); continue }
+    console.log(`playtest ${MODE} site ${site} · ${MINUTES} min · ${SEEDS} seed(s)  (seconds; null = never)`)
+    for (const r of runs) console.log(JSON.stringify(r))
+    console.log('median', JSON.stringify(summary))
+    console.log('MISSED', JSON.stringify(fail))
+  }
+  process.exitCode = missed ? 1 : 0
 }
 main().catch((e) => { console.error(e); process.exit(1) })

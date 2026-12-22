@@ -11,12 +11,15 @@ import { idlePlates, plate, plateY, type Plate } from './packs'
 import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
+import { CritterActor } from './critters'
 import { creatureGate, modelsOf, SPECIES } from './bestiary'
 import { CreatureActor, requestCreature } from './creatures'
 import { makeFX } from './particles'
 import { createLootBeams } from './loot-beam'
 import { PropView } from './prop-view'
 import { DeepView } from './deep-view'
+import { deepFog } from './deep-look'
+import { SpellView } from './spell-view'
 import { itemName, RARITY_COLORS } from './items'
 import { maskKey } from './scars'
 import { landscape } from './village'
@@ -238,6 +241,7 @@ export class Engine {
   private beams!: ReturnType<typeof createLootBeams>
   private props!: PropView
   private deep!: DeepView
+  private spells!: SpellView
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
   private callback: Callbacks
@@ -375,7 +379,8 @@ export class Engine {
     this.effects = makeFX(this.scene, slow)
     this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
     this.props = new PropView(this.scene, this.data.compact)
-    this.deep = new DeepView(this.scene, this.data.compact)
+    this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance')
+    this.spells = new SpellView(this.scene, this.data.compact)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
@@ -391,6 +396,7 @@ export class Engine {
     this.reef = createReef(this.sea, this.low)
     if (this.sim.field?.clearing) this.buildTrialCourt(this.sim.field.clearing)
     this.cast = createCast(this.scene, a, slow)
+    this.gl.compileAsync(new CritterActor('Giant crab').root, this.eye, this.scene).catch(() => undefined)
     // 0.18: the three-free simulation asks through creatureGate whether a fight's creature models are loaded; 'ready' only once a
     // hidden instance has compiled its shaders (compileAsync), so the first spawn does not hitch
     const warm = new Map<string, 'loading' | 'ready'>()
@@ -650,8 +656,10 @@ export class Engine {
               ? 0.0042
               : 0.00265
     if (inside) haze.color.setHex(0x143136)
-    else if (water) haze.color.setHex(0x144b5a)
-    ;(this.scene.background as T.Color).setHex(water ? 0x144b5a : inside ? 0x15272a : 0x98c7cd)
+    else if (water) haze.density = deepFog(haze.color, this.eye.position, s.deep.near, s.deep.boss?.silt)
+    const back = this.scene.background as T.Color
+    if (water) back.copy(haze.color)
+    else back.setHex(inside ? 0x15272a : 0x98c7cd)
     this.terrain.sky.visible = !water && !inside
     this.sea.visible = !inside
     this.terrain.keels.forEach((b) => (b.w = 0))
@@ -765,6 +773,7 @@ export class Engine {
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
 
     let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.35 : 4.05
+    if (s.diving && !person) d *= 0.8
     if (!person) {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch)),
@@ -801,6 +810,7 @@ export class Engine {
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
     )
     if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
 
     const targetRoll = s.settings.motion ? -s.glideBank * 0.18 + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
     this.camRoll = mix(this.camRoll, targetRoll, clamp(dt * 8))
@@ -840,8 +850,13 @@ export class Engine {
     } else {
       const nearest = nearSite(j)
       for (const island of islands) {
-        const d = dist(island, j) - Math.max(island.rx, island.rz)
-        if (!this.biomes.has(island.id) && d < (island.id < 8 ? 76 : 38)) {
+        const d = dist(island, j) - Math.max(island.rx, island.rz), held = this.biomes.get(island.id)
+        // far gone: its memory goes back, and it is built again (saved damage and all) on the way in (0.26)
+        if (held && d > (island.id < 8 ? 520 : 360) && island !== nearest) {
+          held.unload()
+          this.biomes.delete(island.id)
+        }
+        if (!held && d < (island.id < 8 ? 76 : 38)) {
           const land = landscape(this.sea, island, this.data, this.clock, this.low, this.wind, this.sim.field?.clearing ?? this.sim.field?.glade, { list: j.scars?.[island.id] ?? [], mask: j.scars?.[maskKey(island.id)] ?? [] }, !this.sim.field ? wildSites(island.id) : undefined)
           this.biomes.set(island.id, land)
           if (this.courtFx && this.sim.field?.clearing && dist(island, this.sim.field.clearing) < Math.max(island.rx, island.rz)) land.barriers.push(...this.courtFx.barriers) // the bowls are solid
@@ -888,6 +903,7 @@ export class Engine {
     this.beams.sync(s.groundItems)
     this.props.sync(s, dt, this.eye)
     this.deep.sync(s, dt, this.eye)
+    this.spells.sync(s, dt, this.eye)
   }
 
   project(p: Point, h: number): ScreenMarker {
@@ -920,7 +936,7 @@ export class Engine {
       )
     }
     for (const m of c.live) {
-      const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
+      const q = this.project(m, (m.y ?? Math.max(-0.14, s.floor(m))) + plateY(m))
       if (q.visible)
         frame.labels.push({
           ...q,
@@ -937,6 +953,17 @@ export class Engine {
       const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
       if (q.visible) frame.labels.push({ ...q, ...v, danger: false })
     }
+    // Chests in reach and whatever is happening close by are named. The runner and the hunter are named by their own plate,
+    // and nothing names the hunter before he shows himself
+    for (const p of [...s.props.pins(10), ...s.events.pins(40)]) {
+      if (p.state === 'spent' || !(p.kind === 'chest' || p.kind === 'event') || p.id.startsWith('event_runner')) continue
+      const q = this.project(p, s.floor(p) + (p.kind === 'chest' ? 1.2 : 2.8))
+      if (q.visible) frame.labels.push({ ...q, name: p.label, danger: false, color: p.color })
+    }
+    for (const p of s.errands.people) {
+      const q = this.project(p, s.floor(p) + (p.small ? 1.75 : 2.25))
+      if (q.visible && q.d < 22 && q.d > 2) frame.labels.push({ ...q, name: p.name, danger: false, color: p.sign ? '#ffe07a' : undefined })
+    }
     if (c.vision > 0)
       for (const o of s.nearby) {
         const q = this.project(o, o.y + 1.51)
@@ -946,7 +973,7 @@ export class Engine {
     const plates: { x: number; y: number }[] = [],
       wide = Math.max(0.14, 200 / this.w)
     for (const { item, x, z } of s.groundItems) {
-      if (dist(s.j, { x, z }) > 30) continue
+      if (dist(s.j, { x, z }) > 30 || (!s.wanted(item) && c.vision <= 0)) continue
       const q = this.project({ x, z }, Math.max(0, s.floor({ x, z })) + 0.9)
       if (!q.visible) continue
       while (plates.some((p) => Math.abs(p.x - q.x) < wide && Math.abs(p.y - q.y) < 0.03)) q.y -= 0.03
@@ -1055,6 +1082,7 @@ export class Engine {
     this.sun.shadow.dispose()
     this.props.dispose()
     this.deep.dispose()
+    this.spells.dispose()
     this.gl.dispose()
   }
 }

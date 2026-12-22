@@ -240,4 +240,70 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   const again = readSlot(defaults).journey
   assert.deepEqual([again.level, again.xp, again.inventory.tidestone, again.mission], [run.level, run.xp, 9, 35], 'autosave and pagehide keep it all')
 }
+// 0.26 ground loot: picked up mid-fight, rings by rarity, legendary and better stay, a full bag says so, the filter; found hamlets
+{
+  store.clear()
+  const { Simulation, GROUND_TTL_S } = require('../src/game/simulation.ts')
+  const { sound } = require('../src/game/sound.ts')
+  const { STASH_MAX } = require('../src/game/items/migrate.ts')
+  const input = { x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), press: new Set(), release: new Set(), holding: () => false, hit: () => false, lifted: () => false, up() {}, reset() {}, clean() {} }
+  const run = fresh(), sim = new Simulation(run, input, () => {}), heard = [], said = [], play = sound.play
+  sound.play = (cue) => heard.push(cue)
+  sim.paused = false
+  let uid = 0
+  const lie = (rarity, far = 0, age = 0) => ({ item: { uid: 'g' + uid++, baseId: 'r_brass', ilvl: 1, rarity, affixes: [] }, x: run.x + far, z: run.z, age })
+  sim.combat.mobs.push({ hp: 1 })
+  Object.defineProperty(sim, 'inBattle', { value: true, configurable: true })
+  sim.groundItems.push(lie('normal', 50, 5), lie('rare'))
+  sim.pickUp(10)
+  assert.deepEqual([run.stash.length, sim.groundItems.length, sim.groundItems[0].age], [1, 1, 5], 'picked up mid-fight, nothing ages in battle')
+  assert.deepEqual(heard, ['drop-rare', 'pickup'], 'the best new drop rings, then the pickup clink')
+  assert.equal(sim.life.feed.at(-1).color.length > 0, true, 'and the loot feed has it')
+  delete sim.inBattle
+  sim.combat.mobs.length = 0
+  sim.groundItems.length = 0
+  heard.length = 0
+  sim.groundItems.push(lie('legendary', 50), lie('set', 50), ...Array.from({ length: 45 }, () => lie('normal', 50)))
+  sim.pickUp(0)
+  assert.equal(sim.groundItems.length, 40, 'the ground holds 40')
+  assert.deepEqual(heard, ['drop-legend'])
+  sim.pickUp(GROUND_TTL_S * 3)
+  assert.deepEqual(sim.groundItems.map((g) => g.item.rarity), ['legendary', 'set'], 'legendary and better never expire')
+  sim.groundItems.push(...Array.from({ length: 45 }, () => lie('unique', 50)), lie('magic', 50))
+  sim.pickUp(0)
+  assert.equal(sim.groundItems.length, 47, 'nor are they pushed out: only the magic one goes')
+
+  run.stash.length = 0
+  run.stash.push(...Array.from({ length: STASH_MAX }, () => lie('normal').item))
+  sim.groundItems.length = 0
+  sim.groundItems.push(lie('rare'))
+  sim.brief = (t) => said.push(t)
+  for (sim.time = 100; sim.time < 112; sim.time++) sim.pickUp(GROUND_TTL_S)
+  assert.deepEqual([said, sim.groundItems.length, sim.groundItems[0].age], [['Bag full', 'Bag full'], 1, 0], 'said every 6 s, nothing ages')
+
+  run.stash.length = 0
+  sim.groundItems.length = 0
+  run.lootFilter = 'rare'
+  heard.length = 0
+  sim.groundItems.push(lie('normal'), lie('magic'))
+  sim.pickUp(0)
+  assert.deepEqual([run.stash.length, heard], [0, []], 'filtered drops lie silent')
+  sim.groundItems.push(lie('unique'), lie('set'))
+  sim.pickUp(0)
+  sim.pickUp(0)
+  assert.deepEqual(run.stash.map((it) => it.rarity), ['unique', 'set'], 'uniques and sets are never filtered')
+  sound.play = play
+  delete sim.brief
+
+  const { wildSites } = require('../src/game/wilds.ts')
+  const home = wildSites(0).find((w) => w.kind === 'hamlet'), camp = wildSites(0).find((w) => w.kind === 'camp')
+  assert.equal(sim.travelTo(home.id), false, 'not before it is found')
+  run.found.push(home.id, camp.id)
+  assert.equal(sim.travelTo(camp.id), false, 'only a hamlet')
+  Object.defineProperty(sim, 'inBattle', { value: true, configurable: true })
+  assert.equal(sim.travelTo(home.id), false, 'not in a fight')
+  delete sim.inBattle
+  assert.equal(sim.travelTo(home.id), true)
+  assert(Math.hypot(run.x - home.x, run.z - home.z) < 9 && run.home === 0, 'you arrive within reach of Rest')
+}
 console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed; v3 saves migrate to v4 with nothing lost; Tide trial progress, expedition loot and level settle into the campaign save.')

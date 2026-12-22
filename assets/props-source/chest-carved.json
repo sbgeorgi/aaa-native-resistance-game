@@ -1,0 +1,40 @@
+{
+ "id": "chest-carved",
+ "atlas_fill": 0.7,
+ "full": {
+  "file": "chest-carved.glb",
+  "kb": 404,
+  "rawKb": 467,
+  "tris": 3437,
+  "nodes": {
+   "base": 2751,
+   "lid": 686
+  },
+  "textures": [
+   "normal 1024x1024 136KB",
+   "orm 512x512 39KB",
+   "base 1024x1024 168KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "lod": {
+  "file": "chest-carved-lod.glb",
+  "kb": 136,
+  "rawKb": 158,
+  "tris": 1148,
+  "nodes": {
+   "base": 919,
+   "lid": 229
+  },
+  "textures": [
+   "normal 512x512 45KB",
+   "orm 256x256 14KB",
+   "base 512x512 47KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "seconds": 89,
+ "peak_mb": 1335
+}

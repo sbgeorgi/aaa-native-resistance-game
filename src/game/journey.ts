@@ -1,6 +1,8 @@
 import { LIMIT, angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { BAR } from './satchel'
+import { validDeep, type DeepSave } from './deep-sites'
+import { validErrands, type ErrandSave } from './errand-list'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
 import type { SkillId, SkillSeat } from './items/types'
@@ -152,6 +154,9 @@ export const timeStamp = (j: Journey) =>
   `${String(Math.floor(j.hour) % 24).padStart(2, '0')}:${String(Math.floor(j.hour * 60) % 60).padStart(2, '0')}`
 export const duration = (n: number) =>
   `${Math.floor(n / 3600000)}h ${String(Math.floor((n / 60000) % 60)).padStart(2, '0')}m`
+export const LOOT_FILTERS = ['all', 'magic', 'rare'] as const // what is picked up: everything, magic and better, rare and better
+export type LootFilter = (typeof LOOT_FILTERS)[number]
+export const FOUND_MAX = 800 // wild places a save may remember
 type Times = Record<string, { startedAt: number; finishedAt: number; deaths: number }>
 export function fresh(settings: Settings = defaults) {
   return {
@@ -204,6 +209,10 @@ export function fresh(settings: Settings = defaults) {
     home: 0,
     inventory: { guava: 2, cord: 1, bread: 1, yuca: 2, salve: 2, fire_gourd: 3, thunder_conch: 1, glass_ward: 1 } as Stock,
     bar: [...BAR], // 0.26: what keys 1-4 hold (satchel.ts)
+    lootFilter: 'all' as LootFilter,
+    found: [] as string[], // 0.26: wild places discovered (wilds.ts ids); a found hamlet is a travel point
+    // 0.26: side quests (errands) and what was found under the sea (deep). Absent until first used, so a save reads back equal
+    ...({} as { errands?: ErrandSave; deep?: DeepSave }),
     vault: { wood: 4, leaf: 2 } as Stock,
     hold: {} as Stock,
     ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
@@ -244,6 +253,9 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
     foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
+    lootFilter: from?.lootFilter ?? j.lootFilter,
+    deep: structuredClone(from?.deep),
+    errands: structuredClone(from?.errands),
     slain: from ? { ...from.slain } : j.slain,
     currents: from ? [...(from.currents ?? [])] : j.currents,
     seats: from ? structuredClone(from.seats ?? {}) : j.seats,
@@ -569,6 +581,7 @@ export function validSettings(t: unknown): t is Settings {
     ['motion', 'sound', 'labels', 'largeText', 'toggle'].every(
       (k) => typeof s[k as keyof Settings] === 'boolean',
     ) &&
+    (s.calmSea === undefined || typeof s.calmSea === 'boolean') &&
     (s.tips === undefined || (Array.isArray(s.tips) && s.tips.length < 20 && s.tips.every((t) => typeof t === 'string' && t.length < 20))) &&
     [s.volume, s.sensitivity].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) &&
     !!s.binds &&
@@ -595,6 +608,7 @@ function upgrade<T extends object>(v: T): T {
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
   if (o.slain === undefined) o.slain = {} // 0.25
+  if (o.found === undefined) o.found = [] // 0.26
   if (o.bar === undefined) { // 0.26: an older save gets a first handful of charms with the bar
     o.bar = [...BAR]
     const bag = o.inventory as Stock
@@ -646,6 +660,10 @@ export function validJourney(value: unknown): value is Journey {
     j.foundUniques.length > 400 ||
     !j.foundUniques.every((u) => typeof u === 'string' && u.length < 64) ||
     !Array.isArray(j.bar) || j.bar.length !== 4 || !j.bar.every((id) => id === '' || Object.hasOwn(items, id)) ||
+    (j.lootFilter !== undefined && !LOOT_FILTERS.includes(j.lootFilter)) ||
+    !validDeep(j.deep) ||
+    !validErrands(j.errands) ||
+    !Array.isArray(j.found) || j.found.length > FOUND_MAX || !j.found.every((id) => typeof id === 'string' && id.length < 40) ||
     !j.slain ||
     typeof j.slain !== 'object' ||
     Array.isArray(j.slain) ||
@@ -772,7 +790,7 @@ export function validJourney(value: unknown): value is Journey {
     if (typeof m !== 'object' || ![o.x, o.z, o.yaw].every(Number.isFinite) || Math.max(Math.abs(o.x), Math.abs(o.z)) > LIMIT + 30 || !integer(o.type, 5)) return false // any hull you can stand on, the galleon included
   }
   if (f != null) {
-    if (typeof f !== 'object' || Array.isArray(f) || Object.keys(f).length > 200) return false
+    if (typeof f !== 'object' || Array.isArray(f) || Object.keys(f).length > 1000) return false // above every fight there is to leave half won (wild sites alone: 466)
     if (Object.entries(f).some(([k, v]) => k.length > 60 || !Array.isArray(v) || v.length > 8 || v.some((n) => !Number.isFinite(n) || n < 0 || n > 1))) return false
   }
   const sc = j.scars as unknown

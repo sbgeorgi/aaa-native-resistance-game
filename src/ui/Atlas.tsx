@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import {
   Anchor,
   Archive,
@@ -22,6 +22,7 @@ import { landBand } from '@/game/patrols'
 import { CompassRose, GoldDiamond } from './Ornaments'
 import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
+import { GROUPS, pinClass, pinGroup, places, type PinGroup } from './hud/view'
 
 const chart = (p: Point) => ({ left: `${50 + (100 * p.x) / EXTENT}%`, top: `${50 + (100 * p.z) / EXTENT}%` })
 export function Atlas({ j, game, close, refresh, note }: PanelProps) {
@@ -30,7 +31,8 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
   )
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState({ x: 0, y: 0 }),
-    [custom, setCustom] = useState<Point | null>(null)
+    [custom, setCustom] = useState<(Point & { label?: string; hamlet?: string }) | null>(null),
+    [hidden, setHidden] = useState<PinGroup[]>([])
   const ref = useRef<HTMLDivElement>(null),
     pointers = useRef(new Map<number, Point>()),
     pinch = useRef<{ d: number; zoom: number } | null>(null),
@@ -68,6 +70,12 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
       setPan({ x: (-center.x * n * el.offsetWidth) / EXTENT, y: (-center.z * n * el.offsetHeight) / EXTENT })
     else setPan({ x: (pan.x * n) / zoom, y: (pan.y * n) / zoom })
   }
+  // The map opens on the hero, not on the whole sea
+  useLayoutEffect(() => {
+    if (game && j) magnify(1.8, here)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const pins = game ? places(game.sim, site) : [],
+    groups = (Object.keys(GROUPS) as PinGroup[]).filter((g) => pins.some((p) => pinGroup(p.kind) === g))
   const pick = (n: number) => {
     setSite(n)
     setCustom(null)
@@ -108,7 +116,9 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
         z: clamp(((e.clientY - rect.y) / rect.height - 0.5) * EXTENT, -LIMIT, LIMIT),
       }
     const nearest = nearSite(p)
-    if (nearest.id < 26 && dist(p, nearest) < Math.max(62 / zoom, nearest.rx * 1.15)) {
+    const onIsle = nearest.id < 26 && dist(p, nearest) < Math.max(62 / zoom, nearest.rx * 1.15)
+    // A first tap picks an island; a tap on the picked one sets a pin on its ground
+    if (onIsle && (nearest.id !== site || !canPin)) {
       setSite(nearest.id)
       setCustom(null)
     } else if (canPin) setCustom(p)
@@ -185,6 +195,20 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
               {(i < 8 || zoom > 1.8 || site === i) && <em>{s.name}</em>}
             </button>
           ))}
+          {pins
+            .filter((p) => !hidden.includes(pinGroup(p.kind)))
+            .map((p) => (
+              <button
+                key={p.id}
+                className="chart-pin"
+                aria-label={`${p.label}, ${p.state}`}
+                title={`${p.label} · ${p.state}`}
+                style={{ ...chart(p), scale: 1 / zoom }}
+                onClick={() => setCustom({ x: p.x, z: p.z, label: p.label, hamlet: p.kind === 'hamlet' && j?.found.includes(p.id) ? p.id : undefined })}
+              >
+                <i className={pinClass(p)} style={{ backgroundColor: p.color }} />
+              </button>
+            ))}
           {j && (
             <i className="player-on-chart" style={chart(here)}>
               <Navigation style={{ rotate: `${j.yaw - Math.PI / 4}rad` }} />
@@ -201,6 +225,20 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
             </span>
           )}
         </div>
+        {groups.length > 0 && (
+          <div className="chart-legend" role="group" aria-label="Show on map">
+            {groups.map((g) => (
+              <button
+                key={g}
+                aria-pressed={!hidden.includes(g)}
+                onClick={() => setHidden(hidden.includes(g) ? hidden.filter((v) => v !== g) : [...hidden, g])}
+              >
+                <i className={`mark g-${g}`} />
+                {GROUPS[g]}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="polar">
           N<CompassRose />
         </div>
@@ -228,7 +266,9 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
           >
             <span>
               {custom
-                ? 'Uncharted waters'
+                ? dist(custom, a) < a.rx * 1.15
+                  ? a.name
+                  : 'Uncharted waters'
                 : seen
                   ? 'Discovered'
                   : site < 8
@@ -251,7 +291,7 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
             <h3>{custom ? 'Chart a waypoint' : a.epithet}</h3>
             <p>
               {custom
-                ? 'Place a waypoint in open water or choose a different point on the chart.'
+                ? (custom.label ?? 'Place a waypoint here, or choose a different point on the chart.')
                 : a.description}
             </p>
             {!custom && (
@@ -296,13 +336,26 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
                         onClick={() =>
                           chosen(
                             custom || (site < 8 ? place(site, 0, 20) : wildCache(site)),
-                            custom ? 'Custom waypoint' : a.name + ' · ' + (site < 8 ? 'Harbor' : 'Cargo'),
+                            custom ? (custom.label ?? 'Custom waypoint') : a.name + ' · ' + (site < 8 ? 'Harbor' : 'Cargo'),
                           )
                         }
                       >
                         <MapPin />
                         Place waypoint
                       </button>
+                      {custom?.hamlet && (
+                        <button
+                          className="secondary"
+                          onClick={() => {
+                            if (!game.sim.travelTo(custom.hamlet!)) return
+                            refresh()
+                            close()
+                          }}
+                        >
+                          <Waves />
+                          Fast travel
+                        </button>
+                      )}
                       {!custom && (
                         <button
                           className="secondary"

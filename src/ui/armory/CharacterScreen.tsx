@@ -25,6 +25,9 @@ import { ItemTile, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
+import { KeyPick } from './KeyPick'
+import { barable, belowRare } from './bag'
+import { CHARMS, type CharmId } from '@/game/satchel'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
 type Sort = 'rarity' | 'power' | 'slot' | 'newest'
@@ -36,6 +39,8 @@ const CATS: { id: Cat; label: string; Icon: typeof Gem }[] = [
 ]
 const SORTS: Sort[] = ['rarity', 'power', 'slot', 'newest']
 const SORT_LABEL: Record<Sort, string> = { rarity: 'Rarity', power: 'Item power', slot: 'Slot', newest: 'Newest' }
+const LOOT = ['all', 'magic', 'rare'] as const
+const LOOT_LABEL = { all: 'Pick up all', magic: 'Pick up magic+', rare: 'Pick up rare+' }
 const CHIPS: Slot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1']
 const LEFT: Slot[] = ['helm', 'chest', 'gloves', 'legs', 'boots', 'weapon']
 const RIGHT: (Slot | null)[] = ['amulet', 'ring1', 'ring2', null, null, 'offhand']
@@ -49,7 +54,9 @@ const catOf = (id: string): Cat => {
 const heal = (id: string) => items[id]?.heal
 const describe = (id: string) => {
   const k = stackKind(id),
-    h = heal(id)
+    h = heal(id),
+    charm = CHARMS[id as CharmId]
+  if (charm) return `${charm.text} Ready again after ${charm.cd} s.`
   if (h) return h > 0 ? `Restores ${h} vitality.` : 'Restores all spirit.'
   if (k === 'Relic') return 'A keepsake of the journey.'
   if (k === 'Gem' || k === 'Glyph' || k === 'Manual') return 'Set into gear or studied at the Forge: pick a gear piece and press Forge.'
@@ -188,7 +195,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const stackList = stackIds
     .filter((id) => catOf(id) === cat)
     .sort((a, b) => stackKind(a).localeCompare(stackKind(b)) || a.localeCompare(b, undefined, { numeric: true })) // ids carry kind and grade: a gem's grades sit together
-  const junkCount = j.stash.filter((it) => it.junk && !it.locked).length
+  const junkCount = j.stash.filter((it) => it.junk && !it.locked).length,
+    lesser = belowRare(j),
+    loot = j.lootFilter ?? 'all'
 
   // ---- try-on: the hero previews the stash piece under the pointer, else the selected one ----
   const hovered = hover ? j.stash.find((it) => it.uid === hover.key) : undefined,
@@ -257,6 +266,21 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     if (!r.ok) return note(r.reason ?? 'Cannot mark')
     done()
   }
+
+  const assign = (slot: number, id: string) => {
+    s.satchel.assign(slot, id)
+    done()
+  }
+  // 1-4 over a focused or hovered charm or food puts it on that key
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!/^[1-4]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || inspect || sheet || forge) return
+      const id = hover?.key ?? (document.activeElement as HTMLElement | null)?.dataset.tile
+      if (id && barable(id) && (j.inventory[id] || 0) > 0) assign(Number(e.key) - 1, id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   // ---- hover and drag plumbing ----
   const hoverProps = (key: string) => ({
@@ -371,8 +395,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       cat === 'gear'
         ? gearList.map((it) => gearTile(it, null))
         : stackList.map((id) => (
+            <div key={id} className="chr-cell">
             <ItemTile
-              key={id}
               stack={{ id, count: j.inventory[id] }}
               selected={sel === id}
               onClick={() => {
@@ -392,6 +416,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               }}
               {...hoverProps(id)}
             />
+              {barable(id) && <KeyPick j={j} id={id} assign={assign} />}
+            </div>
           ))
     for (let i = list.length; i < total; i++) cells.push(<div key={'e' + i} className="chr-tile chr-empty" aria-hidden />)
     return cells
@@ -560,6 +586,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           </div>
           <div className="chr-d-actions">
             <span className="chr-desc">{describe(id)}</span>
+            {barable(id) && <KeyPick j={j} id={id} assign={assign} big />}
             {h ? (
               <button type="button" className="chr-btn pri" disabled={h > 0 ? j.hp >= maxHp(j) : j.spirit >= maxSpirit(j)} onClick={() => eat(id)}>
                 Consume
@@ -695,6 +722,29 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <button type="button" className="chr-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
               <Trash2 />
               Junk mode
+            </button>
+            <button
+              type="button"
+              className="chr-btn"
+              disabled={!lesser.length}
+              title="Marks plain and magic pieces that are not an upgrade. Locked ones stay"
+              onClick={() => {
+                lesser.forEach((it) => toggleJunk(j, it.uid))
+                done(`Marked ${lesser.length} as junk`)
+              }}
+            >
+              Junk below rare ({lesser.length})
+            </button>
+            <button
+              type="button"
+              className="chr-btn"
+              title="Which gear drops you pick up"
+              onClick={() => {
+                j.lootFilter = LOOT[(LOOT.indexOf(loot) + 1) % LOOT.length]
+                done()
+              }}
+            >
+              {LOOT_LABEL[loot]}
             </button>
             <button
               type="button"

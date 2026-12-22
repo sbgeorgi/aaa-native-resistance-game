@@ -9,7 +9,7 @@ const { defaults, enemies, weapons } = require('../src/game/catalog.ts')
 const { islands, dist, ground, place, step, angle } = require('../src/game/world.ts')
 const { landBand } = require('../src/game/patrols.ts')
 const { wildSites } = require('../src/game/wilds.ts')
-const { AFFIXES, UNIQUES, affixCount, idlePlates, packSpots, plate, threat } = require('../src/game/packs.ts')
+const { AFFIXES, UNIQUES, affixCount, hostOf, idlePlates, packSpots, plate, threat } = require('../src/game/packs.ts')
 
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
@@ -35,14 +35,16 @@ function roam(site, level = 1, seed = 5) {
   return s
 }
 const put = (s, p) => { s.j.x = p.x; s.j.z = p.z; s.y = Math.max(0, ground(p)) }
-// Stands off a spot, out of its sight, until its pack is awake
+// Stands off a spot, out of its sight, until its pack is awake; it keeps to its spot, so a rule is read off a pack that stands still
 function wakeAt(s, spot, off = 40) {
   put(s, spot)
   tick(s, 1 / 60)
   const at = [...Array(24).keys()].map((k) => step(spot, (k / 24) * Math.PI * 2, off)).find((q) => ground(q) > 0.6) ?? step(spot, 0, off)
   put(s, at)
   tick(s, 1)
-  return s.packs.list.find((p) => p.spot.id === spot.id)
+  const p = s.packs.list.find((p) => p.spot.id === spot.id)
+  p.leg = Infinity
+  return p
 }
 // A fight against one foe of a rank, a step away, with the player unable to die
 function duel(rank, affixes, { level = 12, name = 'Raider', unique, followers = 0, off = 1.6 } = {}) {
@@ -58,17 +60,18 @@ function duel(rank, affixes, { level = 12, name = 'Raider', unique, followers = 
 
 // ---- 1. Placement and level bands: every island, every Tide tier ----
 let total = 0
-for (const a of islands) ok(wildSites(a.id).length > 0 === a.id < 8, `${a.name} ${a.id}: an islet asks for its wild sites without a crash`)
+for (const a of islands) ok(wildSites(a.id).length > 0 === a.id < 26, `${a.name} ${a.id}: mains and islets hold wild sites (0.26), bare skerries none`)
 for (let site = 0; site < 8; site++) {
   const list = packSpots(site), a = islands[site], [lo, hi] = landBand(0, site, 0), wild = wildSites(site)
   total += list.length
   ok(list === packSpots(site), `${a.name}: memoized`)
-  ok(list.length >= 14 && list.length <= 26, `${a.name}: ${list.length} packs`)
+  // 0.26: about 90 on an island 3.4 times the size of 0.25's, which held 14 to 26
+  ok(list.length >= 80 && list.length <= 90, `${a.name}: ${list.length} packs`)
   ok(new Set(list.map((p) => p.id)).size === list.length, `${a.name}: ids differ`)
   for (const p of list) {
     ok(ground(p, a) >= 0.9 && ground(p, a) <= a.peak * 0.84, `${p.id}: on dry ground under the summit`)
-    ok(wild.every((w) => dist(w, p) >= (w.kind === 'hamlet' ? 36 : 30)), `${p.id}: clear of the wild sites and hamlets`)
-    ok(list.every((q) => q === p || dist(p, q) >= 30), `${p.id}: 30 m from the next pack`)
+    ok(wild.every((w) => dist(w, p) >= (w.kind === 'hamlet' ? 28 : 26)), `${p.id}: clear of the wild sites and hamlets (0.26 density: hamlets 28 m, 36 left a quiet ring)`)
+    ok(list.every((q) => q === p || dist(p, q) >= 26), `${p.id}: 26 m from the next pack (0.25: 30)`)
     ok(p.unique ? p.level === hi + 1 : p.level >= lo && p.level <= hi, `${p.id}: level ${p.level} in ${lo}-${hi}`)
   }
   ok(list.filter((p) => p.unique).length === 1, `${a.name}: one lair`)
@@ -77,11 +80,16 @@ for (let site = 0; site < 8; site++) {
   for (const tier of [0, 1, 2, 3]) for (let d = 0; d < 10; d++) { const [a0, b0] = landBand(tier, site, d); ok(a0 <= b0 && b0 < 70, `${a.name}: tier ${tier} depth ${d} band ${a0}-${b0} climbs`) }
   for (const tier of [1, 2, 3]) ok(landBand(tier, site, 0)[0] > landBand(tier - 1, site, 0)[0], `${a.name}: tier ${tier} is above tier ${tier - 1}`)
 }
+for (const a of islands.slice(8)) {
+  const list = packSpots(a.id), [lo, hi] = landBand(0, hostOf(a.id), 0)
+  ok(a.id < 26 ? list.length >= 10 && list.length <= 16 : !list.length, `${a.name} ${a.id}: ${list.length} packs`)
+  ok(list.every((p) => p.level >= lo && p.level <= hi && ground(p, a) >= 0.9), `${a.name} ${a.id}: levels of the island next to it, on dry ground`)
+}
 ok(landBand(0, 0, 0)[0] === 1, 'Aroa starts at level 1')
 ok(threat(1, 20) === 'grey' && threat(15, 20) === 'green' && threat(20, 20) === 'even' && threat(24, 20) === 'orange' && threat(30, 20) === 'red', 'the five threat colours')
 
 // ---- 2. The director: budget, hidden arrival, sleep, the creature gate ----
-for (const [cap, foes] of [[8, 14], [4, 8]] /* desktop, phone */) for (const site of [0, 3, 7]) {
+for (const [cap, foes] of [[8, 24], [4, 12]] /* desktop, phone; 0.25 had 14 and 8 */) for (const site of [0, 3, 7]) {
   const s = roam(site, 60), list = packSpots(site)
   s.packs.light = cap === 4
   s.crouch = true
@@ -124,7 +132,12 @@ for (let site = 0; site < 8; site++) {
 }
 
 // ---- 3. Notice, ambush, fight, leash, respawn ----
-const plain = packSpots(0).find((p) => !p.unique && p.level >= 3)
+// An ordinary pack: no swarm, no leader, nothing that lies in wait
+const plain = packSpots(0).find((q) => {
+  if (q.unique || q.level < 3) return false
+  const p = wakeAt(roam(0, 3), q)
+  return !p.rank && p.foes.length >= 2 && !p.foes.some((m) => SPECIES[m.name]?.swarm || SPECIES[m.name]?.lurks)
+})
 {
   const s = roam(0, 3), p = wakeAt(s, plain)
   ok(p.state === 'idle' && p.foes.length >= 2 && !s.combat.mobs.length, 'an unaware pack idles outside the fight list')
@@ -155,8 +168,8 @@ const plain = packSpots(0).find((p) => !p.unique && p.level >= 3)
   for (const m of [...again.foes]) s.combat.hit(m, 1e6, 0, 0, true)
   tick(s, 0.2)
   ok(s.j.xp + s.j.level * 1e6 > xp && count > 0, 'kills pay XP')
-  ok(again.state === 'asleep' && again.until > s.time + 90 && again.gen === 1, 'a beaten pack is gone for a while')
-  put(s, step(plain, 0, 45))
+  ok(again.state === 'asleep' && again.until > s.time + 230 && again.until < s.time + 300 && again.gen === 1, 'a beaten pack is gone for a while')
+  put(s, step(plain, 0, 62)) // 0.26: it fills only with you more than 60 m off
   s.time = again.until - 1; s.packs.update(true, false, 0.3)
   ok(again.state === 'asleep', 'not before its time')
   s.time = again.until + 1; s.packs.update(true, false, 0.3); s.packs.update(true, false, 0.3)
@@ -321,7 +334,7 @@ for (const q of UNIQUES) {
   if (q.adds) {
     m.stun = m.root = m.wind = 0; m.dash = undefined; m.hp = m.max * 0.5
     tick(s, 3, () => { s.j.hp = maxHp(s.j) })
-    ok(c.live.length > 1 && c.live.length <= 8, `${q.name}: calls its crew (${c.live.length} live)`)
+    ok(c.live.length > 1 && c.live.length <= 14, `${q.name}: calls its crew (${c.live.length} live)`)
   }
   const ground0 = s.groundItems.length
   c.hit(m, 1e8, 0, 0, true)
@@ -360,12 +373,187 @@ for (const q of UNIQUES) {
   const j = JSON.parse(JSON.stringify(fresh(settings())))
   j.slain = { splittusk: 2 }
   ok(validJourney(j), 'a record is valid')
+  { const { s, c, m } = duel(null, []); s.j.gold = 999999; c.hit(m, 1e7, 0, 0, true); ok(s.j.gold === 1000000 && validJourney({ ...j, gold: s.j.gold }) && !validJourney({ ...j, gold: 1000001 }), 'a kill never takes the purse past what a save may hold') }
   for (const bad of [{ splittusk: -1 }, { splittusk: 1.5 }, [], null, 'x']) ok(!validJourney({ ...j, slain: bad }), `refuses ${JSON.stringify(bad)}`)
   const s = new Simulation(fresh(settings()), new TestInput(), () => {})
   s.paused = false
   tick(s, 3)
-  ok(!s.packs.list.length && !s.packs.idle.length, 'the campaign has no roaming packs')
+  ok(s.living && s.packs.list.length >= 80, 'the living world is awake in the campaign too (0.25 kept it to free roam)')
   s.combat.start('Raider', 3, step(s.j, 0, 4), 'quest')
-  ok(!s.combat.pack && s.combat.mobs.every((m) => m.level === undefined && !m.rank) && plate(s, s.combat.mobs[0]).level === undefined, 'a story fight is what it was')
+  ok(!s.combat.pack && s.combat.mobs.every((m) => m.level === undefined && !m.rank) && plate(s, s.combat.mobs[0]).level === s.combat.al, 'a story fight has no ranks; its plates show the level of the fight (0.26: one world)')
+}
+// ---- 9. 0.26: called groups, swarms, crowds and packs that come to you ----
+const kill = (s, foes) => { for (const m of [...foes]) if (m.hp > 0) s.combat.hit(m, 1e8, 0, 0, true) }
+{
+  const s = roam(0, 6), at = place(0, 0, 160), P = s.packs
+  put(s, at); tick(s, 0.5)
+  ok(P.alive(99) === 0 && P.whereabouts(99) === null && P.dismiss(99) === undefined, 'an unknown group is nobody')
+  ok(P.summon(at, ['No such foe']) === 0, 'an unknown name places nobody')
+  const id = P.summon(at, Array(5).fill('Land crab'), { level: 4, goal: step(at, 0, 14) })
+  ok(id > 0 && P.alive(id) === 5, 'five crabs answer')
+  const mine = P.nearby.find((p) => p.group === id)
+  ok(mine.foes.every((m) => dist(m, s.j) >= 12 && m.level === 4), 'none of them nearer than 12 m')
+  ok(dist(P.whereabouts(id), s.j) === Math.min(...mine.foes.map((m) => dist(m, s.j))), 'the marker is on the nearest')
+  const close = P.summon(step(at, 2, 2), ['Land crab'], { r: 1.5 })
+  ok(P.alive(close) === 1 && dist(P.whereabouts(close), s.j) < 6, 'r lets one start at your feet')
+  P.dismiss(close)
+  ok(P.alive(close) === 0 && P.whereabouts(close) === null, 'a dismissed group is off the map at once')
+  tick(s, 1.2); s.j.hp = maxHp(s.j)
+  s.combat.safe = 1e9
+  tick(s, 8)
+  ok(mine.state === 'fight' || dist(mine.foes[0], mine.goal) < 9, 'they fight you or stand at their goal')
+  kill(s, mine.foes); tick(s, 0.3)
+  ok(P.alive(id) === 0, 'and once dead none is counted')
+  const lead = P.summon(step(at, 1, 20), ['Raider', 'Raider'], { rank: 'leader', title: 'Tall Pedro' }), g = P.nearby.find((p) => p.group === lead)
+  ok(g.foes[0].rank === 'leader' && g.foes[0].title === 'Tall Pedro' && !g.foes[1].rank, 'a called leader has its name and its crew')
+  tick(s, 12)
+  ok(g.state === 'fight', 'with no goal they come for you')
+  P.dismiss(lead)
+  tick(s, 11)
+  ok(!P.nearby.includes(g) && !s.combat.mobs.some((m) => g.foes.includes(m)), 'a dismissed group leaves the fight and is gone')
+  const left = P.summon(step(s.j, 0, 14), ['Land crab']), kept = P.summon(step(s.j, 1, 20), ['Land crab'], { goal: step(s.j, 1, 20) })
+  put(s, step(s.j, 0, 200)); P.update(true, false, 0.3)
+  ok(left && !P.alive(left), 'a called group left far behind gives up its room')
+  ok(P.alive(kept) === 1, 'one with a goal is its caller\'s to dismiss')
+}
+{
+  const s = roam(3, 20), P = s.packs, spot = packSpots(3)[4]
+  put(s, spot); tick(s, 0.5); s.combat.safe = 1e9
+  for (let k = 0; k < 8; k++) P.summon(step(spot, k, 30), Array(6).fill('Cave bat'))
+  ok(P.idle.length + s.combat.live.length <= 24 + 3 * 8, 'called groups squeeze in, three at least')
+  tick(s, 1)
+  ok(P.nearby.filter((p) => !p.group).every((p) => p.state === 'fight' || Math.min(...p.foes.map((m) => dist(m, s.j))) <= 34), 'and the far packs give them their room')
+  tick(s, 30, () => ok(s.combat.live.length <= 14, 'a brawl holds 14 at the most'))
+}
+{
+  // A third of the spots are swarms of five to eight, near half are ordinary
+  const n = { swarm: 0, common: 0, champion: 0, leader: 0, unique: 0 }
+  for (let site = 1; site < 8; site++) {
+    const s = roam(site, 40)
+    for (const spot of packSpots(site)) {
+      const p = wakeAt(s, spot), fodder = p.foes.every((m) => SPECIES[m.name]?.swarm)
+      n[p.rank ?? (fodder ? 'swarm' : 'common')]++
+      if (fodder && !p.rank) ok(p.foes.length >= 5 && p.foes.length <= 8, `${spot.id}: a swarm of ${p.foes.length}`)
+    }
+  }
+  const all = Object.values(n).reduce((a, b) => a + b), part = (k) => n[k] / all
+  ok(part('swarm') > 0.28 && part('swarm') < 0.38 && part('common') > 0.38 && part('common') < 0.5 && part('champion') + part('leader') > 0.18, `the mix ${JSON.stringify(n)}`)
+}
+{
+  // Fodder falls in one or two plain swings of a hero of its level with nothing on
+  for (const level of [1, 6, 15, 30]) for (const name of ['Land crab', 'Cave bat']) {
+    const { s, c, m } = duel(null, [], { level, name })
+    let swings = 0
+    for (; m.hp > 0 && swings < 9; swings++) { Object.assign(m, step(s.j, s.facing, 1.5)); c.counter = 0; c.strikeDelay = 0; c.action(false, false, true, 'top') }
+    ok(swings <= 2, `${name} at ${level} falls in ${swings}`)
+    ok(c.impact >= 0.06 && c.bodies.at(-1).fling > 1, `${name}: the blow lands and flings it`)
+  }
+}
+{
+  // Two may strike at once when six are on you, one when fewer are, never three
+  for (const [n, cap] of [[8, 2], [4, 1]]) {
+    const s = roam(0, 12), c = s.combat, at = place(0, 0, 160)
+    s.packs.update(false, false, 0); s.packs.update = () => {}
+    put(s, at)
+    const foes = Array.from({ length: n }, (_, k) => { const m = c.foe('Land crab', k, step(at, k * (6.28 / n), 3), 12); c.promote(m, 12); return m })
+    c.engage(foes, at, 'crabs')
+    let most = 0
+    tick(s, 25, () => { s.j.hp = maxHp(s.j); s.j.x = at.x; s.j.z = at.z; most = Math.max(most, c.live.filter((m) => m.stun <= 0 && (m.wind > 0 || m.dash)).length) })
+    ok(most === cap, `${n} foes: ${most} strike at once`)
+  }
+}
+{
+  // Open land with nobody about: someone comes within the 14 seconds, out of your reach first
+  const s = roam(0, 6), P = s.packs
+  put(s, place(0, 0, 160)); s.combat.safe = 1e9
+  for (let k = 0; k < 40; k++) tick(s, 1 / 60)
+  for (const p of P.list) { p.until = Infinity; p.state = 'asleep'; p.foes = []; p.size = 0 }
+  tick(s, 13)
+  ok(!P.idle.length && !s.combat.mobs.length, 'quiet for 13 s')
+  tick(s, 1.5)
+  ok(P.idle.length > 0 && P.idle.every((m) => dist(m, s.j) > 20 && dist(m, s.j) < 45), 'then a few step out, more than 20 m off')
+  tick(s, 20)
+  ok(s.combat.mobs.length > 0, 'and reach you')
+  const v = roam(0, 6)
+  put(v, place(0, 0, 40)); v.combat.safe = 1e9
+  for (const p of v.packs.list) p.until = Infinity
+  tick(v, 30)
+  ok(!v.packs.idle.some((m) => dist(m, v.j) < 22) && !v.combat.mobs.length, 'never by the village')
+  // Foes in sight that never notice you: after twice the time they come over; crouched they leave you be
+  for (const hide of [false, true]) {
+    const w = roam(0, 3), p = wakeAt(w, plain, 38); w.combat.safe = 1e9; w.crouch = hide
+    for (const q of w.packs.list) if (q !== p) { q.until = Infinity; q.state = 'asleep'; q.foes = []; q.size = 0 }
+    w.facing = angle(w.j, plain)
+    let hunted = false
+    for (let i = 0; i < 32 * 60; i++) { w.packs.update(true, true, 1 / 60); w.time += 1 / 60; hunted ||= p.pace === 'hunt' }
+    ok(hunted === !hide, hide ? 'crouched, a pack in sight stays where it is' : 'a pack in sight comes over in the end')
+  }
+}
+{
+  // The restless rule brings a pack that is awake but out of earshot, and a round takes a pack off its spot
+  const s = roam(0, 6), p = wakeAt(s, plain, 50)
+  p.leg = 0; s.packs.rng = seeded(3)
+  let far = 0
+  for (let i = 0; i < 90 * 60; i++) { s.packs.update(true, false, 1 / 60); s.time += 1 / 60; if (p.foes.length) far = Math.max(far, dist(p.foes[0], plain)) }
+  ok(far > 12, `a pack walks its round, ${far.toFixed(0)} m from its spot`)
+}
+{
+  // A second pack that hears the fight joins; one that is out of earshot does not
+  const s = roam(0, 12), at = place(0, 0, 160), P = s.packs, c = s.combat
+  put(s, at); c.safe = 1e9
+  for (const p of P.list) p.until = Infinity
+  const a = P.summon(at, ['Raider'], { level: 12, goal: at }), b = P.summon(step(at, 1, 16.5), ['Raider'], { level: 1, goal: step(at, 1, 16.5) }), far = P.summon(step(at, 3, 34), ['Raider'], { level: 1, goal: step(at, 3, 34) })
+  tick(s, 2, () => { s.j.x = at.x; s.j.z = at.z })
+  const state = (id) => P.nearby.find((p) => p.group === id)?.state
+  ok(state(a) === 'fight' && state(b) === 'fight', `the near pack joins (${state(a)}, ${state(b)})`)
+  ok(state(far) !== 'fight', 'the far one does not')
+}
+{
+  // Boa: one lunge that holds, a dodge breaks it. Giant crab: its shell from the front, its slow ring, no dash
+  const lunge = () => { const d = duel(null, [], { name: 'Boa', off: 2.4 }); d.c.safe = 0; d.m.lurk = 0; d.m.wind = 0.001; d.m.windMax = 0.6; d.m.feinted = true; d.m.intent = angle(d.m, d.s.j); tick(d.s, 0.4); return d }
+  let d = lunge(), was = { x: d.s.j.x, z: d.s.j.z }
+  ok(d.c.coil, 'the boa holds you')
+  d.s.input.keys.add('up'); d.s.input.keys.add('forward')
+  tick(d.s, 0.4)
+  ok(dist(d.s.j, was) < 0.6, 'you cannot walk out of it')
+  d.c.dodge = 0.3; d.c.update(1 / 60)
+  ok(!d.c.coil, 'a dodge breaks it')
+  d = lunge(); d.c.hit(d.m, 1e7, 0, 0, true); d.c.update(1 / 60)
+  ok(!d.c.coil, 'so does its death')
+  d = lunge(); tick(d.s, 1.6)
+  ok(!d.c.coil || d.c.coil.left > 0, 'and it tires')
+  const cut = (turn) => { const e = duel(null, [], { name: 'Giant crab' }); e.m.yaw = angle(e.m, e.s.j) + turn; e.c.counter = 0; e.c.hit(e.m, 40, 1, 0); return e.m.max - e.m.hp }
+  ok(cut(0) < cut(Math.PI / 2) * 0.5, `the shell takes a strike from the front (${cut(0)} against ${cut(Math.PI / 2)})`)
+  const g = duel(null, [], { name: 'Giant crab', off: 3 })
+  let dashed = false, heavy = 0
+  tick(g.s, 12, () => { g.s.j.hp = maxHp(g.s.j); dashed ||= !!g.m.dash; if (g.m.wind > 0) { heavy = Math.max(heavy, g.m.windMax); ok(g.m.heavy, 'every slam is heavy') } })
+  ok(!dashed && heavy >= 1, 'a slow slam, never a lunge')
+}
+{
+  // Charms: about 7% of fodder, 20% of ordinary foes, 60% of champions, always a leader
+  const { CHARM_IDS } = require('../src/game/satchel.ts')
+  for (const [rank, name, lo, hi] of [[null, 'Land crab', 0.03, 0.12], [null, 'Raider', 0.14, 0.27], ['champion', 'Raider', 0.5, 0.7], ['leader', 'Raider', 1, 1]]) {
+    const { s, c, at } = duel(rank, [], { name })
+    let got = 0, gold = s.j.gold
+    for (let i = 0; i < 400; i++) {
+      const m = c.foe(name, 0, step(at, 0, 2), 12)
+      c.promote(m, 12, rank ?? undefined, [])
+      c.mobs = [m]
+      const had = CHARM_IDS.reduce((n, id) => n + (s.j.inventory[id] ?? 0), 0)
+      c.hit(m, 1e8, 0, 0, true)
+      got += CHARM_IDS.reduce((n, id) => n + (s.j.inventory[id] ?? 0), 0) - had
+      s.groundItems.length = 0
+    }
+    ok(got / 400 >= lo && got / 400 <= hi, `${rank ?? name}: a charm from ${(got / 4).toFixed(0)}%`)
+    ok(s.j.gold > gold, `${rank ?? name}: and guanín`)
+  }
+}
+{
+  // The story takes a pack fight over, and the pack walks home
+  const s = roam(0, 3), p = wakeAt(s, plain)
+  put(s, step(plain, 0, 8)); tick(s, 1)
+  ok(p.state === 'fight', 'a pack fight is on')
+  s.combat.start('Raider', 2, step(s.j, 0, 5), 'quest')
+  ok(!s.combat.pack && s.combat.mobs.length === 2 && p.state === 'idle' && !p.foes.some((m) => s.combat.mobs.includes(m)), 'a quest fight still starts')
 }
 console.log(`packs-check: ${checks} checks passed, ${total} packs on 8 islands`)

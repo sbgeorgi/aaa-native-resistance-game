@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bare, rand, tau } from './world'
 import type { Simulation } from './simulation'
+import { deepTint } from './deep-look'
 
 // Deterministic reef patches share a few surface meshes and keep the seabed playable.
 export function createReef(scene: T.Scene, compact: boolean) {
@@ -10,9 +11,8 @@ export function createReef(scene: T.Scene, compact: boolean) {
   const up = new T.Vector3(0, 1, 0), scratch = new T.Vector3()
   const branch = (start: T.Vector3, end: T.Vector3, width: number) => {
     const d = end.clone().sub(start), m = new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())
-    const shaft = new T.CylinderGeometry(width*.39, width, d.length(),compact ? 5 : 8, 1)
+    const shaft = new T.CylinderGeometry(width*.39, width, d.length(), 5, 1, true)
     shaft.applyQuaternion(m).translate(...start.clone().lerp(end,.5).toArray()); spines.push(shaft)
-    if (!compact) spines.push(new T.SphereGeometry(width*.47,8,5).translate(...end.toArray()))
   }
   const center = new T.Vector3()
   for (let i=0;i<(compact?7:12);i++) {
@@ -23,7 +23,7 @@ export function createReef(scene: T.Scene, compact: boolean) {
     if(i%3!==0)branch(mid,tip.clone().add(new T.Vector3(Math.sin(a+.7)*.16,-.1,Math.cos(a+.7)*.19)),.031)
   }
   const branches=build(spines)
-  const mound=new T.SphereGeometry(1,compact?13:21,compact?8:14), mp=mound.attributes.position
+  const mound=new T.SphereGeometry(1,13,8), mp=mound.attributes.position
   for(let i=0;i<mp.count;i++) {
     scratch.fromBufferAttribute(mp,i)
     const pulse=1+.074*Math.sin(scratch.x*24.4+scratch.y*8.1)*Math.sin(scratch.z*16.3-scratch.y*9.)
@@ -43,12 +43,13 @@ export function createReef(scene: T.Scene, compact: boolean) {
     for(let k=0;k<9;k++) index.push(k*2,k*2+1,k*2+2,k*2+1,k*2+3,k*2+2)
     geo.setAttribute('position',new T.Float32BufferAttribute(arr,3));geo.setIndex(index);geo.computeVertexNormals();grassParts.push(geo)
   }
-  const grass=build(grassParts), max=compact?192:412
+  const grass=build(grassParts), max=compact?192:240
   const mats=[
     new T.MeshStandardMaterial({roughness:.83,color:0xcfc5ac, side:T.DoubleSide}),
     new T.MeshStandardMaterial({roughness:.91,color:0xb3aa93}),
     new T.MeshStandardMaterial({roughness:.62,color:0x9bb39a,side:T.DoubleSide}),
   ]
+  mats.forEach(deepTint)
   const geometry=[branches,mound,grass], sites=[[],[],[]] as {x:number; y:number; z:number; s:number; yaw:number; hue:number}[][]
   const groups=geometry.map((g,n)=> { const obj=new T.InstancedMesh(g,mats[n],max); obj.count=0;obj.visible=false; obj.receiveShadow=false;obj.frustumCulled=false;scene.add(obj);return obj })
   const colors=[[0xe29179,0xbf665d,0xf1ac6a,0x958bd8,0xdb805a],[0xbfaa87,0x9a8872,0x8fa58a,0xa6937a],[0x84a45e,0x6f8950,0x59815e,0x64875a]]

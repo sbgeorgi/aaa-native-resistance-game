@@ -5,10 +5,11 @@ import type { ButtonHTMLAttributes, CSSProperties } from 'react'
 import { Feather, Fish, Gem, Heart, Leaf, Lock, PackageOpen, Shell, Sparkles, Star, Trash2, Trees, Wheat, ArrowUp } from 'lucide-react'
 import { items } from '@/game/catalog'
 import {
-  BASE_BY_ID, GEM_BY_ID, MATERIAL_IDS, RARITY_COLORS, itemPower, rarityLabel, targetSlot, type ItemInstance, type JourneyLike,
+  BASE_BY_ID, GEM_BY_ID, MATERIAL_IDS, RARITY_COLORS, rarityLabel, type ItemInstance, type JourneyLike,
 } from '@/game/items'
 import { ItemIcon, StackIcon, hasStackArt } from './ItemIcon'
 import { itemName } from './ItemTooltipCard'
+import { isUpgrade } from './bag'
 
 // The supply glyphs of the 0.18 backpack (kept for the Craft tab and for stacks without 0.19 art).
 export const itemIcon = (id: string) => {
@@ -60,8 +61,7 @@ export function ItemTile({ item, j, worn, stack, selected, size = 72, className,
     const base = BASE_BY_ID[item.baseId],
       c = RARITY_COLORS[item.rarity],
       tooLow = !!base && !!j && j.level < base.reqLevel,
-      cur = !worn && j && base ? j.equipped[targetSlot(j.equipped, item)] : undefined,
-      better = !worn && !tooLow && !!j && !!base && (!cur || itemPower(item) > itemPower(cur)),
+      better = !worn && !!j && isUpgrade(item, j),
       greater = item.affixes.filter((a) => a.tier >= 8).length,
       mw = item.mw?.rank ?? 0,
       sockets = item.sockets ?? []

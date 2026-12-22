@@ -103,7 +103,7 @@ ok(camps.length === 9, 'nine camp points (logging camps, terraces, salt pans)')
 function clear(site, p) {
   const far = (q, r) => dist(p, q) >= r
   return ground(p) > 0.2 && far(place(site, 0, 40), 40) && far(village(site), 25) && camps.every((q) => far(q, 25)) &&
-    markers.every((m) => m.site !== site || far(m, 25)) && (site >= 6 || [0, 1].every((b) => far(outpost(site, b), 25))) &&
+    markers.every((m) => m.site !== site || far(m, m.kind === 'loot' ? 4 : 25)) && (site >= 6 || [0, 1].every((b) => far(outpost(site, b), 25))) &&
     (site !== 7 || far(place(7, 0, 24), 25))
 }
 const wet = (p) => [1, 2.5, 5].some((r) => Array.from({ length: 16 }, (_, k) => step(p, (k / 16) * Math.PI * 2, r)).some((q) => bare(q) < -0.3))
@@ -112,7 +112,7 @@ let inland = 0, shore = 0
 for (let site = 0; site < 8; site++) for (const tier of [0, 1, 2]) {
   const list = patrols.patrolsOf(site, tier)
   for (const p of list) {
-    ok(clear(site, p), `patrol ${p.key}: on land, 40 m from the landing, 25 m from every POI, watch, camp and village`)
+    ok(clear(site, p), `patrol ${p.key}: on land, 40 m from the landing, 25 m from every story point, watch, camp and village, 4 m from pickups (0.26: hundreds an island)`)
     ok(p.key === `patrol_${site}_${p.kind}` && p.key.length < 60, `patrol key ${p.key}`)
     ok(SQUADS[p.squad] || SPECIES[p.squad], `${p.key}: ${p.squad} is a squad or species`)
     ok(p.n === (SQUADS[p.squad]?.length ?? 1) && p.n <= 5, `${p.key}: a full squad, at most 5 foes`)

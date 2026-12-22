@@ -1,0 +1,190 @@
+/* 0.26 War Cache, the trader's Gear tab, and the key picker */
+.cache-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2vw, 24px);
+  background: rgba(2, 10, 11, 0.82);
+}
+.cache-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(100%, 1100px);
+  max-height: 100%;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--gold);
+  background: var(--ink);
+  color: var(--sand);
+}
+.cache-box header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.cache-box h2 {
+  margin: 0;
+  font: 600 1.3em/1.2 var(--brand);
+}
+.cache-box header p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+}
+.cache-refused {
+  margin: 0;
+  color: #f0907c;
+}
+.cache-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.cache-cards article {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--rc);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--rc) 34%, transparent);
+  animation: cache-in 0.7s ease-out both;
+  animation-delay: calc(var(--i, 0) * 160ms);
+}
+.cache-cards article > .fgt {
+  max-width: none;
+}
+.cache-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 8px;
+  background: var(--ink);
+}
+.cache-actions small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  text-align: center;
+}
+.cache-actions .chr-btn {
+  justify-content: center;
+}
+.cache-actions .chr-btn:disabled,
+.trd .chr-btn:disabled {
+  opacity: 0.55;
+}
+@media (max-width: 700px) {
+  .cache-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cache-cards article {
+    animation: none;
+  }
+}
+@keyframes cache-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translateY(28px) rotateY(72deg) scale(0.94);
+  }
+}
+
+.trd {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 12px;
+}
+.trd-acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trd-rack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trd-rack li {
+  display: grid;
+  gap: 4px;
+  text-align: center;
+}
+.trd-rack li.sold {
+  opacity: 0.4;
+}
+.trd-detail {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+@media (max-width: 700px) {
+  .trd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chr-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.keypick {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.keypick button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font: 600 12px/22px var(--ui);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: rgba(10, 26, 25, 0.85);
+}
+.keypick button:hover {
+  color: var(--sand);
+  border-color: var(--gold);
+}
+.keypick button[aria-pressed='true'] {
+  color: #202413;
+  background: var(--gold);
+}
+.keypick button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.keypick.big {
+  gap: 4px;
+}
+.keypick.big button {
+  flex: none;
+  min-width: 36px;
+  line-height: 34px;
+}
+@media (pointer: coarse) {
+  .keypick.big button {
+    min-width: 44px;
+    line-height: 42px;
+  }
+}
+
+.fgt .fgt-range {
+  margin-left: 0.4em;
+  font-size: 0.86em;
+  opacity: 0.5;
+}

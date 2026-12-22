@@ -82,6 +82,7 @@ export const items: Record<
   charm: { name: 'Heron plume', sell: 0, buy: 0, kind: 'Relic', icon: 'charm' },
   knot: { name: 'Sun knot', sell: 0, buy: 0, kind: 'Relic', icon: 'sunstone' },
   sunbird: { name: 'Sunbird charm', sell: 0, buy: 0, kind: 'Relic', icon: 'charm' },
+  bone_key: { name: 'Bone key', sell: 0, buy: 0, kind: 'Relic' }, // 0.26: opens a locked chest
   // Crafting materials and orbs (SPEC2 §7.4, H1): known ids so validJourney accepts them. Not traded (sell/buy 0).
   tidestone: { name: 'Tidestone', sell: 0, buy: 0, kind: 'Material' },
   sigil_shard: { name: 'Sigil shard', sell: 0, buy: 0, kind: 'Material' },
@@ -117,6 +118,13 @@ export const recipes: { result: string; cost: Stock }[] = [
   { result: 'bread', cost: { yuca: 2 } },
   { result: 'salve', cost: { leaf: 2, cord: 1 } },
   { result: 'tonic', cost: { pearl: 1, leaf: 2 } },
+  // 0.26 charms from gathered goods; none sells for more than its makings cost at a trader (tools/loot-check.cjs)
+  { result: 'fire_gourd', cost: { cord: 1, leaf: 2 } },
+  { result: 'glass_ward', cost: { shell: 2 } },
+  { result: 'snare_vine', cost: { cord: 2, yuca: 1 } },
+  { result: 'smoke_bundle', cost: { leaf: 3, wood: 1 } },
+  { result: 'thunder_conch', cost: { conch: 1, shell: 1 } },
+  { result: 'breath_pearl', cost: { pearl: 1 } },
 ]
 export const tidePath = [
   ['Wider surge', 'Surge travels 5 m farther.', 1],
@@ -337,6 +345,7 @@ export const bosses: Record<string, number> = {
   'Fray Toribio': 660,
   'Captain Ibarra': 740,
   'Governor Valderrama': 990,
+  'The Old Tooth': 900,
 }
 export const foesOfTheFleet = [
   'The Iron Vicar',
@@ -394,4 +403,4 @@ export const defaults = {
   binds: { ...binds },
   keys: 1, // 0.26: these binds have the map on Tab (journey.ts upgradeSettings)
 }
-export type Settings = typeof defaults
+export type Settings = typeof defaults & { calmSea?: boolean } // calm sea: no breath meter (accessibility)

@@ -47,7 +47,7 @@ export class Input {
           menu(c)
           return
         }
-        if (settings().toggle && (c === 'crouch' || c === 'sprint' || c === 'dive') && this.keys.has(c))
+        if (settings().toggle && (c === 'crouch' || c === 'sprint') && this.keys.has(c))
           this.up(c)
         else this.down(c)
       },
@@ -57,7 +57,7 @@ export class Input {
       'keyup',
       (e) => {
         const a = action(e)
-        if (settings().toggle && (a === 'sprint' || a === 'crouch' || a === 'dive')) return
+        if (settings().toggle && (a === 'sprint' || a === 'crouch')) return
         if (a) this.up(a)
       },
       opt,

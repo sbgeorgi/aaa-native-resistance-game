@@ -9,6 +9,7 @@ import { makeWake } from './sea'
 import { createLootBeams } from './loot-beam'
 import { PropView } from './prop-view'
 import { DeepView } from './deep-view'
+import { SpellView } from './spell-view'
 import { buildCourt, type Court } from './sanctum'
 import { buildChamber } from './temple'
 import { creatureGate, modelsOf, SPECIES } from './bestiary'
@@ -209,6 +210,7 @@ export class SlotRuntime {
   private beams: ReturnType<typeof createLootBeams> | null = null
   private props: PropView | null = null
   private deep: DeepView | null = null
+  private spells: SpellView | null = null
   private courtFx: Court | null = null
   private cave: ReturnType<typeof buildChamber> | null = null
   // Each slot owns its water state (keels, wake trail, impact rings); renderSlot copies it into the one shared ocean shader.
@@ -348,7 +350,8 @@ export class SlotRuntime {
     this.effects = makeFX(this.slotGroup as unknown as T.Scene, this.world.compact)
     this.beams = createLootBeams(this.slotGroup as unknown as T.Scene)
     this.props = new PropView(this.slotGroup, this.world.compact)
-    this.deep = new DeepView(this.slotGroup, this.world.compact)
+    this.deep = new DeepView(this.slotGroup, this.world.compact || this.quality === 'Performance')
+    this.spells = new SpellView(this.slotGroup, this.world.compact)
     this.cast = createCast(this.slotGroup as unknown as T.Scene, this.world.assets, this.world.compact)
     if (this.sim.field?.clearing) {
       const fast = this.world.compact || this.quality === 'Performance'
@@ -457,7 +460,8 @@ export class SlotRuntime {
     this.beams = null
     this.props?.dispose()
     this.deep?.dispose()
-    this.props = this.deep = null
+    this.spells?.dispose()
+    this.props = this.deep = this.spells = null
     this.courtFx = null
     this.cave = null
     this.sim = null
@@ -505,6 +509,7 @@ export class SlotRuntime {
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * 18)))
 
     let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.35 : 4.05
+    if (s.diving && !person) d *= 0.8
     if (!person) {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch))
@@ -523,6 +528,7 @@ export class SlotRuntime {
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
     )
     if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
     eye.rotation.set(-pitch, -rad, this.camRoll, 'YXZ')
     const fov = person ? 69 : this.width < this.height ? 68 : 53
     if (Math.abs(eye.fov - fov) > 1e-4) {
@@ -556,6 +562,7 @@ export class SlotRuntime {
     this.beams?.sync(this.sim.groundItems)
     this.props?.sync(this.sim, dt * n, this.eye)
     this.deep?.sync(this.sim, dt * n, this.eye)
+    this.spells?.sync(this.sim, dt * n, this.eye)
     if (doRender) this.render()
     return this.snapshot()
   }

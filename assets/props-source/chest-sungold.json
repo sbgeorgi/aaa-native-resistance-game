@@ -1,0 +1,42 @@
+{
+ "id": "chest-sungold",
+ "atlas_fill": 0.6,
+ "full": {
+  "file": "chest-sungold.glb",
+  "kb": 412,
+  "rawKb": 505,
+  "tris": 4983,
+  "nodes": {
+   "base": 4025,
+   "lid": 958
+  },
+  "textures": [
+   "emit 512x512 4KB",
+   "normal 1024x1024 164KB",
+   "orm 512x512 32KB",
+   "base 1024x1024 121KB"
+  ],
+  "clips": [],
+  "webp": 70
+ },
+ "lod": {
+  "file": "chest-sungold-lod.glb",
+  "kb": 153,
+  "rawKb": 179,
+  "tris": 1148,
+  "nodes": {
+   "base": 928,
+   "lid": 220
+  },
+  "textures": [
+   "emit 256x256 2KB",
+   "normal 512x512 58KB",
+   "orm 256x256 14KB",
+   "base 512x512 43KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "seconds": 102,
+ "peak_mb": 1689
+}

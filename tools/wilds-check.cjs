@@ -1,5 +1,5 @@
-// 0.20 wild sites: the deterministic placement (28 a main island) and the free-roam director, driven through the real
-// Simulation without WebGL. Exits non-zero on the first broken rule.
+// 0.20 wild sites: the deterministic placement (0.26: 49 a main island of twice the width, a handful a wild islet), the pickups
+// and the director, driven through the real Simulation without WebGL. Exits non-zero on the first broken rule.
 const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const { Simulation } = require('../src/game/simulation.ts')
@@ -9,6 +9,8 @@ const { defaults } = require('../src/game/catalog.ts')
 const { dist, ground, islands, step, tau } = require('../src/game/world.ts')
 const patrols = require('../src/game/patrols.ts')
 const { wildSites, cooldown } = require('../src/game/wilds.ts')
+const { CHARM_IDS } = require('../src/game/satchel.ts')
+const { markers, populateMap } = require('../src/game/places.ts')
 
 class TestInput {
   x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1
@@ -21,7 +23,15 @@ class TestInput {
   clean() { this.press.clear(); this.release.clear() }
 }
 const tick = (s, seconds) => { for (let t = 0; t < seconds; t += 1 / 60) { s.update(1 / 60); s.input.clean() } }
-const roam = (site) => { const s = new Simulation(expedition({ ...defaults, binds: { ...defaults.binds } }, site, false), new TestInput(), () => {}); s.paused = false; return s }
+// The other open-world systems and the 0.18 patrols have their own checks; here they stay out of the way
+const roam = (site) => {
+  const s = new Simulation(expedition({ ...defaults, binds: { ...defaults.binds } }, site, false), new TestInput(), () => {})
+  s.paused = false
+  for (const part of [s.packs, s.props, s.events, s.deep]) part.update = () => {}
+  s.props.prompt = s.events.prompt = s.deep.prompt = () => null
+  for (const p of patrols.patrolsOf(site, 0)) s.patrolled.add(p.key)
+  return s
+}
 // Stands r metres from p on the given bearing, turning on to the next dry bearing when that point is water
 const goTo = (s, p, r, yaw = 0.4) => {
   let q = step(p, yaw, r)
@@ -37,21 +47,21 @@ const ok = (cond, msg) => { assert.ok(cond, msg); checks++ }
 creatureGate.check = () => 'ready'
 
 // ---- 1. Placement ----
-const COUNTS = { hamlet: 4, patrol: 6, hunt: 5, grove: 5, cache: 3, camp: 3, stronghold: 2 }
+const COUNTS = { hamlet: 4, patrol: 6, hunt: 10, grove: 10, cache: 8, camp: 8, stronghold: 3 } // 0.26: four times the ground
 const RADIUS = { hamlet: 15, stronghold: 13, camp: 11, cache: 7, grove: 6, patrol: 0, hunt: 0 }
 const all = wildSites()
-ok(all.length === 224 && all === wildSites(), '224 sites on the eight main islands, memoized')
+ok(all.length === 392 && all === wildSites(), '392 sites on the eight main islands, memoized')
 assert.deepEqual(JSON.parse(JSON.stringify(wildSites(3))), JSON.parse(JSON.stringify(all.filter((w) => w.site === 3)))); checks++
-ok(new Set(all.map((w) => w.id)).size === 224, 'ids are unique')
+ok(new Set(all.map((w) => w.id)).size === 392, 'ids are unique')
 let low = Infinity, tight = 0
 for (let site = 0; site < 8; site++) {
   const list = wildSites(site), a = islands[site], spots = [patrols.inlandSpot(site), patrols.shoreSpot(site)].filter(Boolean)
-  ok(list.length === 28 && list.every((w) => w.site === site), `${a.name}: 28 sites`)
+  ok(list.length === 49 && list.every((w) => w.site === site), `${a.name}: 49 sites`)
   for (const [kind, n] of Object.entries(COUNTS)) {
     const of = list.filter((w) => w.kind === kind)
     ok(of.length === n && of.every((w, i) => w.n === i && w.r === RADIUS[kind]), `${a.name}: ${n} ${kind} sites with a ${RADIUS[kind]} m clearing`)
   }
-  ok(new Set(list.filter((w) => w.kind === 'hamlet').map((w) => w.name)).size === 4, `${a.name}: four hamlet names`)
+  ok(new Set(list.map((w) => w.name)).size === list.length, `${a.name}: no name twice`)
   for (const w of list) {
     const h = ground(w, a), tag = `${w.id} ${w.name}`
     ok(w.name.length > 3 && w.id === `wild_${site}_${w.kind}_${w.n}` && Math.abs(w.y - h) < 1e-9, `${tag}: id, name and y`)
@@ -69,6 +79,43 @@ for (let site = 0; site < 8; site++) {
     ok(d >= 20 && d >= p.r + q.r + 2, `${p.id} / ${q.id}: ${d.toFixed(1)} m apart, clearings apart`)
   }
 }
+// Some place within a short walk of anywhere on land: a site, the village, the temple, a watch or a patrol spot
+const { village, temple, outpost } = require('../src/game/world.ts')
+const cover = []
+for (let site = 0; site < 8; site++) {
+  const a = islands[site], places = [...wildSites(site), village(site), temple(site), ...(site < 6 ? [outpost(site, 0), outpost(site, 1)] : []), patrols.inlandSpot(site), patrols.shoreSpot(site)].filter(Boolean)
+  let land = 0, served = 0, worst = 0
+  for (let x = -a.rx * 1.2; x <= a.rx * 1.2; x += 9) for (let z = -a.rz * 1.2; z <= a.rz * 1.2; z += 9) {
+    const p = { x: a.x + x, z: a.z + z }
+    if (ground(p, a) <= 0.6) continue
+    const d = Math.min(...places.map((w) => dist(w, p)))
+    land++; if (d <= 75) served++; worst = Math.max(worst, d)
+  }
+  cover.push(served / land)
+  ok(served / land >= 0.98 && worst <= 130, `${a.name}: a place within 75 m of ${(served / land * 100).toFixed(1)}% of the land, the farthest ${worst.toFixed(0)} m`)
+}
+// The wild islets hold a few sites by their size, no hamlet or stronghold; the skerries none
+let isles = 0
+for (const a of islands.slice(8)) {
+  const list = wildSites(a.id)
+  if (a.id >= 26) { ok(!list.length, `${a.name} ${a.id}: a skerry has no sites`); continue }
+  isles += list.length
+  ok(list.length >= 1 && list.length <= 18 && list.every((w) => w.site === a.id && !['hamlet', 'stronghold'].includes(w.kind)), `${a.name}: ${list.length} islet sites`)
+  ok(new Set(list.map((w) => w.name)).size === list.length && new Set(list.map((w) => w.id)).size === list.length, `${a.name}: names and ids differ`)
+  for (const w of list) ok(ground(w, a) >= 2.3 && patrols.clear(a.id, w, 4), `${w.id}: dry and clear`)
+}
+// Pickups grow with the land, thicker by the paths and the shore
+populateMap()
+const { road } = require('../src/game/world.ts')
+const pickups = markers.filter((o) => o.kind === 'loot')
+for (let site = 0; site < 8; site++) {
+  const a = islands[site], here = pickups.filter((o) => o.site === site)
+  ok(here.length >= (Math.PI * a.rx * a.rz) / 1600, `${a.name}: ${here.length} pickups for its size`)
+  ok(here.filter((o) => { const d = road(a, o.x - a.x, o.z - a.z); return d > 2 && d < 14 }).length >= here.length / 8, `${a.name}: pickups along the paths`)
+  ok(here.filter((o) => ground(o, a) < 2.6).length >= here.length / 6, `${a.name}: pickups along the shore`)
+}
+for (let site = 8; site < 26; site++) ok(pickups.filter((o) => o.site === site).length >= 8, `${islands[site].name}: pickups on the islet`)
+
 const kinds = new Set(all.map((w) => w.kind))
 ok(kinds.size === 7, 'all seven kinds exist')
 for (const w of all) { const c = cooldown(w); ok(w.kind === 'hamlet' ? c === 45 : c >= 120 && c <= 300, `${w.id}: cooldown ${c.toFixed(0)} s`) }
@@ -86,7 +133,7 @@ assert.deepEqual(names(s), tgt, 'within 16 m the patrol squad is on the field');
 ok(s.combat.mode === 'optional' && s.combat.fightKey.startsWith(patrol.id) && s.wilds.state(patrol.id) === 'active', 'an optional fight keyed by the site; the site is active')
 for (const m of s.combat.mobs) ok(ground(m) > 0.2, 'the foes stand on land')
 kill(s); tick(s, 0.1)
-ok(s.combat.mobs.length === 0 && s.wilds.state(patrol.id) === 'spent', 'a won patrol is spent')
+ok(s.combat.mobs.length === 0 && s.wilds.state(patrol.id) === 'spent' && s.life.tally.patrol === 1, 'a won patrol is spent and reported')
 tick(s, 1)
 ok(s.combat.mobs.length === 0, 'a spent patrol does not fire again')
 const cd = cooldown(patrol), t0 = s.time
@@ -110,18 +157,23 @@ s.j.hp = 5; goTo(s, home, 3); tick(s, 0.1)
 ok(s.prompt?.label === `Rest in ${home.name}`, `the hamlet prompt (${s.prompt?.label})`)
 press(s)
 ok(s.j.hp === maxHp(s.j) && s.wilds.state(home.id) === 'spent' && !s.prompt, 'resting restores vitality and starts the 45 s cooldown')
+ok(s.life.tally.hamlet === 1, 'a rest is reported')
 s.time += 44; ok(s.wilds.state(home.id) === 'spent', 'the rest is still cooling at 44 s')
 s.time += 2; ok(s.wilds.state(home.id) === 'ready', 'the hamlet rests again after 45 s')
 
-// safe ground: a patrol or hunt site within 33 m of a hamlet starts nothing from within 18 m of the hamlet
-const pairs = all.filter((w) => (w.kind === 'patrol' || w.kind === 'hunt') && !hamlets.every((h) => h.site !== w.site || dist(h, w) > 32.5))
-ok(pairs.length > 0, `${pairs.length} patrol or hunt sites lie within 32.5 m of a hamlet`)
-for (const w of pairs.slice(0, 3)) {
-  const h = hamlets.find((q) => q.site === w.site && dist(q, w) <= 32.5), yaw = Math.atan2(h.x - w.x, w.z - h.z)
+// safe ground: nothing starts from within 18 m of a hamlet. Sites now spread too well for one to stand that near on its
+// own, so a hamlet is moved 30 m from a hunt for this
+{
+  const w = all.find((q) => q.kind === 'hunt' && all.every((o) => o === q || o.site !== q.site || dist(o, q) > 45))
+  const h = hamlets.find((q) => q.site === w.site), held = { x: h.x, z: h.z }
+  let yaw = 0
+  while (yaw < tau && !(ground(step(w, yaw, 15.5)) > 1 && ground(step(w, yaw + Math.PI, 15.5)) > 1)) yaw += 0.2
+  Object.assign(h, step(w, yaw, 30))
   s = roam(w.site); goTo(s, w, 15.5, yaw); tick(s, 0.1)
   ok(dist(s.j, h) < 18 && dist(s.j, w) < 16 && s.combat.mobs.length === 0 && s.wilds.state(w.id) === 'ready', `${w.id}: nothing starts inside 18 m of ${h.name}`)
   s = roam(w.site); goTo(s, w, 15.5, yaw + Math.PI); tick(s, 0.1)
   ok(dist(s.j, h) > 18 && s.combat.mobs.length > 0, `${w.id}: the same site fires from the far side`)
+  Object.assign(h, held)
 }
 
 // camp: a prompt, two waves, a bonus
@@ -135,10 +187,13 @@ ok(s.wilds.state(camp.id) === 'active', 'the camp is active')
 kill(s)
 assert.deepEqual(names(s), squad('Dog pack'), 'wave two: the Dog pack arrives when the first is beaten'); checks++
 ok(s.wilds.state(camp.id) === 'active' && s.combat.fightKey === `${camp.id}_1`, 'still active in wave two')
-const gold2 = s.j.gold, xp3 = s.j.xp
+const loot = () => s.groundItems.length + s.j.stash.length // a drop within 4.3 m goes straight to the stash
+const charms = () => CHARM_IDS.reduce((n, id) => n + (s.j.inventory[id] ?? 0), 0)
+const gold2 = s.j.gold, xp3 = s.j.xp, items2 = loot(), charms2 = charms()
 kill(s); tick(s, 0.1)
 ok(s.combat.mobs.length === 0 && s.wilds.state(camp.id) === 'spent', 'both waves beaten: the camp is spent')
 ok(s.j.gold >= gold2 + 30 && s.j.xp > xp3, 'the camp pays guan\u00edn and XP')
+ok(loot() >= items2 + 2 && charms() === charms2 + 1 && s.life.tally.camp === 1, 'two items, a charm, and the camp is reported')
 ok(s.prompt?.label !== 'Raid the camp', 'a spent camp offers no raid')
 
 // stronghold and cache
@@ -146,16 +201,17 @@ const hold = all.find((w) => w.kind === 'stronghold' && w.site === 2)
 s = roam(2); goTo(s, hold, 3); tick(s, 0.1)
 ok(s.prompt?.label === 'Storm the stronghold', 'the stronghold prompt'); press(s)
 assert.deepEqual(names(s), squad('Escuadra mayor'), 'the Escuadra mayor holds it'); checks++
-const gold3 = s.j.gold, loot = () => s.groundItems.length + s.j.stash.length, items0 = loot() // a drop within 4.3 m goes straight to the stash
+const gold3 = s.j.gold, items0 = loot(), charms3 = charms()
 kill(s); tick(s, 0.1)
-ok(s.wilds.state(hold.id) === 'spent' && s.j.gold >= gold3 + 80 && loot() > items0, 'the stronghold pays the best bonus (guan\u00edn and a boss drop)')
+ok(s.wilds.state(hold.id) === 'spent' && s.j.gold >= gold3 + 80 && loot() >= items0 + 4, 'the stronghold pays the best bonus (guan\u00edn and four items)')
+ok(charms() === charms3 + 2 && s.life.tally.stronghold === 1, 'two charms, and the stronghold is reported')
 const cache = all.find((w) => w.kind === 'cache' && w.site === 3)
 s = roam(3); goTo(s, cache, 2); tick(s, 0.1)
 ok(s.prompt?.label === 'Open the cache', 'the cache prompt'); press(s)
 assert.deepEqual(names(s), ['Feral hog'], 'a cache is guarded by hogs'); checks++
 const gold4 = s.j.gold
 kill(s); tick(s, 0.1)
-ok(s.wilds.state(cache.id) === 'spent' && s.j.gold >= gold4 + 45, 'the guard beaten, the cache pays')
+ok(s.wilds.state(cache.id) === 'spent' && s.j.gold >= gold4 + 45 && s.life.tally.cache === 1, 'the guard beaten, the cache pays')
 
 // grove: materials, no fight
 const grove = all.find((w) => w.kind === 'grove' && w.site === 4)
@@ -163,7 +219,7 @@ s = roam(4); goTo(s, grove, 2); tick(s, 0.1)
 const stones = s.j.inventory.whetstone ?? 0
 ok(s.prompt?.label === 'Forage the grove', 'the grove prompt'); press(s)
 ok((s.j.inventory.whetstone ?? 0) > stones && s.combat.mobs.length === 0 && s.wilds.state(grove.id) === 'spent', 'a grove hands out whetstones and starts no fight')
-ok(!s.prompt, 'a spent grove offers nothing')
+ok(!s.prompt && s.life.tally.grove === 1, 'a spent grove offers nothing and is reported')
 {
   const { BOONS, BOON_SECONDS } = require('../src/game/wilds.ts'), boon = s.combat.boon, held = { ...s.combat.gear().stats }
   ok(boon && BOONS.some(([name]) => name === boon.name) && boon.until > s.time + BOON_SECONDS - 2, 'the grove cairn lends a blessing')
@@ -174,13 +230,27 @@ ok(!s.prompt, 'a spent grove offers nothing')
   for (const m of boon.mods) ok(s.combat.gear().stats[m.stat] < held[m.stat], `${m.stat} falls back when the blessing ends`)
 }
 
-// gates: one fight at a time, never outside free roam, a failed model load drops the site
+// hunt and an islet's site: the same director
+{
+  const hunt = all.find((w) => w.kind === 'hunt' && w.site === 5)
+  s = roam(5); goTo(s, hunt, 8); tick(s, 0.1); kill(s); tick(s, 0.1)
+  ok(s.wilds.state(hunt.id) === 'spent' && s.life.tally.hunt === 1, 'a won hunt is reported')
+  const isle = wildSites(15).find((w) => w.kind === 'camp')
+  s = roam(15); goTo(s, isle, 3); tick(s, 0.1)
+  ok(s.location === 15 && s.prompt?.label === 'Raid the camp', `an islet's camp is offered (${s.location}, ${s.prompt?.label})`)
+  press(s); kill(s); kill(s); tick(s, 0.1)
+  ok(s.wilds.state(isle.id) === 'spent' && s.life.tally.camp === 1, "the islet's camp is beaten and reported")
+}
+
+// gates: one fight at a time, one world for story and roam, events own their fights, a failed model load drops the site
 s = roam(patrol.site); goTo(s, patrol, 8); s.combat.start('Raider', 1, step(patrol, 2, 25), 'optional'); tick(s, 0.5)
 ok(s.combat.mobs.every((m) => m.name === 'Raider') && s.wilds.state(patrol.id) === 'ready', 'never during another fight')
-s = roam(patrol.site); s.j.roam = false; goTo(s, patrol, 8); tick(s, 1)
-ok(s.combat.mobs.length === 0 && s.wilds.nearby.length === 0 && !s.prompt, 'nothing fires when j.roam is false')
-s = roam(1); s.j.roam = false; goTo(s, camp, 3); tick(s, 0.2); press(s)
-ok(s.combat.mobs.length === 0 && s.wilds.state(camp.id) === 'ready', 'no prompt outside free roam')
+s = roam(patrol.site); s.j.roam = false; goTo(s, patrol, 8); tick(s, 0.1)
+ok(s.combat.mobs.length > 0 && s.wilds.nearby.length > 0, 'the story save has the wild sites too: one world')
+s = roam(patrol.site); Object.defineProperty(s.events, 'busy', { get: () => true }); goTo(s, patrol, 8); tick(s, 1)
+ok(s.combat.mobs.length === 0 && s.wilds.state(patrol.id) === 'ready', 'an event owns the fight: the site waits')
+s = roam(1); Object.defineProperty(s.events, 'busy', { get: () => true }); goTo(s, camp, 3); tick(s, 0.2); press(s)
+ok(s.combat.mobs.length === 0 && s.wilds.state(camp.id) === 'ready', 'no prompt while an event runs')
 creatureGate.check = () => 'failed'
 s = roam(patrol.site); goTo(s, patrol, 30); tick(s, 0.2); goTo(s, patrol, 8); tick(s, 0.5)
 creatureGate.check = () => 'ready'; tick(s, 0.5)
@@ -210,7 +280,7 @@ const { wildProps, wildCuts, LAYOUT } = require('../src/game/wild-scenery.ts')
 const kit = new Set(JSON.parse((() => { const b = fs.readFileSync(require('node:path').join(__dirname, '../public/models/frontier-kit.glb')); return b.slice(20, 20 + b.readUInt32LE(12)).toString('utf8') })()).nodes.map((n) => n.name))
 for (const list of Object.values(LAYOUT)) for (const [name] of list) ok(kit.has(name) || ['bohio', 'fire', 'pots'].includes(name), `the kit holds ${name}`)
 let props = 0
-for (const w of all) {
+for (const w of [...all, ...islands.slice(8).flatMap((a) => wildSites(a.id))]) {
   const list = wildProps(w), cuts = wildCuts(w)
   props += list.length
   ok(w.kind === 'patrol' ? !list.length && !cuts.length : list.length > 0 && cuts.length === 1, `${w.id}: props and one clearing`)
@@ -237,4 +307,4 @@ ok(props > 1000, 'scenery on every island')
   ok(/\.hud-map > b \{[^}]*position: absolute/.test(read('../src/app/campaign/play.css')), 'the site marks are placed on the round map')
 }
 
-console.log(`wilds-check: ${checks} checks passed (${all.length} sites, ${props} props, ${Object.keys(COUNTS).length} kinds, closest pair ${low.toFixed(1)} m, ${tight} pairs under 28 m).`)
+console.log(`wilds-check: ${checks} checks passed (${all.length} sites, ${isles} on islets, ${pickups.length} pickups, ${(Math.min(...cover) * 100).toFixed(1)}%+ of land within 75 m, ${props} props, ${Object.keys(COUNTS).length} kinds, closest pair ${low.toFixed(1)} m, ${tight} pairs under 28 m).`)

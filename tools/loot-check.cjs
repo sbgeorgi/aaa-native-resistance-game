@@ -557,5 +557,34 @@ check('pity thresholds are the spec table: each counter forces at its number and
   assert.deepEqual([...P.PITY.legendary], [14, 20, 20], 'the rare-to-legendary counter')
 })
 
+// 0.26: weapons lean to the school in hand, and crafting never turns bought goods into profit
+check('weapon drops: the school in hand weighs x4 against each other school, and every school still drops', () => {
+  const G = req('src/game/items/generate.ts'), { BASE_BY_ID } = req('src/game/items/index.ts')
+  const share = (school, rarity) => {
+    const rng = mulberry32(99), n = {}
+    for (let i = 0; i < 6000; i++) {
+      const s = BASE_BY_ID[G.rollItem({ ilvl: 40, slot: 'weapon', kind: 'boss', magicFind: 0, rng, sure: true, forceRarity: rarity, school }).baseId].weaponSchool
+      n[s] = (n[s] ?? 0) + 1
+    }
+    return n
+  }
+  const flat = share(undefined, 'rare'), lean = share(3, 'rare')
+  assert.equal(Object.keys(lean).length, 7, 'every school still drops')
+  assert.ok(lean[3] > flat[3] * 2, `school 3: ${flat[3]} unweighted, ${lean[3]} in hand`)
+  for (const s of [0, 1, 2, 4, 5, 6]) assert.ok(lean[3] > lean[s] * 2.5, `school 3 ${lean[3]} against ${s} ${lean[s]}`)
+})
+check('recipes: every part exists and no charm sells for more than its makings cost at a trader; the bone key is never sold', () => {
+  const { items, recipes } = req('src/game/catalog.ts')
+  for (const { result, cost } of recipes) {
+    let paid = 0
+    for (const [id, n] of Object.entries(cost)) {
+      assert.ok(items[id] && n > 0, `${result}: ${id}`)
+      paid += (items[id].buy || Infinity) * n
+    }
+    assert.ok(items[result].sell < paid, `${result} sells ${items[result].sell}, costs ${paid}`)
+  }
+  assert.deepEqual([items.bone_key.kind, items.bone_key.buy, items.bone_key.sell], ['Relic', 0, 0])
+})
+
 console.log(`loot-check: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

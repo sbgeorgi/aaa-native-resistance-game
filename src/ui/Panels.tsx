@@ -79,7 +79,7 @@ const headings: Record<Panel, [string, string]> = {
 }
 
 function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
-  const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText') => (
+  const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText' | 'calmSea') => (
     <div className="setting">
       <span>{label}</span>
       <button
@@ -130,7 +130,8 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
           </div>
           {switcher('Objective markers', 'labels')}
           {switcher('Large subtitles', 'largeText')}
-          {switcher('Toggle sprint, dive and crouch', 'toggle')}
+          {switcher('Toggle sprint and crouch', 'toggle')}
+          {switcher('Calm sea · no breath limit', 'calmSea')}
           {range('Camera sensitivity', 'sensitivity')}
         </section>
         <section>

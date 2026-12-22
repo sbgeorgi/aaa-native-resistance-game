@@ -51,7 +51,7 @@ function checkWhenLanded(name, landed, waitsFor, fn) {
   else pending.push(`${name} [PENDING: waits for ${waitsFor}]`)
 }
 const near = (a, b, eps) => assert.ok(Math.abs(a - b) <= eps, `expected ${b} ± ${eps}, got ${a}`)
-const ELITE = new Set(['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', 'Montantero', 'Old Tusker', 'American crocodile', 'Jaguar']) // SPEC2 §5.2 elite kinds; 0.18 bestiary elites
+const ELITE = new Set(['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', 'Montantero', 'Old Tusker', 'American crocodile', 'Jaguar', 'Giant crab', 'Tiburón', 'Pulpo']) // SPEC2 §5.2 elite kinds; 0.18 bestiary elites
 const ALS = [26, 41, 56, 70]
 const LIVE_ACT_SUMS = [60, 825, 1415, 1770, 1300] // missions.ts liveXp per act (verified by parse, SPEC2 C2)
 const AL_SEQUENCE = [1, 1, 3, 4, 4, 5, 5, 6, 7, 8, 8, 8, 9, 10, 11, 11, 12, 13, 14, 14, 15, 16, 17, 18, 19, 19, 20, 21, 21, 22, 22, 23, 23, 25, 25] // SPEC2 §3.3
@@ -127,6 +127,7 @@ check('TTK bands at AL 26/41/56/70: foot 1-3, elite 3-7, boss 4-22 strikes', () 
   for (const al of ALS) {
     const E = P.expectedStrike(al)
     for (const [name, [hp]] of Object.entries(catalog.enemies)) {
+      if (catalog.bosses[name]) continue
       const elite = ELITE.has(name)
       const s = P.foeHp(hp, elite ? 'elite' : 'foot', al) / E
       const [lo, hi] = elite ? [3, 7] : [1, 3]
@@ -463,7 +464,7 @@ check('combat.ts and simulation.ts never read .affixes or .uniqueId', () => {
 check('hits-to-die at AL 26/41/56/70: foot 15-30, elite 12-20, boss 10-16', () => {
   const HTD_BANDS = { foot: [15, 30], elite: [12, 20], boss: [10, 16] }
   const bad = []
-  const foes = [...Object.entries(catalog.enemies).map(([n, [, pw]]) => [n, pw, ELITE.has(n) ? 'elite' : 'foot']), ...Object.keys(catalog.bosses).map((n) => [n, 19, 'boss'])]
+  const foes = [...Object.entries(catalog.enemies).filter(([n]) => !catalog.bosses[n]).map(([n, [, pw]]) => [n, pw, ELITE.has(n) ? 'elite' : 'foot']), ...Object.keys(catalog.bosses).map((n) => [n, catalog.enemies[n]?.[1] ?? 19, 'boss'])]
   for (const al of ALS) for (const [name, power, kind] of foes) {
     const v = P.expectedMaxHp(al) / P.foePower(power, al, kind), [lo, hi] = HTD_BANDS[kind]
     if (v < lo || v > hi) bad.push(`${name}@${al}=${v.toFixed(2)}`)

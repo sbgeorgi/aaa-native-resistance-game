@@ -15,13 +15,18 @@ const TABLE = {
   Ballestero: [65, 14, 16, 3.2], Espingardero: [60, 16, 20, 5.0], Rodelero: [110, 12, 2.3, 1.75], Montantero: [140, 21, 3.2, 3.0],
   Perrero: [80, 11, 2.3, 1.9], Atambor: [55, 10, 2.1, 2.6], Alano: [55, 11, 2.6, 1.7], 'Feral hog': [95, 15, 6.5, 3.4],
   'Old Tusker': [135, 20, 7.0, 3.0], 'American crocodile': [145, 22, 3.0, 2.9], Jaguar: [130, 20, 5.0, 3.1],
+  // 0.26
+  'Land crab': [56, 10, 2.2, 2.3], 'Cave bat': [48, 9, 2.6, 1.8], Boa: [105, 14, 4.4, 4.2], 'Giant crab': [82, 19, 3.4, 3.6],
+  Picúa: [48, 9, 3.6, 2.4], Morena: [70, 16, 4, 2.8], Tiburón: [150, 22, 7, 5], Pulpo: [120, 16, 3.4, 3.2], 'The Old Tooth': [1150, 22, 11, 4.2],
 }
-const ELITE_NEW = ['Montantero', 'Old Tusker', 'American crocodile', 'Jaguar']
-const CREATURES = ['Alano', 'Feral hog', 'Old Tusker', 'American crocodile', 'Jaguar']
+const ELITE_NEW = ['Montantero', 'Old Tusker', 'American crocodile', 'Jaguar', 'Giant crab', 'Tiburón', 'Pulpo']
+const CREATURES = ['Alano', 'Feral hog', 'Old Tusker', 'American crocodile', 'Jaguar', 'Land crab', 'Cave bat', 'Boa', 'Giant crab']
 // The SPEC section 2 movement rows: [lunge m/s, track, skid, leap m, circle]
 const MOVES = {
   Alano: [11, 0.7, false, 0, true], 'Feral hog': [12, 0.2, true, 0, false], 'Old Tusker': [12.5, 0.2, true, 0, false],
   'American crocodile': [9, 0.5, false, 0, false], Jaguar: [14, 0.8, false, 0.85, true],
+  'Land crab': [7, 0.4, false, 0, false], 'Cave bat': [11, 0.7, false, 0.35, true], Boa: [12, 0.4, false, 0, false],
+  'Giant crab': [undefined, undefined, false, 0, false], // no lunge: it slams
 }
 
 // Seeded rng (mulberry32) so a run is the same every time
@@ -80,8 +85,8 @@ check('creature lunge, track, skid, leap and circle rows', () => {
     assert.deepEqual([sp.lunge, sp.track, !!sp.skid, sp.leap ?? 0, !!sp.circle], row, name)
   }
 })
-check('foeKind: the four new elites are elite, the rest foot', () => {
-  for (const name of Object.keys(TABLE)) assert.equal(foeKind(name, false), ELITE_NEW.includes(name) ? 'elite' : 'foot', name)
+check('foeKind: the new elites are elite, the rest foot', () => {
+  for (const name of Object.keys(TABLE)) assert.equal(foeKind(name, false), name === 'The Old Tooth' ? 'boss' : ELITE_NEW.includes(name) ? 'elite' : 'foot', name)
 })
 check('combat ELITES equal progression-check ELITE', () => {
   const src = fs.readFileSync(path.join(__dirname, 'progression-check.cjs'), 'utf8')
@@ -119,7 +124,7 @@ check('creatures are not ranged: the release is a dash, never a volley', () => {
     place(s, m, 5); m.lurk = 0; release(s, m)
     c.update(1 / 60)
     assert.equal(c.volleys.length, 0, `${name} shot a volley`)
-    assert.ok(m.dash, `${name} dashes`)
+    assert.equal(!!m.dash, !SPECIES[name].slam, `${name} dashes, a slammer stands`)
   }
 })
 check('creatures are melee in damage(): a guard on the wrong side never parries a bite (directional cover applies)', () => {
