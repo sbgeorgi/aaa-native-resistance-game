@@ -10,7 +10,9 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: var(--b-head-h) minmax(0, 1fr);
   width: min(96vw, calc(var(--unit) * 78));
-  height: min(92vh, calc(var(--unit) * 46));
+  height: auto;
+  min-height: min(92vh, calc(var(--unit) * 36));
+  max-height: min(92vh, calc(var(--unit) * 46));
   padding: 0;
   border: 1px solid var(--b-border);
   border-radius: var(--b-r);
@@ -201,7 +203,7 @@
 }
 .campaign-theme[data-ui-vendor='b'] .vd-c-affix {
   grid-area: affix;
-  color: var(--b-muted);
+  color: var(--b-text);
 }
 .campaign-theme[data-ui-vendor='b'] .vd-c-affix i {
   display: block;
@@ -227,7 +229,7 @@
   color: var(--b-gold);
 }
 .campaign-theme[data-ui-vendor='b'] .vd-item {
-  min-height: calc(var(--b-head-h) * 1.6);
+  min-height: calc(var(--b-head-h) * 1.8);
   padding: var(--b-s1) 0;
   border-left: 3px solid var(--rc);
   border-bottom: 1px solid var(--b-border);
