@@ -481,7 +481,7 @@
   height: 9px;
   overflow: hidden;
   bottom: 0;
-  translate: -50% 0;
+  translate: none; /* the base transform already centres it */
   background: rgb(194 162 99 / 0.75);
   color: transparent;
   text-shadow: none;
