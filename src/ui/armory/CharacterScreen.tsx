@@ -266,8 +266,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }
 
   // ---- hover and drag plumbing ----
-  // touch has no hover: a tap pins the detail card with its buttons, and a floating preview would only cover them
-  const show = (key: string, el: HTMLElement) => !matchMedia('(hover: none)').matches && setHover({ key, el })
+  // touch has no hover: where a tap pins the whole item card (Bag view, tall screen) a floating preview would only cover it.
+  // The Hero view and short screens pin the slim line, so there the floating card is the only place to read the item.
+  const show = (key: string, el: HTMLElement) => !(view === 'bag' && !short && matchMedia('(hover: none)').matches) && setHover({ key, el })
   const hoverProps = (key: string) => ({
     onMouseEnter: (e: { currentTarget: HTMLElement }) => show(key, e.currentTarget),
     onMouseLeave: () => setHover(null),
