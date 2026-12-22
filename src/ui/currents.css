@@ -270,15 +270,19 @@
 [data-ui-skills='a'] .cur-var[aria-pressed='true'] small {
   color: var(--a-guanin);
 }
-/* more below: a fade at the scroll edge instead of a card sliced in half */
+/* more below: a fade at the scroll edge instead of a card sliced in half. It has to reach the footer: with the pane's
+   own bottom padding, the sticky fade stopped short and a sliced line showed under it */
+.pack-scroll:has([data-ui-skills='a'].currents) {
+  padding-bottom: 0;
+}
 [data-ui-skills='a'].currents::after {
   content: '';
   position: sticky;
   bottom: 0;
   flex: none;
-  height: 32px;
-  margin-top: -32px;
-  background: linear-gradient(transparent, var(--a-obsidian-900));
+  height: 56px;
+  margin-top: -56px;
+  background: linear-gradient(transparent, var(--a-obsidian-900) 88%);
   pointer-events: none;
 }
 
