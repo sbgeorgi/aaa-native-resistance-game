@@ -53,7 +53,11 @@
   min-width: 0;
   padding: var(--a-s2);
   border: 1px solid var(--a-bronze);
-  animation: cache-in var(--a-dur-reveal) var(--a-ease-out) both;
+  /* the reveal: cards turn face up one after another, each flaring in its rarity and keeping a low glow */
+  background: radial-gradient(ellipse 90% 30% at 50% 0, color-mix(in srgb, var(--rc) 30%, transparent), transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--rc) 34%, transparent);
+  animation: cache-in calc(var(--a-dur-reveal) * 2) var(--a-ease-out) both;
+  animation-delay: calc(var(--i, 0) * 160ms);
 }
 [data-ui-loot='a'] .cache-cards article > :first-child {
   width: 100%;
@@ -110,8 +114,20 @@
 @keyframes cache-in {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: perspective(900px) translateY(28px) rotateY(72deg) scale(0.94);
+    box-shadow: 0 0 0 transparent;
   }
+  60% {
+    opacity: 1;
+    box-shadow: 0 0 64px var(--rc);
+  }
+}
+
+/* short cards fill their column, so the three comparisons line up above their buttons: the card is the tooltip's
+   own grid (tooltip.css gives every section a row), so the free height goes to the flavour row above "If equipped" */
+[data-ui-loot='a'] .cache-cards article > .fgt {
+  flex: 1;
+  grid-template-rows: repeat(10, auto) 1fr auto;
 }
 
 /* bigger cards on a wide screen; a phone stacks them, each with its actions pinned while it is on screen */
@@ -158,5 +174,20 @@
   [data-ui-loot='a'] .cache-cards .fgt-art {
     width: 88px;
     height: 88px;
+  }
+  /* one card fills the screen: what equipping changes comes first, so the pinned buttons never hide it */
+  [data-ui-loot='a'] .cache-cards .fgt .fgt-head {
+    grid-row: 1; /* the card has no role line, so the head moves up and the comparison takes row 2 */
+  }
+  [data-ui-loot='a'] .cache-cards .fgt [data-sec='cmp'] {
+    grid-row: 2;
+  }
+  [data-ui-loot='a'] .cache-actions::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 100%;
+    height: 28px;
+    background: linear-gradient(transparent, var(--a-obsidian-800));
+    pointer-events: none;
   }
 }

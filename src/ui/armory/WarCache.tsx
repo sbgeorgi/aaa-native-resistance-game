@@ -1,7 +1,7 @@
 'use client'
 // The War Cache reveal (ITEMIZATION_SPEC 7, mockup A "Loot"): the first three cards of j.cache, one to keep.
 // Mounted by Panels (panel 'cache', the game screen) and by the vendor after a cache purchase.
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { BASE_BY_ID, claimCache, RARITY_COLORS, SALVAGE_TIDESTONES, type ItemInstance } from '@/game/items'
 import { equipGear, type Journey } from '@/game/journey'
 import { Close } from '../Ornaments'
@@ -49,7 +49,7 @@ export function WarCache({ j, done, onClose }: { j: Journey; done: (msg?: string
           {cards.map((item, i) => {
             const need = BASE_BY_ID[item.baseId]?.reqLevel ?? 1
             return (
-              <article key={item.uid} style={{ borderColor: RARITY_COLORS[item.rarity].border }}>
+              <article key={item.uid} style={{ borderColor: RARITY_COLORS[item.rarity].border, '--rc': RARITY_COLORS[item.rarity].hex, '--i': i } as CSSProperties}>
                 <ItemTooltipCard item={item} j={j} hints={[]} />
                 <div className="cache-actions">
                   <button type="button" className="a-btn primary" disabled={j.level < need} onClick={() => claim(item, i, true)}>
