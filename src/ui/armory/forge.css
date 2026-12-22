@@ -296,7 +296,8 @@
   color: var(--fg-gold);
 }
 .fg-card h4 small,
-.fg-card .fg-dh small {
+.fg-card .fg-dh small,
+.fg-card .fg-points small {
   font-size: max(12px, 0.83em);
   color: var(--fg-mute);
   letter-spacing: 0.02em;
@@ -500,6 +501,17 @@
   color: var(--fg-mute);
   border-bottom: 2px solid transparent;
   cursor: pointer;
+}
+/* phones: the stat sheet's long title takes its own row beside the X, the purse goes under it */
+@media (max-width: 480px) {
+  .fg-card.wide .fg-top {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .fg-card.wide .fg-gold {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 .fg-card .fg-tabs button:hover {
   color: var(--fg-gold);
