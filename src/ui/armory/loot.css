@@ -143,3 +143,20 @@
     flex: 1;
   }
 }
+
+/* large painted art on each revealed card (the tooltip well is 48 px by default) */
+[data-ui-loot='a'] .cache-cards .fgt-art {
+  width: 112px;
+  height: 112px;
+}
+[data-ui-loot='a'] .cache-cards .fgt-art .av-icon,
+[data-ui-loot='a'] .cache-cards .fgt-art img {
+  width: 100% !important; /* ItemIcon sets its size inline */
+  height: 100% !important;
+}
+@media (max-width: 700px) {
+  [data-ui-loot='a'] .cache-cards .fgt-art {
+    width: 88px;
+    height: 88px;
+  }
+}

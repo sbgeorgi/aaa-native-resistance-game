@@ -7,6 +7,7 @@ import type { VendorState } from '@/game/items/types'
 import type { Journey } from '@/game/journey'
 import { LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, bandOf } from '@/game/progression'
 import { uiAttr } from '../direction'
+import { gearArt } from './art'
 import { ItemTile } from './ItemTile'
 import { ItemTooltipCard, cap, itemName } from './ItemTooltipCard'
 import { LuckBar } from './LuckBar'
@@ -17,6 +18,9 @@ const DRAWS = 500
 // What one War Cache card can be, in percent: the vendor cache rolls the elite row at level + 0..3 (forge.ts openCache).
 // Sampled through rollRarity itself, so a rarity that is not legal yet shows 0 the way the roll treats it.
 // shortcut: the level cap 73 is forge.ts VENDOR_ILVL_CAP, not exported; export it if it ever changes.
+// the three face-down cards of a War Cache: one weapon, one helm, one shield from the painted set
+const CACHE_ART = ['jawbreaker_macana', 'sunfire_crown', 'bulwark_cemi'].map((uniqueId) => gearArt({ baseId: '', uniqueId })!.src)
+
 export function cacheOdds(level: number): Array<[Rarity, number]> {
   const band = bandOf(level),
     tally: Partial<Record<Rarity, number>> = {},
@@ -75,9 +79,11 @@ export function Trader({ j, done }: { j: Journey; done: (msg?: string) => void }
     <div className="trd" {...uiAttr('vendor')}>
       <section className="trd-cache" aria-label="War Cache">
         <span className="trd-stones" aria-hidden>
-          <i />
-          <i />
-          <i />
+          {CACHE_ART.map((src) => (
+            <i key={src}>
+              <img src={src} alt="" draggable={false} decoding="async" />
+            </i>
+          ))}
         </span>
         <div className="trd-odds">
           <h3 className="a-title">War Cache</h3>
