@@ -346,6 +346,10 @@
   font-weight: 600;
   color: #e9dcc0;
 }
+.actor-label.loot span {
+  padding: 1px 6px;
+  background: rgba(8, 18, 19, 0.82); /* rarity colours must read on bright sand */
+}
 .actor-label.hostile span {
   color: #ffb396;
 }

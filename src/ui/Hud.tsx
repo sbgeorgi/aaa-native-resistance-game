@@ -257,9 +257,15 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       )}
       {frame.labels.map((v, k) => (
         <div
-          className={'actor-label' + (v.warning ? ' hostile' : '') + (v.rank ? ' ' + v.rank : '')}
+          className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '') + (v.rank ? ' ' + v.rank : '')}
           key={k}
-          style={{ left: v.x * 100 + '%', top: v.y * 100 + '%' }}
+          style={{
+            left: v.x * 100 + '%',
+            top: v.y * 100 + '%',
+            color: v.color,
+            // A drop's plate shifts with its position, so a long name never leaves the screen.
+            translate: v.color ? `${-v.x * 100}% -100%` : undefined,
+          }}
         >
           <span>
             {v.warning ? '! ' : ''}
