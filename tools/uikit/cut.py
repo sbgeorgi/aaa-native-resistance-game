@@ -84,7 +84,7 @@ s = load('r12/art-src/goods.webp'); H, W = s.shape[:2]
 for i, nm in enumerate(G):
     if nm == '-': continue
     y, x = divmod(i, 5)
-    a = trim(matte(s[int(y * H / 5):int((y + 1) * H / 5), int(x * W / 5):int((x + 1) * W / 5)], [], 20))
+    a = trim(matte(s[int(y * H / 5):int((y + 1) * H / 5), int(x * W / 5):int((x + 1) * W / 5)], [], 90 if nm == 'pearl' else 20))
     n = max(a.shape[:2]); sq = np.zeros((n, n, 4), np.uint8)
     oy, ox = (n - a.shape[0]) // 2, (n - a.shape[1]) // 2
     sq[oy:oy + a.shape[0], ox:ox + a.shape[1]] = a
