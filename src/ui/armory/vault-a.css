@@ -307,6 +307,18 @@
     display: none; /* the card carries the name */
   }
 }
+/* no floating card under 900 or in phone landscape (CharacterScreen DOCKED): the picked piece's card opens in the detail sheet */
+@media (max-width: 899px), (max-height: 500px) and (orientation: landscape) {
+  [data-ui-inventory='a'] .chr-pincard {
+    display: block;
+  }
+  [data-ui-inventory='a'] .chr-pincard .fgt {
+    max-width: none;
+  }
+  [data-ui-inventory='a'] .chr-d-line:has(+ .chr-pincard) {
+    display: none; /* the card carries the name */
+  }
+}
 /* below 900 the 023 single column stays: the mid/pin wrappers dissolve so its sticky detail strip still rides the scroll */
 .chr-mid,
 .chr-pin {

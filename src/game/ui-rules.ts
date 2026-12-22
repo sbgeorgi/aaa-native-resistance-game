@@ -1,6 +1,7 @@
 // Pure UI rules (0.16 R7): key hints, rebinding checks, one-shot tips and labels. No React, so tools/ui-depth-check.cjs runs them.
 import { foesOfTheFleet, keyLabel, wildlife, type Action, type Settings } from './catalog'
-import { ASPECT_BY_ID, BASE_BY_ID, SET_BY_ID, UNIQUE_BY_ID } from './items/data'
+import { itemName } from './items/craft'
+import { BASE_BY_ID } from './items/data'
 import { itemPerfection, itemPower, rollQuality, targetSlot } from './items/stats'
 import { RARITIES_ORDER, type ItemInstance, type Slot } from './items/types'
 import { courtFlags, freeFlags } from './journey'
@@ -60,16 +61,8 @@ export function hullLabel(name: string, tier: number, wood: number, cord: number
 export const vesselLock = ['', 'Free Cayama to unlock', 'Complete Arani’s story to unlock', 'Capture one at sea', 'Free Guaní to unlock']
 
 // Loot filter (ITEMIZATION_SPEC 4.4): which ground drops show a label, a prompt and go with pickup. Hidden items stay where they lie.
-// The item name: card, plates, prompts and the Journal. "Aspect of the Counterstrike" on a Macana reads "Macana of the Counterstrike"; "Cacique's Aspect" reads "Cacique's Macana".
-export function itemName(it: ItemInstance) {
-  const base = BASE_BY_ID[it.baseId]?.name ?? it.baseId
-  if (it.uniqueId && UNIQUE_BY_ID[it.uniqueId]) return UNIQUE_BY_ID[it.uniqueId].name
-  if (it.setId && SET_BY_ID[it.setId]) return `${SET_BY_ID[it.setId].name} ${base}`
-  const asp = it.aspect && it.rarity === 'legendary' ? ASPECT_BY_ID[it.aspect.id]?.name : undefined
-  const of = asp && /^Aspect of (.+)$/.exec(asp),
-    poss = asp && /^(.+) Aspect$/.exec(asp)
-  return of ? `${base} of ${of[1]}` : poss ? `${poss[1]} ${base}` : base
-}
+// the one item name (card, plates, prompts, Journal) lives with the item rules
+export { itemName }
 export const LOOT_FILTERS = ['All', 'Smart', 'Chase'] as const
 export type LootFilter = (typeof LOOT_FILTERS)[number]
 export const SMART_OFFER_LEVEL = 8

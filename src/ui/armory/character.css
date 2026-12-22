@@ -22,6 +22,12 @@
 .panel-inventory .section-head .eyebrow {
   margin: 0;
 }
+/* phones: one row does not fit "Amana · Harbor Pilot" and the title beside the close button; stacked, both stay one line at the same height */
+@media (max-width: 480px) {
+  .panel-inventory .section-head > div {
+    display: block;
+  }
+}
 .panel-inventory .subnav button {
   height: clamp(34px, 5vh, 44px);
 }
@@ -820,8 +826,8 @@
     height: 44vh;
     min-height: 0;
   }
-  .chr-gridbox {
-    flex: none;
+  .chr .chr-gridbox {
+    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
     overflow: visible;
   }
   .chr-grid {
@@ -1032,8 +1038,8 @@
   .chr-chips {
     flex-basis: 100%;
   }
-  .chr-gridbox {
-    flex: none;
+  .chr .chr-gridbox {
+    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
     overflow: visible;
   }
   .chr-grid {

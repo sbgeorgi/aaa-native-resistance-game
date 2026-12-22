@@ -104,16 +104,22 @@ export function equipGear(j: Journey, item: ItemInstance) {
   }
   return r
 }
+// The weapon a switch to school n puts in hand: the one held, else a stashed one of that school, else a plain starter.
+export function schoolWeapon(j: Journey, n: number): ItemInstance {
+  const base = WEAPON_BASE_BY_INDEX[n],
+    cur = j.equipped.weapon
+  return cur?.baseId === base ? cur : (j.stash.find((it) => it.baseId === base) ?? starterWeapon(n, `start-w${n}`))
+}
 // A school change (story beat or the Pack school list). The weapon slot follows (H8): a stashed weapon of that school, else a
 // plain starter. A plain starter is not stashed; any other weapon goes to the stash, and a full stash refuses the change.
 export function selectSchool(j: Journey, n: number) {
-  const base = WEAPON_BASE_BY_INDEX[n]
-  if (!base) return false
-  const cur = j.equipped.weapon
-  if (cur?.baseId !== base) {
-    const i = j.stash.findIndex((it) => it.baseId === base)
+  if (!WEAPON_BASE_BY_INDEX[n]) return false
+  const cur = j.equipped.weapon,
+    next = schoolWeapon(j, n)
+  if (next !== cur) {
+    const i = j.stash.indexOf(next)
     if (i < 0 && cur && !plainStarter(cur) && j.stash.length >= STASH_MAX) return false
-    const next = i >= 0 ? j.stash.splice(i, 1)[0] : starterWeapon(n, `start-w${n}`)
+    if (i >= 0) j.stash.splice(i, 1)
     if (cur && !plainStarter(cur)) j.stash.push(cur)
     j.equipped = { ...j.equipped, weapon: next }
     j.gearVersion++

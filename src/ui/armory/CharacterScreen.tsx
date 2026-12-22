@@ -17,7 +17,7 @@ import {
 } from '@/game/items'
 import { toggleLock } from '@/game/items/craft'
 import { STASH_MAX } from '@/game/items/migrate'
-import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type Journey } from '@/game/journey'
+import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, schoolWeapon, xpTarget, type Journey } from '@/game/journey'
 import type { PanelProps } from '../Panels'
 import { GoldDiamond, HintBar } from '../Ornaments'
 import { uiAttr } from '../direction'
@@ -142,15 +142,17 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
     const z = fit < 1 ? Math.max(0.75, fit) : 1
     if (z < 1) el.style.zoom = String(z)
     const a = anchor.getBoundingClientRect(),
+      // a worn piece's card goes beside the whole doll, not beside its slot, so the hero stays in view
+      side = (anchor.closest('.chr-doll') ?? anchor).getBoundingClientRect(),
       b = r.getBoundingClientRect(),
       w = el.getBoundingClientRect().width,
       h = el.getBoundingClientRect().height,
       visibleW = r.clientWidth,
       visibleH = room
-    // dock at the right edge (over the empty detail pane, off the doll and stats) when that clears the hovered cell, else beside it
+    // dock at the right edge (over the empty detail pane, off the doll and stats) when that clears the hovered cell or the doll, else beside it
     let left = visibleW + r.scrollLeft - w - 4
-    if (left < a.right - b.left + r.scrollLeft + 8) left = a.right - b.left + r.scrollLeft + 8
-    if (left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
+    if (left < side.right - b.left + r.scrollLeft + 8) left = side.right - b.left + r.scrollLeft + 8
+    if (left + w > visibleW + r.scrollLeft - 4) left = side.left - b.left + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
     const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
     el.style.left = left / z + 'px' // zoom scales left/top too
@@ -166,19 +168,23 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
 
 // Phone portrait: the pinned sheet shows the tabbed Item | Equipped compare instead of the lone candidate card.
 const PHONE = '(max-width: 560px)'
-const subscribePhone = (cb: () => void) => {
-  const m = matchMedia(PHONE)
-  m.addEventListener('change', cb)
-  return () => m.removeEventListener('change', cb)
-}
-
 // Phone landscape: character.css lays the screen out as two scrolling columns, and the detail card moves to the left one.
 const SHORT = '(max-height: 500px) and (orientation: landscape)'
-const subscribeShort = (cb: () => void) => {
-  const m = matchMedia(SHORT)
-  m.addEventListener('change', cb)
-  return () => m.removeEventListener('change', cb)
-}
+// Phones: a floating card would cover nearly the whole screen, so the picked piece's card opens inside the detail sheet.
+const DOCKED = `(max-width: 899px), ${SHORT}`
+const media = (query: string) =>
+  [
+    (cb: () => void) => {
+      const m = matchMedia(query)
+      m.addEventListener('change', cb)
+      return () => m.removeEventListener('change', cb)
+    },
+    () => matchMedia(query).matches,
+    () => false,
+  ] as const
+const SHORT_STORE = media(SHORT),
+  DOCKED_STORE = media(DOCKED),
+  PHONE_STORE = media(PHONE)
 
 // The inspect popup: a modal dialog that takes focus on open and closes on Escape (shared with the forge bench and the stat sheet).
 function InspectPop({ item, height, onClose }: { item: ItemInstance; height: number; onClose: () => void }) {
@@ -217,8 +223,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const closeForge = useCallback(() => setForge(''), []),
     closeSheet = useCallback(() => setSheet(false), []),
     closeInspect = useCallback(() => setInspect(false), [])
-  const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
-  const phone = useSyncExternalStore(subscribePhone, () => matchMedia(PHONE).matches, () => false)
+  const short = useSyncExternalStore(...SHORT_STORE),
+    docked = useSyncExternalStore(...DOCKED_STORE),
+    phone = useSyncExternalStore(...PHONE_STORE)
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
   const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
@@ -493,7 +500,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <span className="item-num">{n + 1}</span>
             <span>
               <strong>{sc.name}</strong>
-              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + (n === j.weapon ? Math.round(weaponPower(j.equipped.weapon, n)) + ' power' : sc.power + ' base power')}</em>
+              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + Math.round(weaponPower(schoolWeapon(j, n), n)) + ' power'}</em>
             </span>
             {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>School</span>}
           </button>
@@ -886,7 +893,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         {!short && <div className="chr-pin">{detailCard}</div>}
       </div>
 
-      {card && cardGear && (
+      {card && cardGear && !docked && (
         <Floating anchor={card.el} root={root} k={card.key}>
           {wornSlotOf(cardGear.uid) ? (
             <ItemTooltipCard item={cardGear} j={j} equipped slot={cardSlot} hints={[]} />

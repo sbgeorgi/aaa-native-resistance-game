@@ -28,6 +28,7 @@ import {
   fillText,
   glyphWord,
   itemArmor,
+  itemName,
   itemPower,
   familyText,
   weaponPower,
@@ -48,7 +49,6 @@ import {
   type Slot,
   type StatKey,
 } from '@/game/items'
-import { itemName } from '@/game/ui-rules'
 import { OVERFLOW_MULT } from '@/game/items/generate'
 import { STAT_LABEL } from '@/game/items/labels'
 import { MW_CRIT_PCT } from '@/game/items/stats'
@@ -58,7 +58,7 @@ import { ItemIcon } from './ItemIcon'
 import './tooltip.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
-export { STAT_LABEL }
+export { STAT_LABEL, itemName }
 // Hook effects as the hooks apply them (items/uniques.ts, SPEC2 §6.6 and lead H12/H15).
 const HOOK_TEXT: Record<HookId, string> = {
   parry_window_plus: 'Widens the parry window.',
@@ -97,7 +97,6 @@ export const slotName = (s: Slot) => SLOT_NAME[s]
 export function accent(text: string): ReactNode {
   return text.split(/(\d+(?:\.\d+)?)/).map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))
 }
-export { itemName }
 // The effect of an aspect at a roll on a slot: its generated lines (or its filled {0} sentence) and a flavour line when it has one.
 export function aspectEffect(def: AspectDef, roll: number, slot: Slot): { lines: string[]; flavour?: string } {
   const vals = aspectValues(def, roll, slot)
