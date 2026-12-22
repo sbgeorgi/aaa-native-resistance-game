@@ -18,6 +18,7 @@ import '@/app/play/game.css'
 import '@/app/campaign/campaign-theme.css'
 import '@/app/campaign/play.css'
 import '@/app/campaign/panels.css'
+import '@/app/campaign/skin.css'
 
 function MeterBar({ label, value, color }: { label: string; value: number; color: string }) {
   return (

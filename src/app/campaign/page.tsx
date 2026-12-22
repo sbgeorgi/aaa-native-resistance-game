@@ -16,6 +16,7 @@ import { Panels } from '@/ui/Panels'
 import './campaign-theme.css'
 import './play.css'
 import './panels.css'
+import './skin.css'
 
 export default function CampaignPage() {
   return <div className="campaign-theme"><Campaign /></div>

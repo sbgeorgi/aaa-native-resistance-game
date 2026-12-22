@@ -20,7 +20,7 @@ import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, rand, step, type Point } from './world'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
 import type { Frame, ScreenMarker } from './engine'
-import { rollItem, SLOTS, type Rarity } from './items'
+import { ASPECTS, GEMS, INVOCATIONS, MATERIALS, ORBS, RITES, rollItem, SLOTS, TEMPER_MANUALS, type Rarity } from './items'
 import { BASE_BY_ID } from './items/data'
 import { uiRendererStats } from './ui-renderer'
 
@@ -162,13 +162,15 @@ function seedJourneyArmory(j: Journey, slot: number) {
     if (it) j.equipped[sl] = it
     if (it && sl === 'weapon') j.weapon = BASE_BY_ID[it.baseId].weaponSchool ?? j.weapon // equipping draws it, as in the armory
   })
-  for (let k = 0; k < 10; k++) {
-    const sl = SLOTS[k % SLOTS.length]
-    const it = rollItem({ ilvl: 25, slot: sl, kind: 'elite', magicFind: 1, rng, forceRarity: rarities[(k + 1) % rarities.length] })
+  for (let k = 0; k < 30; k++) {
+    const it = rollItem({ ilvl: 25, slot: SLOTS[(k * 5) % SLOTS.length], kind: 'elite', magicFind: 1, rng, sure: true, forceRarity: rarities[(k + 1) % rarities.length] })
     if (it) j.stash.push(it)
   }
-  j.inventory.tide_stone = (j.inventory.tide_stone || 0) + 50
-  j.inventory.coral_shard = (j.inventory.coral_shard || 0) + 25
+  // ids that exist: an unknown one crashes the market list
+  for (const id of [...MATERIALS, ...ORBS, ...GEMS.slice(0, 18), ...RITES.slice(0, 5), ...INVOCATIONS.slice(0, 5)].map((x) => x.id)) j.inventory[id] = 12
+  ASPECTS.forEach((a, i) => { if (i % 2) j.codex[a.id] = rng() })
+  j.manuals = TEMPER_MANUALS.slice(0, 9).map((m) => m.id)
+  j.gold = Math.max(j.gold, 5000)
 }
 
 const AUDIT_MEDIA_QUERIES = [

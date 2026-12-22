@@ -28,6 +28,7 @@ type Stage = {
   rim: THREE.DirectionalLight
 }
 const THUMB_PX = 176
+const SHOOT_PX = 320 // drawn larger, then cropped to the item so every picture fills its tile
 const cache = new Map<string, string>() // '' = nothing to show (no model, or WebGL unavailable): keep the lucide icon
 const listeners = new Map<string, Set<() => void>>()
 const pending = new Map<string, { shape: Shape; at: number }>()
@@ -51,10 +52,10 @@ async function build() {
   lib = { T, gv }
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
   renderer.setPixelRatio(1)
-  renderer.setSize(THUMB_PX, THUMB_PX, false)
+  renderer.setSize(SHOOT_PX, SHOOT_PX, false)
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.15
+  renderer.toneMappingExposure = 1.4
   renderer.domElement.addEventListener('webglcontextlost', () => {
     stage = setup = undefined // the next thumbnail builds a fresh renderer
   })
@@ -76,16 +77,46 @@ async function build() {
   stage = { renderer, scene, camera, pivot, rim }
 }
 
+// The drawn pixels, cut to a square around the item with a thin margin. A small item is enlarged at most 2.2 times, so it stays sharp.
+function crop(src: HTMLCanvasElement): string {
+  const c = document.createElement('canvas'),
+    n = SHOOT_PX,
+    g = c.getContext('2d', { willReadFrequently: true })!
+  c.width = c.height = n
+  g.drawImage(src, 0, 0)
+  const a = g.getImageData(0, 0, n, n).data
+  let x0 = n,
+    y0 = n,
+    x1 = 0,
+    y1 = 0
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      if (a[(y * n + x) * 4 + 3] > 12) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+  if (x1 <= x0) return ''
+  const side = Math.max((Math.max(x1 - x0, y1 - y0) + 1) * 1.06, n / 2.2)
+  c.width = c.height = THUMB_PX
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(src, (x0 + x1 - side) / 2, (y0 + y1 - side) / 2, side, side, 0, 0, THUMB_PX, THUMB_PX)
+  return c.toDataURL('image/png')
+}
+
 // Render one thumbnail; 'loading' while its forged model is still on the way.
 function shoot(s: Stage, shape: Shape): string {
   const g = lib!.gv.itemThumbGroup(shape)
   if (g === 'loading') return 'loading'
   if (!g.children.length) return ''
   s.pivot.add(g)
-  s.pivot.rotation.y = 0.5
+  s.pivot.rotation.set(0, 0, 0)
+  const d = new lib!.T.Box3().setFromObject(g).getSize(new lib!.T.Vector3())
+  s.pivot.rotation.set(0, 0.5, d.y > 2.1 * Math.max(d.x, d.z) ? -0.72 : 0) // a long weapon lies corner to corner
   s.rim.color.set(RARITY_COLORS[shape.rarity].beam).lerp(new lib!.T.Color(0xbfeaff), 0.45)
   s.renderer.render(s.scene, s.camera)
-  const url = s.renderer.domElement.toDataURL('image/png')
+  const url = crop(s.renderer.domElement)
   s.pivot.remove(g)
   return url
 }
