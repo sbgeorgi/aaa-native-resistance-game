@@ -125,5 +125,19 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   assert(tip.includes('Mythic Power') && tip.includes('The Storm lasts twice as long'), 'a Mythic shows its Mythic Power block with its signature')
   assert(tip.includes(I.modText({ stat: 'spirit', value: 48.7 })), 'the tooltip prints the roll of this copy, not the centre of the range')
   assert(html(h(ItemTile, { item: crown })).includes(', Mythic,'), 'the grid tile is read out as Mythic')
+
+  const { StatSheet } = require('../src/ui/armory/StatSheet.tsx')
+  const { maxHp } = require('../src/game/journey.ts'), { BOARD } = require('../src/game/skills.ts')
+  const nodes = Object.keys(BOARD).map(Number).filter((id) => BOARD[id].pool === 'path' && BOARD[id].mods?.some((m) => ['dmgInc', 'critChance', 'critDamage', 'attackSpeed'].includes(m.stat) && !m.when))
+  assert(nodes.length, 'fixture: path nodes that raise Attack')
+  const j = fieldJourney('duel', 'Balanced')
+  const attack = () => I.headline(I.aggregateStats(j).stats, I.weaponPower(j.equipped.weapon, j.weapon), maxHp(j)).attack
+  const bare = attack()
+  j.currents = nodes
+  j.gearVersion++
+  assert(attack() > bare, 'fixture: the board node raises Attack')
+  assert(html(h(StatSheet, { j, onChange: () => {}, onClose: () => {} })).includes(`<b>${attack()}</b> Attack`), 'the stats drawer shows the Attack of the character header')
+  for (const f of fs.readdirSync(__dirname + '/../src/ui', { recursive: true }))
+    if (/\.tsx?$/.test(f)) assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
 }
 console.log('ui-depth-check ok')

@@ -25,10 +25,10 @@ import {
   STAT_KEYS,
   STAT_LABEL,
   TEMPER_MANUALS,
+  aggregateStats,
   allocateAttr,
   armorReduction,
   attrPointsLeft,
-  computeStats,
   glyphWord,
   headline,
   modText,
@@ -37,7 +37,6 @@ import {
   respecCost,
   statText,
   type CondMod,
-  type ForgeJourney,
   type StatKey,
 } from '@/game/items'
 import { maxHp, type Journey } from '@/game/journey'
@@ -61,17 +60,17 @@ const LABEL: Partial<Record<StatKey, string>> = { armorInc: 'Armor bonus', lifeI
 const label = (k: StatKey) => LABEL[k] ?? cap(STAT_LABEL[k])
 const fmt = (k: StatKey, v: number) => `${round2(v)}${FLAT_STATS.has(k) ? '' : '%'}`
 
-export function StatSheet({ j, onChange, onClose }: { j: ForgeJourney & { weapon: number }; onChange: () => void; onClose: () => void }) {
+export function StatSheet({ j, onChange, onClose }: { j: Journey; onChange: () => void; onClose: () => void }) {
   const ref = useDialog(onClose)
   const [open, setOpen] = useState<StatKey | null>(null)
   const [msg, setMsg] = useState('')
   const [, bump] = useReducer((x: number) => x + 1, 0)
-  const agg = computeStats(j.equipped, j.attrs, j.weapon)
+  const agg = aggregateStats(j) // the header, combat and life read this too: gear, attributes and the Currents board
   const stats = agg.stats
   const left = attrPointsLeft(j)
   const main = SCHOOL_ATTR[j.weapon]
   const power = weaponPower(j.equipped.weapon, j.weapon)
-  const head = headline(stats, power, maxHp(j as unknown as Journey))
+  const head = headline(stats, power, maxHp(j))
   const reduction = armorReduction(stats.armor, j.level)
   const act = (r: { ok: true } | { ok: false; reason: string }) => {
     if (!r.ok) return setMsg(cap(r.reason) + '.')
