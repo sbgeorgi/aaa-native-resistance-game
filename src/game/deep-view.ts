@@ -618,7 +618,8 @@ export class DeepView {
     const id = ASSETS[key]
     if (!id || !LISTED.includes(id) || this.asked.has(key)) return
     this.asked.add(key)
-    const url = `/${id.startsWith('chest-') ? 'props' : 'deep'}/${id}${this.low ? '-lod' : ''}.glb`
+    // whole folder literals: the hosted build prefixes paths by their text
+    const url = `${id.startsWith('chest-') ? '/props' : '/deep'}/${id}${this.low ? '-lod' : ''}.glb`
     this.file(url).then(async (scene) => {
       if (this.gone) return
       const base = scene.getObjectByName('base') ?? scene, lid = scene.getObjectByName('lid')
