@@ -207,10 +207,16 @@ for (const how of ['bow', 'gift']) {
   // Out at sea a pack with no shooter gives up and heals; it is no free shooting stand
   const s = roam(0, 3), p = wakeAt(s, plain)
   put(s, step(plain, 0, 6)); tick(s, 1)
-  for (const m of p.foes) m.range = 2
   s.combat.hit(p.foes[0], 5, 0, 0, true)
-  for (let i = 0; i < 6 * 60; i++) { s.swimming = true; s.combat.update(1 / 60); s.j.hp = maxHp(s.j) }
+  const swim = (off) => { for (let i = 0; i < 6 * 60; i++) { p.foes.forEach((m, k) => Object.assign(m, step(s.j, k, off))); s.swimming = true; s.combat.update(1 / 60); s.j.hp = maxHp(s.j) } }
+  swim(2)
+  ok(s.combat.mobs.length, 'a foe that can bite you in the water fights on')
+  swim(30)
   ok(!s.combat.mobs.length && p.foes.every((m) => m.hp === m.max), 'they do not stand there to be shot from the water')
+  p.foes[0].stun = p.foes[0].staggered = 2.1
+  s.swimming = false; put(s, step(plain, 0, 45))
+  for (let i = 0; i < 180; i++) s.packs.update(true, false, 1 / 60)
+  ok(!p.foes[0].stun && !p.foes[0].staggered, 'a stun wears off outside the fight')
 }
 {
   // A second pack fights on its own ground, however far the first one's is

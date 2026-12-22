@@ -343,6 +343,9 @@ export class Packs {
   private stroll(p: Pack, m: Mob, dt: number) {
     const s = this.sim
     m.speed = m.hurt = m.action = 0
+    // a shot parried after the fight can still stun it
+    m.stun = Math.max(0, m.stun - dt)
+    m.staggered = Math.max(0, m.staggered - dt)
     if (p.state === 'alert') {
       m.yaw += delta(m.yaw, angle(m, s.j)) * clamp(dt * 9)
       return

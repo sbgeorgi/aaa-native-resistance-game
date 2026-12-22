@@ -1490,8 +1490,8 @@ export class Combat {
       this.event('tick')
     }
     const nearest = this.nearest!
-    // Deep water is no free shooting stand: a pack with no one to shoot back gives up and heals
-    this.afloat = this.pack && s.swimming && !this.live.some(isRanged) ? this.afloat + dt : 0
+    // Deep water is no free shooting stand: a pack with no one near enough to bite or shoot gives up and heals
+    this.afloat = this.pack && s.swimming && !this.live.some((m) => dist(m, j) < (isRanged(m) ? Math.max(12, m.range) + 1 : 4)) ? this.afloat + dt : 0
     if (this.afloat > 5 || dist(nearest, j) > (nearest.boat ? 150 : this.pack ? LEASH : 83) || (this.pack && dist(j, this.at) > LEASH_HOME && !s.packs.holds(LEASH_HOME))) {
       this.mobs = []
       this.lock = false
