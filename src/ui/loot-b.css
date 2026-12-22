@@ -16,6 +16,13 @@
   white-space: nowrap;
   color: var(--rc);
 }
+@media (min-width: 1400px) {
+  .campaign-theme[data-ui-hud='b'] .hud .loot-tag {
+    max-width: 440px; /* the longest affixed names fit */
+    height: 34px;
+    font: 700 var(--b-t-h3) / 32px var(--b-sans);
+  }
+}
 .campaign-theme[data-ui-hud='b'] .hud .loot-tag.filtered {
   opacity: 0.7;
 }

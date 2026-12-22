@@ -14,21 +14,23 @@ export const setLootFilter = (j: Journey, filter: LootFilter) => {
   j.lootFilter = filter
 }
 
-// Tags that would overlap stack upwards. x and y are fractions of a w x h view; returns how far to lift each tag, in px
-export function stackTags(tags: { x: number; y: number }[], w: number, h: number, tagW: number, tagH: number) {
-  const placed: { x: number; y: number }[] = [],
+// Tags that would overlap stack upwards. x and y are fractions of a w x h view, w on a tag is its own width in px (else tagW);
+// returns how far to lift each tag, in px
+export function stackTags(tags: { x: number; y: number; w?: number }[], w: number, h: number, tagW: number, tagH: number) {
+  const placed: { x: number; y: number; w: number }[] = [],
     lift = tags.map(() => 0)
   tags
     .map((t, k) => ({ t, k }))
     .sort((a, b) => b.t.y - a.t.y)
     .forEach(({ t, k }) => {
-      const x = t.x * w
+      const x = t.x * w,
+        own = t.w ?? tagW
       let y = t.y * h
-      while (placed.some((p) => Math.abs(p.x - x) < tagW && Math.abs(p.y - y) < tagH)) {
+      while (placed.some((p) => Math.abs(p.x - x) < (p.w + own) / 2 && Math.abs(p.y - y) < tagH)) {
         y -= tagH
         lift[k] += tagH
       }
-      placed.push({ x, y })
+      placed.push({ x, y, w: own })
     })
   return lift
 }
@@ -72,7 +74,12 @@ export function LootHud({ engine, frame }: { engine: Engine; frame: Frame }) {
     coarse = tags.length > 0 && window.matchMedia('(pointer: coarse)').matches,
     // a tag slides from left- to right-aligned on its anchor as it nears the edges, so no label leaves the screen
     slide = (x: number) => Math.min(1, Math.max(0, x)),
-    lift = tags.length ? stackTags(tags.map((t) => ({ x: t.x + ((0.5 - slide(t.x)) * 170) / window.innerWidth, y: t.y })), window.innerWidth, window.innerHeight, 170, coarse ? 48 : 30) : []
+    big = tags.length > 0 && window.innerWidth >= 1400, // loot-b.css draws larger tags from here up
+    boxes = tags.map((t) => {
+      const w = Math.min(big ? 440 : 270, itemName(t.item).length * (big ? 9.6 : 8.4) + 20) // the pill, estimated from its name
+      return { w, x: t.x + ((0.5 - slide(t.x)) * w) / window.innerWidth, y: t.y }
+    }),
+    lift = tags.length ? stackTags(boxes, window.innerWidth, window.innerHeight, 170, coarse ? 48 : big ? 36 : 30) : []
   const quiet = !s.inBattle && !s.paused && !s.dying
   const batch = s.loot.time > 0 ? s.loot.items : [],
     best = batch.reduce<ItemInstance | undefined>((a, b) => (!a || RARITIES_ORDER.indexOf(b.rarity) > RARITIES_ORDER.indexOf(a.rarity) ? b : a), undefined)
