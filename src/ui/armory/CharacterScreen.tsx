@@ -78,7 +78,7 @@ const affixLabel = (family: string) => {
   return f ? (f.stat ? STAT_LABEL[f.stat] : f.label ?? family) : family
 }
 const itemHay = (it: ItemInstance) =>
-  [itemName(it), BASE_BY_ID[it.baseId]?.name, RARITY_COLORS[it.rarity].label, ...it.affixes.map((a) => affixLabel(a.family))].join(' ')
+  [itemName(it), BASE_BY_ID[it.baseId]?.name, RARITY_COLORS[it.rarity].label, rarityLabel(it), ...it.affixes.map((a) => affixLabel(a.family))].join(' ')
 // "/" jumps to the search box from anywhere on the screen except a text field or an open overlay.
 function useSlashSearch(input: RefObject<HTMLInputElement | null>, off: boolean) {
   useEffect(() => {

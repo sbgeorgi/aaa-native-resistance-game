@@ -144,4 +144,5 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
 assert(!/\[data-ui-inventory='a'\] > \.fg-scrim\s*[{,]/.test(src('ui/armory/vault-a.css')), 'stats drawer rules exclude [data-ui-forge]')
 assert(/@media \(min-width: 561px\) \{\s*\[data-ui-inventory='a'\]:has\(> \.chr-tip\)/.test(src('ui/armory/vault-a.css')), 'the pinned card hides only where the hover card is shown')
 assert(/:not\(:has\(#fg-panel:is\([^)]*fg-tab-orbs/.test(src('ui/armory/forge-a.css')), 'the phone bench shows power and inherent on the Orbs tab: a Divine rerolls base quality')
+assert(src('ui/Hud.tsx').includes('rarityLabel(best)') && !/\{best\.rarity\}|'Mythic ' : ''\}\$\{d\.rarity/.test(src('ui/Hud.tsx')), 'the pickup toast and the drop label call a Mythic mythic, not unique')
 console.log('ui-depth-check ok')

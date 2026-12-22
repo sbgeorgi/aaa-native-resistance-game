@@ -33,7 +33,7 @@ import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
 import { FOODS, items, weapons } from '@/game/catalog'
 import { itemName, moveHint, pickTip, SMART_OFFER_LEVEL, zoneHint } from '@/game/ui-rules'
-import { RARITIES_ORDER, RARITY_COLORS } from '@/game/items'
+import { RARITIES_ORDER, RARITY_COLORS, rarityLabel } from '@/game/items'
 import { pathPointsLeft } from '@/game/skills'
 import { ItemIcon } from './armory/ItemIcon'
 import { GoldDiamond, Key, Sun } from './Ornaments'
@@ -365,7 +365,7 @@ export function Hud({ engine, frame, coached, seen, filter }: { engine: Engine; 
           type="button"
           className={'loot-label' + (d.mythic ? ' mythic' : '')}
           style={{ left: d.x * 100 + '%', top: d.y * 100 + '%', '--x': clamp(d.x, 0, 1), '--rc': RARITY_COLORS[d.rarity].hex } as CSSProperties}
-          aria-label={`Take ${d.name}, ${d.mythic ? 'Mythic ' : ''}${d.rarity}, item level ${d.ilvl}${d.upgrade ? ', better than worn' : ''}`}
+          aria-label={`Take ${d.name}, ${d.mythic ? 'Mythic' : d.rarity}, item level ${d.ilvl}${d.upgrade ? ', better than worn' : ''}`}
           disabled={d.d > 10 || s.inBattle}
           onClick={() => s.takeDrop(d.uid)}
         >
@@ -406,7 +406,7 @@ export function Hud({ engine, frame, coached, seen, filter }: { engine: Engine; 
           <div>
             <strong>{itemName(best)}</strong>
             <small>
-              {best.rarity}
+              {rarityLabel(best).toLowerCase()}
               {got.items.length > 1 && ` · +${got.items.length - 1} more`}
               {got.vault > 0 && ` · ${got.vault} to vault`}
               {got.salvaged > 0 && ` · ${got.salvaged} salvaged`}
