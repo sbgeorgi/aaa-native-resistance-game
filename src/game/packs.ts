@@ -256,6 +256,7 @@ export class Packs {
     }
     this.gather()
     this.restless(dt, open && !brawl && !s.events.busy && !s.fishingMode)
+    if (able && !open) this.quiet = RESTLESS - 6 // step off safe ground and the land answers soon
   }
   private near(p: Pack) {
     return Math.min(...p.foes.map((m) => dist(m, this.sim.j)))
