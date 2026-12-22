@@ -1096,6 +1096,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
     }
     for (const o of s.points) loose(o, s, dist(o, j), dt)
+    for (const p of s.events.captives) if (dist(p, j) < 73) npc(p, s.floor(p), p.yaw, p.speed, 0, false, p.index, dt, t + clock, { fade: p.fade })
     // Side quests: the people, the sign over whoever has one or waits for you, and what is there to pick up or touch
     for (const p of s.errands.people) {
       const h = s.floor(p), d = dist(p, j), top = h + (p.small ? 2.15 : 2.65)

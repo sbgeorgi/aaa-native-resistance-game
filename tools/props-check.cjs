@@ -159,17 +159,17 @@ assert.deepEqual(later.j.chests, {}, 'a damaged record counts as none')
     view.sync(sim, 0.5, camera)
   }
   const meshes = scene.children[0].children
-  assert.equal(meshes.length, 14)
+  assert.equal(meshes.length, 16)
   assert.ok(meshes.every((m) => m.instanceMatrix.array.every(Number.isFinite)))
   // motion off: a burst urn throws nothing
   const smashed = { ...propSites(0).find(broke), state: 'ready' }
   sim.props.nearby = [smashed]; sim.j.settings.motion = false; view.shards = []
   view.sync(sim, 0.02, camera); smashed.state = 'spent'; view.sync(sim, 0.02, camera)
   assert.equal(view.shards.length, 0)
-  // what an event leaves standing
+  // what an event leaves standing (the captives themselves are actors: events-check)
   sim.props.nearby = []
   const drawn = () => meshes.reduce((n, m) => n + m.count, 0)
-  for (const [type, n] of [['captives', 10], ['cargo', 2], ['cairn', 6]]) {
+  for (const [type, n] of [['captives', 1], ['cargo', 2], ['cairn', 6]]) {
     sim.events = { pins: () => [{ id: `event_${type}_3`, x: smashed.x, z: smashed.z }], view: { n: 1, of: 3 } }
     view.sync(sim, 0.02, camera)
     assert.equal(drawn(), n, `${type} is there to see`)

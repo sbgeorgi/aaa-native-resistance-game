@@ -2,6 +2,15 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## The open world (0.26)
+
+One game: **Campaign**. One hero and one save walk one open world; the story is quests inside it, and nothing has to be picked from a list of modes.
+
+- **Always something near**: about 90 roaming packs on each main island (swarms, ordinary packs, champions, leaders, a roaming unique, a lair), breakables, chests, hidden stashes, locked and cursed chests, buried hoards, springs, events every two to three minutes and three running contracts. `node tools/playtest-bot.cjs --mode explore --sites 0,1 --seeds 3 --jobs 3` plays the real simulation and fails when a target is missed.
+- **Under the sea** (`deep.ts`, `deep-sites.ts`, `deep-view.ts`): press G to dive. Reefs, grass mazes, grottoes, wrecks, drowned courts and plazas, blue holes and whale falls hold oysters, giant clams, chests, strongboxes, conch puzzles, air vents, keepers and quests.
+- **Keys 1-4** (`satchel.ts`): charms and supplies that run out; assign them in the pack. 5 or the wheel swaps weapons. **Tab** opens and closes the map.
+- **Models**: `tools/forge/` builds the sea kit, props and sea creatures in Blender; contact sheets are in `assets/deep-source/`.
+
 ## Run locally
 
 Use Node 22, PostgreSQL, `npm install`, and the supplied `DATABASE_URL`. Apply the tables with `npx drizzle-kit push`, then `npm run dev`. `/api/health` checks PostgreSQL. The game uses WebGL 2; the trial pause menu and renderer error screen also provide a playable Canvas 2D chart. Use a hardware-accelerated browser for the Cinematic setting. The hub artwork is concept art, not an in-engine screenshot.
@@ -56,14 +65,14 @@ Optionally run `tools/pack-flora.mjs` in a Node asset-tool workspace with `@gltf
 ## Enemies (0.18.0)
 
 - **Roster** (`src/game/bestiary.ts`): six Castilian troop types with period kit (ballestero crossbow, espingardero matchlock with a 5 s reload, rodelero sword and buckler with the best guard, montantero two-hander elite with a heavy every 3rd swing, perrero dog handler, atambor drummer) and five creatures: alano war dog, feral hog, Old Tusker (elite, every 2nd charge heavy), American crocodile (elite, lurks until you are within 6 m) and the Tierra Firme jaguar (elite, Lab only, a mainland species). Handlers speed their dogs and drummers speed every ally within 20 m while they live. Creatures dash at the end of their tell: dodge, sidestep or parry the lunge; a missed hog charge skids into a stun. Every 0.17 drop and AL rule holds.
-- **Where to meet them**: Lab **05 Bestiary** (The Dog Pack, The Escuadra, The Sounder, Tierra Firme Jaguar, The Shore Crocodile), and free-roam patrols on Atlas expeditions to the eight islands (one inland squad per island: dog pack, sounder or escuadra, the escuadra mayor from the Rising tier; a crocodile where the shore allows) that start a fight when you come within 14 m, once per run. They never appear in story missions, camps or watches.
+- **Where to meet them**: Lab **05 Bestiary** (The Dog Pack, The Escuadra, The Sounder, Tierra Firme Jaguar, The Shore Crocodile), and patrols on the eight islands (one inland squad per island: dog pack, sounder or escuadra, the escuadra mayor from the Rising tier; a crocodile where the shore allows) that start a fight when you come within 14 m, once per run. They never appear in story missions, camps or watches.
 - **Assets**: four skinned, Meshopt-compressed creature models in `public/creatures/` (each with a `-lod` file for compact mode and a `creatures.json` sidecar), loaded on first use and never at boot; the troop kit is `public/models/troop-kit.glb`. Forges in `tools/forge/`, packer `tools/pack-creatures.mjs`. The packer loads its packages from `C:/HELLOWORLD/.tideborn-asset-tools/` (its own package.json; run `npm install` there only, never in the game repo), or from the folder named by the `TIDEBORN_ASSET_TOOLS` environment variable.
 - **Creature sources (CC0 1.0)**: Grab3D wild boar and jaguar, Mint crocodile; see `assets/creature-source/CREDITS.md`. The alano and the troop kit are original Blender builds.
 
 ## Living isles (0.20.0)
 
 - **Forest sight lines**: the flat tree plates that filled the woods now fade out within 30 m of the camera once the flora pack has loaded, and about 750 real trees per island stand in their place (8.5 m apart, 12.5 m on phones), scaled so their leaves start 4.4 m up, above the hero and the camera. Trunks carry bark, stop the hero and fade only at the lens; banana and understory leaves fade within 6.5 m and 5.5 m. If the flora pack fails to load, the plates stay as they were. Measured in forest views: 18 to 22% more triangles, 4 more draw calls.
-- **Free-roam sites** (`src/game/wilds.ts`): in free roam only; the story's islands are built as before. Each of the eight main islands holds 28 sites on its flattest ground, off the village, the roads, the temple, the outposts and the story's spots: 4 hamlets (rest and heal; guava and bread on the first visit), 2 strongholds (an Escuadra mayor), 3 camps (an Escuadra, then a dog pack), 3 caches (two feral hogs guard each), 5 groves (forage, and a blessing), 5 hunts (a Sounder) and 6 patrol trails. A beaten site pays boss-kill XP, guanín and drop rolls on top of the kills and is ready again after 2 to 5 minutes. Sites within 90 m show as dots on the round map (gold for a hamlet, green for a grove, red for a fight, dim until ready again), and a note names each one when it is first found.
+- **Wild sites** (`src/game/wilds.ts`): Each of the eight main islands holds 28 sites on its flattest ground, off the village, the roads, the temple, the outposts and the story's spots: 4 hamlets (rest and heal; guava and bread on the first visit), 2 strongholds (an Escuadra mayor), 3 camps (an Escuadra, then a dog pack), 3 caches (two feral hogs guard each), 5 groves (forage, and a blessing), 5 hunts (a Sounder) and 6 patrol trails. A beaten site pays boss-kill XP, guanín and drop rolls on top of the kills and is ready again after 2 to 5 minutes. Sites within 90 m show as dots on the round map (gold for a hamlet, green for a grove, red for a fight, dim until ready again), and a note names each one when it is first found.
 - **Site scenery** (`src/game/wild-scenery.ts`, `public/models/frontier-kit.glb`): every site is a clearing with its own props, 1,040 across the isles: a palisade ring with a gate, a watchtower, tents, a falconet and a cage; tents round a fire; bohios with a conuco and a fish rack; a strongbox behind stakes; a cairn in a planted plot; a den. The kit has no UVs, so `grain()` in `materials.ts` lays the game's bark, rock and weave textures over its flat colours from three sides. If the kit fails to load, the sites keep their huts and fires.
 - **Cairn blessing**: foraging a grove lends one of four blessings for 150 s (`BOONS` in `wilds.ts`): +25% damage, +15% damage reduction, +60% magic find, or +10% move and attack speed. It outlasts a fight's reset and a note tells when it fades.
 - **Wildlife**: 14 forest animals (were 5), 20 shore crabs (were 9) per island, and a school of 80 reef fish (was 48); phones get 6, 8 and 28.
@@ -103,13 +112,13 @@ Level-banded drops with pity, a capped multiplier layer, crafting orbs and Ember
 
 ## Hunting grounds (0.25.0)
 
-Free roam only (`src/game/packs.ts`); the story, its camps, watches and the 0.20 sites are built as before. Open the Atlas and start an expedition.
+`src/game/packs.ts`: part of the open world since 0.26; the story, its camps and watches keep their own fights.
 
 - **Packs**: 16-26 spots an island, 30 m apart and clear of sites, hamlets, roads and the village, with squads by island and ground (shore, low ground, heights). A pack wakes within 95 m (60 m on phones and in Performance quality), never nearer than 34 m, and at most 14 idle foes are awake (8 there). It squares up for 0.55 s before it fights; a blow before it has seen you stuns it. Leash 46 m from you or 75 m from its ground. Respawn 100-148 s, a lair 10 minutes.
 - **Levels**: an island spans six levels from the landing to its far end (`landBand`, `levelAt`; Aroa 1-6, Tide tiers add on top) and its lair is one above. Plates colour a level grey, green, plain, orange or red against yours. Kill XP and item level follow the foe; a foe above you pays up to 25% more, one far beneath you a tenth.
 - **Ranks**: champions (blue) share one affix, a leader (gold) has one to three and followers. Ironhide, Swift, Thorned, Bloodfed, Draining, Volatile, Firebrand, Stormcaller and Warlord each change how you fight; ground effects draw a ring that fills before it lands.
 - **Named uniques**: a lair and a rover (12% on a third of the spots) per island, with their own tint, scale, signature moves and two drops. Journal, Discoveries, Named foes lists them; `journey.slain` is the only new save field and older saves load with an empty record.
-- **Pace**: `node tools/leveling-sim.cjs` plays free roam from level 1 with a bot on the real simulation and fails outside its bands (level 5 in 6-35 min, level 10 in 30-110 min).
+- **Pace**: `node tools/leveling-sim.cjs` plays the open world from level 1 with a bot on the real simulation and fails outside its bands (level 5 in 6-35 min, level 10 in 30-110 min).
 - **See it**: `tide.exe open roam:<island 0-7>:<level>` opens an expedition in the GPU runner.
 
 ## Checks

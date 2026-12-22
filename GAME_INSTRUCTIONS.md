@@ -848,11 +848,11 @@ The final title card always reads: ***Tideborn: Sovereign Isles.***
 
 ### 6.3 Weapons and powers
 
-**Weapons (keys 1–7, or the scroll wheel).** Each tier upgrade (8.4) adds +25% damage.
+**Weapons (key 5 or the scroll wheel; keys 1–4 hold charms and supplies that run out).** Each tier upgrade (8.4) adds +25% damage.
 
 | # | Weapon | Type | Damage | Range | Special | Unlock |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Tidecall Staff** | Spirit | 24 / cast (4 Spirit) | 46 m | Hold: Tidal Surge ring, r 10.5 m, ×1.85. Charged ring puts out fires and forms the Tide Wall (2-2). Press 1 again for **Stormsong mode** (after 2-7): lightning chains to 3 targets, 18 each, 8 Spirit. | P-3 |
+| 1 | **Tidecall Staff** | Spirit | 24 / cast (4 Spirit) | 46 m | Hold: Tidal Surge ring, r 10.5 m, ×1.85. Charged ring puts out fires and forms the Tide Wall (2-2). Choose it again for **Stormsong mode** (after 2-7): lightning chains to 3 targets, 18 each, 8 Spirit. | P-3 |
 | 2 | **Macana War Club** | Melee | 42 | 2.5 m | Cleave; breaks armor in 3 heavy hits | Start |
 | 3 | **Azagaya Spear** | Melee / thrown | 34 | 3.2 m; javelin 30 m | Aim with right mouse and release a held attack to throw a javelin (50 damage; pick it up again) | Start |
 | 4 | **Guayacán Bow** | Ranged | 38 | 72 m | Fire arrows (crafted) set sails and fire pots alight | 1-4 (Arani's gift) |
@@ -936,10 +936,10 @@ One table per context; each key means one thing in a context. Everything can be 
 
 | Context | Bindings |
 | --- | --- |
-| On foot | WASD move · Shift sprint · Space jump/glide · C dodge (Tide Step) · Z crouch · left mouse attack (hold = heavy) · right mouse aim or guard · F Tidecall (hold = Surge ring) · Q Sunburst · R Conch Call · T Spirit Vision · X Unbound Storm · E interact (hold E = parley at an outpost) · L lock-on · 1–7 weapons · V first person |
+| On foot | WASD move · Shift sprint · Space jump/glide · C dodge (Tide Step) · Z crouch · left mouse attack (hold = heavy) · right mouse aim or guard · F Tidecall (hold = Surge ring) · Q Sunburst · R Conch Call · T Spirit Vision · X Unbound Storm · E interact (hold E = parley at an outpost) · L lock-on · 1–4 charms and supplies · 5 or wheel weapons · V first person |
 | Swimming | WASD swim · Shift swim sprint · Space rise · hold G dive · C water dash (after 2-3) · E interact |
 | At sea | W/S sails · A/D steer · Shift full sail · Q port broadside · E starboard broadside · F swivel gun or bow · Space brace · hold G grapple · E (at a pier) disembark |
-| Menus and UI | Tab journal · M atlas · I inventory · P pause · Esc release mouse / close menu · Enter confirm · Backspace back · hold Space or Enter 0.6 s to skip a scene |
+| Menus and UI | Tab map (opens and closes; M too) · Y journal · I inventory · P pause · Esc release mouse / close menu · Enter confirm · Backspace back · hold Space or Enter 0.6 s to skip a scene |
 
 **Reserved, never bindable:** Ctrl, Alt and Meta combinations, Esc (browsers use it to release pointer lock), F1–F12. Pointer lock is requested only from a "Click to play" overlay, never by an attack click; the game pauses on `pointerlockchange` and window blur. **Base code to change in M2:** `src/game/input.ts` maps left-click to cast and F to cast; left-click becomes attack.
 

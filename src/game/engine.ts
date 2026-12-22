@@ -379,9 +379,10 @@ export class Engine {
     this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow)
     this.effects = makeFX(this.scene, slow)
     this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
-    this.props = new PropView(this.scene, this.data.compact)
     const tx = a.textures, stony = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
     stony.vertexColors = true
+    const boulder = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
+    this.props = new PropView(this.scene, this.data.compact, boulder)
     this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony)
     this.spells = new SpellView(this.scene, this.data.compact)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job

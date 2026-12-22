@@ -61,7 +61,7 @@ const merge = (parts: G[]) => {
 }
 const box = (w: number, h: number, d: number) => new T.BoxGeometry(w, h, d)
 /** A boulder; a pebble keeps its facets */
-const rock = (r: number) => {
+export const rock = (r: number) => {
   if (r < .3) return new T.DodecahedronGeometry(r)
   const g = mergeVertices(new T.IcosahedronGeometry(1, 2).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position
   for (let i = 0; i < p.count; i++) {
@@ -581,9 +581,12 @@ export class DeepView {
       const [id, nodes, scale, sways] = KITS[key]
       this.file(`/deep/${id}${this.low ? '-lod' : ''}.glb`).then(async (scene) => {
         if (this.gone) return
+        // a brain coral is a boulder already: smaller, and its yellow would glow lime under the water
+        const size = (name: string) => Array<number>(3).fill(name === 'brain' ? scale * .62 : scale) as [number, number, number]
         const made = nodes.flatMap((name) => {
           const node = scene.getObjectByName(name), got = node && this.lift(node, undefined, sways)
-          return got ? [this.instances(got[0].scale(scale, scale, scale), got[1], key === 'tuft' ? 400 : 100)] : []
+          if (got && name === 'brain') (got[1] as T.MeshStandardMaterial).color.set(0xb9836f)
+          return got ? [this.instances(got[0].scale(...size(name)), got[1], key === 'tuft' ? 400 : 100)] : []
         })
         await this.settle(made)
         if (this.gone || !made.length) return

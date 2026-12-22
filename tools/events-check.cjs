@@ -81,6 +81,11 @@ const won = (w, type, gold) => {
   put(w.s, r.at)
   w.e.prompt().use()
   won(w, 'captives', gold)
+  const run = () => w.e.captives.map((c) => dist(c, r.at))
+  w.run(1)
+  ok(run().length === 3 && run().every((d) => d > 3), 'the freed run off')
+  w.run(5)
+  ok(!run().length, 'and are gone')
 }
 {
   const w = make(), r = force(w, 'cargo'), gold = w.s.j.gold

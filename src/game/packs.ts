@@ -374,7 +374,7 @@ export class Packs {
     if (p.unique) return [p.unique.base]
     const swarm = SQUAD[spot.high === 0 || (spot.high === 1 && spot.n % 2) ? 'crabs' : 'bats']
     if (turn > 11) return swarm.slice(0, this.light || spot.level < 3 ? 5 : 5 + ((spot.n + p.gen) % 4))
-    const row = SQUAD[spot.level < (FROM[spot.squad] ?? 0) ? LAND[hostOf(spot.site)][spot.high][0] : spot.squad], size = spot.level < 3 ? 2 : spot.level < 8 ? 3 : 4,
+    const row = SQUAD[spot.level < (FROM[spot.squad] ?? 0) ? LAND[hostOf(spot.site)][spot.high][0] : spot.squad], size = spot.level < 8 ? 3 : 4,
       n = p.rank === 'champion' ? Math.min(3, size) : p.rank === 'leader' ? Math.max(3, size) : size + (size > 2 ? 1 : 0) - ((spot.n + p.gen) % 2)
     // an ordinary pack may outnumber its row: the last of the row is its rank and file, so no second giant or ironclad
     return p.rank === 'leader' ? [...row, ...swarm].slice(0, n) : Array.from({ length: n }, (_, k) => row[Math.min(k, row.length - 1)])

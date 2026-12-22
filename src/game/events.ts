@@ -31,6 +31,7 @@ const HUNTERS = [
   ['Salt-Eyed Ruiz', 'Ironclad'], ['Old Marrow', 'Montantero'],
 ]
 const CHARMS = Object.entries(items as Record<string, { kind?: string }>).filter(([, v]) => v.kind === 'Charm').map(([id]) => id)
+const RUN = 4 // seconds the freed run before they are gone
 
 export class Events {
   completed = 0
@@ -40,6 +41,7 @@ export class Events {
   private serial = 0
   private last: Type | null = null
   private swum = 0
+  private freed: { at: Point; t: number } | null = null
   private readonly doubled = new WeakSet<object>() // ground items the sun shower has already seen
   constructor(protected readonly sim: Simulation) {}
   /** The running event, for the HUD */
@@ -49,12 +51,23 @@ export class Events {
     const clock = r.type === 'runner' || r.type === 'shower' || (r.type === 'cairn' && r.step === 1)
     return { id: r.id, name: r.name, goal: r.goal, n: r.n, of: r.of, left: clock ? Math.max(0, r.until - r.t) : undefined }
   }
+  /** Who stands bound round the stake, then runs for home when you cut them loose */
+  get captives(): (Point & { yaw: number; speed: number; index: number; fade: number })[] {
+    const r = this.run, f = this.freed, at = r?.type === 'captives' ? r.at : f?.at
+    if (!at) return []
+    const t = r?.type === 'captives' ? 0 : f!.t
+    return [0, 1, 2].map((k) => {
+      const yaw = (k / 3) * tau + 0.4
+      return { ...step(at, yaw, 0.6 + t * 4.4), yaw, speed: t ? 4.4 : 0, index: k + 1, fade: Math.min(1, (RUN - t) / 0.8) }
+    })
+  }
   /** An event owns the current fight: packs and wild places start nothing */
   get busy() {
     const r = this.run
     return !!r && r.type !== 'runner' && r.groups.length > 0 && dist(this.sim.j, r.at) < 30
   }
   update(free: boolean, dt: number) {
+    if (this.freed && (this.freed.t += dt) > RUN) this.freed = null
     const s = this.sim, j = s.j
     // the caller counts main islands only: the islets have events too
     if (s.location >= 8 && s.location < 26) free = s.living && !s.sailing && !s.swimming
@@ -81,7 +94,7 @@ export class Events {
     const r = this.run
     if (!r || r.step !== 1 || (r.type !== 'captives' && r.type !== 'cargo') || dist(this.sim.j, r.at) > 3.5) return null
     return r.type === 'captives'
-      ? { label: 'Cut the captives loose', use: () => { if (this.run === r) this.win(r, 'Captives freed', 2, ['elite']) } }
+      ? { label: 'Cut the captives loose', use: () => { if (this.run === r) (this.freed = { at: r.at, t: 0 }), this.win(r, 'Captives freed', 2, ['elite']) } }
       : { label: 'Crack a crate', use: () => this.crack(r) }
   }
   pins(range: number, site?: number): Pin[] {

@@ -4,6 +4,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { rock } from './deep-view'
 import { BREAKABLES, type Prop, type PropKind } from './props'
 import type { Simulation } from './simulation'
 import { ground } from './world'
@@ -128,7 +129,9 @@ export class PropView {
   private motes: Fleck[] = []
   private clock = 0
   private gone = false
-  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean) {
+  private readonly stones: T.InstancedMesh
+  private readonly pools: T.InstancedMesh
+  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony: T.Material = new T.MeshStandardMaterial({ roughness: 0.95 })) {
     const solid = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true, side: T.DoubleSide })
     const gilt = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35, emissive: 0x4a2c00, flatShading: true })
     for (const kind of BREAKABLES) this.heaps.set(kind, this.mesh(merge(shape(kind)), solid, 160))
@@ -137,6 +140,8 @@ export class PropView {
       return { base: this.mesh(base, material, 48), lid: this.mesh(lid, material, 48), hinge: new T.Vector3(0, CH, -CD / 2), sign: -1 }
     })
     this.blocks = this.mesh(box(1, 1, 1), new T.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), 512)
+    this.stones = this.mesh(rock(0.5), stony, 160)
+    this.pools = this.mesh(new T.CircleGeometry(0.5, 24).rotateX(-flat), new T.MeshStandardMaterial({ roughness: 0.12 }), 8)
     this.lights = this.mesh(halo(), new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false }), 256)
     this.lights.receiveShadow = false
     scene.add(this.group)
@@ -230,13 +235,6 @@ export class PropView {
       if (type === 'captives') {
         const stake = ground(e)
         this.put(this.blocks, e.x, stake + 0.6, e.z, 0, 0.16, 1.2, 0.16, 0x5f3f24)
-        for (let k = 0; k < 3; k++) {
-          // kneeling round the stake, backs to it
-          const a = (k / 3) * Math.PI * 2, x = e.x + Math.sin(a) * 0.55, z = e.z + Math.cos(a) * 0.55, y = ground({ x, z })
-          this.put(this.blocks, x, y + 0.1, z, a, 0.36, 0.2, 0.55, 0x6a5240)
-          this.put(this.blocks, x, y + 0.46, z, a, 0.38, 0.54, 0.26, [0xc9a35c, 0xb5643c, 0x7f9a8a][k])
-          this.put(this.blocks, x, y + 0.88, z, a, 0.24, 0.26, 0.24, 0xa9714b)
-        }
       } else if (type === 'cargo') {
         const v = sim.events.view!
         for (let k = 0; k < v.of - v.n; k++) {
@@ -248,7 +246,7 @@ export class PropView {
         let top = 0
         for (let k = 0; k < 5; k++) {
           const w = 1.3 - k * 0.22, h = 0.42 - k * 0.04
-          this.put(this.blocks, e.x, y + top + h / 2, e.z, k * 0.9, w, h, w * 0.85, k % 2 ? 0x6f6c66 : 0x57544f)
+          this.put(this.stones, e.x, y + top + h / 2, e.z, k * 0.9, w, h * 1.25, w * 0.85, k % 2 ? 0xb5b0a8 : 0x8f8a83)
           top += h
         }
         this.light(camera, e.x, y + top + 0.3, e.z, 1.6 * pulse, 0x8a35d0, 0.8)
@@ -311,14 +309,14 @@ export class PropView {
           for (let k = 0; k < 4; k++) this.put(this.blocks, p.x + Math.sin(p.yaw + k * 1.7) * 0.85, y + 0.07, p.z + Math.cos(p.yaw + k * 1.7) * 0.85, k, 0.2, 0.14, 0.17, 0x87826f)
           break
         case 'spring':
-          for (let k = 0; k < 9; k++) {
-            const a = p.yaw + (k / 9) * Math.PI * 2
-            this.put(this.blocks, p.x + Math.sin(a) * 0.9, y + 0.12, p.z + Math.cos(a) * 0.9, a, 0.52, 0.28 + (k % 3) * 0.07, 0.34, k % 2 ? 0x8d8a80 : 0x77756c)
+          for (let k = 0; k < 11; k++) {
+            const a = p.yaw + (k / 11) * Math.PI * 2, w = 0.42 + ((k * 7) % 5) * 0.07
+            this.put(this.stones, p.x + Math.sin(a) * 0.92, y + 0.08, p.z + Math.cos(a) * 0.92, a + k, w, w * 0.75, w * 0.9, k % 2 ? 0xffffff : 0xd8d2c6)
           }
-          for (const turn of [0, 0.79]) this.put(this.blocks, p.x, y + 0.08 + turn * 0.01, p.z, p.yaw + turn, 1.25, 0.06, 1.25, ready ? 0x46d8e8 : 0x2c5a66)
+          this.put(this.pools, p.x, y + 0.13, p.z, 0, 1.7, 1, 1.7, ready ? 0x1d9fb4 : 0x24454c)
           if (ready) {
-            this.light(camera, p.x, y + 0.5, p.z, 1.7 * pulse, 0x3ae0ff, 0.6 * pulse)
-            this.light(camera, p.x, y + 2.2, p.z, 0.3, 0x7ff0ff, 0.4 * pulse, 2.6)
+            this.light(camera, p.x, y + 0.35, p.z, 1.1, 0x3ae0ff, 0.28 * pulse)
+            this.light(camera, p.x, y + 1.6, p.z, 0.22, 0x7ff0ff, 0.3 * pulse, 2)
           }
           break
         case 'keepsake': {

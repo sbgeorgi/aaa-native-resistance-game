@@ -75,8 +75,8 @@ const FLAVOUR: Record<From, PropKind[]> = {
 type Plan = [kind: PropKind, n: number, from: From[]]
 const MAIN: Plan[] = [
   ['chest', 1, ['home']], ['sungold', 3, ['far']], ['hoard', 3, ['far', 'shore']], ['spring', 3, ['land']], ['keepsake', 1, ['far']],
-  ['cursed', 4, ['camp', 'land']], ['locked', 4, ['ruin', 'camp']], ['carved', 9, ['camp', 'ruin', 'land']],
-  ['stash', 8, ['land', 'shore']], ['chest', 19, ['path', 'shore', 'camp', 'land']],
+  ['cursed', 4, ['camp', 'land']], ['locked', 4, ['ruin', 'camp']], ['carved', 13, ['camp', 'ruin', 'land']],
+  ['stash', 12, ['land', 'shore']], ['chest', 42, ['path', 'shore', 'camp', 'land']],
 ]
 const ISLET: Plan[] = [['sungold', 0, []], ['hoard', 1, ['far', 'shore']], ['spring', 1, ['land']], ['keepsake', 1, ['far']], ['carved', 1, ['ruin', 'land']], ['stash', 1, ['land', 'shore']], ['chest', 7, ['shore', 'land', 'ruin']]]
 // Clusters: [from, how many]
