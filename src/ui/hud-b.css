@@ -478,23 +478,30 @@
 @media (pointer: coarse), (max-width: 680px) {
   .campaign-theme[data-ui-hud='b'] .hud {
     --hm: max(12px, env(safe-area-inset-left));
-    --mapw: 88px;
+    --mapw: 72px;
     --slot: var(--b-touch);
-    --rail: calc(env(safe-area-inset-bottom) + 2px);
+    --rail: calc(max(env(safe-area-inset-bottom), 8px) + 4px); /* clear of the home indicator */
     --stack: calc(var(--rail) + 148px);
   }
   .campaign-theme[data-ui-hud='b'] .hud .quest {
     top: calc(env(safe-area-inset-top) + 72px);
     width: min(calc(100vw - 96px), 240px);
     max-width: none;
-    padding: var(--b-s2) var(--b-s3);
+    padding: var(--b-s1) var(--b-s2); /* compact: the world keeps the screen */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--b-s1);
   }
   .campaign-theme[data-ui-hud='b'] .hud .quest p {
+    flex-basis: 100%;
+    margin: 0;
     font-size: var(--b-t-body);
+    line-height: 1.4;
   }
   .campaign-theme[data-ui-hud='b'] .hud .quest h2 {
     font-size: var(--b-t-lead);
-    margin: var(--b-s1) 0;
+    margin: 0;
   }
   .campaign-theme[data-ui-hud='b'] .hud .b-quest-keys {
     display: none;
@@ -569,16 +576,19 @@
     letter-spacing: 0;
   }
   .campaign-theme[data-ui-hud='b'] .hud .b-xp {
-    bottom: env(safe-area-inset-bottom);
+    bottom: max(env(safe-area-inset-bottom), 8px);
   }
   /* controls above the rail: stick left, actions right, slot bar over the stick, prompts above that */
   .campaign-theme[data-ui-hud='b'] .hud .stick {
     left: var(--hm);
     bottom: calc(var(--rail) + 28px);
+    width: 90px;
   }
   .campaign-theme[data-ui-hud='b'] .hud .touch-actions {
     right: max(12px, env(safe-area-inset-right));
     bottom: calc(var(--rail) + 28px);
+    grid-template-columns: repeat(2, var(--b-touch));
+    gap: 6px;
   }
   .campaign-theme[data-ui-hud='b'] .hud .touch-focus {
     right: calc(max(12px, env(safe-area-inset-right)) + 112px);
@@ -587,7 +597,7 @@
   }
   .campaign-theme[data-ui-hud='b'] .hud .touch-actions button,
   .campaign-theme[data-ui-hud='b'] .hud .touch-focus {
-    width: 46px;
+    width: var(--b-touch);
   }
   .campaign-theme[data-ui-hud='b'] .hud .gear-hud {
     bottom: var(--stack);
@@ -607,19 +617,31 @@
     width: max-content;
     font-size: var(--b-t-data);
   }
+  /* the tip and the loot-filter bar share the slot under the quest card: one card at a time, the first-minute tip first */
   .campaign-theme[data-ui-hud='b'] .hud .coach {
-    top: 36%;
+    top: calc(env(safe-area-inset-top) + 144px);
     bottom: auto;
+    left: var(--hm);
+    width: min(264px, calc(100vw - var(--hm) - var(--b-touch) - 20px));
+    max-width: none;
+    translate: none;
+    display: block;
+    min-height: var(--b-touch);
+    padding: var(--b-s1) var(--b-s2);
+    font-size: var(--b-t-body);
   }
-  /* one card at a time: the tip waits for the loot-filter choice */
-  .campaign-theme[data-ui-hud='b'] .hud:has(.loot-offer) .coach {
+  .campaign-theme[data-ui-hud='b'] .hud .coach b {
+    margin-left: var(--b-s2);
+    white-space: nowrap;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud:has(.coach) .loot-offer {
     display: none;
   }
   .campaign-theme[data-ui-hud='b'] .hud .game-toast {
     left: 50%;
     right: auto;
     bottom: auto;
-    top: calc(env(safe-area-inset-top) + 22%);
+    top: calc(env(safe-area-inset-top) + 208px); /* under the tip / filter slot */
     translate: -50% 0;
     max-width: min(90vw, 360px);
     border-left-width: 1px;
@@ -660,6 +682,8 @@
   }
   .campaign-theme[data-ui-hud='b'] .hud .coach {
     top: 22%;
+    left: 50%;
+    translate: -50% 0;
   }
   .campaign-theme[data-ui-hud='b'] .hud .game-toast {
     top: 24%;

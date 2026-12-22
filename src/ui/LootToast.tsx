@@ -71,7 +71,9 @@ export function LootHud({ engine, frame }: { engine: Engine; frame: Frame }) {
     hidden = all.filter((t) => !t.shown).length,
     tags = all.filter((t) => t.shown || alt || peek),
     coarse = tags.length > 0 && window.matchMedia('(pointer: coarse)').matches,
-    lift = tags.length ? stackTags(tags, window.innerWidth, window.innerHeight, 170, coarse ? 48 : 26) : []
+    // a tag slides from left- to right-aligned on its anchor as it nears the edges, so no label leaves the screen
+    slide = (x: number) => Math.min(1, Math.max(0, x)),
+    lift = tags.length ? stackTags(tags.map((t) => ({ x: t.x + ((0.5 - slide(t.x)) * 170) / window.innerWidth, y: t.y })), window.innerWidth, window.innerHeight, 170, coarse ? 48 : 30) : []
   const quiet = !s.inBattle && !s.paused && !s.dying
   const batch = s.loot.time > 0 ? s.loot.items : [],
     best = batch.reduce<ItemInstance | undefined>((a, b) => (!a || RARITIES_ORDER.indexOf(b.rarity) > RARITIES_ORDER.indexOf(a.rarity) ? b : a), undefined)
@@ -82,7 +84,7 @@ export function LootHud({ engine, frame }: { engine: Engine; frame: Frame }) {
   return (
     <>
       {tags.map((t, k) => {
-        const style = { ...tint(t.item), left: t.x * 100 + '%', top: t.y * 100 + '%', marginTop: -lift[k] }
+        const style = { ...tint(t.item), left: t.x * 100 + '%', top: t.y * 100 + '%', marginTop: -lift[k], translate: `${-100 * slide(t.x)}% -100%` }
         const label = `${itemName(t.item)} · ${rarityName(t.item)}`
         return t.near && quiet ? (
           <button

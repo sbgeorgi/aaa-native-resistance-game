@@ -3,14 +3,15 @@
   position: absolute;
   translate: -50% -100%;
   max-width: 270px;
-  height: 24px;
+  height: 28px;
   padding: 0 var(--b-s2);
   overflow: hidden;
   border: 1px solid var(--b-border);
   border-bottom: 2px solid var(--rc);
   border-radius: var(--b-r);
-  background: var(--b-scrim);
-  font: 700 var(--b-t-body) / 22px var(--b-sans);
+  background: rgb(5 9 10 / 0.88);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.45);
+  font: 700 var(--b-t-lead) / 26px var(--b-sans);
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--rc);
@@ -117,6 +118,34 @@
   }
   .campaign-theme[data-ui-hud='b'] .hud .loot-toast {
     width: min(340px, 80vw);
+  }
+  /* the filter choice is one 52 px bar under the quest card, above the ground the labels sit on (the rule text stays for screen readers) */
+  .campaign-theme[data-ui-hud='b'] .hud .loot-side:has(.loot-offer) {
+    top: calc(env(safe-area-inset-top) + 144px);
+    right: auto;
+    left: var(--hm);
+    align-items: flex-start;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .loot-offer {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    width: min(264px, calc(100vw - var(--hm) - var(--b-touch) - 20px));
+    padding: 0 0 0 var(--b-s2);
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .loot-offer strong {
+    grid-column: 1;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .loot-offer span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .campaign-theme[data-ui-hud='b'] .hud .loot-offer button {
+    padding: 0 var(--b-s2);
+    white-space: nowrap;
   }
 }
 @media (pointer: coarse) {
