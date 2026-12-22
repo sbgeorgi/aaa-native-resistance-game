@@ -182,7 +182,7 @@
 }
 .campaign-theme[data-ui-vendor='b'] .vd-row {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1.3fr) 4em minmax(0, 1.5fr) 4.5em 5em;
+  grid-template-columns: 56px minmax(0, 1.3fr) 4em minmax(0, 1.5fr) 4.5em 5em;
   grid-template-areas: 'icon name ilvl affix power price';
   align-items: center;
   gap: var(--b-s2);
@@ -419,5 +419,48 @@
     position: sticky;
     bottom: 0;
     flex: none;
+  }
+}
+
+/* the rack is a shelf, not a spreadsheet: rows share the compare card's height (no dead space under six wares),
+   each washed in its rarity, the art and the name large */
+.campaign-theme[data-ui-vendor='b'] .vd-what {
+  display: none;
+}
+@media (min-width: 901px) {
+  .campaign-theme[data-ui-vendor='b'] .vd-table {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-table > .vd-item {
+    flex: 1 0 auto;
+    max-height: calc(var(--b-head-h) * 3);
+    background-image: linear-gradient(90deg, var(--rbg), transparent 45%);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-item .vd-c-name {
+    font-size: var(--b-t-h3);
+  }
+}
+@media (max-width: 900px) {
+  .campaign-theme[data-ui-vendor='b'] .vd-c-icon > * {
+    width: 40px !important; /* the size prop is inline */
+    height: 40px !important;
+  }
+}
+/* phones: the buy bar for the marked ware is on screen before any tap; the list scrolls clear of it */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-vendor='b'] .panel-market .pack-scroll:has(.vd-main) {
+    padding-bottom: calc(var(--b-head-h) * 2);
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-detail:not(.open) {
+    display: flex;
+    padding: var(--b-s2) var(--b-s3) max(var(--b-s2), env(safe-area-inset-bottom));
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-detail:not(.open) > :not(.pri) {
+    display: none;
+  }
+  .campaign-theme[data-ui-vendor='b'] .vd-detail:not(.open) .vd-what {
+    display: block;
   }
 }

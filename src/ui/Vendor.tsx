@@ -187,7 +187,7 @@ function Rack({ j, done, refresh }: { j: Journey; done: Done; refresh: () => voi
                 }}
               >
                 <span className="vd-c-icon">
-                  <ItemIcon item={it} size={40} />
+                  <ItemIcon item={it} size={56} />
                 </span>
                 <span className="vd-c-name">{name}</span>
                 <span className="vd-c-ilvl">{ilvl}</span>
@@ -221,6 +221,7 @@ function Rack({ j, done, refresh }: { j: Journey; done: Done; refresh: () => voi
             }}
           >
             <span>{sold ? 'Sold' : `Buy · ${sel.price} guanín`}</span>
+            <small className="vd-what">{sel.name}</small>
             {!sold && (short > 0 || why) && <small>{short > 0 ? `Need ${short} more guanín` : why}</small>}
           </button>
         </aside>
