@@ -8,6 +8,7 @@ import { campaign } from './missions'
 import { markers, populateMap } from './places'
 import { killXp } from './progression'
 import { CHARM_IDS } from './satchel'
+import { propSites } from './props'
 import type { Prompt, Simulation } from './simulation'
 import { sound } from './sound'
 import { wildSites } from './wilds'
@@ -27,6 +28,7 @@ function keepOf(a: Site) {
       ...campaign.flatMap((m) => m.steps.flatMap((b) => b.points ?? [])).filter((p) => dist(p, a) < a.rx + a.rz).map((p): [Point, number] => [p, 9]),
       ...wildSites(a.id).map((w): [Point, number] => [w, w.kind === 'hamlet' ? 2 : w.kind === 'grove' ? 3 : w.kind === 'patrol' ? 0 : 16]),
       ...landmarks(a).map((l): [Point, number] => [l, l.r + 1]),
+      ...propSites(a.id).map((o): [Point, number] => [o, 1.3]),
     ]
     keeps.set(a.id, keep)
   }
@@ -108,6 +110,11 @@ export class Errands {
   }
   private get save(): ErrandSave {
     return (this.sim.j.errands ??= { on: {}, done: [] })
+  }
+  /** Where the great turtle leads or rests, while someone follows it (S-4) */
+  get turtle(): Point | undefined {
+    const q = errands().find((e) => e.id === 'S-4')
+    return q && this.open(q) ? this.goal(q) : undefined
   }
   private open(q: Errand) {
     return this.kept.on[q.id] !== undefined
@@ -230,7 +237,8 @@ export class Errands {
         if (s.night) this.close(q, n)
         return
       case 'tooth':
-        if (j.deep?.found.includes('oldtooth') && !s.inBattle) this.close(q, n)
+        // or the court's own chest, had the shark failed to load
+        if ((j.deep?.found.includes('oldtooth') || j.deep?.open['4:ruin:0/3'] !== undefined) && !s.inBattle) this.close(q, n)
         return
       case 'clear': {
         const bed = this.place(q, n)
@@ -271,8 +279,9 @@ export class Errands {
       return s.brief(`${st.who} went back to wait for you`)
     }
     if (st.foes && !r.won) {
-      // halfway, someone minds
-      if (r.group || dist(w, to) < dist(from, to) * 0.55) this.beaten(r, st, r.group ? w : step(w, angle(w, to), 22), dt)
+      // halfway, someone minds; a hamlet is safe ground, so there they wait 30 m short of it
+      const door = /^h.$/.test(st.to!)
+      if (r.group || dist(w, to) < (door ? 45 : dist(from, to) * 0.55)) this.beaten(r, st, r.group ? w : door ? step(to, angle(to, w), 30) : step(w, angle(w, to), 22), dt)
     }
     if (d > 3 && !s.inBattle) {
       w.speed = Math.min(8.5, 2.2 + (d - 3) * 1.4)
@@ -320,7 +329,7 @@ export class Errands {
         pts.forEach((p, k) => {
           if (!r.hit.has(k)) marks.push({ x: p.x, z: p.z, id: `${q.id}:${n}:${k}`, prop: st.prop!, label: st.label, live: true, use: () => this.take(q, r, st, k) })
         })
-      add(q.giver, home, '', [q.ask.at(-1)!])
+      add(q.giver, home, '', [q.ask.filter((l) => !l.startsWith('Amana|')).at(-1)!])
     }
     for (const p of this.stay) if (!folk.get(p.name)?.sign) folk.set(p.name, { ...p, use: folk.get(p.name)?.use })
     for (const { walk } of this.runs.values()) if (walk) folk.set(walk.name, walk)

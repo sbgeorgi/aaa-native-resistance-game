@@ -61,7 +61,12 @@ const STREAK = [
 const STALE = 240 // seconds without progress before a contract gives up its place
 
 export class Contracts {
-  completed = 0
+  get completed() {
+    return this.sim.j.contracts ?? 0
+  }
+  set completed(n: number) {
+    this.sim.j.contracts = n
+  }
   /** Kills in a row and the seconds left to add one (of `window`) */
   streak = { n: 0, left: 0, window: 7, best: 0 }
   rng = rand(2602)

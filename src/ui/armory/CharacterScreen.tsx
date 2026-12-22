@@ -25,7 +25,7 @@ import { ItemTile, stackKind, stackName } from './ItemTile'
 import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
-import { KeyPick } from './KeyPick'
+import { KeyPick, SLOT_KEYS } from './KeyPick'
 import { barable, belowRare } from './bag'
 import { CHARMS, type CharmId } from '@/game/satchel'
 
@@ -271,12 +271,13 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     s.satchel.assign(slot, id)
     done()
   }
-  // 1-4 over a focused or hovered charm or food puts it on that key
+  // An action bar key over a focused or hovered charm or food puts it on that key
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!/^[1-4]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || inspect || sheet || forge) return
+      const slot = SLOT_KEYS.findIndex((k) => j.settings.binds[k] === e.key.toLowerCase())
+      if (slot < 0 || e.ctrlKey || e.metaKey || e.altKey || inspect || sheet || forge) return
       const id = hover?.key ?? (document.activeElement as HTMLElement | null)?.dataset.tile
-      if (id && barable(id) && (j.inventory[id] || 0) > 0) assign(Number(e.key) - 1, id)
+      if (id && barable(id) && (j.inventory[id] || 0) > 0) assign(slot, id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

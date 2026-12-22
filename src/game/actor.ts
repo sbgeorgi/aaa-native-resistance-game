@@ -788,7 +788,7 @@ export class Actor {
 
     // 14. Aquatic body pitch & roll blend
     if (aquatic > 0.005) {
-      figY = mix(figY, (0.30 + Math.sin(swimCycle * 2) * 0.036 * propulsion) * (1 - deep * 0.28), aquatic)
+      figY = mix(figY, (0.30 - 0.8 * (1 - propulsion) * (1 - deep) + Math.sin(swimCycle * 2) * 0.036 * propulsion) * (1 - deep * 0.28), aquatic)
       figRotX = mix(figRotX, mix(-0.36, -1.26, propulsion) + clamp((options.diveVelocity ?? 0) * 0.25, -0.7, 0.7) - smooth01(this.plunge / 0.4) * 0.5, aquatic)
       figRotY = mix(figRotY, bodyRoll * 0.27, aquatic)
       figRotZ = mix(figRotZ, bodyRoll, aquatic)

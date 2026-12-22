@@ -1,19 +1,10 @@
 // 0.26 sea floor: placement, breath, chests, pearls, conches, fights, the Old Tooth and saves, on the real Simulation without WebGL
 const fs = require('node:fs'), path = require('node:path'), ts = require('typescript'), assert = require('node:assert/strict')
-const root = path.join(__dirname, '..'), hookFile = path.join(root, '.scratch/deep-hooks.cjs')
-// Rules this needs from files with other owners. Those that have not landed yet are put in as each file loads; nothing on disk changes
-const shim = fs.existsSync(hookFile) ? require(hookFile) : null
+
 const compile = (text) => ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
 require.extensions['.ts'] = (module, file) => {
-  const text = fs.readFileSync(file, 'utf8')
-  module._compile(compile(shim ? shim.patch(path.relative(root, file).replaceAll('\\', '/'), text) : text), file)
+  module._compile(compile(fs.readFileSync(file, 'utf8')), file)
 }
-if (shim) {
-  const states = shim.hooks.map((h) => [shim.stateOf(h, fs.readFileSync(path.join(root, h.file), 'utf8')), h])
-  const of = (k) => states.filter(([s]) => s === k)
-  console.log(`hooks: ${of('landed').length} landed, ${of('pending').length} applied in memory for this run, ${of('stale').length} stale`)
-  for (const [, h] of of('stale')) console.log(`  stale: ${h.file} · ${h.why}`)
-} else console.log('hooks: no .scratch/deep-hooks.cjs, so this runs on the files as they are')
 
 const { Simulation } = require('../src/game/simulation.ts')
 const { creatureGate, SPECIES, SQUADS } = require('../src/game/bestiary.ts')
@@ -391,6 +382,30 @@ for (const names of Object.entries(SQUADS)) if (names[1].some((n) => SPECIES[n].
   assert.match(s.prompt?.label ?? '', /oyster/, `the prompt under water: ${s.prompt?.label}`)
 }
 
+{
+  // An emptied chest is still empty after a reload, and fills again when its time is up
+  const s = world(0, story()), o = s.deep['list'](0).find((q) => q.kind === 'carved')
+  quiet(s)
+  s.deep['pay'](o)
+  assert.ok(o.state === 'spent' && validJourney(JSON.parse(JSON.stringify(s.j))), 'paid once, and the save is good')
+  const t = world(0, JSON.parse(JSON.stringify(s.j))), again = t.deep['list'](0).find((q) => q.id === o.id)
+  assert.equal(again.state, 'spent', 'a reload does not fill it')
+  dive(t, again)
+  tick(t, 1)
+  assert.equal(again.state, 'spent')
+  t.j.deep.back[o.id] = 0.5
+  tick(t, 2)
+  assert.equal(again.state, 'ready', 'its time is up')
+}
+{
+  // A swimmer below cannot be struck by a head above the water
+  const s = world(1), p = deepSites(1).find((q) => q.kind === 'wreck'), foe = { hp: 50, max: 50, y: -8, x: 0, z: 0 }
+  dive(s, p)
+  s.y = -0.7
+  s.combat.hit(foe, 20, 0, 0)
+  assert.equal(foe.hp, 50, 'out of reach from the surface')
+}
+
 // ---- 7. A New Journey, and the quests ----
 {
   const s = world(0, story())
@@ -400,10 +415,8 @@ for (const names of Object.entries(SQUADS)) if (names[1].some((n) => SPECIES[n].
   if (s.living) assert.ok(s.deep.near.length || !deepSites(0).some((p) => dist(p, s.j) < 90), 'the sea floor is there from the start')
   assert.ok(validJourney(JSON.parse(JSON.stringify(s.j))), 'a journey that never dived is good')
 }
-if (shim) {
-  const text = Object.entries(shim.files).find(([f]) => f.endsWith('deep-quests.ts'))[1], m = { exports: {} }
-  new Function('module', 'exports', 'require', compile(text))(m, m.exports, (id) => require(id.replace('./', '../src/game/') + '.ts'))
-  const quests = m.exports.deepQuests()
+{
+  const quests = require('../src/game/deep-quests.ts').deepQuests()
   assert.equal(quests.length, 5)
   for (const q of quests) for (const b of q.steps) {
     assert.ok(b.points.length && b.points.every(Boolean), `${q.id} ${b.label}: no place`)

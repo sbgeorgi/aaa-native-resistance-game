@@ -37,6 +37,7 @@ import {
   siteName,
   unity,
   claimCharts,
+  earn,
   waypoint,
   xp,
   type Journey,
@@ -241,6 +242,7 @@ export class Simulation {
     this.input = input
     this.open = open
     this.time = j.playtimeMs / 1000
+    this.groundItems = (j.left ?? []).map((item, i) => ({ item, x: j.x + 1.5 + i * 0.4, z: j.z + 1.5, age: 0 }))
     this.raceTime = j.checkpoint || this.time
     populateMap()
     // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
@@ -405,6 +407,10 @@ export class Simulation {
     if (this.dying > 0) this.finishDie() // a close or reload during the fall saves the same state the defeat card would
     this.lastSave = this.time
     this.deferSave = 0
+    // a unique a full bag left lying is there again after a reload
+    const left = this.groundItems.filter((g) => RARITIES_ORDER.indexOf(g.item.rarity) >= RARITIES_ORDER.indexOf('legendary')).slice(-16).map((g) => g.item)
+    if (left.length) this.j.left = left
+    else delete this.j.left
     const ok = !this.j.roam && saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
     if (ok) this.savedAt = Date.now()
     return ok
@@ -792,7 +798,7 @@ export class Simulation {
         flag(j, `keeper_${n}_${pick ? 'b' : 'a'}`)
         add(j.inventory, item, -num)
         xp(j, 100)
-        j.gold += 20
+        earn(j, 20)
         if (n === 0 || n === 3 || n === 5) add(j.inventory, 'knot')
         if (n === 2) add(j.inventory, 'salve', 2)
         if (n === 4) j.ship.tiers[1] = Math.max(2, j.ship.tiers[1])
@@ -879,7 +885,7 @@ export class Simulation {
       case 'flotilla':
         flag(j, o.flag)
         add(j.inventory, 'part')
-        j.gold += 35
+        earn(j, 35)
         if (count(j, 'cargo_') % 3 === 0) add(j.inventory, 'knot')
         this.brief('Flotilla cargo · +35 guanín · ship parts')
         break
@@ -1030,7 +1036,7 @@ export class Simulation {
         if (t.kind === 'race' || t.kind === 'reach' || t.kind === 'trail' || t.kind === 'dive') {
           if (t.kind === 'dive' && this.y > -1.5) {
             if (this.sailing) offer('Disembark to dive', () => this.leave())
-            else offer('Hold to dive', () => {}, 'dive', true)
+            else offer('Press to dive', () => {}, 'dive', true)
             return
           }
           this.increment(t)
@@ -1343,7 +1349,7 @@ export class Simulation {
     const under = this.floor(j)
     if (water) {
       const roof = seaHeight - 1.9
-      if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6) * dt, 0, Math.max(0, roof - under - .9))
+      if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
       const desired = this.drowning ? -3.5 : this.diving ? Math.min(roof, under + .9 + this.lift) : seaHeight - .74
       const ascent = clamp((desired - this.y) * 2.8, this.diving ? -3.6 : -2.9, this.diving ? 5 : 4.3)
       this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))

@@ -1,6 +1,6 @@
 'use client'
 // The War Cache reveal (ITEMIZATION_SPEC 7): the first three cards of j.cache, one to keep. Mounted by the bag (Pack.tsx)
-import { useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { BASE_BY_ID, claimCache, RARITY_COLORS, SALVAGE_TIDESTONES, type ItemInstance } from '@/game/items'
 import { equipGear, type Journey } from '@/game/journey'
 import { Close } from '../Ornaments'
@@ -12,6 +12,19 @@ export function WarCache({ j, done, onClose }: { j: Journey; done: (msg?: string
   const box = useRef<HTMLElement>(null),
     [refused, setRefused] = useState('')
   useModalFocus(box)
+  // Escape closes the cache alone, not the bag under it
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      close.current()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [])
   const cards = (j.cache ?? []).slice(0, 3),
     waiting = Math.ceil(((j.cache?.length ?? 0) - cards.length) / 3)
   if (!cards.length) return null

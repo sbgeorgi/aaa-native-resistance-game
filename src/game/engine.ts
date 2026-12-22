@@ -253,6 +253,8 @@ export class Engine {
   private quality = ''
   private anchor = new T.Vector3()
   private lookAhead = new T.Vector3()
+  private boom = 4.05 // the camera's distance and its shoulder, eased, so a fight's start does not jump the picture
+  private side = 0.34
   private camRoll = 0
   private camTrauma = 0
   private locked = false
@@ -382,8 +384,8 @@ export class Engine {
     const tx = a.textures, stony = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
     stony.vertexColors = true
     const boulder = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
-    this.props = new PropView(this.scene, this.data.compact, boulder)
-    this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony)
+    this.props = new PropView(this.scene, this.data.compact, boulder, (o) => this.compile(o))
+    this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony, tx.sand)
     this.spells = new SpellView(this.scene, this.data.compact)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
@@ -786,14 +788,21 @@ export class Engine {
       : 0
 
     const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + viewHeight + bob, j.z + this.lookAhead.z)
+    // Under water the body stretches out behind the head: further back and more to the side in a fight, or it hides the foe
+    const dive = s.diving && s.inBattle,
+      den = s.diving && s.deep.near.some((q) => q.kind === 'grotto' && dist(q, j) < 6.5), // under its roof, or the rock hides you both
+      far = person ? 0.036 : big ? 43 : aboard ? 8.6 : den ? 2.7 : dive ? 5.4 : swim ? (s.diving ? 3.72 : 4.65) : s.inBattle ? 5.35 : 4.05,
+      pan = person ? 0 : big ? 2.1 : aboard ? 0 : den ? 0.6 : dive ? 1.25 : s.inBattle && !swim ? 0.78 : 0.34
+    const cut = person || this.boom < 0.1 || !this.locked || this.anchor.distanceTo(aim) > 7 ? 1 : clamp(1 - Math.exp(-dt * 6))
+    this.boom += (far - this.boom) * cut
+    this.side += (pan - this.side) * cut
     if (!this.locked || this.anchor.distanceTo(aim) > 7) {
       this.anchor.copy(aim)
       this.locked = true
     }
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
 
-    let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.35 : 4.05
-    if (s.diving && !person) d *= 0.8
+    let d = this.boom
     if (!person) {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch)),
@@ -816,7 +825,6 @@ export class Engine {
         }
       }
     }
-    const pan = person ? 0 : big ? 2.1 : aboard ? 0 : s.inBattle && !swim ? 0.78 : 0.34
 
     // Multi-frequency trauma-based camera shake (quadratic falloff feels tactile, not buzzy)
     this.camTrauma = Math.max(this.camTrauma * Math.exp(-dt * 7.5), s.shake)
@@ -825,9 +833,9 @@ export class Engine {
     const sy = (Math.cos(this.t * 79.1) + 0.5 * Math.sin(this.t * 131.2)) * shakeAmt * 0.22
 
     eye.position.set(
-      this.anchor.x - Math.sin(rad) * d * Math.cos(pitch) + pan * Math.cos(rad) + sx,
+      this.anchor.x - Math.sin(rad) * d * Math.cos(pitch) + this.side * Math.cos(rad) + sx,
       this.anchor.y + Math.sin(pitch) * d + sy,
-      this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
+      this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + this.side * Math.sin(rad),
     )
     if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
     else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)

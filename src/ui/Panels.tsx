@@ -251,7 +251,8 @@ function Controls({ options: o, configure }: PanelProps) {
     <div className="scroll-body">
       <div className="stat-info">
         Drag to look or use the arrow keys. Click to strike, hold to charge, and right-click to guard. Use the
-        wheel or 1–7 to change equipment. Select a control to rebind it. Esc cancels.
+        wheel or {keyLabel(o.binds.swap)} to change weapon, and {(['slot1', 'slot2', 'slot3', 'slot4'] as const).map((k) => keyLabel(o.binds[k])).join(' ')} for the action
+        bar. {keyLabel(o.binds.atlas)} opens and closes the map. Select a control to rebind it. Esc cancels.
       </div>
       <section className="combat-guide" aria-label="Combat">
         <h3>Combat</h3>
@@ -392,7 +393,7 @@ function Backup({ j, note, recover, open }: PanelProps) {
             const f = e.target.files?.[0]
             if (!f) return
             try {
-              if (f.size > 125000) throw new Error()
+              if (f.size > 1_000_000) throw new Error()
               verify(JSON.parse(await f.text()))
             } catch {
               note('Unable to read that file.')
@@ -950,7 +951,13 @@ function PanelFrame(props: PanelProps) {
         if (e.target === e.currentTarget) close()
       }}
     >
-      <section ref={box} tabIndex={-1} className={'panel panel-' + p} role="dialog" aria-label={title} aria-modal>
+      <section ref={box} tabIndex={-1} className={'panel panel-' + p} role="dialog" aria-label={title} aria-modal
+        onKeyDown={(e) => {
+          // Tab closes the map, so Shift+Tab is the way into its buttons: from the panel itself it goes to the last one
+          if (p !== 'atlas' || e.key !== 'Tab' || !e.shiftKey || e.target !== box.current) return
+          const all = box.current!.querySelectorAll<HTMLElement>('button:not(:disabled)')
+          if (all.length) e.preventDefault(), all[all.length - 1].focus()
+        }}>
         <Heading tag={tag} title={title}>
           <div className="head-actions">
             {p === 'atlas' && (

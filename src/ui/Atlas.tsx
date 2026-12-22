@@ -51,7 +51,7 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
     busy = game?.sim.inBattle || game?.sim.below
   const canPin = !!game && !busy
   const travel = j
-    ? travelReason(site, !!seen, !!freed, (site === 0 && has(j, 'court_aroa')) || has(j, courtFlags[site] ?? 'never'))
+    ? game && !game.sim.living ? 'Finish this first.' : travelReason(site, !!seen, !!freed, (site === 0 && has(j, 'court_aroa')) || has(j, courtFlags[site] ?? 'never'))
     : ''
   const chosen = (p: Point, label: string) => {
     if (j && canPin) {
@@ -346,6 +346,7 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
                       {custom?.hamlet && (
                         <button
                           className="secondary"
+                          disabled={!game.sim.living}
                           onClick={() => {
                             if (!game.sim.travelTo(custom.hamlet!)) return
                             refresh()

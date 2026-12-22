@@ -324,7 +324,7 @@ function sea(): Errand[] {
       // the conches and the shark are one step: after a load the shark must be called again
       steps: beats.filter((b) => b.kind !== 'puzzle').map((b): Step => ({
         kind: b.enemy === 'The Old Tooth' ? 'tooth' : KINDS[b.kind]!, label: b.enemy === 'The Old Tooth' ? 'Sound the three conches and break the chain' : b.label,
-        at: () => b.points, n: b.points.length, prop: b.kind === 'collect' ? 'pot' : 'glow',
+        at: () => b.points, n: b.points.length, prop: 'glow',
         lines: b.lines.length ? b.lines.map((l) => (m.id === 'S-2' ? l.replace(/^Iri\|/, 'Nuna|') : l)) : undefined,
       })),
     }

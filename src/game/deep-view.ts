@@ -10,6 +10,7 @@ import { deepThings, HOLE, PLAIN, type DeepSite, type Thing, type ThingKind } fr
 import type { Simulation } from './simulation'
 import { FISH, Shoal, swims } from './shoal'
 import { bare, clamp, rand, step, tau } from './world'
+import { halo } from './prop-view'
 
 /** Asset ids by place kind and n (canoas are wreck1 wherever they lie) and by thing kind. chest-* live in /props, the rest in /deep */
 const ASSETS: Record<string, string> = {
@@ -20,7 +21,9 @@ const ASSETS: Record<string, string> = {
 /** The asset ids whose files exist (each with its -lod): a name here is loaded and replaces the built shape, so nothing asks for a 404.
  *  A file has its origin on the sea bed and its long side on z; anything with a lid names its nodes 'base' and 'lid' */
 const LISTED: readonly string[] = [
+  'stingray',
   'wreck-nao', 'wreck-canoa', 'giant-clam', 'pearl-oyster', 'bubble-vent', 'conch-stone', 'chest-drift', 'chest-carved', 'chest-sungold', 'strongbox',
+  'ballcourt', 'sunken-plaza', 'grotto-arch', 'whale-fall', 'bluehole-rim',
 ]
 /** What grows, once the kits are in: several shapes to a kind. [file, its nodes, scale against the built shape, sways] */
 const KITS: Record<string, [string, string[], number, boolean]> = {
@@ -31,6 +34,9 @@ const KITS: Record<string, [string, string[], number, boolean]> = {
   whip: ['seagrass-kit', ['whip_a', 'whip_b'], .85, true],
   bits: ['seagrass-kit', ['starfish', 'urchin', 'shells'], 1, false],
 }
+
+/** Yellows glow lime under blue light: these take a duller, redder one. Linear, over the kit's own colours */
+const TINTS: Record<string, [number, number, number] | undefined> = { brain: [.62, .36, 1.1], pillar: [.72, .4, 1.3] }
 
 const REACH = 90, GLINT = 45
 const M = new T.Matrix4(), N = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), P = new T.Vector3(), S = new T.Vector3(), C = new T.Color()
@@ -351,22 +357,17 @@ function chain() {
   for (let i = 0; i < 6; i++) out.push(part(ring(.1, .03, tau, 7), 0x6a7268, 0, (i + .5) / 6, 0, 0, i % 2 ? Math.PI / 2 : 0))
   return merge(out)
 }
-/** The Old Tooth leaving, nose toward -z: the fight itself draws the living shark */
-function shark() {
-  const body = lathe([[0, -3], [.28, -2.6], [.7, -1.4], [.82, -.4], [.6, 1], [.22, 2.4], [.1, 2.9]], 9)
-  body.rotateX(Math.PI / 2)
-  const fin = (color: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number) => rod(color, ax, ay, az, bx, by, bz, .34, .01, 3)
-  return merge([
-    part(body, 0x3d4e58), fin(0x34444e, 0, .6, -.5, 0, 1.9, .2), fin(0x34444e, 0, .05, 2.8, 0, 1.3, 3.8), fin(0x34444e, 0, -.05, 2.8, 0, -.7, 3.5),
-    fin(0x34444e, .6, -.25, -1.2, 1.9, -.7, -.3), fin(0x34444e, -.6, -.25, -1.2, -1.9, -.7, -.3), part(rock(.07), BRASS, .45, .15, -2.3), part(rock(.07), BRASS, -.45, .15, -2.3),
-  ])
+/** How a wreck lies on its slope: a flat one would hang its low end in the water */
+function lie(a: DeepSite) {
+  const yaw = -a.yaw, sin = Math.sin(yaw) * 4, cos = Math.cos(yaw) * 4, h = (x: number, z: number) => Math.max(PLAIN, bare({ x: a.x + x, z: a.z + z }))
+  const lean = (d: number) => clamp(Math.atan(d / 8), -.4, .4)
+  return { tip: -lean(h(sin, cos) - h(-sin, -cos)), roll: lean(h(cos, -sin) - h(-cos, sin)) }
 }
-
-/** A round soft light: white in the middle, nothing at the rim */
-function spark() {
-  const g = new T.CircleGeometry(1, 10), colors = new Float32Array(g.attributes.position.count * 3)
-  colors.set([1, 1, 1])
-  return g.setAttribute('color', new T.BufferAttribute(colors, 3))
+/** A soft dark puff: solid in the middle, nothing at the rim (vertex alpha) */
+function puff() {
+  const g = new T.RingGeometry(0, 1, 14, 3), p = g.attributes.position, colors = new Float32Array(p.count * 4)
+  for (let i = 0; i < p.count; i++) colors.set([1, 1, 1, .5 * (1 - Math.hypot(p.getX(i), p.getY(i)) ** 1.5)], i * 4)
+  return g.setAttribute('color', new T.BufferAttribute(colors, 4))
 }
 /** A shaft of light from the surface down, 1 m wide and 7 m long */
 function beam() {
@@ -377,7 +378,7 @@ function beam() {
 }
 
 type Slot = { mesh: T.InstancedMesh; more?: T.InstancedMesh[]; lid?: T.InstancedMesh; hinge: T.Vector3; swing: number; dynamic: boolean; built: boolean }
-type Item = { key: string; x: number; y: number; z: number; yaw: number; s: number; sy: number; color: number }
+type Item = { key: string; x: number; y: number; z: number; yaw: number; s: number; sy: number; color: number; tip?: number; roll?: number }
 const COURT = '4:ruin:0' // its sun-gold hoard is the bell
 const WARM_WOOD: Partial<Record<ThingKind, number>> = { chest: 0xb6a58a, carved: 0x77492a, sungold: 0xe0a21f, strongbox: 0x4a3c33 }
 const COLORS: Record<string, number[]> = {
@@ -429,7 +430,7 @@ export class DeepView {
   /** Hands the reef round the hero (reef.ts) the kit's shapes: 0 branches, 1 mounds, 2 grass */
   dress: ((kind: number, shapes: T.InstancedMesh[]) => void) | undefined
 
-  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony?: T.Material) {
+  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony?: T.Material, sand?: T.Texture) {
     const flat = { vertexColors: true, roughness: .85, flatShading: true, side: T.DoubleSide }
     const solid = this.own(new T.MeshStandardMaterial(flat))
     const swaying = this.own(new T.MeshStandardMaterial(flat))
@@ -484,23 +485,27 @@ export class DeepView {
     one('ray', ray(), 24, solid, true)
     one('bell', bell(low), 2, solid, true)
     one('chain', chain(), 2, solid, true)
-    one('shark', shark(), 1, solid, true)
-    one('ink', new T.IcosahedronGeometry(1, 1), 24, this.own(new T.MeshBasicMaterial({ color: 0x08060e, transparent: true, opacity: .62, depthWrite: false })), true)
+    one('ink', puff(), 48, this.own(new T.MeshBasicMaterial({ color: 0x0a0712, vertexColors: true, transparent: true, depthWrite: false })), true)
     one('airbell', new T.SphereGeometry(1.8, low ? 10 : 16, low ? 4 : 6, 0, tau, 0, Math.PI / 2), 6, domed, true)
 
     const light = this.own(new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false, toneMapped: false }))
-    this.sparks = this.instances(spark(), light, 512, this.group)
+    this.sparks = this.instances(halo(10), light, 512, this.group)
     this.shafts = this.instances(beam(), this.own(new T.MeshBasicMaterial({ vertexColors: true, blending: T.AdditiveBlending, transparent: true, depthWrite: false, fog: false, side: T.DoubleSide })), low ? 7 : 14)
 
     // the flat floor past the shelf, where the island tiles cut theirs away
     const floor = this.own(new T.MeshStandardMaterial({ color: 0xc3b48c, roughness: 1 }))
     floor.onBeforeCompile = (s) => {
       s.uniforms.deepHole = this.hole
-      s.fragmentShader = 'uniform vec3 deepHole;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      s.uniforms.deepSand = { value: sand ?? null }
+      s.fragmentShader = 'uniform vec3 deepHole;\nuniform sampler2D deepSand;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
   if (deepHole.z > 0.0 && distance(vDeep.xz, deepHole.xy) < deepHole.z) discard;
+  ${sand ? `// the island's own sand, wet, so the shelf runs on into the plain without a seam; the ripples are the current's
+  vec3 grit = mix(texture2D(deepSand, vDeep.xz * 0.19).rgb, texture2D(deepSand, vDeep.xz * 0.043 + vec2(0.61, 0.23)).rgb, 0.38);
+  float fine = texture2D(deepSand, vDeep.xz * 0.97).g;
+  diffuseColor.rgb = grit * vec3(0.47, 0.41, 0.31) * (0.62 + 0.9 * fine);` : ''}
   diffuseColor.rgb *= 0.86 + 0.14 * sin(vDeep.x * 0.9 + 2.0 * sin(vDeep.z * 0.43)) * sin(vDeep.z * 0.71 + sin(vDeep.x * 0.31));`)
     }
-    floor.customProgramCacheKey = () => 'sand'
+    floor.customProgramCacheKey = () => (sand ? 'sand-photo' : 'sand')
     deepTint(floor)
     const disc = new T.CircleGeometry(220, low ? 24 : 48)
     disc.rotateX(-Math.PI / 2)
@@ -516,6 +521,7 @@ export class DeepView {
       s.uniforms.snowTime = this.drift
       s.vertexShader = 'uniform float snowTime;\n' + s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = mod(position + snowTime * vec3(0.07, -0.11, 0.03) - cameraPosition + 12.0, 24.0) - 12.0 + cameraPosition;
   if (transformed.y > -0.1) transformed.y -= 24.0;`)
+      s.fragmentShader = s.fragmentShader.replace('#include <map_particle_fragment>', 'if (distance(gl_PointCoord, vec2(0.5)) > 0.5) discard;') // round, not square
     }
     snow.customProgramCacheKey = () => 'snow'
     this.snow = new T.Points(cloud, snow)
@@ -581,11 +587,19 @@ export class DeepView {
       const [id, nodes, scale, sways] = KITS[key]
       this.file(`/deep/${id}${this.low ? '-lod' : ''}.glb`).then(async (scene) => {
         if (this.gone) return
-        // a brain coral is a boulder already: smaller, and its yellow would glow lime under the water
+        // a brain coral is a boulder already: smaller
         const size = (name: string) => Array<number>(3).fill(name === 'brain' ? scale * .62 : scale) as [number, number, number]
         const made = nodes.flatMap((name) => {
           const node = scene.getObjectByName(name), got = node && this.lift(node, undefined, sways)
-          if (got && name === 'brain') (got[1] as T.MeshStandardMaterial).color.set(0xb9836f)
+          const tint = TINTS[name]
+          if (got && tint) {
+            // the whole kit shares one material, so the tint goes on a copy (which takes the mark of the water's tint, not the tint)
+            const m = got[1].clone() as T.MeshStandardMaterial
+            delete m.userData.deepTint
+            m.color.setRGB(...tint)
+            deepTint(this.own(m))
+            got[1] = m
+          }
           return got ? [this.instances(got[0].scale(...size(name)), got[1], key === 'tuft' ? 400 : 100)] : []
         })
         await this.settle(made)
@@ -663,7 +677,7 @@ export class DeepView {
     }
     const unique = slotOf(a)
     // ('clam' is also the giant clam's own slot: a bed has no big shape of its own)
-    if (this.slots[unique] && !this.slots[unique].dynamic) items.push({ key: unique, x: a.x, y: a.kind === 'hole' ? PLAIN : a.y - .2, z: a.z, yaw: -a.yaw, s: 1, sy: 1, color: 0xffffff })
+    if (this.slots[unique] && !this.slots[unique].dynamic) items.push({ key: unique, x: a.x, y: a.kind === 'hole' ? PLAIN : a.y - .2, z: a.z, yaw: -a.yaw, s: 1, sy: 1, color: 0xffffff, ...(a.kind === 'wreck' && lie(a)) })
     if (a.squad === 'den' || a.squad === 'hoard') add('den', -a.r * .72, -a.r * .4, 1.2, 0xffffff, 1.2, -a.yaw + Math.PI / 2)
     const thin = this.low ? .4 : 1
     GROWS[a.kind].forEach((count, k) => {
@@ -802,7 +816,7 @@ export class DeepView {
         this.layout(a).forEach((o, i) => {
           const slot = this.slots[o.key]
           // a kit brings its own colours: the built shape's only tints it
-          if (slot) this.put(slot.more ? slot.more[i % slot.more.length] : slot.mesh, o.x, o.y, o.z, o.yaw, o.s, o.sy, slot.more ? C.set(o.color).lerp(WHITE, .72).getHex() : o.color)
+          if (slot) this.put(slot.more ? slot.more[i % slot.more.length] : slot.mesh, o.x, o.y, o.z, o.yaw, o.s, o.sy, slot.more ? C.set(o.color).lerp(WHITE, .72).getHex() : o.color, o.tip, o.roll)
         })
       }
     }
@@ -820,7 +834,15 @@ export class DeepView {
       if (deep.boss) this.tooth(deep.boss, camera)
       for (const c of deep.ink) {
         const s = c.r * clamp((c.total - c.left) * 3) * clamp(c.left)
-        for (let k = 0; k < 3; k++) this.put(this.slots.ink.mesh, c.x + Math.sin(k * 2.1) * s * .4, c.y + k * .4, c.z + Math.cos(k * 2.1) * s * .4, k, s * .7, s * .55, 0xffffff)
+        // soft puffs that turn to the eye and roll slowly apart
+        for (let k = 0; k < 16; k++) {
+          const mesh = this.slots.ink.mesh, i = mesh.count
+          if (i >= mesh.instanceMatrix.count) break
+          const u = k / 16, turn = k * 2.4 + (this.still ? 0 : (c.total - c.left) * .25), out = Math.sqrt(u) * s * .75, w = s * (.36 + .2 * Math.sin(k * 1.7) ** 2)
+          mesh.setMatrixAt(i, M.compose(P.set(c.x + Math.sin(turn) * out, c.y + (.35 + .3 * Math.sin(k * 5.1)) * s, c.z + Math.cos(turn) * out), camera.quaternion, S.set(w, w, 1)))
+          mesh.setColorAt(i, WHITE)
+          mesh.count = i + 1
+        }
       }
       this.shine(sim, camera)
     }
@@ -832,33 +854,28 @@ export class DeepView {
     }
   }
 
-  /** The bell on its chain, the scars before a charge, the ring of a sweep, and the shark's way out once the chain is off */
+  /** The bell swung wide on a sweep (his model carries it the rest of the time), the ring of that sweep, and the scars before a charge */
   private tooth(b: OldTooth, camera: T.Camera) {
-    if (b.act === 'gone') return
+    if (b.act === 'gone' || b.act === 'freed') return
     const fx = Math.sin(b.yaw), fz = -Math.cos(b.yaw)
-    if (b.act === 'freed') {
-      const wag = this.still ? 0 : Math.sin(b.t * 6) * .12
-      // it darkens as the deep takes it
-      this.put(this.slots.shark.mesh, b.x, b.y, b.z, -b.yaw + wag, 1, 1, C.setScalar(clamp(1 - b.t / 7)).getHex())
-      return
-    }
     // where the bell is, and where its chain is made fast
     const hx = b.x + fx * 1.6, hy = b.y - .1, hz = b.z + fz * 1.6
     let x = hx - fx * .5, y = hy - 1.7, z = hz - fz * .5, swing = 0
     if (b.act === 'toll') swing = Math.sin(b.t * 11) * .8
-    else if (b.act === 'charge') (x -= fx * 1.4), (z -= fz * 1.4), (y += .6)
     else if (b.act === 'sweep') {
       const a = b.t * 4.5, r = Math.min(6, .5 + b.t * 7)
       ;(x = b.x + Math.sin(a) * r), (y = b.y - .6), (z = b.z + Math.cos(a) * r)
       for (let k = 0; k < 24; k++) this.light(camera, b.x + Math.sin(k / 24 * tau) * 6, b.y - .5, b.z + Math.cos(k / 24 * tau) * 6, .22, 0xffb04a, .7)
     }
-    this.put(this.slots.bell.mesh, x, y, z, -b.yaw, 1, 1, 0xffffff, 0, swing)
-    const link = this.slots.chain.mesh
-    A.set(x, y + 1, z)
-    B.set(hx - x, hy - y - 1, hz - z)
-    const len = B.length()
-    link.setMatrixAt(0, M.compose(A, Q.setFromUnitVectors(UP, B.divideScalar(len || 1)), S.set(1, len, 1)))
-    link.count = 1
+    if (b.act === 'sweep') {
+      this.put(this.slots.bell.mesh, x, y, z, -b.yaw, 1, 1, 0xffffff)
+      const link = this.slots.chain.mesh
+      A.set(x, y + 1, z)
+      B.set(hx - x, hy - y - 1, hz - z)
+      const len = B.length()
+      link.setMatrixAt(0, M.compose(A, Q.setFromUnitVectors(UP, B.divideScalar(len || 1)), S.set(1, len, 1)))
+      link.count = 1
+    }
     if (b.act === 'toll') this.light(camera, x, y + .4, z, .9, 0xffd27a, .35 + .35 * Math.abs(swing))
     if (b.scars > 0)
       for (let i = -1; i <= 1; i++) {

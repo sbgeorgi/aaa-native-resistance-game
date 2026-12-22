@@ -623,6 +623,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (r.oarL) r.oarL.rotation.set(0, -a * 0.45, 0.37 * lift)
     if (r.tiller) r.tiller.rotation.y = clamp(steer * 0.3, -0.3, 0.3)
   }
+  let turtle: Point | null = null, heading = 0
   const animal = (key: string, p: Point, y: number, t: number, d: number, spirit = false, from?: Point) => {
     if (key === 'ReefGuardian') key = 'ReefTurtle'
     const flying = key === 'Macaw' || key === 'Sunbird' || key === 'MistHeron'
@@ -1106,6 +1107,22 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       reuse('glyph', () => kit('SunRelief'), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
       light(p, top, p.sign === 'offer' ? 1.3 + Math.sin(t * 3) * 0.12 : 0.8, 0xffd363)
     }
+    // The turtle of the Turtle's Road keeps ahead of you, from one point of its road to the next, and waits there
+    const lead = s.errands.turtle
+    if (!lead) turtle = null
+    else {
+      const next = dist(j, lead) > 14 ? step(j, angle(j, lead) + 0.3, 9) : lead // a little to the right, or your own back hides it
+      if (!turtle || dist(turtle, next) > 40) turtle = { ...next }
+      const gap = dist(turtle, next), way = gap > 1 ? angle(turtle, next) : angle(turtle, lead)
+      if (gap > 1) Object.assign(turtle, step(turtle, way, dt * Math.min(9, gap)))
+      heading += delta(heading, dist(turtle, lead) > 1.5 ? way : heading + 0.3) * clamp(dt * 3) // at the place itself it circles slowly
+      const bed = s.floor(turtle)
+      if (bed < -1.6) { // it does not cross land: it waits on the far side
+        const o = animal('ReefTurtle', turtle, clamp(s.y + 0.2, bed + 0.8, -0.9), t, dist(turtle, j))
+        o.rotation.y = -heading
+        o.scale.setScalar(1.8)
+      }
+    }
     for (const m of s.errands.marks) {
       const h = s.floor(m)
       if (m.prop === 'pot') reuse('vase', () => kit('Vessel'), m, h, m.x, 0.66)
@@ -1234,6 +1251,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           roll,
           dist: dist(mob, j),
           leap: sp?.leap ?? 0,
+          loose: s.deep.boss?.mob === mob && s.deep.boss.act === 'sweep',
         }, Infinity) // a live foe always has a body: the pack budget bounds them, the cap is for corpses
         // Voice: a tell as the wind-up starts, a cry as the lunge lands
         const cue = CUES[isCritter(mob.name) ? mob.name : sp!.model!]
@@ -1318,6 +1336,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     }
     c.bodyCap = fast ? 4 : 8
     lie(s, c, dt, t)
+    // The Old Tooth once its chain breaks: the death clip is the breaking, then it swims off
+    const free = s.deep.boss
+    if (free?.act === 'freed') {
+      const breaking = free.t < 3.1
+      beast(free.mob, SPECIES[free.mob.name], free, free.y, free.yaw, dt, { speed: 6, wind01: -1, dash01: -1, heavy: false, hurt: 0, hitDir: 0, stun: 0, dead01: breaking ? clamp(free.t / 0.6) : -1, deadAge: breaking ? free.t : -1, pitch: 0, roll: 0, dist: dist(free, j), leap: 0, loose: !breaking }, Infinity)
+    }
     sound.drum(s.paused ? 0 : clamp((32 - drumNear) / 20))
     // Creature actors nobody claimed this frame go back to their pool; with none drawn for 10 s the pools are disposed
     for (const [o, x] of beasts)

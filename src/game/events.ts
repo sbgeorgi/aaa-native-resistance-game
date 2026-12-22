@@ -133,7 +133,7 @@ export class Events {
     let sub = '', tone: 'event' | 'danger' = 'event'
     if (type === 'raid') {
       Object.assign(r, { name: 'Raiders on the shore', goal: 'Throw back the raiders', of: 3 })
-      sub = 'Three boats, three waves'
+      sub = 'Three waves from the sea'
       if (!this.wave(r)) return null
     } else if (type === 'runner') {
       Object.assign(r, { name: 'Gold Runner', goal: 'Run him down', until: 45 })
@@ -142,12 +142,12 @@ export class Events {
     } else if (type === 'captives') {
       Object.assign(r, { name: 'Captives under guard', goal: 'Beat the guards' })
       sub = 'Free them'
-      if (!this.call(r, at, ['Raider', 'Corsair', r.al < 6 ? 'Raider' : 'Halberdier', 'Officer'].slice(0, r.al < 3 ? 3 : 4))) return null
+      if (!this.call(r, at, ['Raider', 'Corsair', r.al < 6 ? 'Raider' : 'Halberdier', 'Officer'].slice(0, r.al < 3 ? 3 : 4), { goal: at })) return null
     } else if (type === 'cargo') {
       Object.assign(r, { name: 'Wrecked cargo', goal: 'Clear off the crabs', of: 3 })
       sub = 'The crabs found it first'
       const crab = ['Land crab', 'Reef crab'].find((n) => SPECIES[n])
-      if (!this.call(r, at, Array<string>(crab ? 6 : 3).fill(crab ?? 'Alano'), { r: 4 })) return null
+      if (!this.call(r, at, Array<string>(crab ? 6 : 3).fill(crab ?? 'Alano'), { r: 4, goal: at })) return null
     } else if (type === 'cairn') {
       Object.assign(r, { name: 'Cursed cairn', goal: 'Step up to the cairn' })
       sub = 'Come close, then hold your ground'
@@ -157,8 +157,8 @@ export class Events {
       sub = 'Turn and face your hunter'
       tone = 'danger'
     } else {
-      Object.assign(r, { name: 'Sun shower', goal: 'Everything drops twice', until: 90 })
-      sub = 'Everything drops twice'
+      Object.assign(r, { name: 'Sun shower', goal: 'Dropped gear comes in pairs', until: 90 })
+      sub = 'Dropped gear comes in pairs'
       for (const g of s.groundItems) this.doubled.add(g)
     }
     s.life.herald(type === 'hunter' ? `${r.name} hunts you` : r.name, sub, tone)
@@ -220,7 +220,7 @@ export class Events {
         return
       }
       const [title, base] = HUNTERS[r.step]
-      if (!this.call(r, r.at, [base], { rank: 'unique', title, level: r.al + 1, goal: { x: j.x, z: j.z } })) this.end()
+      if (!this.call(r, r.at, [base], { rank: 'unique', title, level: r.al + 1, goal: j })) this.end() // you yourself, not where you stood: it stalks
     } else {
       if (!alive) return this.win(r, `${r.name} falls`, 4, ['elite', 'elite'], 2)
       const p = this.where(r)

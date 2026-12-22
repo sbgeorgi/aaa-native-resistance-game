@@ -17,6 +17,11 @@ const CLIPS = {
   jaguar: ['idle', 'walk', 'run', 'attack', 'death'],
   crocodile: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
   alano: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
+  barracuda: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
+  moray: ['idle', 'attack', 'hit', 'death'],
+  shark: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
+  octopus: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
+  oldtooth: ['idle', 'walk', 'run', 'attack', 'hit', 'death', 'charge', 'stun'],
 }
 const CREATURE = { tris: [20000, 5000], joints: 48, bytes: [2.0 * MB, 0.6 * MB], px: [{ base: 1024, normal: 1024, orm: 512 }, { base: 512, normal: 512, orm: 512 }] }
 const KIT = { pieces: ['Crossbow', 'Arquebus', 'Rodela', 'Montante', 'Drum', 'Quiver', 'Flask', 'Leash'], optional: { Pavise: 600 }, each: 1500, tris: [8000, 3000], bytes: [0.3 * MB, 0.12 * MB] }
@@ -151,13 +156,14 @@ function creature(id, dec) {
     const g = readGlb(p), { json } = g, tag = want
     if (g.bytes > CREATURE.bytes[lod]) fail(id, `${tag}: ${g.bytes} bytes, cap ${CREATURE.bytes[lod]}`)
     const meshes = json.meshes || []
-    if (meshes.length !== 1 || meshes[0].primitives.length !== 1) fail(id, `${tag}: ${meshes.length} mesh(es) / ${meshes.map(m => m.primitives.length).join('+')} primitive(s); want one mesh, one primitive (one draw call)`)
+    const parts = id === 'oldtooth' ? 2 : 1 // his bell and chain come off, so they are a mesh of their own
+    if (meshes.length !== parts || meshes.some(m => m.primitives.length !== 1)) fail(id, `${tag}: ${meshes.length} mesh(es) / ${meshes.map(m => m.primitives.length).join('+')} primitive(s); want ${parts} mesh(es) of one primitive (one draw call each)`)
     if ((json.materials || []).length !== 1) fail(id, `${tag}: ${(json.materials || []).length} materials, want 1`)
     const tris = meshes.reduce((s, m) => s + trisOf(json, m), 0)
     if (tris > CREATURE.tris[lod]) fail(id, `${tag}: ${tris} tris, cap ${CREATURE.tris[lod]}`)
     if (Array.isArray(e.tris) && e.tris[lod] !== tris) fail(id, `${tag}: sidecar tris[${lod}] ${e.tris[lod]} but the file has ${tris}`)
     const skins = json.skins || []
-    if (skins.length !== 1) { fail(id, `${tag}: ${skins.length} skins, want 1`); continue }
+    if (skins.length !== parts) { fail(id, `${tag}: ${skins.length} skins, want ${parts}`); continue }
     if (!json.nodes.some(n => n.mesh !== undefined && n.skin === 0)) fail(id, `${tag}: the mesh node is not skinned`)
     const joints = skins[0].joints.map(j => json.nodes[j].name)
     if (joints.length > CREATURE.joints) fail(id, `${tag}: ${joints.length} joints, cap ${CREATURE.joints}`)

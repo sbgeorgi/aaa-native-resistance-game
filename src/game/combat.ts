@@ -1,5 +1,5 @@
 import { angle, clamp, delta, dist, step, type Point } from './world'
-import { add, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
+import { add, earn, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
@@ -47,8 +47,7 @@ const isRanged = (m: Mob) => (m.range > 5 && !isCreature(m.name)) || (m.phase ==
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
 // SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
 const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_ELITES]
-/** How guanín comes in: validJourney refuses a save above a million */
-export const earn = (j: { gold: number }, n: number) => { j.gold = Math.min(1000000, j.gold + n) }
+export { earn }
 export const foeKind = (name: string, boss: boolean): Kind => (boss || SPECIES[name]?.boss ? 'boss' : ELITES.includes(name) ? 'elite' : 'foot')
 // 0.25: what a foe counts as for loot, XP and gear conditions; a ranked roaming foe counts for its rank
 const kindOf = (m: Mob): Kind => (m.boss || m.rank === 'unique' ? 'boss' : m.rank ? 'elite' : foeKind(m.name, m.boss))
@@ -529,7 +528,7 @@ export class Combat {
   }
   /** One foe takes `power` x a good hit: weapon, level, gear and crit as a strike has them. A hull takes it by the ship's guns, or a high level would sink it at a touch */
   smite(m: Mob, power: number, from: Point, o: { stun?: number; root?: number; burn?: number; knock?: number } = {}) {
-    if (m.hp <= 0) return
+    if (m.hp <= 0 || this.under(m)) return
     const { j } = this.sim, S = this.gear(m).stats, tick = o.knock === 0,
       chance = Math.min(60, S.skillCrit + 0.5 * S.critChance),
       crit = chance > 0 && this.rng() * 100 < chance,
@@ -896,9 +895,14 @@ export class Combat {
   sinkOut(b: Body) {
     b.t0 = Math.min(b.t0, this.sim.time - bodyHold(b))
   }
+  /** A swimmer below while your head is up: nothing reaches it from the surface */
+  private under(m: Mob) {
+    const s = this.sim
+    return m.y !== undefined && s.y > s.surface(s.j) - 1.2
+  }
   // byPlayer false: a blow the player did not land (the crew's shot); lifeOnHit (§4) skips it
   hit(m: Mob, n: number, knock: number, dir: number, energy = false, guardPoise = 0, byPlayer = true) {
-    if (m.hp <= 0) return
+    if (m.hp <= 0 || this.under(m)) return
     const s = this.sim,
       j = s.j,
       g = this.gear(m),

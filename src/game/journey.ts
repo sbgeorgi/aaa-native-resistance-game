@@ -212,7 +212,8 @@ export function fresh(settings: Settings = defaults) {
     lootFilter: 'all' as LootFilter,
     found: [] as string[], // 0.26: wild places discovered (wilds.ts ids); a found hamlet is a travel point
     // 0.26: side quests (errands) and what was found under the sea (deep). Absent until first used, so a save reads back equal
-    ...({} as { errands?: ErrandSave; deep?: DeepSave }),
+    // contracts: how many are done. left: the best gear still on the ground
+    ...({} as { errands?: ErrandSave; deep?: DeepSave; contracts?: number; left?: ItemInstance[] }),
     vault: { wood: 4, leaf: 2 } as Stock,
     hold: {} as Stock,
     ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
@@ -404,12 +405,14 @@ export const charts: {
     done: (j) => ['spirit_heron', 'spirit_ray', 'spirit_reef'].every((f) => has(j, f)),
   },
 ]
+/** Guanín in, up to the most a save may hold: one coin more and the save is refused */
+export const earn = (j: { gold: number }, n: number) => { j.gold = Math.min(1000000, j.gold + n) }
 export function claimCharts(j: Journey) {
   const out: string[] = []
   for (const c of charts)
     if (!has(j, `chart_${c.id}`) && c.done(j)) {
       flag(j, `chart_${c.id}`)
-      j.gold += c.gold
+      earn(j, c.gold)
       xp(j, c.xp)
       out.push(`Chart complete · ${c.title} · +${c.xp} XP`)
     }
@@ -488,14 +491,14 @@ export function advance(j: Journey, choice = '') {
     j.missionTimes[campaign[j.mission].id] = { startedAt: j.playtimeMs, finishedAt: 0, deaths: 0 }
   switch (m.id) {
     case 'P-1':
-      j.gold += 10
+      earn(j, 10)
       add(j.inventory, 'guava', 2)
       break
     case 'P-2':
       selectSchool(j, 0)
       break
     case '1-3':
-      j.gold += 25
+      earn(j, 25)
       break
     case '1-4':
       add(j.inventory, 'wood', 4)
@@ -618,6 +621,9 @@ function upgrade<T extends object>(v: T): T {
   if (o.worldRev === undefined) {
     // 0.26: every island grew, so an old spot may now be sea or rock. You wake in your home village; a chamber keeps its own floor plan
     o.worldRev = 1
+    // The tide tier now sets the level of the whole world after the story: an old one starts Calm and picks its tier in the Atlas
+    const tide = o.tide as { tier?: unknown } | null
+    if (tide && typeof tide === 'object' && [1, 2, 3].includes(tide.tier as number)) tide.tier = 0
     if (!((o.cave as number) >= 0) && islands[o.home as number]) Object.assign(o, place(o.home as number, 0, 40), { aboard: -1, yaw: 0 })
     Object.assign(o, { moored: null, pin: null, scars: {} })
     if (o.mission === 1) Object.assign(o, { beat: 0, done: 0 }) // the race and the drowning after it start again from the pier
@@ -662,6 +668,8 @@ export function validJourney(value: unknown): value is Journey {
     !Array.isArray(j.bar) || j.bar.length !== 4 || !j.bar.every((id) => id === '' || Object.hasOwn(items, id)) ||
     (j.lootFilter !== undefined && !LOOT_FILTERS.includes(j.lootFilter)) ||
     !validDeep(j.deep) ||
+    !(j.contracts === undefined || (Number.isInteger(j.contracts) && j.contracts >= 0)) ||
+    !(j.left === undefined || (Array.isArray(j.left) && j.left.length <= 16 && j.left.every((it) => itemOk(it)))) ||
     !validErrands(j.errands) ||
     !Array.isArray(j.found) || j.found.length > FOUND_MAX || !j.found.every((id) => typeof id === 'string' && id.length < 40) ||
     !j.slain ||

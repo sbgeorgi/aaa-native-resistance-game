@@ -110,6 +110,7 @@ const won = (w, type, gold) => {
   w.run(15)
   ok(w.groups.size === 1 && dist(w.s.j, r.at) >= 20, 'and steps out 20 m or more away')
   ok([...w.groups.values()][0].o.rank === 'unique' && [...w.groups.values()][0].o.title === r.name, 'a named unique')
+  ok([...w.groups.values()][0].o.goal === w.s.j, 'and follows you, not the spot you stood on')
   w.kill(); w.run(DT)
   won(w, 'hunter', gold)
 }

@@ -192,10 +192,10 @@ export class Packs {
   get nearby() {
     return this.all.filter((p) => p.state !== 'asleep')
   }
-  // The village, and a little less of a hamlet, is safe ground
-  private safe(q: Point, r = SAFE) {
+  // The village, and a little less of a hamlet, is safe ground. A called group (a cursed chest's, an event's) heeds only the village
+  private safe(q: Point, r = SAFE, hamlets = true) {
     const site = this.site
-    return (site < 8 && dist(q, village(site)) < r) || wildSites(site).some((w) => w.kind === 'hamlet' && dist(q, w) < Math.max(18, r - 4))
+    return (site < 8 && dist(q, village(site)) < r) || (hamlets && wildSites(site).some((w) => w.kind === 'hamlet' && dist(q, w) < Math.max(18, r - 4)))
   }
   // here: the open world is awake. free: on foot on a main island and able to fight
   update(here: boolean, free: boolean, dt: number) {
@@ -232,14 +232,15 @@ export class Packs {
     }
     // More may join a pack fight, never a story, site or patrol fight
     const brawl = c.pack && c.mobs.length > 0
-    const open = this.open = free && !s.paused && s.dying <= 0 && (brawl || (!c.mobs.length && !s.wilds.busy)) && !this.safe(j)
+    const able = free && !s.paused && s.dying <= 0 && (brawl || (!c.mobs.length && !s.wilds.busy)), open = able && !this.safe(j)
+    this.open = able && !this.safe(j, SAFE, false)
     for (const p of this.all) {
       if (p.state !== 'idle' && p.state !== 'alert') continue
       if (p.off !== undefined) {
         this.exit(p, dt)
         continue
       }
-      const near = this.near(p), sight = this.sight(p), minds = open && (p.group ? true : !s.events.busy && dist(p.home, j) < GROUND),
+      const near = this.near(p), sight = this.sight(p), minds = p.group ? this.open : open && !s.events.busy && dist(p.home, j) < GROUND,
         heed = !brawl ? sight : s.crouch ? sight * 0.7 : HEAR
       if (minds && p.state === 'idle' && near < heed) {
         p.state = 'alert'
@@ -250,7 +251,7 @@ export class Packs {
         if (!minds || near > heed + 8) p.state = 'idle'
         else if ((p.alert -= dt) <= 0 && this.engage(p)) continue
       }
-      if (p.state === 'idle') this.roam(p, open)
+      if (p.state === 'idle') this.roam(p, p.group ? this.open : open)
       for (const m of p.foes) this.stroll(p, m, dt)
     }
     this.gather()
@@ -267,15 +268,16 @@ export class Packs {
       .filter((m) => dist(m, j) < Math.min(reach, 40) && Math.abs(delta(s.facing, angle(j, m))) <= cone && !s.blocked(j, m, false))
       .sort((a, b) => dist(a, j) - dist(b, j))[0]
     const p = hit && this.all.find((q) => q.foes.includes(hit))
-    if (!p || p.off !== undefined || (!p.group && dist(p.home, j) > GROUND)) return
+    if (!p || p.off !== undefined || (!p.group && (this.safe(j) || dist(p.home, j) > GROUND))) return
     const unseen = p.state === 'idle' || s.crouch
     if (!this.engage(p)) return
     if (unseen) for (const m of p.foes) m.stun = 0.9
     this.gather()
   }
-  /** A pack in the fight stands on its own ground: the fight goes on though the first pack's is far behind */
+  /** A pack in the fight stands on its own ground: the fight goes on though the first pack's is far behind. A runner has none: he counts while he is near you */
   holds(leash: number) {
-    return this.all.some((p) => p.state === 'fight' && dist(p.home, this.sim.j) <= leash && p.foes.some((m) => m.hp > 0))
+    const { j } = this.sim
+    return this.all.some((p) => p.state === 'fight' && p.foes.some((m) => m.hp > 0 && (dist(p.home, j) <= leash || ((m as { run?: number }).run !== undefined && dist(m, j) <= 30))))
   }
   private gather() {
     this.idle = this.all.flatMap((p) => (p.state === 'idle' || p.state === 'alert' ? p.foes : []))

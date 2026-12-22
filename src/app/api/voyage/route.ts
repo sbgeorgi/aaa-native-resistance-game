@@ -9,11 +9,11 @@ const result = (data: object, status = 200) =>
 // Codes are random bearer capabilities; keep them out of GET URLs and referrers.
 export async function POST(request: Request) {
   const size = Number(request.headers.get('content-length') || '0')
-  if (size > 96000) return result({ error: 'The voyage exceeds the maximum save size.' }, 413)
+  if (size > 512000) return result({ error: 'The voyage exceeds the maximum save size.' }, 413)
   if (!request.headers.get('content-type')?.startsWith('application/json'))
     return result({ error: 'Expected a save or a recovery code.' }, 415)
   const raw = await request.text()
-  if (raw.length > 96000) return result({ error: 'This save is too large.' }, 413)
+  if (raw.length > 512000) return result({ error: 'This save is too large.' }, 413)
   try {
     const data = JSON.parse(raw)
     if (typeof data?.code === 'string') {

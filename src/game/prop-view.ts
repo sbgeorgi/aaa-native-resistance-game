@@ -105,9 +105,10 @@ const merge = (parts: T.BufferGeometry[]) => {
   for (const p of parts) p.dispose()
   return g
 }
-function halo() {
-  const g = new T.CircleGeometry(1, 16), colors = new Float32Array(g.attributes.position.count * 3)
-  colors.set([1, 1, 1])
+/** A round soft light, bright in the middle and gone before the rim: rings, since a plain disc fades in a straight line and shows its edge */
+export function halo(n = 16) {
+  const g = new T.RingGeometry(0, 1, n, 5), at = g.attributes.position, colors = new Float32Array(at.count * 3)
+  for (let i = 0; i < at.count; i++) colors.fill((1 - Math.min(1, Math.hypot(at.getX(i), at.getY(i)))) ** 2.4, i * 3, i * 3 + 3)
   return g.setAttribute('color', new T.BufferAttribute(colors, 3))
 }
 
@@ -131,7 +132,7 @@ export class PropView {
   private gone = false
   private readonly stones: T.InstancedMesh
   private readonly pools: T.InstancedMesh
-  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony: T.Material = new T.MeshStandardMaterial({ roughness: 0.95 })) {
+  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony: T.Material = new T.MeshStandardMaterial({ roughness: 0.95 }), private readonly ready?: (o: T.Object3D) => unknown) {
     const solid = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true, side: T.DoubleSide })
     const gilt = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35, emissive: 0x4a2c00, flatShading: true })
     for (const kind of BREAKABLES) this.heaps.set(kind, this.mesh(merge(shape(kind)), solid, 160))
@@ -172,7 +173,7 @@ export class PropView {
         c.hinge.setFromMatrixPosition(lid.matrixWorld).sub(P.setFromMatrixPosition(base.matrixWorld))
         c.lid.geometry.computeBoundingBox()
         c.sign = c.lid.geometry.boundingBox!.getCenter(P).z > 0 ? -1 : 1
-      }).catch(() => {}) // the built shape stays
+      }).then(() => { if (!this.gone) void this.ready?.(this.group) }).catch(() => {}) // the built shape stays
   }
   // Puts a loaded node's meshes, relative to the node's own origin, into an instanced mesh
   private dress(mesh: T.InstancedMesh, node?: T.Object3D) {

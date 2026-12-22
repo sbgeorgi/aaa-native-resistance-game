@@ -119,6 +119,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
   }
   return (
     <div className="pack-content">
+      <div style={{ display: 'contents' }} inert={!cacheShut && !!j.cache?.length}>
       <div className="subnav">
         {tabs.map((n) => (
           <button
@@ -284,6 +285,7 @@ export function Pack({ panel, game, j, refresh, note }: PanelProps) {
             </div>
           </>
         )}
+      </div>
       </div>
       {!cacheShut && !!j.cache?.length && <WarCache j={j} done={done} onClose={() => setCacheShut(true)} />}
     </div>

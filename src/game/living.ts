@@ -1,9 +1,9 @@
 // 0.26 The open world's shared board (Simulation.life). Chests, events, contracts, the sea floor and the HUD talk through it and never
 // import each other: a system reports what was done (`did`), the HUD reads the feed, the banner and the pins.
-import { earn } from './combat'
+import { earn } from './journey'
 import { add, xp } from './journey'
 import type { Kind } from './items'
-import { isMythic, itemName, RARITY_COLORS, type ItemInstance, type Rarity } from './items'
+import { itemName, RARITY_COLORS, rarityLabel, type ItemInstance, type Rarity } from './items'
 import { items } from './catalog'
 import type { Rank } from './packs'
 import type { Simulation } from './simulation'
@@ -80,7 +80,7 @@ export class Life {
     return this.sim.landLevel(at)
   }
   picked(item: ItemInstance) {
-    this.say(itemName(item) + (isMythic(item) ? ' (mythic)' : ''), 1, RARITY_COLORS[item.rarity].hex)
+    this.say(itemName(item) + (item.rarity === 'normal' || item.rarity === 'magic' ? '' : ` (${rarityLabel(item).toLowerCase()})`), 1, RARITY_COLORS[item.rarity].hex)
   }
   /** Everything worth a marker near the hero (`r` metres), or on a whole island for the Atlas (`site`) */
   pins(r = 120, site?: number): Pin[] {

@@ -33,6 +33,7 @@ export class Shoal {
   private anchor: Point | null = null
   private seen = 0
   private taken = 0
+  private shy = 2.6
   private readonly fish = KINDS.map(([, n], k) => {
     const rng = rand(7243 + k)
     return Array.from({ length: n }, () => ({ a: rng() * .9, u: rng() * 2 - 1, v: rng() * 2 - 1, h: rng(), size: .8 + rng() * .4 }))
@@ -54,15 +55,17 @@ export class Shoal {
       this.anchor = reef ? { x: reef.x, z: reef.z } : step(j, s.facing, 8)
     }
     const o = this.at, c = this.anchor
+    this.shy += ((s.inBattle ? 7.5 : 2.6) - this.shy) * .03
+    const shy = this.shy
     KINDS.forEach(([, , long, spread, off, speed], k) => {
       const mesh = this.meshes[k], n = Math.ceil(this.fish[k].length * this.share) - (k ? 0 : Math.min(this.taken, 12))
       let shown = 0
       for (let i = 0; i < n; i++) {
         const f = this.fish[k][i], a = t * speed + k * tau / KINDS.length + f.a, ring = 5 + k * .9
         let x = c.x + Math.cos(a) * ring + f.u * spread, z = c.z + Math.sin(a) * ring * .8 + f.v * spread, turn = 0
-        // a hand's reach away they dart aside
+        // a hand's reach away they dart aside; a fight clears the water as far as the camera stands
         const dx = x - j.x, dz = z - j.z, d = Math.hypot(dx, dz) || 1
-        if (d < 2.6) (x += dx / d * (2.6 - d)), (z += dz / d * (2.6 - d)), (turn = (2.6 - d) * .5)
+        if (d < shy) (x += dx / d * (shy - d)), (z += dz / d * (shy - d)), (turn = Math.min(1.3, (shy - d) * .5))
         const floor = bare({ x, z })
         if (floor > -1) continue // no water to swim in
         const y = Math.min(-.45, floor + off + f.h * Math.min(2.2, -floor * .4) + Math.sin(t * .9 + f.h * tau) * .12)

@@ -1,6 +1,6 @@
 import { angle, clamp, dist, ground, place, step, type Point } from './world'
 import { ringPath, gate } from './missions'
-import { has, flag, add, type Journey } from './journey'
+import { has, flag, add, earn, type Journey } from './journey'
 
 export type Sail = Point & { yaw: number; type: number; index: number; speed: number; friendly: boolean }
 const track = [place(0, 4, -17), ...ringPath, gate]
@@ -32,7 +32,7 @@ export function festivalResult(j: Journey, elapsed: number) {
     flag(j, 'race_0_done')
     if (victory) {
       add(j.inventory, 'sail')
-      j.gold += 12
+      earn(j, 12)
     }
   }
   return {

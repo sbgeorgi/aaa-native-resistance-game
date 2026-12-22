@@ -18,19 +18,21 @@ export const HOLE = { r: 6, y: -26 }
 export function holeFloor(p: Point, hole: Point, y: number) {
   return y > DROP ? y : y + (HOLE.y - PLAIN) * clamp((HOLE.r - dist(p, hole)) / .8)
 }
-/** The six slabs of a ball court; the Old Tooth can be led into one */
+/** The six slabs of a ball court, where ballcourt.glb has them [right, along]; the Old Tooth can be led into one */
+const SLABS = [[-6, -7], [-6, -3.3], [-6, 5.4], [6, -5.3], [6, 3.5], [6, 7.3]]
 export const courtStones = (s: DeepSite): Point[] =>
-  [-5, 5].flatMap((right) => [-8, 0, 8].map((along) => step(step(s, s.yaw + tau / 4, right), s.yaw, along)))
+  SLABS.map(([right, along]) => step(step(s, s.yaw + tau / 4, right), s.yaw, along))
 /** What a journey remembers of the sea floor: Great Pearls held, things that open once (when), places and firsts already paid */
-export type DeepSave = { lungs: number; open: Record<string, number>; found: string[] }
+export type DeepSave = { lungs: number; open: Record<string, number>; found: string[]; back?: Record<string, number> } // back: seconds until an emptied thing fills again
 export const LUNGS = 8
 const KEPT = 256
 export function validDeep(v: unknown): v is DeepSave | undefined {
   if (v === undefined) return true
   if (!v || typeof v !== 'object') return false
-  const { lungs, open, found } = v as DeepSave, id = (k: unknown) => typeof k === 'string' && k.length > 0 && k.length < 32
+  const { lungs, open, found, back } = v as DeepSave, id = (k: unknown) => typeof k === 'string' && k.length > 0 && k.length < 32
+  const clocks = (o: unknown, max: number) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length <= max && Object.entries(o).every(([k, t]) => id(k) && Number.isFinite(t) && t >= 0)
   return Number.isInteger(lungs) && lungs >= 0 && lungs <= LUNGS &&
-    !!open && typeof open === 'object' && !Array.isArray(open) && Object.keys(open).length <= KEPT && Object.entries(open).every(([k, t]) => id(k) && Number.isFinite(t) && t >= 0) &&
+    clocks(open, KEPT) && (back === undefined || clocks(back, 4 * KEPT)) &&
     Array.isArray(found) && found.length <= KEPT && found.every(id) && new Set(found).size === found.length
 }
 export const LANDING_REEF = 5

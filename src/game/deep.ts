@@ -29,8 +29,8 @@ export const OLD_TOOTH = 'The Old Tooth'
 const COURT = '4:ruin:0', FREED = 'oldtooth' // Guaní's ball court
 const RANGE = 90, REACH = 2.5, HEIGHT = 2.2, UNDER = -1.2
 const GRIP: Partial<Record<ThingKind, number>> = { oyster: 0.6, clam: 0.8, chest: 1.2, carved: 1.2, sungold: 1.2, strongbox: 2, conch: 0.5 }
-// Seconds until it is back; a carved chest and a strongbox wait for the next session, a sun-gold chest opens once
-const BACK: Partial<Record<ThingKind, number>> = { oyster: 300, clam: 600, chest: 600, ray: 60 }
+// Seconds until it is back; a sun-gold chest opens once. All but a ray's count on over a reload
+const BACK: Partial<Record<ThingKind, number>> = { oyster: 300, clam: 600, chest: 600, carved: 1800, strongbox: 1800, ray: 60 }
 const CLAM_OPEN = 2.5, CLAM_SHUT = 2, CONCH_TIME = 20
 const BURIED = 1.3 // how deep an unearned chest lies in the sand
 type Loot = { gold: number; rolls: Kind[]; charm: number; charms: number; xp: number; find?: number; give?: Record<string, number>; tier: number }
@@ -76,7 +76,8 @@ export class Deep {
   private dived = false
   private readonly lists = new Map<number, Thing[]>()
   private readonly beds = new Map<Thing, number>() // the sea bed under each thing
-  private readonly until = new Map<Thing, number>() // spent things and the sim time they are back
+  private readonly until = new Map<Thing, number>() // flown rays and the sim time they are back
+  private clock = -1
   private readonly haunts = new Map<string, Squad>() // foes a quest put at a place that has none of its own
   private readonly cleared = new Set<string>() // places whose foes are beaten, or cannot come
   private grip: { o: Thing; t: number; held: boolean } | null = null
@@ -160,6 +161,7 @@ export class Deep {
       list = deepThings(id).map((o) => ({ ...o }))
       for (const o of list) {
         this.beds.set(o, o.y)
+        if (this.kept.back?.[o.id]) Object.assign(o, { state: 'spent', open: 1 })
         if (o.kind !== 'sungold') continue
         const mine = list.filter((c) => c.kind === 'conch' && c.place === o.place), done = open[o.id] !== undefined, up = done || (o.place === COURT && found.includes(FREED))
         if (up) for (const c of mine) Object.assign(c, { state: 'spent', open: 1 })
@@ -204,6 +206,15 @@ export class Deep {
       this.near = deepSites(site).filter((p) => dist(j, p) < RANGE)
       this.things = this.list(site).filter((o) => dist(j, o) < RANGE)
       this.hole = this.near.find((p) => p.kind === 'hole')
+      const back = this.kept.back, past = s.time - (this.clock < 0 ? s.time : this.clock)
+      this.clock = s.time
+      if (back)
+        for (const id of Object.keys(back))
+          if ((back[id] -= past) <= 0) {
+            delete back[id]
+            const o = this.list(site).find((c) => c.id === id)
+            if (o) Object.assign(o, { state: 'ready', open: 0 })
+          }
       for (const [o, t] of this.until)
         if (s.time >= t) {
           o.state = 'ready'
@@ -354,7 +365,7 @@ export class Deep {
     const s = this.sim, { life } = s, rng = s.combat.rng, al = life.al(o), info = { name: NAME[o.kind], undersea: true }
     if (o.state !== 'ready') return
     o.state = 'spent'
-    if (BACK[o.kind]) this.until.set(o, s.time + BACK[o.kind]!)
+    if (BACK[o.kind]) (this.save.back ??= {})[o.id] = BACK[o.kind]!
     s.pulse('spark', 1.6, o, 0xf4ecff)
     const loot = LOOT[o.kind]
     if (!loot) {
@@ -457,10 +468,17 @@ export class Deep {
   private swim(m: Swimmer, home: Point, dt: number) {
     if (m.hp <= 0) return
     const s = this.sim, sp = SPECIES[m.name] as { swim?: number; speed?: number } | undefined, bed = this.floorAt(m)
-    m.y = Math.max(bed + 0.4, ease(m.y ?? bed + 0.6, clamp(s.y, bed + 0.5, Math.max(bed + 0.5, -1.5)), dt * (sp?.swim ?? 2)))
+    const top = sp?.speed === 0 ? bed + 2.2 : -1.5 // one that keeps to its den does not float up out of it
+    m.y = Math.max(bed + 0.4, ease(m.y ?? bed + 0.6, clamp(s.y, bed + 0.5, Math.max(bed + 0.5, top)), dt * (sp?.swim ?? 2)))
     if (sp?.speed === 0 && !m.dash && m.wind <= 0) {
       const d = dist(m, home)
       if (d > 0.05) Object.assign(m, step(m, angle(m, home), Math.min(d, dt * 3)))
+    }
+    // The big ones have a body: it comes to rest beside you, not through you
+    const room = m.boss ? 2.6 : m.name === 'Tiburón' ? 1.9 : 0, near = dist(m, s.j)
+    if (near < room && !m.dash) {
+      const to = step(m, near > 0.05 ? angle(s.j, m) : m.yaw + Math.PI, Math.min(room - near, dt * 5))
+      if (s.shove(m, to)) Object.assign(m, to)
     }
     if (m.name === 'Pulpo' && m.hp < m.max / 2 && !this.inked.has(m)) {
       this.inked.add(m)
@@ -499,7 +517,7 @@ export class Deep {
       // The chain is off: it turns for the open sea and the dark takes it; the bell sinks where it broke
       const out = this.fight?.site ?? this.near.find((p) => p.id === COURT)
       if (out) b.yaw += Math.atan2(Math.sin(out.yaw + tau / 4 - b.yaw), Math.cos(out.yaw + tau / 4 - b.yaw)) * clamp(dt * 1.5)
-      Object.assign(b, step(b, b.yaw, dt * Math.min(9, 3 + b.t * 2)))
+      if (b.t > 1.9) Object.assign(b, step(b, b.yaw, dt * Math.min(9, 1 + (b.t - 1.9) * 3))) // it thrashes where it is until the chain gives
       b.y = ease(b.y, PLAIN + 2.5, dt)
       b.silt = Math.max(0, b.silt - dt * 0.5)
       if (b.t > 8) (b.act = 'gone'), (b.t = 0)

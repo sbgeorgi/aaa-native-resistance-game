@@ -21,7 +21,7 @@ const bearing = (r: number) => `${String(Math.round((toDegrees(r) + 360) % 360) 
 const gameTips: Record<ScenarioId, string> = {
   sail: 'Follow the gold channel marks. Steer across the wind and match the trim gauge.', broadside: 'Keep the rival to either side of your ship; fire when it enters that bank’s arc.',
   fishing: 'Let the vessel slow, then press F. Wait for the bite and reel in short bursts.', duel: 'Watch the attack tell. Parry normal strikes at the last moment; dodge heavy strikes.',
-  gauntlet: 'Keep threats in front of you. Use range and recover stamina between attacks.', swim: 'Hold G and swim through the submerged marks, then release G to surface.',
+  gauntlet: 'Keep threats in front of you. Use range and recover stamina between attacks.', swim: 'Press G and swim through the submerged marks, then press G again to surface.',
   glide: 'Hold Space during descent. Move and steer for at least three seconds in the air.', magic: 'Cast three different gifts. Press F, Q, and T to try tide, sun, and spirit vision.',
   wilds: 'Walk toward the survey marks and look for native canopy and understory plants.', falls: 'Follow the watercourse from the lower pool to the falls overlook.',
   volcano: 'Hike from the basalt shelf to the caldera rim. Keep clear of the steep gullies.',

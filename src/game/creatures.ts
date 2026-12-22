@@ -30,6 +30,7 @@ export type CreaturePose = {
   roll: number
   dist: number // to the player, for the update rate and shadows
   leap: number // m at the top of a dash
+  loose?: boolean // what it drags is off it (the Old Tooth's bell, on a sweep and once free)
 }
 
 // shortcut: a failed model is retried only after this long (the requestForged rule); add backoff if files ever go missing in production
@@ -98,6 +99,7 @@ export class CreatureActor {
   private tilt = new T.Group()
   private body: T.Object3D
   private mesh: T.SkinnedMesh | undefined
+  private bell: T.SkinnedMesh | undefined // the Old Tooth's, with its chain
   private material: T.MeshStandardMaterial | undefined
   private mixer: T.AnimationMixer
   private actions = new Map<string, T.AnimationAction>()
@@ -120,7 +122,8 @@ export class CreatureActor {
     this.tilt.add(this.body)
     this.root.add(this.tilt)
     this.body.traverse((o) => {
-      if (o instanceof T.SkinnedMesh) {
+      if (o instanceof T.SkinnedMesh && o.name === 'bell') this.bell = o
+      else if (o instanceof T.SkinnedMesh) {
         this.mesh = o
         // One material per actor for the hurt flash; textures stay shared
         o.material = this.material = (o.material as T.MeshStandardMaterial).clone()
@@ -172,7 +175,9 @@ export class CreatureActor {
 
   pose(dt: number, p: CreaturePose, castShadow: boolean) {
     if (this.mesh) this.mesh.castShadow = castShadow
+    if (this.bell) this.bell.visible = !p.loose
     this.material?.emissive.setRGB(...flash(p.hurt, p.wind01, p.heavy, p.dead01 >= 0))
+    if (this.root.position.y < -1.5) this.material?.emissive.multiplyScalar(0.18) // the dim water would let it bleach the whole animal
     this.tilt.rotation.x += (p.pitch - this.tilt.rotation.x) * clamp01(dt * 8)
     this.tilt.rotation.z = p.dead01 >= 0 && !this.actions.has('death') ? topple(p.dead01) : this.tilt.rotation.z + (p.roll - this.tilt.rotation.z) * clamp01(dt * 8)
     this.root.position.y += leapLift(p.dash01, p.leap, (this.meta.attack?.peak ?? 0) * this.root.scale.y)
@@ -200,7 +205,12 @@ export class CreatureActor {
       striking = p.dash01 >= 0 || p.wind01 >= 0
     if (this.lastDash >= 0 && p.dash01 < 0) this.recover = !!attack && this.current === attack
     this.lastDash = p.dash01
-    if (attack && timing && striking) {
+    // Clips only the Old Tooth has: the long charge and lying stunned
+    const long = p.stun > 0.65 ? this.fade('stun') : p.dash01 >= 0 ? this.fade('charge') : undefined
+    if (long) {
+      this.recover = false
+      long.timeScale = 1
+    } else if (attack && timing && striking) {
       // Scrubbed, never time-compressed: the bite frame lands on the frame combat deals the damage
       this.fade('attack')
       attack.timeScale = 0
@@ -248,6 +258,7 @@ export class CreatureActor {
     this.mixer.stopAllAction()
     this.mixer.uncacheRoot(this.body)
     this.material?.dispose()
+    this.bell?.skeleton.dispose()
     this.mesh?.skeleton.dispose() // each SkeletonUtils clone owns a skeleton and its bone texture
     this.root.removeFromParent()
   }

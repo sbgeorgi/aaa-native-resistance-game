@@ -666,9 +666,11 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const at = (p: Point, y: number, scale: number, r: () => number): Scatter => ({ x: p.x, z: p.z, y, yaw: r() * tau, scale, light: 0.74 + r() * 0.48 })
   const tuft = (size: number) => (p: Point, r: () => number) => {
     const h = bare(p, a), key = subKey(i, p.x, p.z)
-    if (outside(p, 1) || h < 1.17 || (main && (road(a, p.x - a.x, p.z - a.z) < 1.1 + r() * 1.56 || dist(p, temple(i)) < 10)) || (volcano && h > 50) || cuts.has(key) || shut(p, 0.21, 0.6, 1.5)) return null
+    if (outside(p, 1) || h < 1.17 || (main && (road(a, p.x - a.x, p.z - a.z) < 1.1 + r() * 1.56 || dist(p, temple(i)) < 10)) || (volcano && h > 50) || shut(p, 0.21, 0.6, 1.5)) return null
+    const s = at(p, h - 0.063, (0.39 + r() * 0.77) * size, r) // drawn even when cut, or the rest of the cell would move
+    if (cuts.has(key)) return null
     plants.add(key)
-    return at(p, h - 0.063, (0.39 + r() * 0.77) * size, r)
+    return s
   }
   const fill = short ? floraFill(woods, a, [
     { geometry: stoneShape, material: rock, per: tries(main ? 2850 : 470, 5.11), reach: 72, plant: (p, r) => {

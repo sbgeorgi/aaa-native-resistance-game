@@ -80,7 +80,7 @@ ok(jawOpen(1, 0.5) > jawOpen(1, 1) && jawOpen(1, 1) === 0, 'jaw is open through 
 // Cues: every creature model has a tell, impact and death cue, and each one is synthesized in sound.ts beside the 0.17 cues
 const soundSrc = src('src/game/sound.ts')
 const models = [...new Set(Object.values(SPECIES).flatMap((s) => (s.model ? [s.model] : [])))]
-ok(models.length === 4, `four creature models in the bestiary (${models.join(', ')})`)
+ok(models.length === 9, `nine creature models in the bestiary (${models.join(', ')})`)
 for (const m of models) ok(!!CUES[m] && ['tell', 'impact', 'death'].every((k) => typeof CUES[m][k] === 'string'), `${m} has tell, impact and death cues`)
 const cues = new Set([...Object.values(CUES).flatMap((c) => [c.tell, c.impact, c.death]), 'thunk', 'report'])
 for (const c of cues) ok(soundSrc.includes(`case '${c}'`), `sound.ts synthesizes '${c}'`)

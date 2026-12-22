@@ -11,11 +11,10 @@ export const zoneHint = () => Object.values(ZONE_KEYS).map((k) => k.toUpperCase(
 export const isAdvance = (b: Binds, key: string) => key === ' ' || key === 'Enter' || key.toLowerCase() === b.interact
 export const zoomHint = (coarse: boolean) => (coarse ? 'Drag to pan · Pinch to zoom' : 'Drag to pan · Scroll to zoom')
 
-// Why a key cannot be bound to `held`, or null. Digits 1-7 pick equipment, the zone keys are fixed.
+// Why a key cannot be bound to `held`, or null. The zone keys are fixed.
 const OK = /^[a-z0-9 ,./;'[\]\\\-=`]$|^shift$|^tab$/
 export function bindProblem(binds: Binds, held: Action, key: string): string | null {
   if (!OK.test(key)) return 'Choose a letter, digit, punctuation, Tab, Space, or Shift.'
-  if (/^[1-7]$/.test(key)) return 'Keys 1–7 choose equipment.'
   if (Object.values(ZONE_KEYS).includes(key)) return 'This key aims a combat zone.'
   if (Object.entries(binds).some(([id, n]) => n === key && id !== held)) return 'This key is already assigned.'
   return null

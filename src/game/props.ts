@@ -343,7 +343,7 @@ export class Props {
     if (o.kind === 'cursed') {
       if (this.curse) return
       const names = [...SQUADS[o.site % 2 ? 'Escuadra' : 'Sounder']]
-      const group = s.packs.summon(o, names, { level: s.life.al(o), rank: 'champion', title: 'Cursed pack', r: 7 })
+      const group = s.packs.summon(o, names, { level: s.life.al(o), rank: 'champion', title: 'Cursed pack', r: 7, goal: o }) // it keeps its chest: a pack left behind must not count as beaten
       if (group) {
         this.curse = { prop: o, group, t: s.time }
         s.life.herald('The chest is cursed', 'Beat the pack for double spoils', 'danger')
