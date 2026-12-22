@@ -1439,7 +1439,7 @@ export class Simulation {
     p.items = [...p.items, item]
     p.time = 4.6
     if (where !== 'bag') p[where]++
-    const line = `${where === 'salvaged' ? 'Salvaged' : 'Picked up'} · ${itemName(item)} (${item.rarity})${where === 'vault' ? ' · sent to the vault' : ''}`
+    const line = `${where === 'salvaged' ? 'Salvaged' : 'Picked up'} · ${itemName(item)} (${isMythic(item) ? 'mythic' : item.rarity})${where === 'vault' ? ' · sent to the vault' : ''}`
     this.recent = [...this.recent.slice(-5), line] // the Journal keeps the line
     sound.play('clear')
     this.persist()

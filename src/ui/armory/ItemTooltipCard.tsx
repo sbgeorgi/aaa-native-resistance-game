@@ -20,7 +20,7 @@ import {
   affixLevel,
   aspectValues,
   compareItemWithEquipped,
-  computeStats,
+  aggregateStats,
   isSovereign,
   itemPerfection,
   rollQuality,
@@ -34,8 +34,10 @@ import {
   modText,
   mwMult,
   procText,
+  rarityLabel,
   socketKind,
   statText,
+  uniqueMods,
   type AffixRoll,
   type AspectDef,
   type BrandOutcome,
@@ -49,7 +51,7 @@ import {
 import { itemName } from '@/game/ui-rules'
 import { OVERFLOW_MULT } from '@/game/items/generate'
 import { STAT_LABEL } from '@/game/items/labels'
-import { MW_CRIT_PCT, lerp } from '@/game/items/stats'
+import { MW_CRIT_PCT } from '@/game/items/stats'
 import { HintBar, Pips, SetPips, rarityStyle } from '../Ornaments'
 import { uiAttr } from '../direction'
 import { ItemIcon } from './ItemIcon'
@@ -215,7 +217,7 @@ export function ItemTooltipCard({
     tenetSlot = wornAt ?? at,
     idle = new Set(
       item.affixes.some((a) => AFFIX_FAMILY_BY_ID[a.family]?.group === 'tenet')
-        ? computeStats(wornAt ? j.equipped : { ...j.equipped, [at]: item }).tenets.filter((t) => t.slot === tenetSlot && !t.active).map((t) => t.family)
+        ? aggregateStats({ gearVersion: 0, ...j, equipped: wornAt ? j.equipped : { ...j.equipped, [at]: item } }).tenets.filter((t) => t.slot === tenetSlot && !t.active).map((t) => t.family)
         : [],
     ),
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
@@ -247,8 +249,7 @@ export function ItemTooltipCard({
     return d > 0 ? 'up' : d < 0 ? 'down' : ''
   }
   const pad = (n: number, have: number, key: string) => Array.from({ length: Math.max(0, n - have) }, (_, i) => <Ghost key={key + i} />)
-  let ranged = 0 // a ranged unique mod reads the item's next uRolls entry, as stats.ts itemMods does
-  const fixedMods = (unique?.mods ?? []).map(({ lo, hi, ...m }) => (lo !== undefined && hi !== undefined ? { ...m, value: lerp(lo, hi, item.uRolls?.[ranged++] ?? 0.5) } : m))
+  const fixedMods = uniqueMods(item)
   const ember = item.brand?.line ? EMBER_LINE_BY_ID[item.brand.line] : undefined
   const hasAffixBlock = !!(fixedMods.length || item.affixes.length || tempers.length || align)
   const foot = hints ?? [['Alt', 'Tiers']]

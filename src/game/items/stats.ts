@@ -180,11 +180,7 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
     const e = MANUAL_BY_ID[t.manual]?.pool[t.index]
     if (e) out.push({ stat: e.stat, value: round2(t.value * mwMult(item, item.affixes.length + i)), ...(e.when ? { when: e.when } : {}), label: `${name} (tempered)` })
   })
-  const uniq = item.uniqueId ? UNIQUE_BY_ID[item.uniqueId] : undefined
-  if (uniq) {
-    let k = 0 // a ranged mod reads the item's next uRolls entry; absent reads 0.5
-    for (const { lo, hi, ...m } of uniq.mods) out.push({ ...m, value: lo !== undefined && hi !== undefined ? lerp(lo, hi, item.uRolls?.[k++] ?? 0.5) : m.value, label: uniq.name })
-  }
+  for (const m of uniqueMods(item)) out.push({ ...m, label: UNIQUE_BY_ID[item.uniqueId as string].name })
   const ember = item.brand?.line ? EMBER_LINE_BY_ID[item.brand.line] : undefined
   if (ember) for (const m of ember.mods) out.push({ ...m, label: `${ember.name} (branded)` })
   const asp = item.aspect ? ASPECT_BY_ID[item.aspect.id] : undefined
@@ -196,8 +192,15 @@ export function itemMods(item: ItemInstance, slot: Slot): Array<StatMod & { labe
     const gem = id ? GEM_BY_ID[id] : undefined // a glyph in a socket gives no modifier; it acts through its word
     if (gem) out.push({ ...gem[socketKind(slot)], label: gem.name })
   }
-  // attributes are whole points: a masterworked +Resolve roll rounds here, so the tooltip and the total agree
-  return out.map((m) => ((ATTR_KEYS as readonly string[]).includes(m.stat) ? { ...m, value: Math.round(m.value) } : m))
+  return out.map(wholeAttr)
+}
+// attributes are whole points: a masterworked +Resolve roll rounds here, so the tooltip and the total agree
+const wholeAttr = <M extends StatMod>(m: M): M => ((ATTR_KEYS as readonly string[]).includes(m.stat) ? { ...m, value: Math.round(m.value) } : m)
+// A unique's modifiers as this copy rolled them: what itemMods adds up and what the tooltip prints.
+export function uniqueMods(item: ItemInstance): StatMod[] {
+  let k = 0 // a ranged mod reads the item's next uRolls entry; absent reads 0.5
+  return (item.uniqueId ? (UNIQUE_BY_ID[item.uniqueId]?.mods ?? []) : []).map(({ lo, hi, ...m }) =>
+    wholeAttr({ ...m, value: lo !== undefined && hi !== undefined ? lerp(lo, hi, item.uRolls?.[k++] ?? 0.5) : m.value }))
 }
 
 // Pure, uncached. Used directly by compareItemWithEquipped so it never sees a stale memo.
