@@ -197,11 +197,11 @@ export function Crest({ className = '' }: { className?: string }) {
 export function Wordmark({ className = '' }: { className?: string }) {
   return (
     <svg className={'b-wordmark ' + className} viewBox="0 0 280 59" role="img" aria-label="Tideborn: Sovereign Isles" fill="currentColor">
-      <text x="0" y="34" fontFamily="var(--b-display, Cinzel, serif)" fontWeight="600" fontSize="36" letterSpacing="5">
+      <text x="1" y="34" fontFamily="var(--b-display, Cinzel, serif)" fontWeight="600" fontSize="36" textLength="277" lengthAdjust="spacing">
         TIDEBORN
       </text>
       <path d="M2 43.5H278" stroke="currentColor" strokeWidth="1" fill="none" opacity=".5" />
-      <text x="1" y="57" fontFamily="var(--b-sans, Manrope, sans-serif)" fontWeight="700" fontSize="11" letterSpacing="4.4" opacity=".85">
+      <text x="2" y="57" fontFamily="var(--b-sans, Manrope, sans-serif)" fontWeight="700" fontSize="11" textLength="276" lengthAdjust="spacing" opacity=".9">
         SOVEREIGN ISLES
       </text>
     </svg>

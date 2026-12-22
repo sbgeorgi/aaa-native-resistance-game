@@ -1,6 +1,6 @@
 /* Mockup B "Navigator's Ledger": title (MOCKUP_B.md "Title", COMMON.md 2-3). Lane shell. Every rule is scoped to the title surface switch, so a/b mixing stays legal.
-   Layout at 1920 x 1080: the live vista owns the screen. A typographic menu column sits at the left (no plate, hairline rows, 20 px Cinzel, one solid
-   gold row on top), the small vector wordmark + crest top-left, key hints bottom-left, a segmented vista switcher bottom-right, sound/fullscreen top-right.
+   Layout at 1920 x 1080: the live vista owns the screen. A typographic menu column sits at the left (no plate, hairline rows, Cinzel, one solid
+   gold row on top), the vector wordmark + crest as wide as that column above it, key hints bottom-left, the vista switcher bottom-right, sound/fullscreen top-right.
    <= 560 px: a centred stack (wordmark 44 px, rows 56 px) above the vista switcher, 44 px touch targets, safe-area insets.
    023's .front* rules stay untouched: B wins by scope depth (0,4,0+). `.title-column` becomes display: contents on desktop so the brand and the menu
    position against `.front` itself; the 023 emblem, fireflies, icons, arrows and brush plates are hidden here, not removed. */
@@ -27,6 +27,7 @@
 }
 .campaign-theme[data-ui-title='b'] .front .front-veil {
   background:
+    radial-gradient(60% 55% at 0 0, rgb(3 12 12 / 0.75), rgb(3 12 12 / 0.45) 55%, transparent), /* the wordmark never fights the palm leaves */
     linear-gradient(90deg, rgb(3 12 12 / 0.7), rgb(3 12 12 / 0.46) 22%, rgb(3 12 12 / 0.12) 38%, transparent 48%),
     linear-gradient(0deg, rgb(1 9 10 / 0.72), transparent 24%);
 }
@@ -36,10 +37,10 @@
   display: contents;
 }
 .campaign-theme[data-ui-title='b'] .front .b-brand {
-  --bw: calc(var(--b-t-mark) * 7.8); /* the 36 px wordmark reads at --b-t-mark */
+  --bw: max(300px, calc(var(--unit) * 20));
   position: absolute;
   left: var(--b-edge);
-  top: clamp(56px, calc(var(--unit) * 3.4), 96px);
+  top: clamp(56px, calc(var(--unit) * 6.5), 180px);
   display: grid;
   grid-template-columns: auto auto;
   align-items: center;
@@ -59,10 +60,11 @@
   height: auto;
 }
 .campaign-theme[data-ui-title='b'] .front .b-brand .b-build {
-  font: 600 var(--b-t-caps) / 1 var(--b-sans);
+  font: 700 var(--b-t-body) / 1 var(--b-sans);
   letter-spacing: var(--b-track);
   text-transform: uppercase;
-  color: var(--b-soft);
+  color: var(--b-text);
+  opacity: 0.85;
 }
 
 /* ---- menu: a typographic list, hairline rows, no plates ---- */
@@ -96,7 +98,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--b-text);
-  font: 600 clamp(20px, calc(var(--unit) * 1.35), 38px) / 1 var(--b-display);
+  font: 600 clamp(20px, calc(var(--unit) * 1.6), 44px) / 1 var(--b-display);
   letter-spacing: 0.06em;
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.55);
   transition:
@@ -133,7 +135,8 @@
   margin-left: auto;
   font: 600 var(--b-t-lead) / 1 var(--b-sans);
   letter-spacing: 0.04em;
-  color: var(--b-muted);
+  color: var(--b-text);
+  opacity: 0.85;
 }
 .campaign-theme:not([data-ui-title='b']) .front .choice .choice-sub::before {
   content: ' \00b7  ';
@@ -223,7 +226,7 @@
   height: 1.2em;
 }
 
-/* ---- vista switcher: name line over a segmented control (prev, four numbered vistas, next) ---- */
+/* ---- vista switcher: name line over prev, one diamond per vista, next ---- */
 .campaign-theme[data-ui-title='b'] .front .vista-control {
   right: var(--b-edge);
   bottom: var(--b-low);
@@ -283,17 +286,28 @@
 }
 .campaign-theme[data-ui-title='b'] .front .vista-dots::before,
 .campaign-theme[data-ui-title='b'] .front .vista-dots::after,
+.campaign-theme[data-ui-title='b'] .front .vista-dots .b-vn {
+  display: none; /* 1 2 3 4 read as web pagination */
+}
+.campaign-theme[data-ui-title='b'] .front .vista-dots button {
+  border-color: transparent;
+  background: none;
+}
 .campaign-theme[data-ui-title='b'] .front .vista-dots i {
-  display: none;
+  display: block;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--b-text);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: rotate(45deg);
 }
-.campaign-theme[data-ui-title='b'] .front .vista-dots button + button {
-  margin-left: -1px;
-}
-.campaign-theme[data-ui-title='b'] .front .vista-dots button[aria-pressed='true'] {
-  position: relative;
-  background: var(--b-raised);
-  border-color: var(--b-teal);
-  color: var(--b-text);
+.campaign-theme[data-ui-title='b'] .front .vista-dots button[aria-pressed='true'] i {
+  width: 13px;
+  height: 13px;
+  border-color: var(--b-chrome);
+  background: var(--b-chrome);
 }
 .campaign-theme[data-ui-title='b'] .front .slot-issue {
   border-radius: var(--b-r);
@@ -350,6 +364,7 @@
     padding: 0 var(--b-s5);
   }
   .campaign-theme[data-ui-title='b'] .front .b-brand {
+    --bw: min(84vw, 340px);
     position: static;
     grid-template-columns: auto;
     justify-items: center;
