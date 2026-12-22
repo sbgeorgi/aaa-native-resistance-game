@@ -22,6 +22,7 @@ import {
 import {
   add,
   advance,
+  areaLevel,
   consume,
   count,
   current,
@@ -69,6 +70,12 @@ import { creatureGate } from './bestiary'
 import { levelAt, patrolsOf } from './patrols'
 import { Wilds } from './wilds'
 import { Packs } from './packs'
+import { Props } from './props'
+import { Events } from './events'
+import { Contracts } from './contracts'
+import { Deep } from './deep'
+import { Satchel } from './satchel'
+import { Life } from './living'
 import type { ScenarioId } from '@/lib/trials'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
@@ -140,6 +147,12 @@ export class Simulation {
   readonly patrolled = new Set<string>() // free-roam patrol spots already fired this run (never j.flags)
   readonly wilds = new Wilds(this) // 0.20 wild sites, in memory for the run
   readonly packs = new Packs(this) // 0.25 roaming packs
+  readonly props = new Props(this) // 0.26 things to smash, open and find
+  readonly events = new Events(this)
+  readonly contracts = new Contracts(this)
+  readonly deep = new Deep(this) // the sea floor
+  readonly satchel = new Satchel(this) // keys 1-4
+  readonly life: Life // their shared board; the HUD reads it
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
@@ -228,6 +241,7 @@ export class Simulation {
     j.moored ??= null // saves from before 0.16 have neither field
     j.fights ??= {}
     this.combat = new Combat(this)
+    this.life = new Life(this)
     this.position()
     if (scenario) this.field = new FieldTrial(scenario, this)
     this.refresh()
@@ -273,6 +287,11 @@ export class Simulation {
   /** The open world is awake: packs, wild places, events and loot. Lab trials, chambers and the story's set pieces keep it out */
   get living() {
     return !this.field && !this.below && !this.flashback && !this.drowning && this.task?.kind !== 'race'
+  }
+  /** The level of the land (and the sea floor round it) at a point */
+  landLevel(p: Point) {
+    const { tide } = this.j
+    return this.location < 8 ? levelAt(tide.tier, this.location, tide.depth, p, landFloor(this.j)) : areaLevel(this.j)
   }
   get inBattle() {
     return this.combat.live.length > 0
@@ -1101,7 +1120,7 @@ export class Simulation {
       )
       return
     }
-    const wild = this.wilds.prompt()
+    const wild = this.deep.prompt() ?? this.props.prompt() ?? this.events.prompt() ?? this.wilds.prompt()
     if (wild) {
       offer(wild.label, wild.use)
       return
@@ -1440,7 +1459,8 @@ export class Simulation {
       -0.51,
       1.12,
     )
-    if (i.equip >= 0) this.setWeapon(i.equip)
+    for (const [n, slot] of (['slot1', 'slot2', 'slot3', 'slot4'] as const).entries()) if (i.hit(slot)) this.satchel.use(n)
+    if (i.hit('swap')) i.wheel ||= 1
     if (i.wheel) {
       let n = j.weapon
       for (let k = 0; k < 7; k++) {
@@ -1498,6 +1518,12 @@ export class Simulation {
     const free = this.living && !this.sailing && !this.swimming && this.location < 8
     this.wilds.update(free)
     this.packs.update(this.living, free, dt)
+    this.props.update(free, dt)
+    this.events.update(free, dt)
+    this.contracts.update(dt)
+    this.deep.update(dt)
+    this.satchel.update(dt)
+    this.life.update()
     if (free && !this.inBattle && !this.combat.mobs.length && !this.wilds.busy)
       for (const p of patrolsOf(this.location, j.tide.tier)) {
         const d = dist(j, p)
@@ -1507,7 +1533,7 @@ export class Simulation {
           this.patrolled.add(p.key)
           console.warn(`Patrol ${p.key} dropped: its creature models failed to load`)
         } else if (gate === 'ready' && d < 14) {
-          this.combat.start(p.squad, p.n, p, 'optional', p.key, levelAt(j.tide.tier, this.location, j.tide.depth, p, landFloor(j)))
+          this.combat.start(p.squad, p.n, p, 'optional', p.key, this.landLevel(p))
           if (this.combat.mobs.length) this.patrolled.add(p.key) // mark it only when the squad is on the field
           break
         }

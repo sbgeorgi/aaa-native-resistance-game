@@ -15,6 +15,8 @@ import { creatureGate, modelsOf, SPECIES } from './bestiary'
 import { CreatureActor, requestCreature } from './creatures'
 import { makeFX } from './particles'
 import { createLootBeams } from './loot-beam'
+import { PropView } from './prop-view'
+import { DeepView } from './deep-view'
 import { itemName, RARITY_COLORS } from './items'
 import { maskKey } from './scars'
 import { landscape } from './village'
@@ -234,6 +236,8 @@ export class Engine {
   private courtFx: Court | null = null
   private effects: ReturnType<typeof makeFX>
   private beams!: ReturnType<typeof createLootBeams>
+  private props!: PropView
+  private deep!: DeepView
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
   private callback: Callbacks
@@ -370,6 +374,8 @@ export class Engine {
     this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow)
     this.effects = makeFX(this.scene, slow)
     this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
+    this.props = new PropView(this.scene, this.data.compact)
+    this.deep = new DeepView(this.scene, this.data.compact)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
@@ -880,6 +886,8 @@ export class Engine {
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
     this.beams.sync(s.groundItems)
+    this.props.sync(s, dt, this.eye)
+    this.deep.sync(s, dt, this.eye)
   }
 
   project(p: Point, h: number): ScreenMarker {
@@ -1045,6 +1053,8 @@ export class Engine {
     baked.forEach((m) => m.dispose())
     if (!this.terrain.depth.userData?.sharedAsset) this.terrain.depth.dispose()
     this.sun.shadow.dispose()
+    this.props.dispose()
+    this.deep.dispose()
     this.gl.dispose()
   }
 }

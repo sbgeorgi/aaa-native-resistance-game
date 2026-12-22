@@ -364,7 +364,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <button
             className="equipped"
             title="Change equipment"
-            aria-label={`Change equipment · ${weapons[j.weapon].name}${s.sailing ? '' : ', ' + (j.weapon + 1)}`}
+            aria-label={`Change equipment · ${weapons[j.weapon].name}${s.sailing ? '' : ' (' + s.key('swap') + ')'}`}
             onClick={() => {
               input.cycle()
             }}
@@ -372,7 +372,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <span>
               <WeaponIcon />
             </span>
-            <em>{s.sailing ? <Anchor size={18} /> : String(j.weapon + 1)}</em>
+            <em>{s.sailing ? <Anchor size={18} /> : s.key('swap')}</em>
           </button>
           {has(j, 'p_drowned') && (
             <Hold input={input} action="tidecall" label="Tidecall">

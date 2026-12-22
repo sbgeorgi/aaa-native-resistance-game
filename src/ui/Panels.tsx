@@ -215,6 +215,11 @@ const labels: Record<Action, string> = {
   journal: 'Journal',
   inventory: 'Inventory',
   pause: 'Pause',
+  slot1: 'Action bar 1',
+  slot2: 'Action bar 2',
+  slot3: 'Action bar 3',
+  slot4: 'Action bar 4',
+  swap: 'Next weapon',
 }
 const ZONE_NAMES: Record<Zone, string> = { top: 'Overhead', left: 'Left', right: 'Right', low: 'Low', thrust: 'Thrust' }
 function Controls({ options: o, configure }: PanelProps) {

@@ -7,6 +7,8 @@ import { createCast } from './actors'
 import { makeFX } from './particles'
 import { makeWake } from './sea'
 import { createLootBeams } from './loot-beam'
+import { PropView } from './prop-view'
+import { DeepView } from './deep-view'
 import { buildCourt, type Court } from './sanctum'
 import { buildChamber } from './temple'
 import { creatureGate, modelsOf, SPECIES } from './bestiary'
@@ -205,6 +207,8 @@ export class SlotRuntime {
   private cast: ReturnType<typeof createCast> | null = null
   private effects: ReturnType<typeof makeFX> | null = null
   private beams: ReturnType<typeof createLootBeams> | null = null
+  private props: PropView | null = null
+  private deep: DeepView | null = null
   private courtFx: Court | null = null
   private cave: ReturnType<typeof buildChamber> | null = null
   // Each slot owns its water state (keels, wake trail, impact rings); renderSlot copies it into the one shared ocean shader.
@@ -343,6 +347,8 @@ export class SlotRuntime {
 
     this.effects = makeFX(this.slotGroup as unknown as T.Scene, this.world.compact)
     this.beams = createLootBeams(this.slotGroup as unknown as T.Scene)
+    this.props = new PropView(this.slotGroup, this.world.compact)
+    this.deep = new DeepView(this.slotGroup, this.world.compact)
     this.cast = createCast(this.slotGroup as unknown as T.Scene, this.world.assets, this.world.compact)
     if (this.sim.field?.clearing) {
       const fast = this.world.compact || this.quality === 'Performance'
@@ -449,6 +455,9 @@ export class SlotRuntime {
     this.cast = null
     this.effects = null
     this.beams = null
+    this.props?.dispose()
+    this.deep?.dispose()
+    this.props = this.deep = null
     this.courtFx = null
     this.cave = null
     this.sim = null
@@ -545,6 +554,8 @@ export class SlotRuntime {
     this.cast?.(this.sim, dt * n, this.keels)
     this.courtFx?.update(this.sim.time)
     this.beams?.sync(this.sim.groundItems)
+    this.props?.sync(this.sim, dt * n, this.eye)
+    this.deep?.sync(this.sim, dt * n, this.eye)
     if (doRender) this.render()
     return this.snapshot()
   }

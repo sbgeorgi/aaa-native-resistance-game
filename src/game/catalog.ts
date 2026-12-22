@@ -58,7 +58,7 @@ export type Stock = Record<string, number>
 // Pack groups rows by kind (an unmapped kind falls back to the Gem icon). Gem, Glyph and Manual are the 0.19 Armory kinds.
 export type ItemKind =
   | 'Food' | 'Herb' | 'Medicine' | 'Spirit' | 'Root' | 'Fiber' | 'Timber' | 'Stone' | 'Trade' | 'Relic' | 'Material'
-  | 'Gem' | 'Glyph' | 'Manual'
+  | 'Gem' | 'Glyph' | 'Manual' | 'Charm'
 export const items: Record<
   string,
   { name: string; sell: number; buy: number; kind: ItemKind; heal?: number; icon?: string }
@@ -97,6 +97,18 @@ export const items: Record<
   orb_ancestral: { name: 'Forebears’ Pearl', sell: 0, buy: 0, kind: 'Material' },
 }
 // 0.19 Armory rows come from the item data, so a new gem, glyph, manual or material needs no edit here. None is sold by traders.
+// 0.26 Charms for keys 1-4 (satchel.ts says what each does)
+const charm = (name: string, buy: number) => ({ name, sell: Math.round(buy / 3), buy, kind: 'Charm' as const })
+Object.assign(items, {
+  fire_gourd: charm('Fire gourd', 26),
+  thunder_conch: charm('Thunder conch', 38),
+  storm_glass: charm('Storm glass', 60),
+  glass_ward: charm('Sea-glass ward', 34),
+  smoke_bundle: charm('Smoke bundle', 30),
+  snare_vine: charm('Snare vine', 34),
+  caiman_whistle: charm('Caiman whistle', 70),
+  breath_pearl: charm('Breath pearl', 24),
+})
 for (const m of MATERIALS) items[m.id] ??= { name: m.name, sell: 0, buy: 0, kind: 'Material' }
 for (const g of GEMS) items[g.id] = { name: g.name, sell: 6 * g.grade ** 2, buy: 0, kind: 'Gem' }
 for (const g of [...RITES, ...INVOCATIONS]) items[g.id] = { name: g.name, sell: 20 * g.tier, buy: 0, kind: 'Glyph' }
@@ -357,6 +369,11 @@ export const binds = {
   journal: 'y',
   inventory: 'i',
   pause: 'p',
+  slot1: '1', // 0.26: the action bar (satchel.ts)
+  slot2: '2',
+  slot3: '3',
+  slot4: '4',
+  swap: '5', // next weapon; the wheel does the same
 }
 export const FOODS = ['guava', 'reef_fish', 'bread', 'salve', 'leaf'] // the Eat key takes the first one in the pack
 export type Action = keyof typeof binds

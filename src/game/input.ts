@@ -23,7 +23,6 @@ export class Input {
   pitch = 0
   wheel = 0
   wheelTime = 0
-  equip = -1
   zoom = 0
   private abort = new AbortController()
   private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number }
@@ -38,10 +37,6 @@ export class Input {
         if (e.key === 'Escape') {
           e.preventDefault()
           menu('pause')
-          return
-        }
-        if (/^[1-7]$/.test(e.key)) {
-          this.equip = Number(e.key) - 1
           return
         }
         const c = action(e)
@@ -189,7 +184,6 @@ export class Input {
     this.drag = undefined
     this.axis = { x: 0, z: 0 }
     this.spin = this.pitch = this.wheel = 0
-    this.equip = -1
   }
   clean() {
     this.press.clear()
@@ -197,7 +191,6 @@ export class Input {
     this.spin = 0
     this.pitch = 0
     this.wheel = 0
-    this.equip = -1
   }
   dispose() {
     this.reset()

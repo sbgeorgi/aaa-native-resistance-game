@@ -884,6 +884,7 @@ export class Combat {
         if (S.staminaOnKill) j.stamina = Math.min(maxStamina(j), j.stamina + S.staminaOnKill)
       }
       if (!m.boat) this.drop(m, kindOf(m), m.loot?.mf ?? S.magicFind)
+      s.life.did('kill', m, { name: m.name, rank: m.rank ?? 'common', boss: m.boss })
       if (m.unique) {
         this.drop(m, 'elite', m.loot?.mf ?? S.magicFind) // a second piece
         s.packs.record(m.unique) // with the kill: its crew may still stand when you save
@@ -922,7 +923,7 @@ export class Combat {
   }
   // SPEC2 C4, §6.2, §6.5: one item roll per kill on foot (a boat's would sink) at ilvl = AL (+2 elite, +3 boss), pity on elite
   // and up, and a currency roll. The item lies where the foe fell until it is picked up (simulation groundItems, session only)
-  drop(m: Mob, kind: Kind, magicFind: number) {
+  drop(m: Point & { level?: number; boss?: boolean; name?: string; sure?: boolean }, kind: Kind, magicFind: number) {
     const s = this.sim,
       j = s.j
     const slot = SLOTS[Math.floor(this.rng() * SLOTS.length)]
@@ -933,7 +934,7 @@ export class Combat {
     const trial = this.reward.startsWith('tide_trial_') && m.boss
     const opts = {
       ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al, level: j.level,
-      boss: trial ? m.name : undefined,
+      boss: trial ? m.name : undefined, sure: m.sure,
     }
     let item = rollItem(opts)
     // The first 30 minutes (spec 8), once per save: a rare weapon and an Etching from the first elite, then nothing below magic in the first three drops
@@ -951,7 +952,7 @@ export class Combat {
     }
     recordDrop(j, kind, item, band, ilvl)
     if (item) s.groundItems.push({ item, x: m.x, z: m.z, age: 0 })
-    if (m.boss && (trial || (this.mode === 'quest' && WAR_CACHE_BOSSES.includes(m.name)))) {
+    if (m.boss && (trial || (this.mode === 'quest' && WAR_CACHE_BOSSES.includes(m.name ?? '')))) {
       // the Prologue's cache is three legendary cards at item level 6
       const cards = openCache('boss', Math.max(6, this.al + 3), band, magicFind, j.weapon, this.rng, m.name === 'Captain Vela' ? 3 : 1)
       j.cache = [...(j.cache ?? []), ...cards].slice(0, CACHE_MAX) // validJourney refuses a longer queue
@@ -963,7 +964,7 @@ export class Combat {
       if (owed) s.groundItems.push({ item: owed, x: m.x, z: m.z, age: 0 })
       j.firstRun = done.filter((id) => id !== 'mig_weapon')
     }
-    const shard = trial ? (BOSS_LEDGER[m.name]?.emberShard ?? 0) : 0
+    const shard = trial ? (BOSS_LEDGER[m.name ?? '']?.emberShard ?? 0) : 0
     if (shard && j.level >= EMBER_MIN_LEVEL && this.rng() < shard) add(j.inventory, 'ember_shard')
     // the currency roll also yields sigil shards: the sigil reroll (§7.2) costs one and nothing else drops them
     if (this.rng() < CURRENCY_CHANCE[kind]) add(j.inventory, pickCurrency(al, ilvl, this.rng))
@@ -1094,6 +1095,7 @@ export class Combat {
     } else if (d > 5) {
       s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
     } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : fz)
+    if (melee) s.props.strike(step(j, s.facing, 1.6), 2.2)
     if (melee) { s.cut(step(j, s.facing, 1.5)); s.cut(step(j, s.facing, 2.7)) }
     if (energy && !naval && s.crouch) s.douse(j, 5) // a crouched Tidecall puts a near court brazier out
     sound.play(energy ? 'cast' : 'slash')

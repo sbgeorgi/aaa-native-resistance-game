@@ -1,5 +1,6 @@
 import { LIMIT, angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
+import { BAR } from './satchel'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
 import type { SkillId, SkillSeat } from './items/types'
@@ -201,7 +202,8 @@ export function fresh(settings: Settings = defaults) {
     discovered: [0],
     seen: [] as number[],
     home: 0,
-    inventory: { guava: 2, cord: 1, bread: 1, yuca: 2 } as Stock,
+    inventory: { guava: 2, cord: 1, bread: 1, yuca: 2, salve: 2, fire_gourd: 3, thunder_conch: 1, glass_ward: 1 } as Stock,
+    bar: [...BAR], // 0.26: what keys 1-4 hold (satchel.ts)
     vault: { wood: 4, leaf: 2 } as Stock,
     hold: {} as Stock,
     ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
@@ -549,7 +551,9 @@ const legalFlags = new Set([
 // 0.26: the map moved to Tab. Settings saved before it (no `keys`) follow once, unless you had moved those keys yourself
 export function upgradeSettings(t: unknown) {
   const s = t as Settings | null, b = s?.binds as Record<string, string> | undefined
-  if (!s || typeof s !== 'object' || !b || typeof b !== 'object' || s.keys !== undefined) return t
+  if (!s || typeof s !== 'object' || !b || typeof b !== 'object') return t
+  for (const k of ['slot1', 'slot2', 'slot3', 'slot4', 'swap'] as const) b[k] ??= binds[k]
+  if (s.keys !== undefined) return t
   const free = (k: string) => !Object.values(b).includes(k)
   if (b.journal === 'tab') b.journal = ['y', 'o', 'm'].find(free) ?? 'y'
   if (b.atlas === 'm' && free('tab')) b.atlas = 'tab'
@@ -591,6 +595,11 @@ function upgrade<T extends object>(v: T): T {
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
   if (o.slain === undefined) o.slain = {} // 0.25
+  if (o.bar === undefined) { // 0.26: an older save gets a first handful of charms with the bar
+    o.bar = [...BAR]
+    const bag = o.inventory as Stock
+    if (bag && typeof bag === 'object') for (const [id, n] of [['fire_gourd', 3], ['thunder_conch', 1], ['glass_ward', 1]] as const) bag[id] ??= n
+  }
   upgradeSettings(o.settings)
   if (o.worldRev === undefined) {
     // 0.26: every island grew, so an old spot may now be sea or rock. You wake in your home village; a chamber keeps its own floor plan
@@ -636,6 +645,7 @@ export function validJourney(value: unknown): value is Journey {
     !Array.isArray(j.foundUniques) ||
     j.foundUniques.length > 400 ||
     !j.foundUniques.every((u) => typeof u === 'string' && u.length < 64) ||
+    !Array.isArray(j.bar) || j.bar.length !== 4 || !j.bar.every((id) => id === '' || Object.hasOwn(items, id)) ||
     !j.slain ||
     typeof j.slain !== 'object' ||
     Array.isArray(j.slain) ||
