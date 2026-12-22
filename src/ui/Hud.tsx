@@ -238,7 +238,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             const n = heading + (k - 5) * 15
             const text = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][(((n / 45) % 8) + 8) % 8]
             return (
-              <span key={k} style={{ left: 50 + (n - compass) * 0.66 + '%' }}>
+              <span key={k} data-tick={!text || undefined} style={{ left: 50 + (n - compass) * 0.66 + '%' }}>
                 {text || '│'}
               </span>
             )
