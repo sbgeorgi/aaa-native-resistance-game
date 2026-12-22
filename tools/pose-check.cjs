@@ -140,5 +140,12 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
     ok(best < 0.45, `${zone}: the foe blade tip rides the slash ribbon`)
   }
 }
+// Folded arms (idle layer 1) stay folded: at no point of the layer does a hand rise to the shoulders (it read as arms thrown overhead)
+{
+  const a = mkActor(); a.idleSeed = 0
+  let t = 11.2, top = -9 // cyc = t * 0.09, layer 1 from 11.1 s to 15.5 s
+  for (let i = 0; i < 260; i++) { a.pose(1 / 60, t, 0, 0, {}); t += 1 / 60; top = Math.max(top, world(a, 'HandL').y - world(a, 'ArmL').y, world(a, 'HandR').y - world(a, 'ArmR').y) }
+  ok(top < -0.08, `folded arms keep both hands below the shoulders (highest ${top.toFixed(3)} m from shoulder)`)
+}
 if (fail) { console.log(fail + ' pose checks failed'); process.exit(1) }
 console.log('Body motion reads: knockdown and get-up, tuck and reach, hard landing, low roll, pelvis-pivoted swim, turn steps, climb rate and hang, reach, helm, idle layers, per-leg slope, blade on the ribbon.')

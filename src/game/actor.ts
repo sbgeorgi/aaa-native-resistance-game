@@ -859,9 +859,9 @@ export class Actor {
           if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 1.7, w)
         } else if (kind === 1) {
           for (const side of this.sides) {
-            side.arm.rotation.x = mix(side.arm.rotation.x, 0.95, w)
+            side.arm.rotation.x = mix(side.arm.rotation.x, 0.4, w) // forearm level across the chest: 0.95 + 2.1 rad lifted the hands to the face
             side.arm.rotation.z = mix(side.arm.rotation.z, -side.sign * 0.2, w)
-            if (side.elbow) side.elbow.rotation.x = mix(side.elbow.rotation.x, 2.1, w)
+            if (side.elbow) side.elbow.rotation.x = mix(side.elbow.rotation.x, 1.2, w)
           }
         } else if (kind === 2) {
           R.arm.rotation.x = mix(R.arm.rotation.x, 2.35, w)
