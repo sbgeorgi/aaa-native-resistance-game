@@ -258,3 +258,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+@media (pointer: coarse) {
+  .trd-acts button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
