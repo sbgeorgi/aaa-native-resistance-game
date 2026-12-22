@@ -63,8 +63,8 @@
   }
 }
 .cmp-deltas {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid; /* aligned columns, not a run of text */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 2px var(--a-s4);
   flex: 1 1 100%;
   margin: 0;
@@ -127,16 +127,10 @@
     overscroll-behavior: contain;
     pointer-events: auto; /* the hover host is pointer-events: none; a sheet scrolls and its tabs take taps */
   }
-  .cmp-strip {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-  }
   .cmp-deltas {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    white-space: nowrap;
-    mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+    grid-template-columns: repeat(2, minmax(0, 1fr)); /* every delta readable; no sideways scroll */
+    gap: 2px var(--a-s3);
+    font-size: 12px;
   }
   .cmp-tabs {
     display: flex;
