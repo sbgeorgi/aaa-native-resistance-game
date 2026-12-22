@@ -14,7 +14,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Default parallel runner**: `tools/tide/tide.exe` + `tools/tide/tidebridge.exe` (Rust, RTX 4060 hardware GPU via `headless_shell.exe` + ANGLE D3D11, **1 shared WebGL2 world** + **1 shared `ui-renderer.ts` context** for all `HeroDoll`/`Item3DViewer` mounts = 2 WebGL2 contexts total for 8 live slots!).
 - **Real UI + responsive audit in `/tide-host`**: each slot renders inside a **same-origin `<iframe srcDoc>` + React `createPortal`** so CSS `@media` (`max-width`, `max-height`, `orientation`, `aspect-ratio`), `100vw/100vh/100dvh`, `scrollWidth`, and `getBoundingClientRect()` evaluate natively against each slot's exact `width × height` while preserving 1 JS realm and 2 WebGL2 contexts total. Supports `landing`, `title`, `campaign` (real `<Hud />`), and `play`/scenario modes, full `<Panels />` (`--seed-armory`, `--panel P`), and compositor-safe `captureBeyondViewport` `--dom` / `--full-page` clips.
 - **Note on `emulate`**: CDP `Emulation.setTouchEmulationEnabled` / `setEmulatedMedia` (`pointer: coarse`, `prefers-reduced-motion`) apply browser-page-wide, not per-iframe — run `emulate --reset` after touch/reduced-motion checks.
-- **Offline checks**: run `.\tools\tide\tide.exe test` (16 parallel workers; 25/25 in ~8.1 s vs 60.5 s serial).
+- **Offline checks**: run `.\tools\tide\tide.exe test` (16 parallel workers; 25/25 in ~8.1 s vs 60.5 s serial). Ad-hoc node checks load game `.ts` with the `require.extensions` preamble of `tools/progression-check.cjs`; if you add a `jsx` option, also pass `fileName` to `transpileModule`, or generic arrows (`<T>(...) =>`) parse as JSX and the load fails.
 
 ```powershell
 .\tools\tide\tide.exe up --slots 8
