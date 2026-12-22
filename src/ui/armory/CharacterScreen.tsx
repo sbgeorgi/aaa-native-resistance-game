@@ -907,12 +907,15 @@ export function GearVault({ j, done, note }: Pick<Props, 'j' | 'done' | 'note'>)
             const n = sorted.slice(i * VAULT_PAGE, (i + 1) * VAULT_PAGE).length
             return (
               <button key={i} type="button" className={'b-tab' + (i === at ? ' on' : '')} aria-pressed={i === at} aria-label={`Vault page ${PAGE_NAME[i]}, ${n}`} onClick={() => setPage(i)}>
-                {PAGE_NAME[i]}
-                <small>{n}</small>
+                Page {PAGE_NAME[i]}
+                <small>
+                  {n}/{VAULT_PAGE}
+                </small>
               </button>
             )
           })}
         </div>
+        {!vault.length && <p className="chr-meta">Nothing stored yet. Shift-click or double-click a stash piece to keep it here.</p>}
         <div className="chr-gridbox">{tiles(sorted.slice(at * VAULT_PAGE, (at + 1) * VAULT_PAGE), false, VAULT_PAGE)}</div>
       </section>
       <aside className="vlt-side">

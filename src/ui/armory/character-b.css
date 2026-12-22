@@ -658,7 +658,7 @@
   grid-template-columns: repeat(6, minmax(0, 1fr)); /* 60 slots in 10 rows: no cut at 1920 x 1080 */
 }
 .campaign-theme[data-ui-stash='b'] .vlt-vault .chr-grid {
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr)); /* a page of 50 fills the column, not its top third */
 }
 .campaign-theme[data-ui-stash='b'] .vlt .chr-tile {
   border: 0;
