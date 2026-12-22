@@ -316,7 +316,7 @@ export function ItemTooltipCard({
         )}
         {hasAffixBlock && (
           <div className="fgt-g" data-sec="affixes">
-            <Sec>{unique ? 'Unique Affixes' : 'Affixes'}</Sec>
+            <Sec>{mythic ? 'Mythic Affixes' : unique ? 'Unique Affixes' : 'Affixes'}</Sec>
             {fixedMods.map((m, i) => (
               <Line key={'u' + i} className="fgt-accent" tag={<Tag>Fixed</Tag>}>
                 {modText(m)}
