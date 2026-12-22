@@ -4,8 +4,8 @@ import { creatureGate, SQUADS } from './bestiary'
 import type { Combat, Mob } from './combat'
 import type { StatMod } from './items'
 import { items } from './catalog'
-import { add, areaLevel, restore, xp } from './journey'
-import { clear, inlandSpot, shoreSpot } from './patrols'
+import { add, restore, xp } from './journey'
+import { clear, inlandSpot, levelAt, shoreSpot } from './patrols'
 import { killXp } from './progression'
 import type { Simulation } from './simulation'
 import { sound } from './sound'
@@ -102,10 +102,10 @@ function build(id: number) {
   }
   return sites.get(id)!
 }
-/** Deterministic and memoized. All main islands, or one island. */
+/** Deterministic and memoized. All main islands, or one island; an islet has none (the renderer asks for every land it builds). */
 let every: WildSite[] | undefined
 export function wildSites(site?: number): readonly WildSite[] {
-  return site === undefined ? (every ??= [0, 1, 2, 3, 4, 5, 6, 7].flatMap(build)) : build(site)
+  return site === undefined ? (every ??= [0, 1, 2, 3, 4, 5, 6, 7].flatMap(build)) : site < 8 ? build(site) : []
 }
 
 /** Seconds a site stays spent: a hamlet's rest 45, any other site 120 to 300 by its own seed */
@@ -253,6 +253,11 @@ export class Wilds {
     this.run = { site: w, fights: fights(w), i: 0, mobs: [] }
     this.launch(this.run)
   }
+  // The land's own level where the site stands (0.25), the same the packs round it have
+  private level(w: WildSite) {
+    const { tier, depth } = this.sim.j.tide
+    return levelAt(tier, w.site, depth, w)
+  }
   // Starts fight run.i once the renderer has the models; a failed load drops the site
   private launch(run: Run) {
     const [name, n] = run.fights[run.i], gate = creatureGate.check([name]), c = this.sim.combat
@@ -260,7 +265,7 @@ export class Wilds {
       if (run.i) this.pay(run) // a later wave whose models failed: the first was won
       else this.drop(run.site)
     } else if (gate === 'ready') {
-      c.start(name, n, run.site, 'optional', `${run.site.id}_${run.i}`)
+      c.start(name, n, run.site, 'optional', `${run.site.id}_${run.i}`, this.level(run.site))
       run.mobs = c.mobs.slice()
     }
   }
@@ -279,8 +284,8 @@ export class Wilds {
     const s = this.sim, j = s.j, w = run.site, bonus = PAY[w.kind]
     this.end(w)
     if (!bonus) return s.brief(`${w.name} · Cleared`)
-    const reward = Math.round(killXp(areaLevel(j), 'boss') * bonus.xp)
-    xp(j, reward)
+    const al = this.level(w), reward = Math.round(killXp(al, 'boss') * bonus.xp)
+    xp(j, reward, undefined, al)
     j.gold += bonus.gold
     for (const kind of bonus.drops) s.combat.drop(run.last!, kind, s.combat.gear().stats.magicFind)
     s.brief(`${w.name} · Cleared · +${reward} XP · +${bonus.gold} guanín`, 4)

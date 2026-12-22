@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
 import { Simulation, type Barrier, type Overlay, type Panel } from './simulation'
+import { idlePlates, plate, plateY, type Plate } from './packs'
 import { Input } from './input'
 import { sound } from './sound'
 import { createCast } from './actors'
@@ -32,7 +33,7 @@ import type { ScenarioId } from '@/lib/trials'
 export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
-  labels: (ScreenMarker & { name: string; danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean })[]
+  labels: (ScreenMarker & Plate & { danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean })[]
   fps: number
 }
 export type Callbacks = {
@@ -577,6 +578,7 @@ export class Engine {
     this.w = this._cw || this.canvas.clientWidth || innerWidth
     this.h = this._ch || this.canvas.clientHeight || innerHeight
     this.quality = this.sim.settings.quality
+    this.sim.packs.light = this.data.compact || this.quality === 'Performance'
     this.eye.aspect = this.w / this.h
     this.eye.updateProjectionMatrix()
     const high = this.quality === 'Cinematic',
@@ -909,19 +911,22 @@ export class Engine {
       )
     }
     for (const m of c.live) {
-      const sp = SPECIES[m.name],
-        q = this.project(m, Math.max(-0.14, s.floor(m)) + (m.boat ? 7 : m.boss ? 2.62 : sp?.creature ? (sp.tellY ?? 0.7) + 0.55 : 2.02))
+      const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
       if (q.visible)
         frame.labels.push({
           ...q,
-          name: m.name,
+          ...plate(s, m),
           danger: true,
           health: m.hp / m.max,
           warning: m.wind > 0,
           heavy: m.heavy,
-          poise: clamp(m.poise / (m.boss ? 100 : 60)),
+          poise: clamp(m.poise / (m.boss || m.unique ? 100 : 60)),
           stunned: m.staggered > 0,
         })
+    }
+    for (const { m, plate: v } of idlePlates(s)) {
+      const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
+      if (q.visible) frame.labels.push({ ...q, ...v, danger: false })
     }
     if (c.vision > 0)
       for (const o of s.nearby) {

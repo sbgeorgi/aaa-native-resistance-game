@@ -101,8 +101,20 @@ Ported from the water run (`refine-water-mechanics-and-assets`); each piece was 
 
 Level-banded drops with pity, a capped multiplier layer, crafting orbs and Ember Brand, the Currents board beside the sunstone Tide Path, skill variations and support seats, Mythics, War Caches and the trader (`src/game/skills.ts`, `src/game/items/`). Saves from 0.23 migrate on load.
 
+## Hunting grounds (0.25.0)
+
+Free roam only (`src/game/packs.ts`); the story, its camps, watches and the 0.20 sites are built as before. Open the Atlas and start an expedition.
+
+- **Packs**: 16-26 spots an island, 30 m apart and clear of sites, hamlets, roads and the village, with squads by island and ground (shore, low ground, heights). A pack wakes within 95 m (60 m on phones and in Performance quality), never nearer than 34 m, and at most 14 idle foes are awake (8 there). It squares up for 0.55 s before it fights; a blow before it has seen you stuns it. Leash 46 m from you or 75 m from its ground. Respawn 100-148 s, a lair 10 minutes.
+- **Levels**: an island spans six levels from the landing to its far end (`landBand`, `levelAt`; Aroa 1-6, Tide tiers add on top) and its lair is one above. Plates colour a level grey, green, plain, orange or red against yours. Kill XP and item level follow the foe; a foe above you pays up to 25% more, one far beneath you a tenth.
+- **Ranks**: champions (blue) share one affix, a leader (gold) has one to three and followers. Ironhide, Swift, Thorned, Bloodfed, Draining, Volatile, Firebrand, Stormcaller and Warlord each change how you fight; ground effects draw a ring that fills before it lands.
+- **Named uniques**: a lair and a rover (12% on a third of the spots) per island, with their own tint, scale, signature moves and two drops. Journal, Discoveries, Named foes lists them; `journey.slain` is the only new save field and older saves load with an empty record.
+- **Pace**: `node tools/leveling-sim.cjs` plays free roam from level 1 with a bot on the real simulation and fails outside its bands (level 5 in 6-35 min, level 10 in 30-110 min).
+- **See it**: `tide.exe open roam:<island 0-7>:<level>` opens an expedition in the GPU runner.
+
 ## Checks
 
+- `node tools/packs-check.cjs` and `node tools/leveling-sim.cjs` (0.25): placement, live budget, notice, leash, respawn, every affix and unique, XP and drops by level, and old saves on the real simulation; minutes to each level, deaths and time between fights.
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
 - `node tools/campaign.cjs`, `node tools/storage.cjs`, `node tools/prologue.cjs`, and `node tools/route.cjs`: campaign data, save isolation, prologue, and both accelerated story routes.
 - `node tools/progression-check.cjs`: XP curve, mission budget, day-one strike, AL and Tide tiers, TTK bands, item rules, drop tables, pity, layering greps, and two mutants that must fail.

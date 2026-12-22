@@ -65,8 +65,9 @@ import { Traffic, festivalResult, type Sail } from './fleet'
 import { Marine, buoyancy } from './marine'
 import { FieldTrial } from './field'
 import { creatureGate } from './bestiary'
-import { patrolsOf } from './patrols'
+import { levelAt, patrolsOf } from './patrols'
 import { Wilds } from './wilds'
+import { Packs } from './packs'
 import type { ScenarioId } from '@/lib/trials'
 
 // An item dropped by a kill (SPEC2 C4), lying on the ground until picked up. Session only, never saved; loot-beam.ts draws it
@@ -137,6 +138,7 @@ export class Simulation {
   readonly field?: FieldTrial
   readonly patrolled = new Set<string>() // free-roam patrol spots already fired this run (never j.flags)
   readonly wilds = new Wilds(this) // 0.20 wild sites, in memory for the run
+  readonly packs = new Packs(this) // 0.25 roaming packs
   glideBank = 0
   open: (panel: Overlay) => void
   emit: (e: Pulse) => void = () => {}
@@ -1482,7 +1484,7 @@ export class Simulation {
       j.roam && !this.field &&
       this.location === 7 &&
       !this.below &&
-      !this.inBattle &&
+      !this.inBattle && !this.combat.mobs.length &&
       !has(j, 'found_77') &&
       dist(j, place(7, 0, 24)) < 14
     ) {
@@ -1493,6 +1495,7 @@ export class Simulation {
     // through creatureGate (models loaded and warmed); a 'failed' spot is dropped
     const free = j.roam && !this.field && !this.below && !this.sailing && !this.swimming && this.location < 8
     this.wilds.update(free)
+    this.packs.update(j.roam && !this.field && !this.below, free, dt)
     if (free && !this.inBattle && !this.combat.mobs.length && !this.wilds.busy)
       for (const p of patrolsOf(this.location, j.tide.tier)) {
         const d = dist(j, p)
@@ -1502,7 +1505,7 @@ export class Simulation {
           this.patrolled.add(p.key)
           console.warn(`Patrol ${p.key} dropped: its creature models failed to load`)
         } else if (gate === 'ready' && d < 14) {
-          this.combat.start(p.squad, p.n, p, 'optional', p.key)
+          this.combat.start(p.squad, p.n, p, 'optional', p.key, levelAt(j.tide.tier, this.location, j.tide.depth, p))
           if (this.combat.mobs.length) this.patrolled.add(p.key) // mark it only when the squad is on the field
           break
         }
