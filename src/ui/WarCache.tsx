@@ -60,8 +60,8 @@ export function WarCache({ j, done }: { j: Journey; done: (msg: string) => void 
               <div className="war-card">
                 <ItemTooltipCard item={card} j={j} />
               </div>
-              <small>{lock || `Others give ${shards} tidestones`}</small>
               <div className="war-actions">
+                <small>{lock || `Others give ${shards} tidestones`}</small>
                 <button type="button" className="b-btn" aria-label={`Take ${itemName(card)}`} onClick={() => claim(k, false)}>
                   Take
                 </button>

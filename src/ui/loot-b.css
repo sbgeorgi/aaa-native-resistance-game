@@ -173,8 +173,8 @@
   translate: -50% -50%;
   display: flex;
   flex-direction: column;
-  width: min(1040px, 96%);
-  max-height: 92%;
+  width: min(calc(var(--unit) * 66), 96%);
+  max-height: 96%;
   font: 500 var(--b-t-body) / 1.4 var(--b-sans);
   box-shadow: 0 0 0 100vmax var(--b-scrim);
   animation: b-fade var(--b-m-reveal) linear both;
@@ -232,9 +232,14 @@
   position: sticky; /* every choice keeps its buttons on screen, however tall its card */
   bottom: calc(var(--b-s3) * -1);
   display: flex;
+  flex-wrap: wrap;
   gap: var(--b-s2);
   padding: var(--b-s2) 0;
   background: var(--b-panel);
+}
+.campaign-theme[data-ui-loot='b'] .war-actions small {
+  flex-basis: 100%;
+  text-align: center;
 }
 .campaign-theme[data-ui-loot='b'] .war-actions button {
   flex: 1;
@@ -251,6 +256,24 @@
 }
 
 @media (max-width: 680px) {
+  /* a phone gets the whole screen: no inventory chrome around the cards, the header on two lines */
+  .campaign-theme[data-ui-loot='b'] .war-cache {
+    inset: 0;
+    translate: none;
+    width: auto;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .campaign-theme[data-ui-loot='b'] .war-cache header {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+  .campaign-theme[data-ui-loot='b'] .war-cache header span {
+    order: 3;
+    flex-basis: 100%;
+  }
   .campaign-theme[data-ui-loot='b'] .war-cache ul {
     grid-template-columns: minmax(0, 1fr);
   }
