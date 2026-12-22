@@ -144,7 +144,8 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   pick.persist = () => {}
   pick.groundItems.push({ item: crown, x: pick.j.x, z: pick.j.z, age: 0 })
   pick.pickUp(0)
-  assert(pick.notice.title.endsWith('(mythic)'), 'the pickup toast says mythic: ' + pick.notice.title)
+  // Mockup A: a pickup is a toast (rarityLabel) and a Journal line, not a notice
+  assert(pick.recent.at(-1).endsWith('(mythic)') && hud.includes('{rarityLabel(best).toLowerCase()}'), 'the pickup line and toast say mythic: ' + pick.recent.at(-1))
 
   const { StatSheet } = require('../src/ui/armory/StatSheet.tsx')
   const { maxHp } = require('../src/game/journey.ts'), { BOARD } = require('../src/game/skills.ts')
