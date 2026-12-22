@@ -972,6 +972,12 @@
   opacity: 1;
   color: var(--teal);
 }
+/* locked nodes stay readable: the grey colour says "locked", not 45% opacity on top of already-muted text */
+.skill-grid button:disabled:not(.unlocked),
+.skill-grid button:disabled:not(.unlocked) small {
+  opacity: 1;
+  color: var(--muted);
+}
 .skill-grid button:last-child {
   border: 0;
 }
