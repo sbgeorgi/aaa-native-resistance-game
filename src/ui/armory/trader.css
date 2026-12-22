@@ -37,7 +37,7 @@
   width: 82%;
   aspect-ratio: 1;
   object-fit: contain;
-  filter: brightness(0.82) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+  filter: brightness(1.12) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
 }
 .trd-odds {
   flex: 1 1 260px;
@@ -227,6 +227,28 @@
   }
   .trd-stones i {
     width: 34px;
+  }
+  /* the banner leaves the rack its room: two actions side by side, the shortfall notes under them */
+  .trd-cache {
+    padding-block: var(--a-s2);
+  }
+  .trd-odds p {
+    margin: 0;
+    line-height: 1.3;
+  }
+  .trd-acts {
+    gap: var(--a-s1) var(--a-s2);
+  }
+  .trd-acts button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: var(--a-s1) var(--a-s2);
+    font-size: var(--a-t-small);
+    line-height: 1.2;
+  }
+  .trd-acts .trd-why {
+    order: 1;
+    flex: 1 0 100%;
   }
   .trd {
     grid-template-columns: minmax(0, 1fr);
