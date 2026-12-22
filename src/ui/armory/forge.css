@@ -1047,7 +1047,7 @@
     flex-wrap: wrap;
   }
   .fg-card .fg-tabs button {
-    flex: 1 0 auto;
+    flex: 1 0 30%; /* three and two, no lone tab */
   }
   .fg-card .fg-list h3 {
     display: none;
