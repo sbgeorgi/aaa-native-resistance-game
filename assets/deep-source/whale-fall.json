@@ -1,7 +1,7 @@
 {
  "id": "whale-fall",
- "atlas_fill": 0.64,
- "texels_per_m": 292,
+ "atlas_fill": 0.65,
+ "texels_per_m": 295,
  "puts": 122,
  "modules": {
   "skull": [
@@ -33,11 +33,11 @@
    2
   ],
   "mat": [
-   52,
+   60,
    10
   ],
   "mat2": [
-   52,
+   60,
    7
   ],
   "worms": [
@@ -55,40 +55,40 @@
  },
  "full": {
   "file": "whale-fall.glb",
-  "kb": 1087,
-  "rawKb": 1546,
-  "tris": 19921,
+  "kb": 1098,
+  "rawKb": 1554,
+  "tris": 20000,
   "nodes": {
-   "base": 19921
+   "base": 20000
   },
   "textures": [
    "emit 512x512 11KB",
-   "normal 1024x1024 107KB",
-   "orm 512x512 32KB",
-   "base 2048x2048 502KB"
+   "normal 1024x1024 105KB",
+   "orm 512x512 33KB",
+   "base 2048x2048 518KB"
   ],
   "clips": [],
   "webp": 86,
-  "before_cap": 22826
+  "before_cap": 22957
  },
  "lod": {
   "file": "whale-fall-lod.glb",
-  "kb": 377,
-  "rawKb": 530,
-  "tris": 4999,
+  "kb": 379,
+  "rawKb": 529,
+  "tris": 5000,
   "nodes": {
-   "base": 4999
+   "base": 5000
   },
   "textures": [
    "emit 256x256 5KB",
-   "normal 512x512 38KB",
+   "normal 512x512 37KB",
    "orm 256x256 10KB",
-   "base 1024x1024 157KB"
+   "base 1024x1024 162KB"
   ],
   "clips": [],
   "webp": 86,
-  "before_cap": 5389
+  "before_cap": 5388
  },
- "seconds": 169,
- "peak_mb": 943
+ "seconds": 171,
+ "peak_mb": 965
 }

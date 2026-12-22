@@ -752,6 +752,7 @@ export class DeepView {
         this.light(camera, t.x, t.y + .3, t.z, 1.2, 0xffc14d, open * (spent ? .2 : .6), .5)
       } else if (coin !== undefined) this.lidded(slot, t.x, t.y, t.z, -t.yaw, t.kind === 'strongbox' ? 1.2 : 1, slot.built ? (spent ? (coin >> 1) & 0x7f7f7f : coin) : dull, open * 1.9)
       else if (t.kind === 'clam') this.lidded(slot, t.x, t.y, t.z, -t.yaw, 1, dull, .08 + open * .95)
+      else if (t.kind === 'oyster' && !slot.built) this.lidded(slot, t.x, t.y, t.z, -t.yaw, 1, dull, open) // the model is a group of three already
       else if (t.kind === 'oyster')
         for (let k = 0; k < 3; k++) {
           const a = t.yaw + k * 2.2, r = k ? .34 : 0
