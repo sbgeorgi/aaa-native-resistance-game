@@ -1372,10 +1372,24 @@
 [data-ui-inventory='a'] .chr-tip:has(> .cmp) {
   background: var(--a-obsidian-900);
 }
-/* phone: a compare sheet needs more height than a single card */
+/* phone: the picked-item sheet covers the bag tools (a sliver of tiles showed above it) and its actions are one row */
 @media (max-width: 560px) {
-  [data-ui-inventory='a'] .chr-detail:has(.cmp) {
-    max-height: calc(var(--a-modal-h) * 0.74);
+  [data-ui-inventory='a'] .chr-detail:not(.empty) {
+    max-height: calc(var(--a-modal-h) * 0.765);
+  }
+  [data-ui-inventory='a'] .chr-detail .chr-d-actions {
+    flex-wrap: nowrap;
+    gap: var(--a-s1);
+  }
+  [data-ui-inventory='a'] .chr-detail .chr-d-actions > .chr-btn {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: var(--a-s1) 2px;
+    font-size: 12px;
+    letter-spacing: 0;
   }
 }
 
