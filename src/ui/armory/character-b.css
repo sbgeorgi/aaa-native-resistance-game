@@ -807,7 +807,10 @@
     overflow-y: auto;
   }
   .campaign-theme[data-ui-stash='b'] .vlt > * {
-    flex: none; /* shrunk sections let the stash grid spill over the Gear vault heading */
+    flex: none;
+  }
+  .campaign-theme[data-ui-stash='b'] .vlt .chr-gridbox {
+    overflow-y: auto; /* 023 caps the box at 38vh but leaves overflow visible, so the grid spilled over the Gear vault */
   }
   .campaign-theme[data-ui-stash='b'] .vlt > section + section,
   .campaign-theme[data-ui-stash='b'] .vlt-side {
@@ -876,6 +879,19 @@
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .chr-equip {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  /* a fifth of the phone holds the tile only; slot and name stay in the tree for screen readers */
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row {
+    position: relative;
+    justify-content: center;
+    padding: var(--b-s1) var(--b-s1) var(--b-s1) calc(var(--b-s1) + 3px);
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row > :is(.eq-text, .eq-nums) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .campaign-theme[data-ui-inventory='b'] .chr-hero-view .chr-hero {
     height: 300px;

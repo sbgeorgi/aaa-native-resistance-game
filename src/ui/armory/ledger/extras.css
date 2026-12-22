@@ -69,3 +69,6 @@
     min-height: 44px;
   }
 }
+.campaign-theme .sx-block h4 small {
+  font-size: var(--b-t-caps, 11px); /* the default 80% fell under the 11 px floor */
+}
