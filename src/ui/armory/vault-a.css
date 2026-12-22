@@ -1390,3 +1390,13 @@
 [data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
   visibility: hidden;
 }
+
+/* phone header: a hairline and a gap between the panel title and its tabs (they ran together as one word) */
+@media (max-width: 560px) {
+  .campaign-theme .panel-inventory .section-head h1,
+  .campaign-theme .panel-storage .section-head h1 {
+    margin-right: var(--a-s2);
+    padding-right: var(--a-s3);
+    border-right: 1px solid var(--a-bronze);
+  }
+}

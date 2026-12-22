@@ -660,12 +660,12 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     }
     return (
       <>
-        <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
         {j.equipped.weapon && (
           <div className="chr-worn">
             <ItemTooltipCard item={j.equipped.weapon} j={j} equipped hints={[]} />
           </div>
         )}
+        <div className="chr-d-line chr-meta">Select an item. Double-click or Enter to {cat === 'gear' ? 'equip' : 'use'} it.</div>
       </>
     )
   }
