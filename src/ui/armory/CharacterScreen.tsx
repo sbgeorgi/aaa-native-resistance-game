@@ -15,7 +15,7 @@ import {
 } from '@/game/items'
 import { toggleLock } from '@/game/items/craft'
 import { STASH_MAX } from '@/game/items/migrate'
-import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, xpTarget, type Journey } from '@/game/journey'
+import { consume, equipGear, has, maxHp, maxSpirit, maxStamina, schoolWeapon, xpTarget, type Journey } from '@/game/journey'
 import type { PanelProps } from '../Panels'
 import { GoldDiamond } from '../Ornaments'
 import { SLOT_ICON, SLOT_LABEL } from './GearSlots'
@@ -403,7 +403,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <span className="item-num">{n + 1}</span>
             <span>
               <strong>{sc.name}</strong>
-              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + (n === j.weapon ? Math.round(weaponPower(j.equipped.weapon, n)) + ' power' : sc.power + ' base power')}</em>
+              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + Math.round(weaponPower(schoolWeapon(j, n), n)) + ' power'}</em>
             </span>
             {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>School</span>}
           </button>

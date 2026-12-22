@@ -7,6 +7,7 @@ const { controlFor } = require('../src/game/input.ts')
 const R = require('../src/game/ui-rules.ts')
 const { validSettings } = require('../src/game/journey.ts')
 const { fieldJourney } = require('../src/game/field.ts')
+const { WEAPON_BASE_BY_INDEX } = require('../src/game/catalog.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const src = (f) => fs.readFileSync(__dirname + '/../src/' + f, 'utf8')
 
@@ -125,6 +126,25 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   assert(tip.includes('Mythic Power') && tip.includes('The Storm lasts twice as long'), 'a Mythic shows its Mythic Power block with its signature')
   assert(tip.includes(I.modText({ stat: 'spirit', value: 48.7 })), 'the tooltip prints the roll of this copy, not the centre of the range')
   assert(html(h(ItemTile, { item: crown })).includes(', Mythic,'), 'the grid tile is read out as Mythic')
+
+  // The school picker reads the power of the weapon a switch would put in hand, not the catalog number.
+  const { schoolWeapon, selectSchool } = require('../src/game/journey.ts')
+  const sw = fieldJourney('duel', 'Balanced'), bow = { uid: 'b', baseId: WEAPON_BASE_BY_INDEX[2], rarity: 'rare', ilvl: 60, bq: 1, affixes: [] }
+  sw.stash.push(bow)
+  const shown = Math.round(I.weaponPower(schoolWeapon(sw, 2), 2))
+  assert(sw.stash.includes(bow), 'reading the picker moves nothing')
+  assert(selectSchool(sw, 2) && sw.equipped.weapon === bow && !sw.stash.includes(bow), 'the switch takes the stashed weapon')
+  assert.equal(shown, Math.round(I.weaponPower(sw.equipped.weapon, sw.weapon)), 'the picker promised the power the switch gives')
+  const chr = src('ui/armory/CharacterScreen.tsx')
+  assert(chr.includes('weaponPower(schoolWeapon(j, n), n)') && !chr.includes('sc.power'), 'the school picker prints computed weapon power')
+  // Mythic wording on the detail line, the salvage confirm and the pickup toast
+  assert(chr.includes('{rarityLabel(it)} · iLvl') && chr.includes("Destroy ${isMythic(it) ? 'mythic' : it.rarity}?"), 'the detail line and the salvage confirm say Mythic')
+  const pick = new Simulation(fieldJourney('duel', 'Balanced'), input, () => {}, 'duel')
+  Object.defineProperty(pick, 'inBattle', { value: false })
+  pick.persist = () => {}
+  pick.groundItems.push({ item: crown, x: pick.j.x, z: pick.j.z, age: 0 })
+  pick.pickUp(0)
+  assert(pick.notice.title.endsWith('(mythic)'), 'the pickup toast says mythic: ' + pick.notice.title)
 
   const { StatSheet } = require('../src/ui/armory/StatSheet.tsx')
   const { maxHp } = require('../src/game/journey.ts'), { BOARD } = require('../src/game/skills.ts')
