@@ -1404,10 +1404,13 @@
   }
 }
 
-/* one card at a time: the hover card takes the detail column's place, never lands on the pinned card */
-[data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
-  opacity: 0; /* not visibility: the card inside sets visibility itself */
-  pointer-events: none;
+/* one card at a time: the hover card takes the detail column's place, never lands on the pinned card.
+   Only where the card is drawn: under 561 px .chr-tip is display:none and the pinned sheet must stay. */
+@media (min-width: 561px) {
+  [data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
+    opacity: 0; /* not visibility: the card inside sets visibility itself */
+    pointer-events: none;
+  }
 }
 
 /* phone header: a hairline and a gap between the panel title and its tabs (they ran together as one word) */

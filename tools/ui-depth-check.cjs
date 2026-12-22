@@ -142,4 +142,5 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
 }
 // review: the stats drawer's placement rules must not reach the forge bench, which shares .fg-scrim as a child of the same screen
 assert(!/\[data-ui-inventory='a'\] > \.fg-scrim\s*[{,]/.test(src('ui/armory/vault-a.css')), 'stats drawer rules exclude [data-ui-forge]')
+assert(/@media \(min-width: 561px\) \{\s*\[data-ui-inventory='a'\]:has\(> \.chr-tip\)/.test(src('ui/armory/vault-a.css')), 'the pinned card hides only where the hover card is shown')
 console.log('ui-depth-check ok')
