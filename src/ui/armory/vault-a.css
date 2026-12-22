@@ -1378,3 +1378,10 @@
     max-height: calc(var(--a-modal-h) * 0.74);
   }
 }
+
+/* stacked stash: the 38vh vault box scrolls its own 50 cells (they ran on behind the stash heading) */
+@media (max-width: 899px) {
+  [data-ui-stash='a'].vlt .chr-gridbox {
+    overflow-y: auto;
+  }
+}
