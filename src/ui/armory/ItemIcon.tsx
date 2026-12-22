@@ -14,7 +14,8 @@ import './armory-visual.css'
 // ---------- gear thumbnails ----------
 // One shared offscreen WebGL renderer draws every thumbnail, one per animation frame, and the result is kept as a PNG data URL in a
 // module cache keyed by unique id + base id + rarity (those three decide the model key and the look). Tiles subscribe to their key; a tile
-// that unmounts before its turn drops its request. Until a picture exists, or when WebGL is missing, the tile shows the base's lucide icon.
+// that unmounts before its turn drops its request. While a picture is on its way the tile holds a soft rarity glow; the base's lucide icon is
+// only for a tile that will never get one (no model, or WebGL missing).
 const ICONS: Record<string, LucideIcon> = {
   CircleDot, Columns2, Crosshair, Crown, Feather, Footprints, Gem, Hammer, Hand, HardHat, Shell, Shield, ShieldHalf, Shirt, Slash, Sun, Sword,
   WandSparkles,
@@ -162,8 +163,10 @@ function SnapshotIcon({ item, size }: { item: ItemInstance; size: number }) {
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- a generated data URL, nothing for next/image to optimise
         <img src={url} width={size} height={size} alt="" draggable={false} />
-      ) : (
+      ) : url === '' ? (
         <Icon style={{ width: '58%', height: '58%', color: RARITY_COLORS[rarity].hex, opacity: 0.85 }} />
+      ) : (
+        <i className="av-wait" style={{ color: RARITY_COLORS[rarity].hex }} aria-hidden />
       )}
     </span>
   )

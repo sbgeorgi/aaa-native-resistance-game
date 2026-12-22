@@ -146,4 +146,5 @@ assert(/@media \(min-width: 561px\) \{\s*\[data-ui-inventory='a'\]:has\(> \.chr-
 assert(/:not\(:has\(#fg-panel:is\([^)]*fg-tab-orbs/.test(src('ui/armory/forge-a.css')), 'the phone bench shows power and inherent on the Orbs tab: a Divine rerolls base quality')
 assert(src('ui/Hud.tsx').includes('rarityLabel(best)') && !/\{best\.rarity\}|'Mythic ' : ''\}\$\{d\.rarity/.test(src('ui/Hud.tsx')), 'the pickup toast and the drop label call a Mythic mythic, not unique')
 assert(src('ui/armory/ItemTooltipCard.tsx').includes("mythic ? 'Mythic Affixes' : unique ? 'Unique Affixes'"), 'a Mythic card never heads its affixes as Unique')
+assert(src('ui/armory/ItemIcon.tsx').includes('className="av-wait"'), 'a tile waiting for its snapshot draws no line glyph')
 console.log('ui-depth-check ok')

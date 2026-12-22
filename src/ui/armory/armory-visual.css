@@ -18,3 +18,22 @@
 svg.av-icon {
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5));
 }
+/* a 3D snapshot still on its way: a soft glow in the rarity colour, never a giant line glyph */
+.av-wait {
+  width: 70%;
+  height: 70%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, currentcolor, transparent);
+  opacity: 0.22;
+  animation: av-wait 1.2s ease-in-out infinite alternate;
+}
+@keyframes av-wait {
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .av-wait {
+    animation: none;
+  }
+}
