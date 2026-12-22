@@ -281,3 +281,8 @@
   background: linear-gradient(transparent, var(--a-obsidian-900));
   pointer-events: none;
 }
+
+/* the Tide Path header already counts the sunstones ("43 path points · 24 sunstones"): the purse keeps only guanín here */
+.campaign-theme .panel:has([data-ui-skills='a'].currents) .wallet [title='Sunstones'] {
+  display: none;
+}
