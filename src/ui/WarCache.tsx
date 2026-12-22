@@ -13,7 +13,7 @@ function wearLock(j: Journey, it: ItemInstance) {
   if (!base) return 'Unknown item'
   if (j.level < base.reqLevel) return `Needs level ${base.reqLevel}`
   const school = base.weaponSchool
-  return school !== undefined && !has(j, weapons[school].requires) ? weapons[school].hint : ''
+  return school !== undefined && !has(j, weapons[school].requires) ? `${weapons[school].name} locked · ${weapons[school].hint}` : ''
 }
 
 export function WarCache({ j, done }: { j: Journey; done: (msg: string) => void }) {
@@ -47,6 +47,9 @@ export function WarCache({ j, done }: { j: Journey; done: (msg: string) => void 
       <header>
         <h3>War Cache</h3>
         <span role="status">{why || 'Keep one. The other two break into tidestones.'}</span>
+        <small className="war-hint">
+          <kbd className="b-key">Alt</kbd> tiers
+        </small>
         <button type="button" className="b-btn" onClick={() => setLater(true)}>
           Return
         </button>

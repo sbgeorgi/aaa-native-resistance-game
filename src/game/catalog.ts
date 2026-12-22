@@ -6,7 +6,7 @@ export const weapons = [
     school: 'Spirit',
     power: 24,
     reach: 46,
-    hint: 'Carried on the returning tide',
+    hint: 'Play Red Sails at Dawn',
     requires: 'p_drowned',
   },
   { name: 'Macana', school: 'Melee', power: 42, reach: 2.8, hint: 'Guardian of Aroa', requires: '' },
