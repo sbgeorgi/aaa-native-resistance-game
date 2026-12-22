@@ -1337,9 +1337,9 @@
   position: sticky;
   bottom: 0;
   display: block;
-  height: 28px;
-  margin-top: -28px;
-  background: linear-gradient(transparent, rgba(10, 18, 17, 0.92));
+  height: 44px;
+  margin-top: -44px;
+  background: linear-gradient(transparent, rgb(8, 15, 15) 92%);
   pointer-events: none;
 }
 
@@ -1435,6 +1435,40 @@
   }
   [data-ui-inventory='a'] .chr-detail:has(.cmp) > .chr-x {
     margin-bottom: calc(var(--a-touch) * -1 - 0.4em);
+  }
+}
+
+[data-ui-inventory='a'] .chr-foot {
+  flex-wrap: wrap;
+  row-gap: var(--a-s2);
+}
+[data-ui-inventory='a'] .chr-foot > .lk {
+  padding: 0;
+  font: inherit;
+  color: var(--a-muted);
+}
+
+/* desktop up to 1150 tall: the plaque, headline numbers and niche give up height so all four attributes read without scrolling */
+@media (min-width: 900px) and (min-height: 850px) and (max-height: 1150px) {
+  [data-ui-inventory='a'] .chr-left {
+    gap: var(--a-s2);
+    padding-block: var(--a-s3);
+  }
+  [data-ui-inventory='a'] .chr-left .chr-doll {
+    min-height: min(328px, 40vh);
+  }
+  [data-ui-character='a'] .chr-head {
+    padding: 2px 0;
+  }
+  [data-ui-character='a'] .chr-head > div {
+    flex-direction: row;
+    justify-content: center;
+    align-items: baseline;
+    gap: var(--a-s2);
+  }
+  [data-ui-character='a'] .chr-attrs-a li {
+    padding-block: 1px;
+    line-height: 1.2;
   }
 }
 

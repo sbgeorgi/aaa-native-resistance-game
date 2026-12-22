@@ -30,7 +30,7 @@ import { ItemTooltipCard, STAT_LABEL, itemName } from './ItemTooltipCard'
 import { ForgeBench, useDialog } from './ForgeBench'
 import { StatSheet } from './StatSheet'
 import { StatTabs } from './vault-stats'
-import { LuckBar } from './LuckBar'
+import { LuckBar, luckOpen } from './LuckBar'
 import { VAULT_TABS, cells, emptyCells, footprint, matchQuery, tabCap, tabSlice } from './vault-grid'
 
 type Cat = 'gear' | 'socket' | 'supply' | 'material'
@@ -878,8 +878,10 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <Diamond />
             {j.inventory.prism || 0}
           </span>
+          {/* locked luck is one note on the pouch line; open luck gets its own row of bars */}
+          {!luckOpen(j) && <LuckBar j={j} />}
         </div>
-        <LuckBar j={j} />
+        {luckOpen(j) && <LuckBar j={j} />}
         </div>
         {!short && <div className="chr-pin">{detailCard}</div>}
       </div>
