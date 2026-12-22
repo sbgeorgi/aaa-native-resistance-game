@@ -192,10 +192,14 @@ export function ItemIcon({ item, size = 56 }: { item: ItemInstance; size?: numbe
 // Renders of the Blender models in tools/forge_catalog/stack.py: public/items/icons/<id>.webp, one per stackable (item-models-check.cjs).
 const GEM_RE = /^gem_([a-z]+)_([1-5])$/
 
+// Painted supplies (tools/uikit/cut.py), by catalog id.
+const SUPPLY_ART = new Set(
+  'reef_fish guava bread leaf salve yuca cord wood shard jade conch shell pearl part sail charm knot sunbird'.split(' '),
+)
 export function hasStackArt(id: string): boolean {
   const m = GEM_RE.exec(id)
   if (m) return (GEM_KINDS as readonly string[]).includes(m[1])
-  return id.startsWith('glyph_r_') || id.startsWith('glyph_i_') || id.startsWith('manual_') || (MATERIAL_IDS as readonly string[]).includes(id)
+  return SUPPLY_ART.has(id) || id.startsWith('glyph_r_') || id.startsWith('glyph_i_') || id.startsWith('manual_') || (MATERIAL_IDS as readonly string[]).includes(id)
 }
 
 export function StackIcon({ id, size = 56 }: { id: string; size?: number }) {

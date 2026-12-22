@@ -17,6 +17,13 @@ import './campaign-theme.css'
 import './play.css'
 import './panels.css'
 import './skin.css'
+import './skin-hud.css'
+import './skin-char.css'
+import './skin-forge.css'
+import './skin-panels.css'
+import './skin-title.css'
+import './skin-relics.css'
+import './skin-fx.css'
 
 export default function CampaignPage() {
   return <div className="campaign-theme"><Campaign /></div>

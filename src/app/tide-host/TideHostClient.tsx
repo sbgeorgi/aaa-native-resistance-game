@@ -19,6 +19,13 @@ import '@/app/campaign/campaign-theme.css'
 import '@/app/campaign/play.css'
 import '@/app/campaign/panels.css'
 import '@/app/campaign/skin.css'
+import '@/app/campaign/skin-hud.css'
+import '@/app/campaign/skin-char.css'
+import '@/app/campaign/skin-forge.css'
+import '@/app/campaign/skin-panels.css'
+import '@/app/campaign/skin-title.css'
+import '@/app/campaign/skin-relics.css'
+import '@/app/campaign/skin-fx.css'
 
 function MeterBar({ label, value, color }: { label: string; value: number; color: string }) {
   return (

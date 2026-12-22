@@ -77,3 +77,15 @@ for sheet, names in (('r10/art-src/sheet-skills.png', A), ('r13/art-src/skills.p
     for i, nm in enumerate(names):
         y, x = divmod(i, 4); t = .022 * W / 4
         save(s[int(y * H / 4 + t * 1.6):int((y + 1) * H / 4 - t * 1.6), int(x * W / 4 + t * 1.6):int((x + 1) * W / 4 - t * 1.6)], f'skills/{nm}.webp', (160, 160), 84)
+
+# supply icons, by catalog id (goods.webp is a 5x5 sheet; None = not used: a corked bottle, gold dust and loose gems)
+G = 'reef_fish guava bread leaf salve - yuca cord wood shard jade conch shell pearl part sail charm knot sunbird - - - - - -'.split()
+s = load('r12/art-src/goods.webp'); H, W = s.shape[:2]
+for i, nm in enumerate(G):
+    if nm == '-': continue
+    y, x = divmod(i, 5)
+    a = trim(matte(s[int(y * H / 5):int((y + 1) * H / 5), int(x * W / 5):int((x + 1) * W / 5)], [], 20))
+    n = max(a.shape[:2]); sq = np.zeros((n, n, 4), np.uint8)
+    oy, ox = (n - a.shape[0]) // 2, (n - a.shape[1]) // 2
+    sq[oy:oy + a.shape[0], ox:ox + a.shape[1]] = a
+    save(sq, f'../items/icons/{nm}.webp', (160, 160), 86)
