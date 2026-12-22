@@ -8,6 +8,7 @@ const ARROWS: Record<string, Control> = { arrowup: 'lookUp', arrowdown: 'lookDow
 export function controlFor(key: string, code: string, b: Settings['binds']): Control | undefined {
   const zone = (Object.keys(ZONE_KEYS) as Zone[]).find((z) => ZONE_KEYS[z] === key)
   const hit = (Object.keys(binds) as Action[]).find((v) => key === b[v]) ?? (zone ? ZONE_CONTROL[zone] : undefined) ?? ARROWS[key]
+  if (!hit && (key === 'tab' || key === 'm')) return 'atlas' // the map keeps both keys unless you gave them to something else
   if (hit || /^[a-z0-9]$/.test(key) || !/^Key[A-Z]$/.test(code)) return hit
   return (['forward', 'back', 'left', 'right'] as Action[]).find((v) => b[v] === code.slice(3).toLowerCase())
 }

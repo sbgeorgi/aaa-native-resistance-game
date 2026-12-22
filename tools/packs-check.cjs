@@ -4,7 +4,7 @@ const fs = require('node:fs'), ts = require('typescript'), assert = require('nod
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const { Simulation } = require('../src/game/simulation.ts')
 const { creatureGate, SPECIES } = require('../src/game/bestiary.ts')
-const { expedition, fresh, settleExpedition, validJourney, maxHp } = require('../src/game/journey.ts')
+const { expedition, fresh, validJourney, maxHp } = require('../src/game/journey.ts')
 const { defaults, enemies, weapons } = require('../src/game/catalog.ts')
 const { islands, dist, ground, place, step, angle } = require('../src/game/world.ts')
 const { landBand } = require('../src/game/patrols.ts')
@@ -330,7 +330,7 @@ for (const q of UNIQUES) {
 }
 {
   // The lair on the real map: found, fought, recorded, carried home, not back for ten minutes
-  const camp = fresh(settings()), s = roam(0, 9), lair = packSpots(0).at(-1), p = wakeAt(s, lair), q = lair.unique
+  const s = roam(0, 9), lair = packSpots(0).at(-1), p = wakeAt(s, lair), q = lair.unique
   ok(p.unique === q && p.foes.length === 1 && p.foes[0].title === q.name && p.foes[0].size === q.scale && p.foes[0].tint === q.tint, 'the lair holds its own')
   put(s, step(lair, 0, 8)); tick(s, 1)
   ok(p.state === 'fight', 'and it fights')
@@ -339,8 +339,6 @@ for (const q of UNIQUES) {
   for (let i = 0; i < 6; i++) { for (const m of [...s.combat.live]) s.combat.hit(m, 1e8, 0, 0, true); tick(s, 0.2) }
   ok(s.j.slain[q.id] === 1, 'once')
   ok(p.until >= s.time + 590, 'a lair stays empty for ten minutes')
-  ok(settleExpedition(camp, s.j) === true && camp.slain[q.id] === 1, 'and comes home with you')
-  ok(settleExpedition(camp, s.j) === false && camp.slain[q.id] === 1, 'once')
 }
 {
   let rovers = 0, rolls = 0

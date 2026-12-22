@@ -109,6 +109,11 @@ export function missionAl(id: string): number {
 export const storyMult = (act: Act): number => [1, 1, 1.25, 1.5, 1.75][act] // combat.ts:202-211 (story foes only)
 export const STORY_AL = 25 as const // the highest mission AL; above it foes use the §5.2 endgame scaling
 
+// 0.26: the story follows a hero who grew in the open world. The AL a hero of this level is due on the 0.17 curve, never under the mission's own
+export function storyAl(id: string, level: number): number {
+  return MISSION_TABLE.reduce((al, m) => (m.lv <= level ? Math.max(al, m.al) : al), missionAl(id))
+}
+
 // ---------- Tide tiers (§3.4) ----------
 export const TIDE_TIERS: readonly { id: 0 | 1 | 2 | 3; name: 'Calm' | 'Rising' | 'Storm' | 'Abyssal'; base: number; trialBoss: string; unlockFlag: string | null }[] = [
   { id: 0, name: 'Calm', base: 1, trialBoss: '', unlockFlag: null },

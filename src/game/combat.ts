@@ -1,5 +1,5 @@
 import { angle, clamp, delta, dist, step, type Point } from './world'
-import { add, areaLevel, flag, has, maxHp, maxSpirit, maxStamina, unity, xp } from './journey'
+import { add, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
 import {
@@ -389,7 +389,7 @@ export class Combat {
     this.mendAt = 0
   }
   // al: area level of the fight (SPEC2 C3); a caller that passes none fights at the journey's current area level
-  start(name: string, n: number, p: Point, mode: Encounter, reward = '', al = areaLevel(this.sim.j)) {
+  start(name: string, n: number, p: Point, mode: Encounter, reward = '', al = storyLevel(this.sim.j)) {
     if (this.mobs.length) return
     const s = this.sim,
       j = s.j
@@ -869,7 +869,7 @@ export class Combat {
       if (this.stormBuff > 0) this.addStorm(6)
       const al = m.level ?? this.al
       // raw: xp() applies xpGain and the overlevel factor. A roaming foe above you pays 5% more a level, up to 25%
-      xp(j, killXp(al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot') * (m.level ? RANK[m.rank ?? 'common'].xp * packXp(al) * (1 + clamp((al - j.level) * 0.05, 0, 0.25)) : 1), m.loot?.xg, j.roam ? al : undefined)
+      xp(j, killXp(al, m.boss ? 'boss' : m.boat ? 'boat' : 'foot') * (m.level ? RANK[m.rank ?? 'common'].xp * packXp(al) * (1 + clamp((al - j.level) * 0.05, 0, 0.25)) : 1), m.loot?.xg, al)
       if (this.has(m, 'volatile')) this.mark(m, 3.6, 1.4, m, fire, 1.4)
       j.gold += Math.round((m.rank ? RANK[m.rank].gold : m.boss ? 24 : 5) * applyHook('xp_gold_split', g, 1 + (m.loot?.gf ?? S.goldFind) / 100))
       add(j.inventory, m.boat ? 'part' : m.index % 3 === 0 ? 'leaf' : 'wood')

@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
-import { angle, clamp, delta, dist } from '@/game/world'
+import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
 import { acts, campaign } from '@/game/missions'
 import { TIDE_TIERS } from '@/game/progression'
 import type { Control, Input } from '@/game/input'
@@ -181,8 +181,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
   }
   const mapStyle = {
     backgroundImage: 'url(/art/chart.webp)',
-    backgroundSize: '1560% 1560%',
-    backgroundPosition: `${50 + (100 * j.x) / 2527}% ${50 + (100 * j.z) / 2527}%`,
+    backgroundSize: `${EXTENT / 1.73}% ${EXTENT / 1.73}%`,
+    backgroundPosition: `${50 + (100 * j.x) / (EXTENT - 173)}% ${50 + (100 * j.z) / (EXTENT - 173)}%`,
   }
 
   return (
@@ -199,9 +199,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
-          {j.roam ? `Expedition · ${TIDE_TIERS[j.tide.tier].name} Tide` : m ? acts[m.act] : 'Epilogue'}
+          {m ? acts[m.act] : `${TIDE_TIERS[j.tide.tier].name} Tide`}
         </span>
-        <h2>{j.roam ? 'Free roam' : (m?.name ?? 'Open Waters')}</h2>
+        <h2>{m?.name ?? 'Open Waters'}</h2>
         <p>
           {objectiveText}
           {!j.pin && t && t.count > 1 && (

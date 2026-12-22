@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Front, type MenuCommand } from '@/ui/Title'
 import { Sun } from '@/ui/Ornaments'
-import { readSlot, save, fresh, expedition, settleExpedition, validSettings, settingsKey, type Journey } from '@/game/journey'
+import { readSlot, save, fresh, upgradeSettings, validSettings, settingsKey, type Journey } from '@/game/journey'
+import { controlFor } from '@/game/input'
 import { defaults, type Settings } from '@/game/catalog'
 import { firstRunMotion, loadStage } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
@@ -35,8 +36,7 @@ function Campaign() {
     [fs, setFs] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null),
     app = useRef<HTMLElement>(null),
-    timeout = useRef(0),
-    camp = useRef<Journey | null>(null) // the campaign slot an expedition settles into (read by sim.settle)
+    timeout = useRef(0)
   const [repaint, bump] = useState(0)
   const current = modal.at(-1)
   function note(message: string) {
@@ -70,7 +70,7 @@ function Campaign() {
       // First run only: follow the OS reduced-motion preference for the camera
       if (raw === null && typeof matchMedia === 'function')
         config = { ...defaults, motion: firstRunMotion(matchMedia('(prefers-reduced-motion: reduce)').matches) }
-      const o = JSON.parse(raw || 'null')
+      const o = upgradeSettings(JSON.parse(raw || 'null'))
       if (validSettings(o)) config = o
     } catch {}
     sound.configure(config)
@@ -113,32 +113,15 @@ function Campaign() {
             open: (p) => setModal([p]),
             progress: (n) => setProgress(n),
             frame: setFrame,
-            lost: () =>
-              setError(
-                playing.roam && !playing.flags.includes('campaign_complete')
-                  ? 'The graphics context was lost. Expeditions are not saved.'
-                  : 'The graphics context was lost. Your journey was saved.',
-              ),
+            lost: () => setError('The graphics context was lost. Your journey was saved.'),
           },
           stop.signal,
         )
         if (!engine || stop.signal.aborted) return
-        const sim = engine.sim
-        let owed = false // news the last write failed to store
-        if (playing.roam)
-          sim.settle = () => {
-            if (!camp.current) return false
-            owed = settleExpedition(camp.current, sim.j) || owed
-            if (!owed || !save(camp.current)) return false
-            owed = false
-            return true
-          }
         setGame(engine)
         engine.resume()
-        if (!playing.roam) {
-          save(playing)
-          setSlot(playing)
-        }
+        save(playing)
+        setSlot(playing)
       } catch (e) {
         console.error(e)
         if (!stop.signal.aborted)
@@ -178,19 +161,11 @@ function Campaign() {
     callback?.(answer)
     refresh()
   }
-  // An expedition after the campaign brings its level, gear, loot and Tide progress home to the campaign save (SPEC2 H7).
-  // The sim calls sim.settle on every store() (30 s autosave, pagehide, lost context), so a closed tab keeps the run too
-  useEffect(() => {
-    camp.current = slot
-  }, [slot])
-  function settle() {
-    game?.sim.settle?.()
-  }
   function title(saveGame = true) {
-    if (game && saveGame && !game.sim.j.roam) {
+    if (game && saveGame) {
       game.sim.store()
       setSlot(game.sim.j)
-    } else if (saveGame) settle()
+    }
     setModal([])
     setError('')
     setProgress(0)
@@ -238,20 +213,15 @@ function Campaign() {
   useEffect(() => {
     if (!current) return
     const keys = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || (e.key === 'Tab' && e.shiftKey)) return
+      if (e.defaultPrevented || e.repeat || (e.key === 'Tab' && (e.shiftKey || !playing))) return
       if (
         (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) &&
         e.key !== 'Escape'
       )
         return
       if (['dialogue', 'defeat'].includes(current.type)) return
-      const hotkeys: Record<string, string> = {
-        journal: options.binds.journal,
-        inventory: options.binds.inventory,
-        atlas: options.binds.atlas,
-        pause: options.binds.pause,
-      }
-      if (e.key === 'Escape' || e.key === 'Backspace' || e.key.toLowerCase() === hotkeys[current.type]) {
+      // The key that opened a panel closes it
+      if (e.key === 'Escape' || e.key === 'Backspace' || controlFor(e.key.toLowerCase(), e.code, options.binds) === current.type) {
         e.preventDefault()
         back()
       }
@@ -304,16 +274,12 @@ function Campaign() {
               <div className="load-copy">
                 <Sun />
                 <div className="eyebrow">{error ? 'Voyage interrupted' : 'Tideborn · Sovereign Isles'}</div>
-                <h1>{error ? 'The tide waits' : playing.roam ? 'Free roam' : chapters[mission?.act ?? 5]}</h1>
+                <h1>{error ? 'The tide waits' : chapters[mission?.act ?? 5]}</h1>
                 <p>
                   {error ||
-                    (playing.roam
-                      ? playing.flags.includes('campaign_complete')
-                        ? 'Level, gear, loot and Tide progress from this expedition return to your journey. The story stays as it is.'
-                        : 'All abilities are available. This expedition will not change your story save.'
-                      : playing.mission === 0
-                        ? 'Twelve years ago, the sea took Araya. Not a single hurricane has reached the islands since.'
-                        : 'The tide remembers what people forget.')}
+                    (playing.mission === 0
+                      ? 'Twelve years ago, the sea took Araya. Not a single hurricane has reached the islands since.'
+                      : 'The tide remembers what people forget.')}
                 </p>
                 {error ? (
                   <div className="load-actions">
@@ -366,11 +332,6 @@ function Campaign() {
           fullscreen={full}
           fs={fs}
           note={note}
-          explore={(id, cave) => {
-            if (game && !game.sim.j.roam) game.sim.store()
-            else settle()
-            start(expedition(options, id, cave, game && !game.sim.j.roam ? game.sim.j : (slot ?? undefined)))
-          }}
           version={repaint}
         />
       )}

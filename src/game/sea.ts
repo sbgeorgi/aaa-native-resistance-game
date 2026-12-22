@@ -3,6 +3,7 @@ import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
 import { ground, rand, tau } from './world'
+import { SEA_MAP } from './terrain'
 
 const skyFragment = `
   uniform sampler2D uSky;
@@ -258,7 +259,7 @@ const oceanFragment = `
     }
 
     // Refracted water depth lookup
-    float d = (texture2D(uDepth, (uv + vec2(1400.5) + slope * 0.48) / 2800.0).r - 0.8) * -10.0;
+    float d = (texture2D(uDepth, (uv + vec2(${SEA_MAP}.5) + slope * 0.48) / ${SEA_MAP * 2}.0).r - 0.8) * -10.0;
     float wobble = a.b + b.b - 1.0;
 
     // Beer-Lambert optical absorption (crystal coral shallows -> turquoise -> deep sapphire)

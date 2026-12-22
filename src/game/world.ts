@@ -14,7 +14,12 @@ export type Site = Point & {
   image: string
 }
 export const tau = Math.PI * 2
-export const LIMIT = 1320
+// 0.26: the tables below keep the first map's metres; these factors make the world. Every main island is twice as wide and as long, so it
+// has four times the ground; centres move apart by SPREAD, which leaves the water between two islands about as wide as it was.
+// Harbour, village and story points are metres from the landing (place()), so they stay where they were on their shore.
+const MAIN = 2, PEAK = 1.2, WILD = 1.6, SPREAD = 1.65
+export const LIMIT = 2200
+export const EXTENT = 4500 // metres across the chart (Atlas, minimap, cartography.cjs)
 export const clamp = (n: number, a = 0, b = 1) => Math.max(a, Math.min(b, n))
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
 export function smooth(a: number, b: number, x: number) {
@@ -141,7 +146,7 @@ const wild: [string, number, number, number, number, number][] = [
   ['Crescent Rock', 184, -313, 70, 53, 76],
   ['Emerald Key', 412, -128, 56, 65, 49],
   ['Birdsong', 108, -591, 93, 87, 88],
-  ['Brine', 680, -330, 66, 95, 64],
+  ['Brine', 636, -352, 66, 95, 64],
   ['The Needle', -405, -121, 49, 62, 93],
   ['Northwind', -747, -954, 118, 114, 144],
   ['Cloudbreak', 961, -784, 146, 139, 126],
@@ -154,17 +159,17 @@ const wild: [string, number, number, number, number, number][] = [
   ['Jade Atoll', -969, 967, 135, 129, 64],
   ['Mist', -350, 152, 74, 70, 35],
   ['Far Cliff', 742, 960, 124, 159, 150],
-  ['Lost Orchard', -431, -478, 53, 59, 54],
+  ['Lost Orchard', -336, -405, 53, 59, 54],
 ]
 export const islands: Site[] = locations.map(
   ([name, x, z, rx, rz, peak, epithet, description, image], id) => ({
     name,
     id,
-    x,
-    z,
-    rx,
-    rz,
-    peak,
+    x: x * SPREAD,
+    z: z * SPREAD,
+    rx: rx * MAIN,
+    rz: rz * MAIN,
+    peak: peak * PEAK,
     epithet,
     description,
     image,
@@ -176,11 +181,11 @@ for (const [name, x, z, rx, rz, peak] of wild)
   islands.push({
     name,
     id: islands.length,
-    x,
-    z,
-    rx,
-    rz,
-    peak,
+    x: x * SPREAD,
+    z: z * SPREAD,
+    rx: rx * WILD,
+    rz: rz * WILD,
+    peak: peak * PEAK,
     epithet: 'Wild island',
     description: 'A cache from the lost flotilla lies somewhere above the tide line.',
     image: '/art/aroa-harbor.jpg',
@@ -193,19 +198,19 @@ for (const [x, z] of [
   [-54, -447],
   [376, -454],
   [-1154, -707],
-  [847, 23],
+  [856, 77],
   [810, 635],
   [370, 775],
   [76, -993],
   [-214, 1105],
   [-924, 648],
-  [263, 153],
+  [276, 160],
 ])
   islands.push({
     name: 'Skerry',
     id: islands.length,
-    x,
-    z,
+    x: x * SPREAD,
+    z: z * SPREAD,
     rx: 18 + hash(x, z) * 20,
     rz: 17 + hash(z, x) * 20,
     peak: 11 + hash(x, x) * 16,
@@ -217,11 +222,11 @@ for (const [x, z] of [
   })
 export const mains = islands.slice(0, 8)
 export const zone = (p: Point) =>
-  p.z > 415
+  p.z > 415 * SPREAD
     ? 'Southern Reefs'
-    : p.z < -441
+    : p.z < -441 * SPREAD
       ? 'Outer Trench'
-      : p.x < -217
+      : p.x < -217 * SPREAD
         ? 'Western Crossing'
         : 'Windward Passage'
 export const place = (id: number, u = 0, v = 0): Point => ({

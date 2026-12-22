@@ -147,7 +147,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
   return <main ref={gameRoot} className="lab-play" aria-label={`${scenario.name} live playtest`}>
     <canvas key={`${round}:${chart}`} ref={canvas} aria-label={chart ? 'Playable tactical chart' : 'Playable 3D world'} className="lab-game-canvas" />
     <div className="lab-game-top">
-      <Link href="/#systems" className="lab-game-back" aria-label="Return to playtests"><ArrowLeft size={17} /><span>Playtest Lab</span></Link>
+      <Link href="/lab#systems" className="lab-game-back" aria-label="Return to playtests"><ArrowLeft size={17} /><span>Playtest Lab</span></Link>
       <div className="lab-game-title"><span>{chart ? 'TACTICAL CHART' : `FIELD TEST ${trial.number}`}</span><strong>{scenario.name}</strong></div>
       <div className="lab-game-actions">
         <button type="button" className="lab-icon" title={sound ? 'Mute' : 'Unmute'} aria-label={sound ? 'Mute' : 'Unmute'} onClick={toggleAudio} disabled={!ready}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
@@ -195,7 +195,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
     {!ready && <div className="lab-loading" style={{ backgroundImage: `linear-gradient(0deg,#0b1418f8,#0a1418b0),url(${trial.image})` }}><div className="lab-loading-card">
       <Compass size={41} /><span className="lab-eyebrow"><i />TIDEBORN PLAYTEST</span><h1>{scenario.name}</h1>
       <p>{error || (chart ? 'Preparing the tactical chart…' : 'Preparing terrain, sails, and living biomes…')}</p>
-      {error ? <div className="lab-loading-actions"><button className="lab-btn lab-btn-gold" onClick={() => reset()}><RotateCcw size={16} />Retry</button>{!chart && <button className="lab-btn lab-btn-ghost" onClick={() => reset(true)}>Play Chart Mode<ChevronRight size={16} /></button>}<Link className="lab-text-link" href="/#systems">Back to the hub</Link></div> : <div className="lab-loading-progress" role="progressbar" aria-label="World loading" aria-valuenow={Math.round(progress * 100)}><i style={{ width: `${Math.max(3, progress * 100)}%` }} /><b>{Math.round(progress * 100)}%</b></div>}
+      {error ? <div className="lab-loading-actions"><button className="lab-btn lab-btn-gold" onClick={() => reset()}><RotateCcw size={16} />Retry</button>{!chart && <button className="lab-btn lab-btn-ghost" onClick={() => reset(true)}>Play Chart Mode<ChevronRight size={16} /></button>}<Link className="lab-text-link" href="/lab#systems">Back to the hub</Link></div> : <div className="lab-loading-progress" role="progressbar" aria-label="World loading" aria-valuenow={Math.round(progress * 100)}><i style={{ width: `${Math.max(3, progress * 100)}%` }} /><b>{Math.round(progress * 100)}%</b></div>}
     </div></div>}
     {ready && panel && <div className="lab-game-overlay" role="dialog" aria-modal="true" aria-label={panel.type === 'defeat' ? 'Trial ended' : 'Playtest paused'}><div className="lab-pause-card">
       <span className="lab-eyebrow"><i />{r?.done ? 'RUN COMPLETE' : 'TIDEBORN PLAYTEST'}</span>
@@ -208,7 +208,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
         {panel.type !== 'defeat' && <button autoFocus className="lab-btn lab-btn-gold" onClick={() => { panel.finish?.(); resume() }}><Play size={15} fill="currentColor" />Resume</button>}
         <button className="lab-btn lab-btn-ghost" onClick={() => reset()}><RotateCcw size={15} />Restart trial</button>
         <button className="lab-btn lab-btn-ghost" disabled={report === 'sending' || report === 'saved'} onClick={saveRun}><Flag size={15} />{report === 'saved' ? 'Run recorded' : report === 'sending' ? 'Recording…' : 'Record run'}</button>
-        <Link className="lab-text-link" href="/#systems"><ArrowLeft size={15} />Return to Playtests</Link>
+        <Link className="lab-text-link" href="/lab#systems"><ArrowLeft size={15} />Return to Playtests</Link>
       </div>
       {report === 'error' && <p role="alert">The report was not recorded. Try again before leaving the trial.</p>}
       {!chart && <button className="lab-text-link lab-chart-switch" onClick={() => reset(true)}>Restart in tactical chart mode <ChevronRight size={13} /></button>}

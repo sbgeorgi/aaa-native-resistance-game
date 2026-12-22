@@ -17,10 +17,11 @@ import { makeOcean, makeWake, seabirds } from './sea'
 import type { Textures } from './assets'
 
 // Coast data shared with shaders. Cached across Engine resets / shared-world slots (avoids re-rasterizing 1.96M pixels).
+export const SEA_MAP = 2240 // texels of 2 m a side: covers LIMIT (sea.ts reads the same number)
 let cachedOceanDepth: T.DataTexture | null = null
 export function oceanDepth() {
   if (cachedOceanDepth) return cachedOceanDepth
-  const size = 1400,
+  const size = SEA_MAP,
     data = new Uint8Array(size * size)
   for (const a of islands) {
     const { heights, rx, rz, w } = groundGrid(a)

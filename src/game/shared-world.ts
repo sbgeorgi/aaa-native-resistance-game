@@ -328,7 +328,7 @@ export class SharedWorld {
           this.wind,
           undefined,
           { list: [], mask: [] },
-          j.roam && !sim.field ? wildSites(island.id) : undefined,
+          !sim.field ? wildSites(island.id) : undefined,
         )
         this.biomes.set(island.id, land)
       }

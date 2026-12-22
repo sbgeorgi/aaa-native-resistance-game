@@ -69,14 +69,14 @@ assert(/offer\('Hold to dive'.*'dive', true\)/.test(src) && /offer\('Cast fishin
 const hud = fs.readFileSync('src/ui/Hud.tsx', 'utf8')
 assert(/s\.prompt\.hold \?\s*\(\s*<div className="use-prompt">/.test(hud), 'hold prompts render as a div')
 assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
-// Atlas Tide trial (0.17): the Start trial button calls sim.startTrial(), which needs an expedition and a tier with a trial boss
+// Atlas Tide trial (0.17): the Start trial button calls sim.startTrial(), which needs the finished campaign and a tier with a trial boss
 {
   const s = mk(), panels = fs.readFileSync('src/ui/Panels.tsx', 'utf8')
-  assert(/j\.roam && tier\.id >= 1 &&[\s\S]{0,200}game\?\.sim\.startTrial\(\)/.test(panels), 'the Atlas tier selector offers Start trial on an expedition')
+  assert(/tier\.id >= 1 &&[\s\S]{0,200}game\?\.sim\.startTrial\(\)/.test(panels), 'the Atlas tier selector offers Start trial')
   s.combat.mobs = []; s.j.tide.tier = 1; s.j.roam = false // the duel field spawns its own foe: clear it
-  assert.equal(s.startTrial(), false, 'no trial outside an expedition')
-  s.j.roam = true
-  assert.equal(s.startTrial(), true, 'a tier-1 trial starts on an expedition')
+  assert.equal(s.startTrial(), false, 'no trial before the campaign is won')
+  s.j.flags.push('campaign_complete')
+  assert.equal(s.startTrial(), true, 'a tier-1 trial starts after it')
   assert.ok(s.inBattle && s.combat.mobs.some((m) => m.name === 'The Ash Warden'), 'the trial boss is in the fight')
   assert.equal(s.startTrial(), false, 'no second trial during a fight')
   // Aboard a ship the land boss would spawn on the water and wreck the hull: Start trial waits for land

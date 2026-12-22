@@ -11,12 +11,13 @@ export type Patrol = Point & { key: string; kind: 'inland' | 'shore'; squad: str
 // 0.25 level bands (free roam): an island starts at its expedition level by the landing and climbs LAND_SPAN levels to its far end,
 // so the way inland is the way up and the next island starts where the middle of this one is
 export const LAND_SPAN = 5
-export function landBand(tier: 0 | 1 | 2 | 3, site: number, depth = 0): [lo: number, hi: number] {
-  const lo = Math.min(AL_CAP - 1, expeditionAl(tier, site, depth))
-  return [lo, Math.min(AL_CAP - 1, lo + LAND_SPAN)]
+// floor: the story's level less one (journey.ts landFloor); the land rises to it and its far end stays at least three above
+export function landBand(tier: 0 | 1 | 2 | 3, site: number, depth = 0, floor = 0): [lo: number, hi: number] {
+  const base = Math.min(AL_CAP - 1, expeditionAl(tier, site, depth)), lo = Math.min(AL_CAP - 1, Math.max(base, floor))
+  return [lo, Math.min(AL_CAP - 1, Math.max(base + LAND_SPAN, lo + 3))]
 }
-export function levelAt(tier: 0 | 1 | 2 | 3, site: number, depth: number, p: Point) {
-  const [lo, hi] = landBand(tier, site, depth), a = islands[site]
+export function levelAt(tier: 0 | 1 | 2 | 3, site: number, depth: number, p: Point, floor = 0) {
+  const [lo, hi] = landBand(tier, site, depth, floor), a = islands[site]
   // the power: ground grows faster than distance, and each level should get a fair share of it
   return Math.round(lo + (hi - lo) * clamp((dist(p, place(site, 0, 40)) - 25) / (a.rz * 1.7)) ** 1.7)
 }

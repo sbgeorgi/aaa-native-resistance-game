@@ -62,7 +62,7 @@ const killAll = (s) => { for (const m of s.combat.mobs) s.combat.hit(m, 1e6, 2, 
   const s = gauntlet(), c = s.combat
   c.mobs.length = 0
   c.bodyCap = 4
-  for (let n = 0; n < 6; n++) { s.time += 0.5; c.bury({ x: n, z: 0, yaw: 0, name: 'Raider', index: n, boss: false, boat: false, max: 1 }, 0) }
+  for (let n = 0; n < 6; n++) { s.time += 0.5; c.bury({ x: s.j.x + n, z: s.j.z, yaw: 0, name: 'Raider', index: n, boss: false, boat: false, max: 1 }, 0) }
   assert.equal(c.bodies.filter((b) => s.time - b.t0 < bodyHold(b)).length, 4, 'cap holds four lying bodies')
   advance(s, 2.2)
   assert.equal(c.bodies.length, 4, 'the two oldest finished sinking')
@@ -79,7 +79,7 @@ const killAll = (s) => { for (const m of s.combat.mobs) s.combat.hit(m, 1e6, 2, 
 {
   const s = gauntlet(), c = s.combat
   c.mobs.length = 0
-  s.combat.bury({ x: 5, z: 5, yaw: 0, name: 'Patrol', index: 1, boss: false, boat: true, max: 340 }, 0)
+  s.combat.bury({ x: s.j.x + 5, z: s.j.z + 5, yaw: 0, name: 'Patrol', index: 1, boss: false, boat: true, max: 340 }, 0)
   const b = c.bodies[0]
   advance(s, 40)
   assert.equal(c.bodies.length, 1, 'wreck at 40 s')

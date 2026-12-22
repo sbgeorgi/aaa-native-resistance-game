@@ -13,20 +13,21 @@ require.extensions['.ts'] = (module, path) =>
     }).outputText,
     path,
   )
-const { islands, groundGrid, noise, rand, bare, clamp } = require('../src/game/world.ts')
-const size = 2400,
-  scale = 2700 / size,
+const { islands, groundGrid, noise, rand, bare, clamp, EXTENT } = require('../src/game/world.ts')
+const size = 3200,
+  scale = EXTENT / size,
+  half = EXTENT / 2,
   heights = new Float32Array(size * size).fill(-14),
   rng = rand(132)
 for (const a of islands) {
   const { rx, rz } = groundGrid(a)
   for (let z = -rz - 1; z <= rz; z++)
     for (let x = -rx - 1; x <= rx; x++) {
-      const u = Math.round((a.x + x + 1350) / scale),
-        v = Math.round((a.z + z + 1350) / scale)
+      const u = Math.round((a.x + x + half) / scale),
+        v = Math.round((a.z + z + half) / scale)
       const i = u + size * v
       if (i >= 0 && i < size * size)
-        heights[i] = Math.max(heights[i], bare({ x: u * scale - 1350, z: v * scale - 1350 }, a))
+        heights[i] = Math.max(heights[i], bare({ x: u * scale - half, z: v * scale - half }, a))
     }
 }
 const pixels = Buffer.alloc(size * size * 3)

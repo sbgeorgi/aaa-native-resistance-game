@@ -3,7 +3,7 @@ import type { Callbacks, Frame } from './engine'
 import type { Journey } from './journey'
 import { Input } from './input'
 import { Simulation, type Panel } from './simulation'
-import { clamp, dist, type Point } from './world'
+import { EXTENT, clamp, dist, type Point } from './world'
 import { sound } from './sound'
 import type { ScenarioId } from '@/lib/trials'
 
@@ -68,7 +68,7 @@ export class Engine {
     g.fillStyle = '#162e34'; g.fillRect(0,0,w,h)
     g.save(); g.translate(w/2-j.x*this.scale,h/2-j.z*this.scale); g.scale(this.scale,this.scale)
     g.globalAlpha = .95
-    g.drawImage(this.chart,-1350,-1350,2700,2700)
+    g.drawImage(this.chart,-EXTENT/2,-EXTENT/2,EXTENT,EXTENT)
     g.globalAlpha = 1
     g.strokeStyle = '#8bb4b332'; g.lineWidth = 1 / this.scale
     const n = s.sailing ? 20 : 10

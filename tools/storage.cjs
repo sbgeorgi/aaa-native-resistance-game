@@ -12,7 +12,7 @@ require.extensions['.ts'] = (module, path) =>
     }).outputText,
     path,
   )
-const { fresh, readSlot, validJourney, save, saveOrWarn, SAVE_WARNING, maxHp, has, expedition, settleExpedition, selectSchool, flag, xp, key, keyV3 } = require('../src/game/journey.ts')
+const { fresh, readSlot, validJourney, save, saveOrWarn, SAVE_WARNING, maxHp, has, expedition, selectSchool, flag, xp, key, keyV3 } = require('../src/game/journey.ts')
 const { defaults, weapons } = require('../src/game/catalog.ts')
 const { aggregateStats, BASE_BY_ID, rollItem } = require('../src/game/items/index.ts')
 const { MISSION_TABLE, TIDE_TIERS, xpToNext } = require('../src/game/progression.ts')
@@ -198,7 +198,7 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   assert(selectSchool(j, 0) && j.stash.some((it) => it.uid === 'drop-w'), 'dropped weapon kept')
   assert(selectSchool(j, 1) && j.equipped.weapon.uid === 'drop-w' && !j.stash.some((it) => it.uid.startsWith('start-w')), 'starter discarded')
 }
-// #1/#9/#13/#7: a Tide trial won on an expedition comes home: settle -> save -> readSlot opens the next tier and keeps the loot
+// #1/#9/#13/#7: a Tide trial won after the campaign opens the next tier, and the save keeps the loot
 {
   store.clear()
   const { Simulation } = require('../src/game/simulation.ts')
@@ -209,11 +209,10 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   camp.tide = { unlocked: true, tier: 1, depth: 0 }
   camp.inventory.tidestone = 3
   assert(save(camp))
-  const run = expedition(defaults, 2, false, camp)
-  assert(run.level === 26 && has(run, 'campaign_complete') && run.inventory.tidestone === 3 && run.tide.tier === 1, 'expedition copies the campaign')
+  const run = camp
   const sim = new Simulation(run, input, () => {})
   sim.paused = false
-  assert(sim.startTrial(), 'trial starts on a Rising expedition')
+  assert(sim.startTrial(), 'trial starts on the Rising tide')
   for (const m of sim.combat.mobs) m.hp = 0
   sim.combat.update(0.016)
   assert(has(run, 'tide_trial_rising') && run.tide.depth === 1, 'trial win sets the flag and one depth')
@@ -223,24 +222,22 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   sim.pickUp(0)
   run.inventory.tidestone = 5
   xp(run, 4000)
-  assert(run.stash.some((it) => it.uid === item.uid), 'loot picked up on the expedition')
-  assert(!settleExpedition(fresh(), run), 'no settle before the campaign is complete')
-  assert(settleExpedition(camp, run) && save(camp))
+  assert(run.stash.some((it) => it.uid === item.uid), 'loot picked up')
+  assert(sim.store(), 'store() saves the one journey')
   const back = readSlot(defaults).journey
-  assert(back && validJourney(back), 'settled campaign is valid')
+  assert(back && validJourney(back), 'the saved journey is valid')
   assert(has(back, TIDE_TIERS[2].unlockFlag), 'Storm tier enabled after reload')
-  assert(back.stash.some((it) => it.uid === item.uid), 'expedition loot is in the campaign stash')
+  assert(back.stash.some((it) => it.uid === item.uid), 'the loot is in the stash')
   assert.deepEqual([back.level, back.xp, back.tide.depth, back.inventory.tidestone], [run.level, run.xp, 1, 5])
   assert(back.level > 26 && back.mission === 35, 'level kept, story untouched')
-  // A closed tab or lost context only runs sim.store(): with page.tsx's settle hook it settles too; without one it saves nothing
   xp(run, 4000)
   run.inventory.tidestone = 9
-  sim.settle = undefined
-  assert.equal(sim.store(), false, 'an expedition never saves itself')
-  assert.equal(readSlot(defaults).journey.inventory.tidestone, 5, 'nothing settled without the hook')
-  sim.settle = () => settleExpedition(back, sim.j) && save(back)
-  assert(sim.store(), 'store() settles an expedition after the campaign')
+  run.roam = true
+  assert.equal(sim.store(), false, 'a lab journey never saves itself')
+  run.roam = false
+  assert.equal(readSlot(defaults).journey.inventory.tidestone, 5, 'and leaves the save alone')
+  assert(sim.store())
   const again = readSlot(defaults).journey
-  assert.deepEqual([again.level, again.xp, again.inventory.tidestone, again.mission], [run.level, run.xp, 9, 35], 'autosave and pagehide bring the run home')
+  assert.deepEqual([again.level, again.xp, again.inventory.tidestone, again.mission], [run.level, run.xp, 9, 35], 'autosave and pagehide keep it all')
 }
 console.log('Save validation, corruption recovery, expedition isolation and three legacy imports passed; v3 saves migrate to v4 with nothing lost; Tide trial progress, expedition loot and level settle into the campaign save.')

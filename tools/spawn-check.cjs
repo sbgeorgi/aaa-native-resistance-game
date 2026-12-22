@@ -154,7 +154,7 @@ ok(s.combat.mobs.length === 0, 'a patrol fires once')
 assert.deepEqual(s.j.flags, flags, 'j.flags unchanged after the patrol'); checks++
 
 s = roam(site); s.j.roam = false; goTo(s, target, 8); tick(s, 1)
-ok(patrolMobs(s) === 0, 'never outside free roam')
+ok(patrolMobs(s) > 0, 'the story save has the patrol too: one world')
 s = roam(site); goTo(s, target, 8); s.combat.start('Raider', 1, step(target, 2, 25), 'optional'); tick(s, 0.5)
 ok(patrolMobs(s) === 0 && s.combat.mobs[0]?.name === 'Raider', 'never during another fight')
 // A won fight whose dead mobs are not yet cleared (start() would no-op) must not mark the spot fired

@@ -34,7 +34,7 @@ const mystery = [
   ['herald_pact', 'A promise', 'The storm is ready. All it asks is for us to open the cage.'],
 ]
 export function Journal({ j, game, close, refresh }: PanelProps) {
-  const [tab, setTab] = useState(j?.roam ? 'Island stories' : 'Journey'),
+  const [tab, setTab] = useState('Journey'),
     [selected, setSelected] = useState(j?.mission || 0)
   if (!game || !j) return null
   const m = campaign[selected],
@@ -45,10 +45,7 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
   return (
     <>
       <div className="subnav">
-        {(j.roam
-          ? ['Island stories', 'Discoveries']
-          : ['Journey', 'Island stories', 'The Quiet', 'Discoveries']
-        ).map((n) => (
+        {['Journey', 'Island stories', 'The Quiet', 'Discoveries'].map((n) => (
           <button key={n} onClick={() => setTab(n)} className={tab === n ? 'selected' : ''}>
             {n}
           </button>

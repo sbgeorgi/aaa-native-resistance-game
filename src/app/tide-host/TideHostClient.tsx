@@ -216,7 +216,6 @@ export function TideHostClient() {
                           fullscreen={() => {}}
                           fs={false}
                           note={setNote}
-                          explore={(id, cave) => { sr.open({ mode: cave ? 'wilds' : 'campaign', width: w, height: h }); void id }}
                           version={revisions[i] ?? 0}
                         />
                       )}
@@ -263,7 +262,6 @@ export function TideHostClient() {
                           fullscreen={() => {}}
                           fs={false}
                           note={setNote}
-                          explore={(id, cave) => { sr.open({ mode: cave ? 'wilds' : 'campaign', width: w, height: h }); void id }}
                           version={revisions[i] ?? 0}
                         />
                       )}
@@ -338,7 +336,6 @@ export function TideHostClient() {
                               fullscreen={() => {}}
                               fs={false}
                               note={setNote}
-                              explore={(id, cave) => { sr.open({ mode: cave ? 'wilds' : 'campaign', width: w, height: h }); void id }}
                               version={revisions[i] ?? 0}
                             />
                           </div>

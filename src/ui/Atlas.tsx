@@ -14,8 +14,8 @@ import {
   Plus,
   Waves,
 } from 'lucide-react'
-import { clamp, dist, islands, nearSite, outpost, place, temple, type Point } from '@/game/world'
-import { courtFlags, freeFlags, has, routeTo, target } from '@/game/journey'
+import { EXTENT, LIMIT, clamp, dist, islands, nearSite, outpost, place, temple, type Point } from '@/game/world'
+import { courtFlags, freeFlags, has, landFloor, routeTo, target } from '@/game/journey'
 
 import { wildCache, header } from '@/game/places'
 import { landBand } from '@/game/patrols'
@@ -23,8 +23,8 @@ import { CompassRose, GoldDiamond } from './Ornaments'
 import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
 
-const chart = (p: Point) => ({ left: `${50 + p.x / 27}%`, top: `${50 + p.z / 27}%` })
-export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
+const chart = (p: Point) => ({ left: `${50 + (100 * p.x) / EXTENT}%`, top: `${50 + (100 * p.z) / EXTENT}%` })
+export function Atlas({ j, game, close, refresh, note }: PanelProps) {
   const [site, setSite] = useState(
     j?.cave != null && j.cave >= 0 ? j.cave : j ? Math.min(25, nearSite(j).id) : 0,
   )
@@ -49,7 +49,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     busy = game?.sim.inBattle || game?.sim.below
   const canPin = !!game && !busy
   const travel = j
-    ? travelReason(j.roam, !!freed, (site === 0 && has(j, 'court_aroa')) || has(j, courtFlags[site] ?? 'never'))
+    ? travelReason(site, !!seen, !!freed, (site === 0 && has(j, 'court_aroa')) || has(j, courtFlags[site] ?? 'never'))
     : ''
   const chosen = (p: Point, label: string) => {
     if (j && canPin) {
@@ -65,7 +65,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     if (!el) return
     if (n === 1) setPan({ x: 0, y: 0 })
     else if (center)
-      setPan({ x: (-center.x * n * el.offsetWidth) / 2700, y: (-center.z * n * el.offsetHeight) / 2700 })
+      setPan({ x: (-center.x * n * el.offsetWidth) / EXTENT, y: (-center.z * n * el.offsetHeight) / EXTENT })
     else setPan({ x: (pan.x * n) / zoom, y: (pan.y * n) / zoom })
   }
   const pick = (n: number) => {
@@ -104,8 +104,8 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId) || drag.current.moved || !ref.current) return
     const rect = ref.current.getBoundingClientRect(),
       p = {
-        x: clamp(((e.clientX - rect.x) / rect.width - 0.5) * 2700, -1310, 1310),
-        z: clamp(((e.clientY - rect.y) / rect.height - 0.5) * 2700, -1310, 1310),
+        x: clamp(((e.clientX - rect.x) / rect.width - 0.5) * EXTENT, -LIMIT, LIMIT),
+        z: clamp(((e.clientY - rect.y) / rect.height - 0.5) * EXTENT, -LIMIT, LIMIT),
       }
     const nearest = nearSite(p)
     if (nearest.id < 26 && dist(p, nearest) < Math.max(62 / zoom, nearest.rx * 1.15)) {
@@ -154,7 +154,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
             </div>
           ))}
           {j && j.cave < 0 && goal && (
-            <svg className="route-line" viewBox="-1350 -1350 2700 2700">
+            <svg className="route-line" viewBox={`${-EXTENT / 2} ${-EXTENT / 2} ${EXTENT} ${EXTENT}`}>
               <path
                 d={`M${j.x} ${j.z}L${goal.x} ${goal.z}`}
                 stroke="#ffda87"
@@ -268,7 +268,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                     </span>
                     <span>
                       <Crosshair />
-                      Level {landBand(j?.tide.tier ?? 0, site, j?.tide.depth).join('–')} in free roam
+                      Level {landBand(j?.tide.tier ?? 0, site, j?.tide.depth, j ? landFloor(j) : 0).join('–')}
                     </span>
                   </>
                 ) : (
@@ -303,7 +303,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                         <MapPin />
                         Place waypoint
                       </button>
-                      {!custom && (site < 8 || j.roam) && (
+                      {!custom && (
                         <button
                           className="secondary"
                           onClick={toggleTravel}
@@ -347,25 +347,13 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                           )}
                         </div>
                       )}
-                      {j.roam && site < 8 && (
-                        <button
-                          className="secondary"
-                          onClick={() => {
-                            game.sim.enter(site)
-                            refresh()
-                            close()
-                          }}
-                        >
-                          Enter chamber
-                        </button>
-                      )}
                       {j.pin && (
                         <button
                           className="subtle-link"
                           onClick={() => {
                             game.sim.followStory(false)
                             refresh()
-                            note(j.roam ? 'Waypoint removed.' : 'Tracking the main story.')
+                            note('Tracking the main story.')
                           }}
                         >
                           Clear waypoint
@@ -374,21 +362,7 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                     </>
                   )}
                 </>
-              ) : (
-                <>
-                  <button className="primary" onClick={() => explore(site, false)}>
-                    <Compass />
-                    Explore {a.name}
-                  </button>
-                  {site < 8 && (
-                    <button className="secondary" onClick={() => explore(site, true)}>
-                      <Landmark />
-                      Enter chamber
-                    </button>
-                  )}
-                  <span className="map-tip">Free roam · Separate from your story save</span>
-                </>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

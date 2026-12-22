@@ -3,6 +3,7 @@
 // notice you and hands them to Combat. No three. Idle packs live outside combat.mobs, so nothing about a story fight changes.
 import { creatureGate, SPECIES } from './bestiary'
 import type { Mob } from './combat'
+import { landFloor } from './journey'
 import { inlandSpot, landBand, levelAt, shoreSpot } from './patrols'
 import type { Simulation } from './simulation'
 import { sound } from './sound'
@@ -82,7 +83,7 @@ const LAND: readonly [Squad[], Squad[], Squad[]][] = [
 
 type Tier = 0 | 1 | 2 | 3
 export type PackSpot = Point & { id: string; site: number; n: number; level: number; squad: Squad; unique?: Unique }
-const COUNT = 26, // packs an island aims for, the lair included
+const COUNT = 90, // packs an island aims for, the lair included
   GAP = 30 // metres between two packs, and between a pack and a wild site, so one fight does not wake the next
 const spots = new Map<string, readonly PackSpot[]>(), sites: (readonly Omit<PackSpot, 'level'>[])[] = []
 // Where the packs of one island stand, the lair last. Slow (it samples the ground), so once an island whatever the tier
@@ -107,10 +108,10 @@ function lay(site: number) {
   return (sites[site] = out)
 }
 /** Deterministic and memoized: the packs of one island at a Tide tier and depth, the lair last */
-export function packSpots(site: number, tier: Tier = 0, depth = 0): readonly PackSpot[] {
-  const key = `${site}:${tier}:${depth}`, held = spots.get(key)
+export function packSpots(site: number, tier: Tier = 0, depth = 0, floor = 0): readonly PackSpot[] {
+  const key = `${site}:${tier}:${depth}:${floor}`, held = spots.get(key)
   if (held) return held
-  const out = lay(site).map((p) => ({ ...p, level: p.unique ? landBand(tier, site, depth)[1] + 1 : levelAt(tier, site, depth, p) }))
+  const out = lay(site).map((p) => ({ ...p, level: p.unique ? landBand(tier, site, depth, floor)[1] + 1 : levelAt(tier, site, depth, p, floor) }))
   spots.set(key, out)
   return out
 }
@@ -162,12 +163,12 @@ export class Packs {
     const site = s.location < 8 ? s.location : this.list.some((p) => dist(p.spot, j) < 60) ? this.site : -1
     if (!here || site < 0) return this.leave()
     this.site = site
-    const key = `${site}:${j.tide.tier}:${j.tide.depth}`
+    const floor = landFloor(j), key = `${site}:${j.tide.tier}:${j.tide.depth}:${floor}`
     if (key !== this.key) {
       this.leave()
       this.key = key
       if (!this.runs.has(key))
-        this.runs.set(key, packSpots(site, j.tide.tier, j.tide.depth).map((spot) => ({ spot, foes: [], state: 'asleep', alert: 0, until: 0, gen: 0, drawn: -1, told: false, size: 0 })))
+        this.runs.set(key, packSpots(site, j.tide.tier, j.tide.depth, floor).map((spot) => ({ spot, foes: [], state: 'asleep', alert: 0, until: 0, gen: 0, drawn: -1, told: false, size: 0 })))
       this.list = this.runs.get(key)!
     }
     for (const p of this.list) if (p.state === 'fight' && !(c.pack && c.mobs.length)) this.settle(p)
@@ -371,9 +372,9 @@ export class Packs {
 }
 
 export type Plate = { name: string; level?: number; threat?: ReturnType<typeof threat>; rank?: Rank; tags?: string }
-/** The nameplate of a foe in free roam: its level coloured against yours, its rank and affixes. Story foes keep their name alone */
+/** The nameplate of a foe in the world: its level coloured against yours, its rank and affixes */
 export function plate(s: Simulation, m: Mob): Plate {
-  const level = m.level ?? (s.j.roam && !m.boat ? s.combat.al : undefined)
+  const level = m.level ?? (!s.field && !m.boat ? s.combat.al : undefined)
   return {
     name: m.title ?? m.name,
     level,

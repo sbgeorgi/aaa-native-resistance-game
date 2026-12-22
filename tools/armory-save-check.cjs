@@ -159,12 +159,10 @@ check('validJourney refuses a present but bad attrs, gearVault, codex or manuals
   const j = base(); j.attrs = { might: 4, grace: 0, lore: 0, resolve: 0 }; j.codex = { [asp3[0]]: 1 }; j.manuals = [man2[0]]; j.gearVault = [mk('h_cap', { ilvl: 3 })]
   assert.ok(J.validJourney(j))
 })
-check('an expedition carries attrs, codex and manuals and settles them back', () => {
+check('an expedition carries its own copy of attrs, codex and manuals', () => {
   const camp = J.fresh(); camp.level = 20; camp.attrs.might = 5; camp.codex = { [asp3[0]]: 0.4 }; camp.manuals = [man2[0]]; camp.flags.push('campaign_complete')
   const run = J.expedition(C.defaults, 0, false, camp)
   assert.deepEqual([run.attrs, run.codex, run.manuals], [camp.attrs, camp.codex, camp.manuals]); assert.notEqual(run.attrs, camp.attrs)
-  run.attrs.grace = 3; run.manuals.push(manOff.id)
-  assert.ok(J.settleExpedition(camp, run)); assert.equal(camp.attrs.grace, 3); assert.deepEqual(camp.manuals, man2)
 })
 
 // ---------- catalog rows ----------

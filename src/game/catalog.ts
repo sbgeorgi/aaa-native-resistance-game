@@ -353,8 +353,8 @@ export const binds = {
   lock: 'l',
   camera: 'v',
   eat: 'h',
-  atlas: 'm',
-  journal: 'tab',
+  atlas: 'tab', // m also opens it (input.ts controlFor)
+  journal: 'y',
   inventory: 'i',
   pause: 'p',
 }
@@ -375,5 +375,6 @@ export const defaults = {
   coached: false, // the one-time touch coach-mark has been dismissed
   tips: [] as string[], // contextual one-shot tips already shown (src/game/ui-rules.ts)
   binds: { ...binds },
+  keys: 1, // 0.26: these binds have the map on Tab (journey.ts upgradeSettings)
 }
 export type Settings = typeof defaults

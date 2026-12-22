@@ -1,4 +1,4 @@
-import { angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
+import { LIMIT, angle, clamp, digSite, islands, mouth, place, spawn, type Point } from './world'
 import { binds, defaults, elders, items, tidePath, weapons, type Settings, type Stock } from './catalog'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
@@ -20,7 +20,7 @@ import {
   zeroAttrs,
   type Quarantined,
 } from './items/migrate'
-import { LEVEL_CAP, MISSION_TABLE, PITY, PITY_UNIQUE_HEAD_START, expeditionAl, missionAl, overlevelMult, xpToNext } from './progression'
+import { LEVEL_CAP, MISSION_TABLE, PITY, PITY_UNIQUE_HEAD_START, expeditionAl, missionAl, storyAl, overlevelMult, xpToNext } from './progression'
 
 export const key = 'tideborn:sovereign:journey:4'
 export const keyV3 = 'tideborn:sovereign:journey:3'
@@ -88,9 +88,14 @@ export const xp = (j: Journey, n: number, xpGainPct?: number, al = areaLevel(j))
 // Area level (SPEC2 C3, H7): story = the current mission's AL; after the campaign = the highest story AL (the table never
 // decreases); an expedition = its Tide tier, site (cave or home isle) and depth.
 export function areaLevel(j: Journey) {
-  if (j.roam) return expeditionAl(j.tide.tier, j.cave >= 0 ? j.cave : j.home, j.tide.depth)
+  if (j.roam || (j.tide.tier && has(j, 'campaign_complete'))) return expeditionAl(j.tide.tier, j.cave >= 0 ? j.cave : j.home, j.tide.depth)
   return missionAl(campaign[Math.min(j.mission, campaign.length - 1)].id)
 }
+// The level of a story fight: the mission's, or higher for a hero who outgrew it
+export const storyLevel = (j: Journey) =>
+  j.roam || j.mission >= campaign.length ? areaLevel(j) : storyAl(campaign[j.mission].id, j.level)
+// The least an island's land may be: the story's level less one, so an early island is never dead ground. A Tide tier sets its own
+export const landFloor = (j: Journey) => (j.roam || j.tide.tier ? 0 : areaLevel(j) - 1)
 // Only the granted starter (uid start-w*, or legacy-w from a v3 migration) at ilvl 1 is disposable: a dropped normal weapon is kept (#10)
 const plainStarter = (it?: ItemInstance) =>
   !!it && /^(start-w\d*|legacy-w)$/.test(it.uid) && it.ilvl === 1 && it.rarity === 'normal' && !it.affixes.length
@@ -141,7 +146,7 @@ export function consume(j: Journey, id: string) {
   else j.spirit = maxSpirit(j)
   return true
 }
-export const getTitle = (j: Journey) => (j.roam ? 'Free roam' : campaign[j.mission]?.name || 'Open Waters')
+export const getTitle = (j: Journey) => campaign[j.mission]?.name || 'Open Waters'
 export const timeStamp = (j: Journey) =>
   `${String(Math.floor(j.hour) % 24).padStart(2, '0')}:${String(Math.floor(j.hour * 60) % 60).padStart(2, '0')}`
 export const duration = (n: number) =>
@@ -214,6 +219,7 @@ export function fresh(settings: Settings = defaults) {
     // Scenery you broke, per island: packed ints (scars.ts). A save without it has no damage; scarGrid names the 2 m grid they are keyed on
     scars: {} as Record<string, number[]>,
     scarGrid: 1,
+    worldRev: 1, // 0.26: the islands are twice the size (upgrade())
   }
 }
 export type Journey = ReturnType<typeof fresh>
@@ -284,39 +290,6 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
 // What goes out with an expedition and comes home: materials, and the gems and glyphs that move between the pack, sockets and support
 // seats. Left at camp, a gem taken out of its place on an expedition would be lost at settle.
 const CARRIED = Object.keys(items).filter((id) => ['Material', 'Gem', 'Glyph'].includes(items[id].kind))
-// After the campaign an expedition is the endgame (SPEC2 §3.4, H7): what it earned comes home to the campaign journey. Story
-// state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox that brings home
-// one thing: the record of named uniques slain (0.25).
-export function settleExpedition(camp: Journey, run: Journey) {
-  if (!run.roam || camp.roam) return false
-  const news = Object.keys(run.slain).some((id) => run.slain[id] !== camp.slain[id])
-  camp.slain = { ...run.slain }
-  if (!has(camp, 'campaign_complete')) return news
-  camp.level = run.level
-  camp.xp = run.xp
-  camp.equipped = structuredClone(run.equipped)
-  camp.stash = structuredClone(run.stash)
-  camp.attrs = { ...run.attrs }
-  camp.codex = { ...run.codex }
-  camp.manuals = [...run.manuals]
-  camp.pity = { ...run.pity }
-  camp.foundUniques = [...(run.foundUniques ?? [])]
-  camp.currents = [...(run.currents ?? [])]
-  camp.seats = structuredClone(run.seats ?? {})
-  camp.firstRun = [...(run.firstRun ?? [])]
-  camp.cache = structuredClone(run.cache ?? [])
-  camp.vendor = structuredClone(run.vendor ?? { restocks: 0, caches: 0, taken: [] })
-  camp.tide = { ...run.tide }
-  for (const id of CARRIED) {
-    if (run.inventory[id]) camp.inventory[id] = run.inventory[id]
-    else delete camp.inventory[id]
-  }
-  for (const f of run.flags) if (f.startsWith('tide_trial_')) flag(camp, f)
-  camp.gearVersion++
-  syncWeapon(camp)
-  clampVitals(camp)
-  return true
-}
 export function current(j: Journey): Beat | undefined {
   const m = campaign[j.mission],
     s = m?.steps[j.beat]
@@ -493,7 +466,7 @@ export function advance(j: Journey, choice = '') {
   j.stones += m.stones
   // Lead C2: the mission pays its budget XP (live XP × MISSION_XP_MULT), raw; xp() applies xpGain and the overlevel factor
   const gain = MISSION_TABLE.find((r) => r.id === m.id)?.budgetXp ?? m.xp
-  xp(j, gain)
+  xp(j, gain, undefined, j.level) // paid in full however far the open world has taken you
   j.beat = 0
   j.mission++
   j.vendor = { restocks: 0, caches: 0, taken: [] } // a finished mission restocks the trader at the base price
@@ -573,6 +546,16 @@ const legalFlags = new Set([
   'ghost_sails',
   ...['campaign_complete', 'tide_trial_rising', 'tide_trial_storm', 'tide_trial_abyss'], // SPEC2 §8.5
 ])
+// 0.26: the map moved to Tab. Settings saved before it (no `keys`) follow once, unless you had moved those keys yourself
+export function upgradeSettings(t: unknown) {
+  const s = t as Settings | null, b = s?.binds as Record<string, string> | undefined
+  if (!s || typeof s !== 'object' || !b || typeof b !== 'object' || s.keys !== undefined) return t
+  const free = (k: string) => !Object.values(b).includes(k)
+  if (b.journal === 'tab') b.journal = ['y', 'o', 'm'].find(free) ?? 'y'
+  if (b.atlas === 'm' && free('tab')) b.atlas = 'tab'
+  s.keys = 1
+  return t
+}
 export function validSettings(t: unknown): t is Settings {
   if (typeof t !== 'object' || !t) return false
   const s = t as Settings
@@ -608,6 +591,14 @@ function upgrade<T extends object>(v: T): T {
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
   if (o.slain === undefined) o.slain = {} // 0.25
+  upgradeSettings(o.settings)
+  if (o.worldRev === undefined) {
+    // 0.26: every island grew, so an old spot may now be sea or rock. You wake in your home village; a chamber keeps its own floor plan
+    o.worldRev = 1
+    if (!((o.cave as number) >= 0) && islands[o.home as number]) Object.assign(o, place(o.home as number, 0, 40), { aboard: -1, yaw: 0 })
+    Object.assign(o, { moored: null, pin: null, scars: {} })
+    if (o.mission === 1) Object.assign(o, { beat: 0, done: 0 }) // the race and the drowning after it start again from the pier
+  }
   if (o.schemaVersion === 3) {
     const done = Number(o.mission) >= campaign.length
     Object.assign(o, migrate(o, done))
@@ -672,8 +663,8 @@ export function validJourney(value: unknown): value is Journey {
   if (
     ![j.x, j.z, j.yaw].every(Number.isFinite) ||
     Math.abs(j.yaw) > 100000 ||
-    Math.abs(j.x) > 1325 ||
-    Math.abs(j.z) > 1325 ||
+    Math.abs(j.x) > LIMIT + 5 ||
+    Math.abs(j.z) > LIMIT + 5 ||
     !integer(j.cave + 1, 8) ||
     !integer(j.aboard + 1, 6) ||
     !integer(j.home, 7)
@@ -760,7 +751,7 @@ export function validJourney(value: unknown): value is Journey {
     j.pin &&
     (!Number.isFinite(j.pin.x) ||
       !Number.isFinite(j.pin.z) ||
-      Math.max(Math.abs(j.pin.x), Math.abs(j.pin.z)) > 1350 ||
+      Math.max(Math.abs(j.pin.x), Math.abs(j.pin.z)) > LIMIT + 30 ||
       typeof j.pin.label !== 'string' ||
       j.pin.label.length > 120)
   )
@@ -768,7 +759,7 @@ export function validJourney(value: unknown): value is Journey {
   const m = j.moored as unknown, f = j.fights as unknown
   if (m != null) {
     const o = m as Record<string, number>
-    if (typeof m !== 'object' || ![o.x, o.z, o.yaw].every(Number.isFinite) || Math.max(Math.abs(o.x), Math.abs(o.z)) > 1350 || !integer(o.type, 5)) return false // any hull you can stand on, the galleon included
+    if (typeof m !== 'object' || ![o.x, o.z, o.yaw].every(Number.isFinite) || Math.max(Math.abs(o.x), Math.abs(o.z)) > LIMIT + 30 || !integer(o.type, 5)) return false // any hull you can stand on, the galleon included
   }
   if (f != null) {
     if (typeof f !== 'object' || Array.isArray(f) || Object.keys(f).length > 200) return false
@@ -1002,7 +993,7 @@ export function objective(j: Journey) {
       ? 'Return through the arch'
       : 'Cross the trapped gallery and read the sun disc'
   if (t?.inside && j.cave < 0) return 'Return to the underground temple'
-  return t?.label ?? (j.roam ? 'Visit the atlas to choose another shore.' : 'Explore the Sovereign Isles')
+  return t?.label ?? 'Explore the Sovereign Isles'
 }
 export function returnPoint(j: Journey) {
   const task = current(j)

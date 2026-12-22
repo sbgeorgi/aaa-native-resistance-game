@@ -2,7 +2,7 @@
 import { foesOfTheFleet, keyLabel, wildlife, type Action, type Settings } from './catalog'
 import { courtFlags, freeFlags } from './journey'
 import { ECHOES, SONGS } from './places'
-import { islands, mains } from './world'
+import { EXTENT, islands, mains } from './world'
 import { ZONE_KEYS } from './zones'
 
 type Binds = Settings['binds']
@@ -40,13 +40,15 @@ export const UNITY_GOAL = 70
 export const devChrome = (env: string | undefined) => env !== 'production'
 export const loadStage = (p: number) =>
   p < 0.055 ? 'Starting the renderer' : p < 0.74 ? 'Loading models and textures' : p < 0.9 ? 'Building the islands' : 'Final touches'
-export const scaleLabel = (zoom: number) => `${Math.round(250 / zoom)} m`
+export const scaleLabel = (zoom: number) => `${Math.round((250 * EXTENT) / 2700 / zoom)} m` // the bar was drawn for 250 m on a 2700 m chart
 export const unityLabel = (n: number) => `${Math.floor(n)} / ${UNITY_GOAL}`
 // Seeds the Camera motion default on a first run only (no saved settings yet)
 export const firstRunMotion = (reduce: boolean) => !reduce
 
-export function travelReason(roam: boolean, freed: boolean, court: boolean) {
-  return roam || freed || court ? '' : 'Free this island or awaken its court first.'
+// A main island opens when you free it or wake its court; an outer isle when you have landed on it once
+export function travelReason(site: number, seen: boolean, freed: boolean, court: boolean) {
+  if (site >= 8) return seen ? '' : 'Sail here once first.'
+  return freed || court ? '' : 'Free this island or awaken its court first.'
 }
 
 // Shipwright button text: tier now/3 -> next, with held/needed counts

@@ -102,7 +102,6 @@ export function Front({
   const entries: { command: MenuCommand; label: string; icon: typeof ShipWheel | typeof CompassRose }[] = [
     ...(hasJourney ? [{ command: 'continue' as const, label: 'Continue', icon: ShipWheel }] : []),
     { command: 'new', label: 'New Journey', icon: CompassRose },
-    { command: 'atlas', label: 'World Atlas · Free roam', icon: MapIcon },
     { command: 'codex', label: 'Codex', icon: BookOpen },
     { command: 'settings', label: 'Settings', icon: Cog },
   ]

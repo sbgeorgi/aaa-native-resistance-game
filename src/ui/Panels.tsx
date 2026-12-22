@@ -56,7 +56,6 @@ export type PanelProps = {
   fs: boolean
   note: (message: string) => void
   version: number
-  explore: (id: number, cave: boolean) => void
 }
 const headings: Record<Panel, [string, string]> = {
   atlas: ['Navigator’s chart', 'World Atlas'],
@@ -352,9 +351,7 @@ function Backup({ j, note, recover, open }: PanelProps) {
       <section>
         <h3>On this device</h3>
         <p>
-          Story progress saves to this browser automatically. After the campaign, an expedition brings its level,
-          gear, loot and Tide progress home; before it, free-roam expeditions are temporary. Download a file to keep
-          your own copy.
+          Your journey saves to this browser automatically. Download a file to keep your own copy.
         </p>
         {j && (
           <div className="save-card">
@@ -656,7 +653,7 @@ function Pause({ j, game, close, open, home }: PanelProps) {
         </button>
         {(
           [
-            ['atlas', 'World Atlas', MapIcon],
+            ['atlas', 'Map', MapIcon],
             ['journal', 'Journal', BookOpen],
             ['inventory', 'Inventory', PackageOpen],
             ['codex', 'Codex', ScrollText],
@@ -665,29 +662,16 @@ function Pause({ j, game, close, open, home }: PanelProps) {
             ['backup', 'Journey saves', Cloud],
           ] as const
         ).map(([id, name, Icon]) => (
-          <button key={id} hidden={id === 'backup' && !!j?.roam} onClick={() => open({ type: id })}>
+          <button key={id} onClick={() => open({ type: id })}>
             <Icon />
             {name}
           </button>
         ))}
         <button
-          onClick={() =>
-            j?.roam
-              ? open({
-                  type: 'confirm',
-                  title: 'End this expedition?',
-                  lines: [
-                    has(j, 'campaign_complete')
-                      ? 'Your level, gear, loot and Tide progress return to your journey. The story stays as it is.'
-                      : 'Expeditions are not saved. Your main journey is not affected.',
-                  ],
-                  finish: () => home(),
-                })
-              : home()
-          }
+          onClick={() => home()}
         >
           <LogOut />
-          {j?.roam ? 'End expedition' : 'Save & return to title'}
+          Save & return to title
         </button>
       </nav>
       <Close onClick={close} />
@@ -900,8 +884,8 @@ function PromptPanel(props: PanelProps) {
     </div>
   )
 }
-// Atlas Tide tier selector (SPEC2 §3.4, §9.1): only unlocked tiers are enabled. An expedition launched from the atlas copies this tier
-// (journey.ts expedition()); inside one it is that expedition's tier. AL = the expedition's area level, or the tier's base before one.
+// Atlas Tide tier selector (SPEC2 §3.4, §9.1): only unlocked tiers are enabled. The tier is the whole world's: it sets the level of every
+// island (patrols.ts landBand). AL = the area level where you stand
 function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | 'refresh' | 'close' | 'note'> & { j: Journey }) {
   const tier = TIDE_TIERS[j.tide.tier]
   return (
@@ -921,9 +905,9 @@ function TideTier({ j, game, refresh, close, note }: Pick<PanelProps, 'game' | '
           {t.name}
         </button>
       ))}
-      <b>AL {j.roam ? areaLevel(j) : TIDE_TIERS[j.tide.tier].base}</b>
-      {/* The tier's trial (SPEC2 §3.4): only on an expedition; winning it unlocks the next tier */}
-      {j.roam && tier.id >= 1 && (
+      <b>AL {areaLevel(j)}</b>
+      {/* The tier's trial (SPEC2 §3.4): winning it unlocks the next tier */}
+      {tier.id >= 1 && (
         <button
           title={`Face ${tier.trialBoss} at AL ${tier.base + 6}`}
           onClick={() => {
@@ -985,7 +969,7 @@ function PanelFrame(props: PanelProps) {
         ) : p === 'credits' ? (
           <Credits />
         ) : p === 'backup' ? (
-          <Backup {...props} j={j?.roam ? null : j} />
+          <Backup {...props} j={j} />
         ) : (
           <Codex {...props} />
         )}

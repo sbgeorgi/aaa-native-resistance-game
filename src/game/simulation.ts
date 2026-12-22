@@ -39,6 +39,7 @@ import {
   waypoint,
   xp,
   type Journey,
+  landFloor,
 } from './journey'
 import { FOODS, elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
 import {
@@ -269,6 +270,10 @@ export class Simulation {
   get storm() {
     return this.weather === 'Storm'
   }
+  /** The open world is awake: packs, wild places, events and loot. Lab trials, chambers and the story's set pieces keep it out */
+  get living() {
+    return !this.field && !this.below && !this.flashback && !this.drowning && this.task?.kind !== 'race'
+  }
   get inBattle() {
     return this.combat.live.length > 0
   }
@@ -369,13 +374,11 @@ export class Simulation {
   persist() {
     this.deferSave = this.time + 0.25
   }
-  settle?: () => boolean
   store() {
     if (this.dying > 0) this.finishDie() // a close or reload during the fall saves the same state the defeat card would
     this.lastSave = this.time
     this.deferSave = 0
-    // An expedition never saves itself; after the campaign it settles into the campaign slot (page.tsx sets settle)
-    const ok = this.j.roam ? (this.settle?.() ?? false) : saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
+    const ok = !this.j.roam && saveOrWarn(this.j, this.saveWarned, (m) => this.brief(m, 8, true))
     if (ok) this.savedAt = Date.now()
     return ok
   }
@@ -398,7 +401,7 @@ export class Simulation {
     this.persist()
   }
   travel(site: number) {
-    if (this.inBattle || this.below) return
+    if (this.inBattle || !this.living) return
     if (site < 8) this.j.home = site
     this.warp(site < 8 ? place(site, 0, 40) : place(site, 0, islands[site].rz * 0.4), site < 8 ? 0 : Math.PI)
     this.brief('Arrived · ' + islands[site].name)
@@ -1375,11 +1378,11 @@ export class Simulation {
       p.z = w.z + ((p.z - w.z) * r) / d
     }
   }
-  // A Tide trial (SPEC2 §3.4, H7): the tier's trial boss at AL = tier base + 6, on an expedition only. Winning sets the tier's flag
+  // A Tide trial (SPEC2 §3.4, H7): the tier's trial boss at AL = tier base + 6, once the campaign is won. Winning sets the tier's flag
   startTrial() {
     const j = this.j,
       tier = TIDE_TIERS[j.tide.tier]
-    if (!j.roam || !tier.trialBoss || this.inBattle || this.sailing || this.swimming) return false // the land boss would spawn on the water
+    if ((!j.roam && !has(j, 'campaign_complete')) || !tier.trialBoss || this.inBattle || this.sailing || this.swimming) return false // the land boss would spawn on the water
     this.combat.start(tier.trialBoss, 1, j, 'optional', TRIAL_FLAGS[tier.id], tier.base + 6)
     return true
   }
@@ -1481,9 +1484,8 @@ export class Simulation {
       this.brief('Waypoint reached')
     }
     if (
-      j.roam && !this.field &&
+      this.living &&
       this.location === 7 &&
-      !this.below &&
       !this.inBattle && !this.combat.mobs.length &&
       !has(j, 'found_77') &&
       dist(j, place(7, 0, 24)) < 14
@@ -1491,11 +1493,11 @@ export class Simulation {
       flag(j, 'found_77')
       this.combat.start('Sentinel', 4, place(7, 0, 14), 'optional')
     }
-    // 0.18 patrols (SPEC section 8): expedition land only, out of any fight; each spot fires once a run. The renderer answers
+    // 0.18 patrols (SPEC section 8): out of any fight; each spot fires once a run. The renderer answers
     // through creatureGate (models loaded and warmed); a 'failed' spot is dropped
-    const free = j.roam && !this.field && !this.below && !this.sailing && !this.swimming && this.location < 8
+    const free = this.living && !this.sailing && !this.swimming && this.location < 8
     this.wilds.update(free)
-    this.packs.update(j.roam && !this.field && !this.below, free, dt)
+    this.packs.update(this.living, free, dt)
     if (free && !this.inBattle && !this.combat.mobs.length && !this.wilds.busy)
       for (const p of patrolsOf(this.location, j.tide.tier)) {
         const d = dist(j, p)
@@ -1505,7 +1507,7 @@ export class Simulation {
           this.patrolled.add(p.key)
           console.warn(`Patrol ${p.key} dropped: its creature models failed to load`)
         } else if (gate === 'ready' && d < 14) {
-          this.combat.start(p.squad, p.n, p, 'optional', p.key, levelAt(j.tide.tier, this.location, j.tide.depth, p))
+          this.combat.start(p.squad, p.n, p, 'optional', p.key, levelAt(j.tide.tier, this.location, j.tide.depth, p, landFloor(j)))
           if (this.combat.mobs.length) this.patrolled.add(p.key) // mark it only when the squad is on the field
           break
         }

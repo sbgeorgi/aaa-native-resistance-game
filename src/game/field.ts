@@ -47,7 +47,7 @@ const courtly = (mode: ScenarioId) => mode === 'duel' || mode === 'gauntlet' || 
 export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   const site = sites[mode], j = expedition({ ...defaults, quality, binds: { ...defaults.binds } }, site, false)
   let p: Point = place(site, 12, 69), yaw = 0
-  if (mode === 'sail' || mode === 'broadside') { p = water({ x: 272, z: mode === 'sail' ? 18 : 84 }, 6, 35); yaw = 1.98 }
+  if (mode === 'sail' || mode === 'broadside') { p = water({ x: 481, z: mode === 'sail' ? 49 : 115 }, 6, 35); yaw = 1.98 }
   if (mode === 'fishing') { p = water(place(4, -14, -10), 2.2, 12); yaw = angle(p, islands[4]) }
   if (mode === 'swim') { p = water(place(4, 44, -10), 5, 14); yaw = angle(islands[4], p) + .12 }
   if (mode === 'duel' || mode === 'gauntlet' || mode === 'pack' || mode === 'muster') { p = court(0); yaw = 0 }

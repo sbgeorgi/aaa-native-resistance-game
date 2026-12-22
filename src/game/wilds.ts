@@ -4,7 +4,7 @@ import { creatureGate, SQUADS } from './bestiary'
 import type { Combat, Mob } from './combat'
 import type { StatMod } from './items'
 import { items } from './catalog'
-import { add, restore, xp } from './journey'
+import { add, landFloor, restore, xp } from './journey'
 import { clear, inlandSpot, levelAt, shoreSpot } from './patrols'
 import { killXp } from './progression'
 import type { Simulation } from './simulation'
@@ -173,7 +173,7 @@ export class Wilds {
     const s = this.sim, j = s.j, boon = s.combat.boon
     this.free = free
     if (boon && boon.until <= s.time) { s.combat.boon = null; s.brief(`${boon.name} fades`) }
-    const near = j.roam && !s.below && s.location < 8 ? wildSites(s.location).filter((w) => dist(j, w) < 90) : []
+    const near = s.living && s.location < 8 ? wildSites(s.location).filter((w) => dist(j, w) < 90) : []
     if (near.length !== this.nearby.length || near.some((w, k) => w !== this.nearby[k])) this.nearby = near
     const run = this.run
     // The fight is over: won (next wave or the payout), or left or lost (the site is spent)
@@ -256,7 +256,7 @@ export class Wilds {
   // The land's own level where the site stands (0.25), the same the packs round it have
   private level(w: WildSite) {
     const { tier, depth } = this.sim.j.tide
-    return levelAt(tier, w.site, depth, w)
+    return levelAt(tier, w.site, depth, w, landFloor(this.sim.j))
   }
   // Starts fight run.i once the renderer has the models; a failed load drops the site
   private launch(run: Run) {
