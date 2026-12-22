@@ -912,6 +912,9 @@
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
     max-width: none;
   }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work:has(.fg-orbs) .fg-tipin {
+    max-height: 42vh; /* an orb is chosen by the affixes: all of a rare's lines in view, the first orb still under it */
+  }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist-body {
     padding-top: var(--b-s2);
   }
