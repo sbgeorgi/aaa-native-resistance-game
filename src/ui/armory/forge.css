@@ -1042,6 +1042,13 @@
     padding: 0.4em;
     overflow: hidden;
   }
+  /* eight tabs do not fit one phone row: two rows, none hidden off the edge */
+  .fg-card .fg-tabs {
+    flex-wrap: wrap;
+  }
+  .fg-card .fg-tabs button {
+    flex: 1 0 auto;
+  }
   .fg-card .fg-list h3 {
     display: none;
   }
