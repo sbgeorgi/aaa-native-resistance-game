@@ -42,8 +42,8 @@ const SORTS: Sort[] = ['rarity', 'power', 'slot', 'newest']
 const SORT_LABEL: Record<Sort, string> = { rarity: 'Rarity', power: 'Item power', slot: 'Slot', newest: 'Newest' }
 const CHIPS: Slot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'legs', 'boots', 'amulet', 'ring1']
 type View = 'bag' | 'hero'
-// Columns of the item grid, by screen: the CSS (character-b.css) lays out 12 on a desktop, 5 on a phone; empty cells pad the last row.
-const COLS = 12
+// Columns of the item grid on a desktop (character-b.css lays out the same number; phones fit as many as they can).
+const COLS = 9
 const PRECIOUS = ['legendary', 'set', 'unique', 'ancestral'] // these ask twice before Salvage
 const isRing = (s: Slot) => s === 'ring1' || s === 'ring2'
 const slotName = (s: Slot) => SLOT_LABEL[s] + (isRing(s) ? ' ' + s.slice(4) : '')
@@ -392,7 +392,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 
   const gridCells = () => {
     const list = cat === 'gear' ? gearList : stackList,
-      total = Math.ceil(Math.max(8 * COLS, list.length) / COLS) * COLS // at least eight rows of twelve
+      // gear shows exactly the bag's capacity, so the empty cells are free space and not invented room; stacks get five rows
+      total = cat === 'gear' ? Math.max(STASH_MAX, list.length) : Math.ceil(Math.max(5 * COLS, list.length) / COLS) * COLS
     const cells: ReactNode[] =
       cat === 'gear'
         ? gearList.map((it) => gearTile(it, null))

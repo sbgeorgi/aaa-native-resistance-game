@@ -400,7 +400,7 @@
   border-color: var(--b-loss);
 }
 .campaign-theme[data-ui-inventory='b'] .chr-grid {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: var(--b-gap-tile);
 }
 
@@ -945,5 +945,89 @@
     width: 18px;
     height: 18px;
     margin: 0;
+  }
+}
+
+/* desktop: slot chips take their own row so sort, junk and salvage share the next one (salvage was left alone on a fourth);
+   the pinned card fills its column; worn names take one line so the stat rows under them stay on screen */
+@media (min-width: 900px) and (min-height: 501px) {
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-tools {
+    flex-wrap: wrap;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-tools .chr-chips {
+    flex-basis: 100%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail :is(.fgt-stack, .fgt, .cmp-b) {
+    width: 100%;
+    max-width: none;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-equip .eq-name {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+
+/* phones: the purse joins the title line, name and Bag/Hero share one row, search shares one with sort and junk, and an
+   empty selection takes no room: the bag starts about four rows higher */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-inventory='b'] .panel-inventory .subnav div.wallet {
+    position: absolute;
+    top: 0;
+    right: calc(var(--b-touch) + var(--b-s3) * 2);
+    height: var(--b-head-h);
+    padding: 0;
+    gap: var(--b-s2);
+    font-size: var(--b-t-caps);
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr {
+    flex-flow: row wrap;
+    align-content: flex-start;
+    column-gap: var(--b-s2);
+  }
+  .campaign-theme[data-ui-inventory='b'] :is(.chr, .chr-left, .chr-right, .chr-main, .chr-hero-view, .chr-hero-side) > * {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-left > .chr-id {
+    flex: 1 1 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-views {
+    flex: 0 0 40%;
+    align-self: flex-end;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-top,
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-tools {
+    display: contents;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-cats {
+    order: 5;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-chips {
+    order: 6;
+    flex-basis: 100%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-search {
+    order: 6;
+    flex: 1 1 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-tools > .chr-btn {
+    order: 6;
+    flex: none;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-tools > .chr-btn:nth-of-type(2) {
+    min-width: var(--b-touch);
+    padding-inline: 0;
+    font-size: 0; /* "Junk mode": the bin alone, the words stay its name */
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-tools > .chr-btn:nth-of-type(2) svg {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-tools > .chr-btn:last-child:disabled {
+    display: none; /* "Salvage junk (0)" has nothing to do */
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-detail:not(.has) {
+    display: none;
   }
 }
