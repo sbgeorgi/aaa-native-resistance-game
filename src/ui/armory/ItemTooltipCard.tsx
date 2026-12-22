@@ -26,6 +26,7 @@ import {
   itemArmor,
   itemMods,
   itemPerfection,
+  itemName,
   itemPower,
   familyText,
   modText,
@@ -54,7 +55,7 @@ import './tooltip.css'
 import './tooltip-b.css'
 
 // Tooltip and comparison (0.19: aspects, sockets, glyph words, tempers, masterwork, sets, uniques; SPEC2 §9.1).
-export { STAT_LABEL }
+export { STAT_LABEL, itemName }
 // Hook effects as the hooks apply them (items/uniques.ts, SPEC2 §6.6 and lead H12/H15).
 const HOOK_TEXT: Record<HookId, string> = {
   parry_window_plus: 'Widens the parry window.',
@@ -83,20 +84,6 @@ export const slotName = (s: Slot) => SLOT_NAME[s]
 // Wrap every number of a sentence so the rolled values read in the accent colour.
 export function accent(text: string): ReactNode {
   return text.split(/(\d+(?:\.\d+)?)/).map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))
-}
-// "Aspect of the Counterstrike" on a Macana reads "Macana of the Counterstrike"; "Cacique's Aspect" reads "Cacique's Macana".
-export function itemName(it: ItemInstance) {
-  const base = BASE_BY_ID[it.baseId]?.name ?? it.baseId
-  if (it.uniqueId && UNIQUE_BY_ID[it.uniqueId]) return UNIQUE_BY_ID[it.uniqueId].name
-  if (it.setId && SET_BY_ID[it.setId]) return `${SET_BY_ID[it.setId].name} ${base}`
-  const asp = it.aspect ? ASPECT_BY_ID[it.aspect.id] : undefined
-  if (asp && it.rarity === 'legendary') {
-    const of = /^Aspect of (.+)$/.exec(asp.name)
-    if (of) return `${base} of ${of[1]}`
-    const poss = /^(.+) Aspect$/.exec(asp.name)
-    if (poss) return `${poss[1]} ${base}`
-  }
-  return base
 }
 // The effect of an aspect at a roll on a slot: its generated lines (or its filled {0} sentence) and a flavour line when it has one.
 export function aspectEffect(def: AspectDef, roll: number, slot: Slot): { lines: string[]; flavour?: string } {

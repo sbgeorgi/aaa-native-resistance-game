@@ -4,7 +4,7 @@ export type { Aggregate, Stats } from './stats'
 export { rollItem, rollRarity, validateItem, affixBounds, affixCapacity } from './generate'
 export type { RollOpts, Kind } from './generate'
 export {
-  applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, mulberry32, rarityLabel,
+  applyOrb, applySigil, brandItem, brandOutcome, craftRng, enchantCandidates, enchantPick, enchantReveal, equipItem, focusAffix, fee, hash32, isMythic, itemName, mulberry32, rarityLabel,
   pityForce, polishAffix, recordDrop, salvageItem, sealAffix, unequipItem, BRAND_ODDS, RARITY_FEE,
 } from './craft'
 export { BRAND_OUTCOMES, CRAFT_LIMIT, OVERFLOW_MULT } from './generate'

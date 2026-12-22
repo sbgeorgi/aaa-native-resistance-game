@@ -23,6 +23,9 @@
   margin: 0;
   color: var(--fg-mute);
 }
+.fg-card .fg-points small {
+  font-size: max(12px, 0.83em);
+}
 .fg-card .fg-points b {
   color: var(--fg-gold);
   font-size: 1.2em;

@@ -1,7 +1,7 @@
 // Crafting, salvage, equip and pity (SPEC2 §6.5, §7.1-7.3). Pure apart from the journey it is given.
 // Every change replaces the equipped map (or stash slot) instead of editing an item; gearVersion is bumped when the journey has one.
 import { ANCESTRAL_MIN_ILVL, PITY, pickCurrency, pityGroup, type Band } from '../progression'
-import { AFFIX_FAMILY_BY_ID, BASE_BY_ID, EMBER_LINES, RARITY_COLORS, SALVAGE_TIDESTONES, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
+import { AFFIX_FAMILY_BY_ID, ASPECT_BY_ID, BASE_BY_ID, EMBER_LINES, RARITY_COLORS, SALVAGE_TIDESTONES, SET_BY_ID, SOCKET_MAX, UNIQUES, UNIQUE_BY_ID, baseFitsSlot } from './data'
 import {
   ANCESTRAL_SLOTS, CRAFT_LIMIT, OVERFLOW_MULT, affixBounds, affixCapacity, fillAffixes, legalFamilies, pickFamily, pickTier, rollValue, validateItem,
 } from './generate'
@@ -48,6 +48,20 @@ function take(j: JourneyLike, id: string, n = 1): boolean {
 // fee: gold, from the item level and the item's rarity. A Mythic pays the 4x row.
 export const RARITY_FEE: Readonly<Record<Rarity, number>> = { normal: 0.5, magic: 1, rare: 1.5, legendary: 2, set: 2.5, unique: 3, ancestral: 3 }
 const MYTHIC_FEE = 4
+// "Aspect of the Counterstrike" on a Macana reads "Macana of the Counterstrike"; "Cacique's Aspect" reads "Cacique's Macana".
+export function itemName(it: ItemInstance) {
+  const base = BASE_BY_ID[it.baseId]?.name ?? it.baseId
+  if (it.uniqueId && UNIQUE_BY_ID[it.uniqueId]) return UNIQUE_BY_ID[it.uniqueId].name
+  if (it.setId && SET_BY_ID[it.setId]) return `${SET_BY_ID[it.setId].name} ${base}`
+  const asp = it.aspect ? ASPECT_BY_ID[it.aspect.id] : undefined
+  if (asp && it.rarity === 'legendary') {
+    const of = /^Aspect of (.+)$/.exec(asp.name)
+    if (of) return `${base} of ${of[1]}`
+    const poss = /^(.+) Aspect$/.exec(asp.name)
+    if (poss) return `${poss[1]} ${base}`
+  }
+  return base
+}
 export const isMythic = (item: ItemInstance): boolean => !!item.uniqueId && !!UNIQUE_BY_ID[item.uniqueId]?.mythic
 // What the player reads for an item's rarity: a Mythic is a unique by rarity id but never says Unique.
 export const rarityLabel = (item: ItemInstance): string => (isMythic(item) ? 'Mythic' : RARITY_COLORS[item.rarity].label)
