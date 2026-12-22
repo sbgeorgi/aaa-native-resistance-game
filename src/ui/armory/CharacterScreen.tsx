@@ -505,6 +505,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               Inspect
             </button>
           </div>
+          {docked && <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} />}
           {(ORBS.some((o) => (j.inventory[o.id] || 0) > 0) || (it.rarity === 'rare' && (j.inventory.sigil_shard || 0) > 0 && (j.inventory.tidestone || 0) > 0)) && (
             // Crafting (SPEC2 §7.1-7.2): orbs the player holds, and the never-worse sigil reroll per affix on a rare item
             <div className="chr-d-craft">
@@ -543,7 +544,6 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 ))}
             </div>
           )}
-          {docked && <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} />}
         </>
       )
     }

@@ -686,7 +686,7 @@
 
 /* ---- detail strip, footer ---- */
 .chr-detail > .fgt {
-  flex: none; /* phones: the picked piece's full card, under its actions */
+  flex: none; /* phones: the picked piece's full card, between its actions and the orbs */
   max-width: none;
 }
 .chr-detail {
