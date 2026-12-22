@@ -457,7 +457,8 @@
 /* ===================================================================================================================
    HUD
    Focus: the world. Chrome <= 14% of the screen at 1920 (bar cluster 4.5, globes 2.2, compass 1.4, quest 2.2, minimap 1.9, chips 1)
-   and <= 24% at 390 (stick + four actions + 7-slot bar + two globes; compass is the place name only, the quest is a one-line pill).
+   and, at 390, stick + four actions + 7-slot bar + two globes, a three-line quest card and a two-row compass (place, bearings): the base HUD's
+   chapter tag and headings stay on phones.
    Layout: quest top-left, compass strip top-centre, minimap + quick-nav top-right, life globe | 8-slot bar | spirit globe bottom-centre.
    =================================================================================================================== */
 .hud[data-ui-hud='a'] {
@@ -1078,16 +1079,26 @@
     --a-slot: var(--a-touch);
     --a-slot-col: calc(var(--a-touch) + var(--a-s3)); /* slot row + rails */
     --a-bar-y: calc(var(--a-mb) + max(var(--a-stick), calc(var(--a-globe) + var(--a-act) + var(--a-s3) * 2)) + var(--a-s3));
+    --a-quest-h: 66px; /* chapter, title, objective: the compass hangs under it */
+    --a-compass-h: calc(var(--a-place) + 30px); /* place row, headings, then the quest marker under them */
   }
-  /* quest = one-line pill; compass = place name only */
+  .large-text .hud[data-ui-hud='a'] {
+    --a-quest-h: 70px;
+  }
+  /* quest = three clipped lines; compass = place and distance over the headings */
   .hud[data-ui-hud='a'] .quest {
     top: var(--a-mt);
     left: var(--a-ml);
     width: calc(100vw - var(--a-ml) - var(--a-mr) - var(--a-map) - var(--a-s3));
     max-width: none;
-    min-height: var(--a-touch);
+    min-height: var(--a-quest-h);
+    gap: 1px;
     padding: 0 var(--a-s3);
     justify-content: center;
+  }
+  .hud[data-ui-hud='a'] .quest .chapter-tag {
+    line-height: 1.2;
+    white-space: nowrap;
   }
   .hud[data-ui-hud='a'] .quest h2 {
     max-width: 100%;
@@ -1097,11 +1108,8 @@
     font-size: var(--a-t-small);
     color: var(--a-guanin);
   }
-  .hud[data-ui-hud='a'] .quest .chapter-tag,
   .hud[data-ui-hud='a'] .quest-keys,
-  .hud[data-ui-hud='a'] .bearings,
-  .hud[data-ui-hud='a'] .compass-tick,
-  .hud[data-ui-hud='a'] .needle,
+  .hud[data-ui-hud='a'] .needle em, /* the place row carries the distance */
   .hud[data-ui-hud='a'] .hud-clock,
   .hud[data-ui-hud='a'] .gear-title {
     display: none;
@@ -1112,18 +1120,30 @@
     white-space: nowrap;
   }
   .hud[data-ui-hud='a'] .compass-bar {
-    top: calc(var(--a-mt) + var(--a-touch) + var(--a-s2));
+    top: calc(var(--a-mt) + var(--a-quest-h) + var(--a-s2));
     left: var(--a-ml);
     right: auto;
-    width: max-content;
-    max-width: calc(100vw - var(--a-ml) - var(--a-mr) - var(--a-map) - var(--a-s3));
-    height: var(--a-place);
+    /* stops short of the quick-nav row on the right */
+    width: min(240px, calc(100vw - var(--a-ml) - var(--a-mr) - var(--a-touch) * 3 - var(--a-s2) * 2 - var(--a-s3)));
+    height: var(--a-compass-h);
     transform: none;
   }
   .hud[data-ui-hud='a'] .place {
-    position: static;
-    height: 100%;
     padding: 0 var(--a-s3);
+  }
+  .hud[data-ui-hud='a'] .bearings span {
+    bottom: 13px;
+  }
+  .hud[data-ui-hud='a'] .bearings::after {
+    bottom: 10px;
+  }
+  .hud[data-ui-hud='a'] .needle {
+    top: auto;
+    bottom: -1px;
+  }
+  .hud[data-ui-hud='a'] .needle .gold-diamond svg {
+    width: 9px;
+    height: 9px;
   }
   .hud[data-ui-hud='a'] .place h3 {
     font-size: var(--a-t-small);
@@ -1134,7 +1154,7 @@
     color: var(--a-guanin);
   }
   .hud[data-ui-hud='a'] .race-timer {
-    top: calc(var(--a-mt) + var(--a-touch) + var(--a-place) + var(--a-s3) * 2);
+    top: calc(var(--a-mt) + var(--a-quest-h) + var(--a-compass-h) + var(--a-s3) * 2);
     left: var(--a-ml);
     right: auto;
   }
@@ -1550,7 +1570,7 @@
 }
 @media (max-width: 560px) {
   .hud[data-ui-hud='a'] .quest {
-    padding-block: var(--a-s1);
+    padding-block: 6px;
   }
   /* the first-run tip stands clear of the slot bar */
   .hud[data-ui-hud='a'] .coach {
