@@ -1,0 +1,123 @@
+{
+  "hog": {
+    "file": "hog.glb",
+    "lod": "hog-lod.glb",
+    "height": 0.893,
+    "stride": {
+      "walk": 1.196,
+      "run": 5.716
+    },
+    "attack": null,
+    "bones": {
+      "root": "root",
+      "head": "neck2",
+      "neck": "neck1",
+      "spine": [
+        "spine_05",
+        "spine_06",
+        "spine2",
+        "chest"
+      ],
+      "jaw": "jaw_01"
+    },
+    "tris": [
+      18931,
+      4800
+    ],
+    "source": "Z ashback = Grab3D wild boar (CC0 1.0), decimated, darkened to an Antillean feral hog"
+  },
+  "alano": {
+    "file": "alano.glb",
+    "lod": "alano-lod.glb",
+    "height": 0.683,
+    "stride": {
+      "walk": 0.833,
+      "run": 4.815
+    },
+    "attack": {
+      "crouch": 0.4,
+      "land": 0.8,
+      "travel": 0.0,
+      "peak": 0.049
+    },
+    "bones": {
+      "root": "Hips",
+      "head": "Head",
+      "neck": "Neck",
+      "spine": [
+        "Spine",
+        "Chest"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      13884,
+      3498
+    ],
+    "source": "Tideborn metaball sculpt (no third-party input) from the X hound joint and radius list, ported by hand"
+  },
+  "crocodile": {
+    "file": "crocodile.glb",
+    "lod": "crocodile-lod.glb",
+    "height": 0.689,
+    "stride": {
+      "walk": 1.68,
+      "run": 3.5
+    },
+    "attack": {
+      "crouch": 0.389,
+      "land": 0.806,
+      "travel": 0.0,
+      "peak": 0.059
+    },
+    "bones": {
+      "root": "Hips",
+      "head": "Head",
+      "neck": "Neck",
+      "spine": [
+        "Spine",
+        "Chest"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      19000,
+      4800
+    ],
+    "source": "Mint \"Crocodile\" (mint.gg/free-3d-models/crocodile), CC0 1.0; re-rigged and animated for Tideborn 0.18"
+  },
+  "jaguar": {
+    "file": "jaguar.glb",
+    "lod": "jaguar-lod.glb",
+    "height": 1.206,
+    "stride": {
+      "walk": 1.642,
+      "run": 8.316
+    },
+    "attack": {
+      "crouch": 0.848,
+      "land": 0.97,
+      "travel": 2.089,
+      "peak": 0.338
+    },
+    "bones": {
+      "root": "root",
+      "head": "head",
+      "neck": "neck_01",
+      "spine": [
+        "spine_02",
+        "spine2",
+        "spine_04",
+        "spine_05",
+        "spine_06",
+        "chest"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      18924,
+      4781
+    ],
+    "source": "Z sunfang (Grab3D jaguar, CC0 1.0), brow horns and hair strands removed, Jaw bone added"
+  }
+}

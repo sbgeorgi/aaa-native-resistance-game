@@ -1,0 +1,1032 @@
+{
+  "generator": "Blender 4.2.13 LTS",
+  "variants": 5,
+  "habitats": [
+    "coast",
+    "rainforest",
+    "cloud",
+    "dry"
+  ],
+  "species": [
+    {
+      "id": "red-mangrove",
+      "name": "Red Mangrove",
+      "scientific": "Rhizophora mangle",
+      "biome": "coast",
+      "form": "mangrove",
+      "height": 7.2,
+      "leaf": "#507333",
+      "accent": "#cfb782",
+      "models": [
+        "specimens/red-mangrove__01.glb",
+        "specimens/red-mangrove__02.glb",
+        "specimens/red-mangrove__03.glb",
+        "specimens/red-mangrove__04.glb",
+        "specimens/red-mangrove__05.glb"
+      ]
+    },
+    {
+      "id": "black-mangrove",
+      "name": "Black Mangrove",
+      "scientific": "Avicennia germinans",
+      "biome": "coast",
+      "form": "mangrove",
+      "height": 5.6,
+      "leaf": "#597b67",
+      "accent": "#f0dfad",
+      "models": [
+        "specimens/black-mangrove__01.glb",
+        "specimens/black-mangrove__02.glb",
+        "specimens/black-mangrove__03.glb",
+        "specimens/black-mangrove__04.glb",
+        "specimens/black-mangrove__05.glb"
+      ]
+    },
+    {
+      "id": "white-mangrove",
+      "name": "White Mangrove",
+      "scientific": "Laguncularia racemosa",
+      "biome": "coast",
+      "form": "mangrove",
+      "height": 4.4,
+      "leaf": "#768c40",
+      "accent": "#dfd2a5",
+      "models": [
+        "specimens/white-mangrove__01.glb",
+        "specimens/white-mangrove__02.glb",
+        "specimens/white-mangrove__03.glb",
+        "specimens/white-mangrove__04.glb",
+        "specimens/white-mangrove__05.glb"
+      ]
+    },
+    {
+      "id": "buttonwood",
+      "name": "Buttonwood",
+      "scientific": "Conocarpus erectus",
+      "biome": "coast",
+      "form": "canopy",
+      "height": 5.2,
+      "leaf": "#8e9d7e",
+      "accent": "#a48752",
+      "models": [
+        "specimens/buttonwood__01.glb",
+        "specimens/buttonwood__02.glb",
+        "specimens/buttonwood__03.glb",
+        "specimens/buttonwood__04.glb",
+        "specimens/buttonwood__05.glb"
+      ]
+    },
+    {
+      "id": "sea-grape",
+      "name": "Sea Grape",
+      "scientific": "Coccoloba uvifera",
+      "biome": "coast",
+      "form": "canopy",
+      "height": 3.7,
+      "leaf": "#4a7132",
+      "accent": "#7a4265",
+      "models": [
+        "specimens/sea-grape__01.glb",
+        "specimens/sea-grape__02.glb",
+        "specimens/sea-grape__03.glb",
+        "specimens/sea-grape__04.glb",
+        "specimens/sea-grape__05.glb"
+      ]
+    },
+    {
+      "id": "yucatan-silver-palm",
+      "name": "Yucat\u00e1n Silver Palm",
+      "scientific": "Coccothrinax readii",
+      "biome": "coast",
+      "form": "fan",
+      "height": 4.1,
+      "leaf": "#8d9d7e",
+      "accent": "#c2b797",
+      "models": [
+        "specimens/yucatan-silver-palm__01.glb",
+        "specimens/yucatan-silver-palm__02.glb",
+        "specimens/yucatan-silver-palm__03.glb",
+        "specimens/yucatan-silver-palm__04.glb",
+        "specimens/yucatan-silver-palm__05.glb"
+      ]
+    },
+    {
+      "id": "central-american-royal-palm",
+      "name": "Central American Royal Palm",
+      "scientific": "Roystonea dunlapiana",
+      "biome": "coast",
+      "form": "palm",
+      "height": 15.0,
+      "leaf": "#709032",
+      "accent": "#d4c891",
+      "models": [
+        "specimens/central-american-royal-palm__01.glb",
+        "specimens/central-american-royal-palm__02.glb",
+        "specimens/central-american-royal-palm__03.glb",
+        "specimens/central-american-royal-palm__04.glb",
+        "specimens/central-american-royal-palm__05.glb"
+      ]
+    },
+    {
+      "id": "beach-morning-glory",
+      "name": "Beach Morning Glory",
+      "scientific": "Ipomoea pes-caprae",
+      "biome": "coast",
+      "form": "creeper",
+      "height": 0.5,
+      "leaf": "#477a3e",
+      "accent": "#bc69bb",
+      "models": [
+        "specimens/beach-morning-glory__01.glb",
+        "specimens/beach-morning-glory__02.glb",
+        "specimens/beach-morning-glory__03.glb",
+        "specimens/beach-morning-glory__04.glb",
+        "specimens/beach-morning-glory__05.glb"
+      ]
+    },
+    {
+      "id": "beach-bean",
+      "name": "Beach Bean",
+      "scientific": "Canavalia rosea",
+      "biome": "coast",
+      "form": "creeper",
+      "height": 0.52,
+      "leaf": "#386e38",
+      "accent": "#e071b6",
+      "models": [
+        "specimens/beach-bean__01.glb",
+        "specimens/beach-bean__02.glb",
+        "specimens/beach-bean__03.glb",
+        "specimens/beach-bean__04.glb",
+        "specimens/beach-bean__05.glb"
+      ]
+    },
+    {
+      "id": "saltwater-dropseed",
+      "name": "Saltwater Dropseed",
+      "scientific": "Sporobolus virginicus",
+      "biome": "coast",
+      "form": "grass",
+      "height": 0.65,
+      "leaf": "#7a984a",
+      "accent": "#decda0",
+      "models": [
+        "specimens/saltwater-dropseed__01.glb",
+        "specimens/saltwater-dropseed__02.glb",
+        "specimens/saltwater-dropseed__03.glb",
+        "specimens/saltwater-dropseed__04.glb",
+        "specimens/saltwater-dropseed__05.glb"
+      ]
+    },
+    {
+      "id": "leather-fern",
+      "name": "Golden Leather Fern",
+      "scientific": "Acrostichum aureum",
+      "biome": "coast",
+      "form": "fern",
+      "height": 1.7,
+      "leaf": "#607f30",
+      "accent": "#d18b49",
+      "models": [
+        "specimens/leather-fern__01.glb",
+        "specimens/leather-fern__02.glb",
+        "specimens/leather-fern__03.glb",
+        "specimens/leather-fern__04.glb",
+        "specimens/leather-fern__05.glb"
+      ]
+    },
+    {
+      "id": "geiger-tree",
+      "name": "Geiger Tree",
+      "scientific": "Cordia sebestena",
+      "biome": "coast",
+      "form": "canopy",
+      "height": 4.7,
+      "leaf": "#5f803b",
+      "accent": "#f57837",
+      "models": [
+        "specimens/geiger-tree__01.glb",
+        "specimens/geiger-tree__02.glb",
+        "specimens/geiger-tree__03.glb",
+        "specimens/geiger-tree__04.glb",
+        "specimens/geiger-tree__05.glb"
+      ]
+    },
+    {
+      "id": "sea-lavender",
+      "name": "Sea Lavender",
+      "scientific": "Heliotropium gnaphalodes",
+      "biome": "coast",
+      "form": "flower",
+      "height": 0.9,
+      "leaf": "#a1ac85",
+      "accent": "#ece5be",
+      "models": [
+        "specimens/sea-lavender__01.glb",
+        "specimens/sea-lavender__02.glb",
+        "specimens/sea-lavender__03.glb",
+        "specimens/sea-lavender__04.glb",
+        "specimens/sea-lavender__05.glb"
+      ]
+    },
+    {
+      "id": "sapodilla",
+      "name": "Sapodilla",
+      "scientific": "Manilkara zapota",
+      "biome": "coast",
+      "form": "canopy",
+      "height": 9.0,
+      "leaf": "#396731",
+      "accent": "#a7884a",
+      "models": [
+        "specimens/sapodilla__01.glb",
+        "specimens/sapodilla__02.glb",
+        "specimens/sapodilla__03.glb",
+        "specimens/sapodilla__04.glb",
+        "specimens/sapodilla__05.glb"
+      ]
+    },
+    {
+      "id": "thatch-palm",
+      "name": "Florida Thatch Palm",
+      "scientific": "Thrinax radiata",
+      "biome": "coast",
+      "form": "fan",
+      "height": 6.7,
+      "leaf": "#5f933b",
+      "accent": "#c9d5a8",
+      "models": [
+        "specimens/thatch-palm__01.glb",
+        "specimens/thatch-palm__02.glb",
+        "specimens/thatch-palm__03.glb",
+        "specimens/thatch-palm__04.glb",
+        "specimens/thatch-palm__05.glb"
+      ]
+    },
+    {
+      "id": "ceiba",
+      "name": "Ceiba",
+      "scientific": "Ceiba pentandra",
+      "biome": "rainforest",
+      "form": "kapok",
+      "height": 16.0,
+      "leaf": "#648e33",
+      "accent": "#ebe0b5",
+      "models": [
+        "specimens/ceiba__01.glb",
+        "specimens/ceiba__02.glb",
+        "specimens/ceiba__03.glb",
+        "specimens/ceiba__04.glb",
+        "specimens/ceiba__05.glb"
+      ]
+    },
+    {
+      "id": "big-leaf-mahogany",
+      "name": "Big-leaf Mahogany",
+      "scientific": "Swietenia macrophylla",
+      "biome": "rainforest",
+      "form": "canopy",
+      "height": 14.0,
+      "leaf": "#406834",
+      "accent": "#b39061",
+      "models": [
+        "specimens/big-leaf-mahogany__01.glb",
+        "specimens/big-leaf-mahogany__02.glb",
+        "specimens/big-leaf-mahogany__03.glb",
+        "specimens/big-leaf-mahogany__04.glb",
+        "specimens/big-leaf-mahogany__05.glb"
+      ]
+    },
+    {
+      "id": "breadnut",
+      "name": "Breadnut",
+      "scientific": "Brosimum alicastrum",
+      "biome": "rainforest",
+      "form": "canopy",
+      "height": 12.0,
+      "leaf": "#3e7440",
+      "accent": "#d89752",
+      "models": [
+        "specimens/breadnut__01.glb",
+        "specimens/breadnut__02.glb",
+        "specimens/breadnut__03.glb",
+        "specimens/breadnut__04.glb",
+        "specimens/breadnut__05.glb"
+      ]
+    },
+    {
+      "id": "spanish-cedar",
+      "name": "Spanish Cedar",
+      "scientific": "Cedrela odorata",
+      "biome": "rainforest",
+      "form": "canopy",
+      "height": 13.0,
+      "leaf": "#4f763d",
+      "accent": "#9f7453",
+      "models": [
+        "specimens/spanish-cedar__01.glb",
+        "specimens/spanish-cedar__02.glb",
+        "specimens/spanish-cedar__03.glb",
+        "specimens/spanish-cedar__04.glb",
+        "specimens/spanish-cedar__05.glb"
+      ]
+    },
+    {
+      "id": "wild-fig",
+      "name": "Wild Fig",
+      "scientific": "Ficus insipida",
+      "biome": "rainforest",
+      "form": "kapok",
+      "height": 15.0,
+      "leaf": "#4e8340",
+      "accent": "#e0a45a",
+      "models": [
+        "specimens/wild-fig__01.glb",
+        "specimens/wild-fig__02.glb",
+        "specimens/wild-fig__03.glb",
+        "specimens/wild-fig__04.glb",
+        "specimens/wild-fig__05.glb"
+      ]
+    },
+    {
+      "id": "virola",
+      "name": "Virola",
+      "scientific": "Virola koschnyi",
+      "biome": "rainforest",
+      "form": "canopy",
+      "height": 11.0,
+      "leaf": "#416438",
+      "accent": "#b58351",
+      "models": [
+        "specimens/virola__01.glb",
+        "specimens/virola__02.glb",
+        "specimens/virola__03.glb",
+        "specimens/virola__04.glb",
+        "specimens/virola__05.glb"
+      ]
+    },
+    {
+      "id": "rubber-tree",
+      "name": "Mesoamerican Rubber Tree",
+      "scientific": "Castilla elastica",
+      "biome": "rainforest",
+      "form": "canopy",
+      "height": 9.5,
+      "leaf": "#3c7147",
+      "accent": "#c49654",
+      "models": [
+        "specimens/rubber-tree__01.glb",
+        "specimens/rubber-tree__02.glb",
+        "specimens/rubber-tree__03.glb",
+        "specimens/rubber-tree__04.glb",
+        "specimens/rubber-tree__05.glb"
+      ]
+    },
+    {
+      "id": "mountain-almond",
+      "name": "Mountain Almond",
+      "scientific": "Dipteryx oleifera",
+      "biome": "rainforest",
+      "form": "kapok",
+      "height": 14.0,
+      "leaf": "#6b8536",
+      "accent": "#dda1ca",
+      "models": [
+        "specimens/mountain-almond__01.glb",
+        "specimens/mountain-almond__02.glb",
+        "specimens/mountain-almond__03.glb",
+        "specimens/mountain-almond__04.glb",
+        "specimens/mountain-almond__05.glb"
+      ]
+    },
+    {
+      "id": "spiny-palm",
+      "name": "Spiny Palm",
+      "scientific": "Astrocaryum alatum",
+      "biome": "rainforest",
+      "form": "palm",
+      "height": 6.5,
+      "leaf": "#476f38",
+      "accent": "#bc713b",
+      "models": [
+        "specimens/spiny-palm__01.glb",
+        "specimens/spiny-palm__02.glb",
+        "specimens/spiny-palm__03.glb",
+        "specimens/spiny-palm__04.glb",
+        "specimens/spiny-palm__05.glb"
+      ]
+    },
+    {
+      "id": "pacaya-palm",
+      "name": "Pacaya Palm",
+      "scientific": "Chamaedorea tepejilote",
+      "biome": "rainforest",
+      "form": "palm",
+      "height": 3.8,
+      "leaf": "#458847",
+      "accent": "#dab360",
+      "models": [
+        "specimens/pacaya-palm__01.glb",
+        "specimens/pacaya-palm__02.glb",
+        "specimens/pacaya-palm__03.glb",
+        "specimens/pacaya-palm__04.glb",
+        "specimens/pacaya-palm__05.glb"
+      ]
+    },
+    {
+      "id": "orange-heliconia",
+      "name": "Orange Heliconia",
+      "scientific": "Heliconia latispatha",
+      "biome": "rainforest",
+      "form": "heliconia",
+      "height": 2.1,
+      "leaf": "#48773f",
+      "accent": "#fb7b32",
+      "models": [
+        "specimens/orange-heliconia__01.glb",
+        "specimens/orange-heliconia__02.glb",
+        "specimens/orange-heliconia__03.glb",
+        "specimens/orange-heliconia__04.glb",
+        "specimens/orange-heliconia__05.glb"
+      ]
+    },
+    {
+      "id": "red-heliconia",
+      "name": "Red Heliconia",
+      "scientific": "Heliconia wagneriana",
+      "biome": "rainforest",
+      "form": "heliconia",
+      "height": 2.65,
+      "leaf": "#3d854a",
+      "accent": "#e85039",
+      "models": [
+        "specimens/red-heliconia__01.glb",
+        "specimens/red-heliconia__02.glb",
+        "specimens/red-heliconia__03.glb",
+        "specimens/red-heliconia__04.glb",
+        "specimens/red-heliconia__05.glb"
+      ]
+    },
+    {
+      "id": "spiral-ginger",
+      "name": "Spiral Ginger",
+      "scientific": "Costus pulverulentus",
+      "biome": "rainforest",
+      "form": "flower",
+      "height": 1.7,
+      "leaf": "#4f833d",
+      "accent": "#e65d34",
+      "models": [
+        "specimens/spiral-ginger__01.glb",
+        "specimens/spiral-ginger__02.glb",
+        "specimens/spiral-ginger__03.glb",
+        "specimens/spiral-ginger__04.glb",
+        "specimens/spiral-ginger__05.glb"
+      ]
+    },
+    {
+      "id": "birds-nest-anthurium",
+      "name": "Bird\u2019s Nest Anthurium",
+      "scientific": "Anthurium schlechtendalii",
+      "biome": "rainforest",
+      "form": "rosette",
+      "height": 1.35,
+      "leaf": "#30763f",
+      "accent": "#a93850",
+      "models": [
+        "specimens/birds-nest-anthurium__01.glb",
+        "specimens/birds-nest-anthurium__02.glb",
+        "specimens/birds-nest-anthurium__03.glb",
+        "specimens/birds-nest-anthurium__04.glb",
+        "specimens/birds-nest-anthurium__05.glb"
+      ]
+    },
+    {
+      "id": "swiss-cheese-vine",
+      "name": "Swiss Cheese Vine",
+      "scientific": "Monstera adansonii",
+      "biome": "rainforest",
+      "form": "aroid",
+      "height": 1.5,
+      "leaf": "#408747",
+      "accent": "#d9db9e",
+      "models": [
+        "specimens/swiss-cheese-vine__01.glb",
+        "specimens/swiss-cheese-vine__02.glb",
+        "specimens/swiss-cheese-vine__03.glb",
+        "specimens/swiss-cheese-vine__04.glb",
+        "specimens/swiss-cheese-vine__05.glb"
+      ]
+    },
+    {
+      "id": "costa-rican-oak",
+      "name": "Costa Rican Oak",
+      "scientific": "Quercus costaricensis",
+      "biome": "cloud",
+      "form": "canopy",
+      "height": 13.0,
+      "leaf": "#668247",
+      "accent": "#ba925c",
+      "models": [
+        "specimens/costa-rican-oak__01.glb",
+        "specimens/costa-rican-oak__02.glb",
+        "specimens/costa-rican-oak__03.glb",
+        "specimens/costa-rican-oak__04.glb",
+        "specimens/costa-rican-oak__05.glb"
+      ]
+    },
+    {
+      "id": "andean-alder",
+      "name": "Andean Alder",
+      "scientific": "Alnus acuminata",
+      "biome": "cloud",
+      "form": "canopy",
+      "height": 11.0,
+      "leaf": "#82975a",
+      "accent": "#977d50",
+      "models": [
+        "specimens/andean-alder__01.glb",
+        "specimens/andean-alder__02.glb",
+        "specimens/andean-alder__03.glb",
+        "specimens/andean-alder__04.glb",
+        "specimens/andean-alder__05.glb"
+      ]
+    },
+    {
+      "id": "mountain-podocarp",
+      "name": "Mountain Podocarp",
+      "scientific": "Podocarpus oleifolius",
+      "biome": "cloud",
+      "form": "conifer",
+      "height": 9.4,
+      "leaf": "#45704d",
+      "accent": "#95ad69",
+      "models": [
+        "specimens/mountain-podocarp__01.glb",
+        "specimens/mountain-podocarp__02.glb",
+        "specimens/mountain-podocarp__03.glb",
+        "specimens/mountain-podocarp__04.glb",
+        "specimens/mountain-podocarp__05.glb"
+      ]
+    },
+    {
+      "id": "poas-magnolia",
+      "name": "Po\u00e1s Magnolia",
+      "scientific": "Magnolia poasana",
+      "biome": "cloud",
+      "form": "canopy",
+      "height": 8.3,
+      "leaf": "#577c46",
+      "accent": "#f4e6ce",
+      "models": [
+        "specimens/poas-magnolia__01.glb",
+        "specimens/poas-magnolia__02.glb",
+        "specimens/poas-magnolia__03.glb",
+        "specimens/poas-magnolia__04.glb",
+        "specimens/poas-magnolia__05.glb"
+      ]
+    },
+    {
+      "id": "weimannia",
+      "name": "Weinmannia",
+      "scientific": "Weinmannia pinnata",
+      "biome": "cloud",
+      "form": "conifer",
+      "height": 7.3,
+      "leaf": "#667c3e",
+      "accent": "#e2d0a3",
+      "models": [
+        "specimens/weimannia__01.glb",
+        "specimens/weimannia__02.glb",
+        "specimens/weimannia__03.glb",
+        "specimens/weimannia__04.glb",
+        "specimens/weimannia__05.glb"
+      ]
+    },
+    {
+      "id": "autograph-tree",
+      "name": "Autograph Tree",
+      "scientific": "Clusia rosea",
+      "biome": "cloud",
+      "form": "canopy",
+      "height": 5.9,
+      "leaf": "#4e8061",
+      "accent": "#e5aea1",
+      "models": [
+        "specimens/autograph-tree__01.glb",
+        "specimens/autograph-tree__02.glb",
+        "specimens/autograph-tree__03.glb",
+        "specimens/autograph-tree__04.glb",
+        "specimens/autograph-tree__05.glb"
+      ]
+    },
+    {
+      "id": "rough-tree-fern",
+      "name": "Rough Tree Fern",
+      "scientific": "Alsophila firma",
+      "biome": "cloud",
+      "form": "treefern",
+      "height": 4.8,
+      "leaf": "#608c46",
+      "accent": "#b5a574",
+      "models": [
+        "specimens/rough-tree-fern__01.glb",
+        "specimens/rough-tree-fern__02.glb",
+        "specimens/rough-tree-fern__03.glb",
+        "specimens/rough-tree-fern__04.glb",
+        "specimens/rough-tree-fern__05.glb"
+      ]
+    },
+    {
+      "id": "divergent-tree-fern",
+      "name": "Divergent Tree Fern",
+      "scientific": "Cyathea divergens",
+      "biome": "cloud",
+      "form": "treefern",
+      "height": 6.1,
+      "leaf": "#4f8a43",
+      "accent": "#c29d57",
+      "models": [
+        "specimens/divergent-tree-fern__01.glb",
+        "specimens/divergent-tree-fern__02.glb",
+        "specimens/divergent-tree-fern__03.glb",
+        "specimens/divergent-tree-fern__04.glb",
+        "specimens/divergent-tree-fern__05.glb"
+      ]
+    },
+    {
+      "id": "hard-fern",
+      "name": "Hammock Fern",
+      "scientific": "Blechnum occidentale",
+      "biome": "cloud",
+      "form": "fern",
+      "height": 0.85,
+      "leaf": "#749a49",
+      "accent": "#b6b25e",
+      "models": [
+        "specimens/hard-fern__01.glb",
+        "specimens/hard-fern__02.glb",
+        "specimens/hard-fern__03.glb",
+        "specimens/hard-fern__04.glb",
+        "specimens/hard-fern__05.glb"
+      ]
+    },
+    {
+      "id": "guatemalan-airplant",
+      "name": "Guatemalan Airplant",
+      "scientific": "Tillandsia guatemalensis",
+      "biome": "cloud",
+      "form": "rosette",
+      "height": 0.68,
+      "leaf": "#81a28d",
+      "accent": "#da727e",
+      "models": [
+        "specimens/guatemalan-airplant__01.glb",
+        "specimens/guatemalan-airplant__02.glb",
+        "specimens/guatemalan-airplant__03.glb",
+        "specimens/guatemalan-airplant__04.glb",
+        "specimens/guatemalan-airplant__05.glb"
+      ]
+    },
+    {
+      "id": "scarlet-star",
+      "name": "Scarlet Star",
+      "scientific": "Guzmania lingulata",
+      "biome": "cloud",
+      "form": "rosette",
+      "height": 0.7,
+      "leaf": "#4b7f45",
+      "accent": "#f74b42",
+      "models": [
+        "specimens/scarlet-star__01.glb",
+        "specimens/scarlet-star__02.glb",
+        "specimens/scarlet-star__03.glb",
+        "specimens/scarlet-star__04.glb",
+        "specimens/scarlet-star__05.glb"
+      ]
+    },
+    {
+      "id": "night-blooming-bromeliad",
+      "name": "Night-blooming Bromeliad",
+      "scientific": "Werauhia gladioliflora",
+      "biome": "cloud",
+      "form": "rosette",
+      "height": 1.15,
+      "leaf": "#4d8251",
+      "accent": "#eadd9a",
+      "models": [
+        "specimens/night-blooming-bromeliad__01.glb",
+        "specimens/night-blooming-bromeliad__02.glb",
+        "specimens/night-blooming-bromeliad__03.glb",
+        "specimens/night-blooming-bromeliad__04.glb",
+        "specimens/night-blooming-bromeliad__05.glb"
+      ]
+    },
+    {
+      "id": "white-nun-orchid",
+      "name": "White Nun Orchid",
+      "scientific": "Lycaste virginalis",
+      "biome": "cloud",
+      "form": "orchid",
+      "height": 0.78,
+      "leaf": "#699343",
+      "accent": "#f5dcf0",
+      "models": [
+        "specimens/white-nun-orchid__01.glb",
+        "specimens/white-nun-orchid__02.glb",
+        "specimens/white-nun-orchid__03.glb",
+        "specimens/white-nun-orchid__04.glb",
+        "specimens/white-nun-orchid__05.glb"
+      ]
+    },
+    {
+      "id": "reed-orchid",
+      "name": "Reed-stem Orchid",
+      "scientific": "Epidendrum radicans",
+      "biome": "cloud",
+      "form": "orchid",
+      "height": 0.85,
+      "leaf": "#6d983d",
+      "accent": "#f97842",
+      "models": [
+        "specimens/reed-orchid__01.glb",
+        "specimens/reed-orchid__02.glb",
+        "specimens/reed-orchid__03.glb",
+        "specimens/reed-orchid__04.glb",
+        "specimens/reed-orchid__05.glb"
+      ]
+    },
+    {
+      "id": "large-sobralia",
+      "name": "Large Sobralia",
+      "scientific": "Sobralia macrantha",
+      "biome": "cloud",
+      "form": "orchid",
+      "height": 1.2,
+      "leaf": "#648a4f",
+      "accent": "#c87ac5",
+      "models": [
+        "specimens/large-sobralia__01.glb",
+        "specimens/large-sobralia__02.glb",
+        "specimens/large-sobralia__03.glb",
+        "specimens/large-sobralia__04.glb",
+        "specimens/large-sobralia__05.glb"
+      ]
+    },
+    {
+      "id": "red-frangipani",
+      "name": "Red Frangipani",
+      "scientific": "Plumeria rubra",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 4.2,
+      "leaf": "#758a41",
+      "accent": "#ed83a1",
+      "models": [
+        "specimens/red-frangipani__01.glb",
+        "specimens/red-frangipani__02.glb",
+        "specimens/red-frangipani__03.glb",
+        "specimens/red-frangipani__04.glb",
+        "specimens/red-frangipani__05.glb"
+      ]
+    },
+    {
+      "id": "gumbo-limbo",
+      "name": "Gumbo Limbo",
+      "scientific": "Bursera simaruba",
+      "biome": "dry",
+      "form": "kapok",
+      "height": 7.0,
+      "leaf": "#7f9453",
+      "accent": "#c07745",
+      "models": [
+        "specimens/gumbo-limbo__01.glb",
+        "specimens/gumbo-limbo__02.glb",
+        "specimens/gumbo-limbo__03.glb",
+        "specimens/gumbo-limbo__04.glb",
+        "specimens/gumbo-limbo__05.glb"
+      ]
+    },
+    {
+      "id": "winged-calabash",
+      "name": "Winged Calabash",
+      "scientific": "Crescentia alata",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 4.1,
+      "leaf": "#60773f",
+      "accent": "#b6a658",
+      "models": [
+        "specimens/winged-calabash__01.glb",
+        "specimens/winged-calabash__02.glb",
+        "specimens/winged-calabash__03.glb",
+        "specimens/winged-calabash__04.glb",
+        "specimens/winged-calabash__05.glb"
+      ]
+    },
+    {
+      "id": "pochote",
+      "name": "Pochote",
+      "scientific": "Pachira quinata",
+      "biome": "dry",
+      "form": "kapok",
+      "height": 10.0,
+      "leaf": "#84934f",
+      "accent": "#eda786",
+      "models": [
+        "specimens/pochote__01.glb",
+        "specimens/pochote__02.glb",
+        "specimens/pochote__03.glb",
+        "specimens/pochote__04.glb",
+        "specimens/pochote__05.glb"
+      ]
+    },
+    {
+      "id": "holywood",
+      "name": "Holywood Lignum-vitae",
+      "scientific": "Guaiacum sanctum",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 5.4,
+      "leaf": "#718645",
+      "accent": "#9a93d8",
+      "models": [
+        "specimens/holywood__01.glb",
+        "specimens/holywood__02.glb",
+        "specimens/holywood__03.glb",
+        "specimens/holywood__04.glb",
+        "specimens/holywood__05.glb"
+      ]
+    },
+    {
+      "id": "pink-trumpet-tree",
+      "name": "Pink Trumpet Tree",
+      "scientific": "Tabebuia rosea",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 8.5,
+      "leaf": "#628343",
+      "accent": "#ea87ae",
+      "models": [
+        "specimens/pink-trumpet-tree__01.glb",
+        "specimens/pink-trumpet-tree__02.glb",
+        "specimens/pink-trumpet-tree__03.glb",
+        "specimens/pink-trumpet-tree__04.glb",
+        "specimens/pink-trumpet-tree__05.glb"
+      ]
+    },
+    {
+      "id": "buttercup-tree",
+      "name": "Buttercup Tree",
+      "scientific": "Cochlospermum vitifolium",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 6.2,
+      "leaf": "#7e964b",
+      "accent": "#f8c644",
+      "models": [
+        "specimens/buttercup-tree__01.glb",
+        "specimens/buttercup-tree__02.glb",
+        "specimens/buttercup-tree__03.glb",
+        "specimens/buttercup-tree__04.glb",
+        "specimens/buttercup-tree__05.glb"
+      ]
+    },
+    {
+      "id": "earpod-tree",
+      "name": "Earpod Tree",
+      "scientific": "Enterolobium cyclocarpum",
+      "biome": "dry",
+      "form": "kapok",
+      "height": 13.0,
+      "leaf": "#637f3c",
+      "accent": "#c3ae70",
+      "models": [
+        "specimens/earpod-tree__01.glb",
+        "specimens/earpod-tree__02.glb",
+        "specimens/earpod-tree__03.glb",
+        "specimens/earpod-tree__04.glb",
+        "specimens/earpod-tree__05.glb"
+      ]
+    },
+    {
+      "id": "bullhorn-acacia",
+      "name": "Bullhorn Acacia",
+      "scientific": "Vachellia collinsii",
+      "biome": "dry",
+      "form": "canopy",
+      "height": 3.5,
+      "leaf": "#789557",
+      "accent": "#e4bc4b",
+      "models": [
+        "specimens/bullhorn-acacia__01.glb",
+        "specimens/bullhorn-acacia__02.glb",
+        "specimens/bullhorn-acacia__03.glb",
+        "specimens/bullhorn-acacia__04.glb",
+        "specimens/bullhorn-acacia__05.glb"
+      ]
+    },
+    {
+      "id": "guatemalan-prickly-pear",
+      "name": "Guatemalan Prickly Pear",
+      "scientific": "Opuntia guatemalensis",
+      "biome": "dry",
+      "form": "pad",
+      "height": 1.65,
+      "leaf": "#7e9f68",
+      "accent": "#f7c650",
+      "models": [
+        "specimens/guatemalan-prickly-pear__01.glb",
+        "specimens/guatemalan-prickly-pear__02.glb",
+        "specimens/guatemalan-prickly-pear__03.glb",
+        "specimens/guatemalan-prickly-pear__04.glb",
+        "specimens/guatemalan-prickly-pear__05.glb"
+      ]
+    },
+    {
+      "id": "woolly-column-cactus",
+      "name": "Woolly Column Cactus",
+      "scientific": "Pilosocereus leucocephalus",
+      "biome": "dry",
+      "form": "cactus",
+      "height": 3.9,
+      "leaf": "#719887",
+      "accent": "#f3ddc4",
+      "models": [
+        "specimens/woolly-column-cactus__01.glb",
+        "specimens/woolly-column-cactus__02.glb",
+        "specimens/woolly-column-cactus__03.glb",
+        "specimens/woolly-column-cactus__04.glb",
+        "specimens/woolly-column-cactus__05.glb"
+      ]
+    },
+    {
+      "id": "narrowleaf-agave",
+      "name": "Narrowleaf Agave",
+      "scientific": "Agave angustifolia",
+      "biome": "dry",
+      "form": "agave",
+      "height": 0.95,
+      "leaf": "#809e84",
+      "accent": "#d8dfaa",
+      "models": [
+        "specimens/narrowleaf-agave__01.glb",
+        "specimens/narrowleaf-agave__02.glb",
+        "specimens/narrowleaf-agave__03.glb",
+        "specimens/narrowleaf-agave__04.glb",
+        "specimens/narrowleaf-agave__05.glb"
+      ]
+    },
+    {
+      "id": "panama-cycad",
+      "name": "Panama Cycad",
+      "scientific": "Zamia neurophyllidia",
+      "biome": "dry",
+      "form": "cycad",
+      "height": 1.1,
+      "leaf": "#608c37",
+      "accent": "#c87955",
+      "models": [
+        "specimens/panama-cycad__01.glb",
+        "specimens/panama-cycad__02.glb",
+        "specimens/panama-cycad__03.glb",
+        "specimens/panama-cycad__04.glb",
+        "specimens/panama-cycad__05.glb"
+      ]
+    },
+    {
+      "id": "red-pitcairnia",
+      "name": "Red Pitcairnia",
+      "scientific": "Pitcairnia heterophylla",
+      "biome": "dry",
+      "form": "flower",
+      "height": 0.67,
+      "leaf": "#6e9249",
+      "accent": "#f65842",
+      "models": [
+        "specimens/red-pitcairnia__01.glb",
+        "specimens/red-pitcairnia__02.glb",
+        "specimens/red-pitcairnia__03.glb",
+        "specimens/red-pitcairnia__04.glb",
+        "specimens/red-pitcairnia__05.glb"
+      ]
+    },
+    {
+      "id": "tall-paspalum",
+      "name": "Tall Paspalum",
+      "scientific": "Paspalum virgatum",
+      "biome": "dry",
+      "form": "grass",
+      "height": 1.04,
+      "leaf": "#8e9c52",
+      "accent": "#d4bc82",
+      "models": [
+        "specimens/tall-paspalum__01.glb",
+        "specimens/tall-paspalum__02.glb",
+        "specimens/tall-paspalum__03.glb",
+        "specimens/tall-paspalum__04.glb",
+        "specimens/tall-paspalum__05.glb"
+      ]
+    }
+  ]
+}

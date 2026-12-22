@@ -1,0 +1,4 @@
+:HL["/aaa-native-resistance-game/a/_next/static/chunks/1yxsuw58a0wmo.css","style"]
+2:[["children",{"s":"__PAGE__","h":160}]]
+1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
+0:{"b":"kW6ofvYEund5RaNri56ZJ","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
