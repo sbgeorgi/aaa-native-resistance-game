@@ -229,6 +229,7 @@
   .campaign-theme[data-ui-skills='b'] .cur .b-row.cur-node {
     display: flex;
     flex-wrap: wrap;
+    padding-block: var(--b-s1); /* sixteen nodes and a lock line clear the bottom at 1080 */
   }
   .campaign-theme[data-ui-skills='b'] .cur .cur-node small {
     margin-left: auto;

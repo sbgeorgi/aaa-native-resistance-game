@@ -571,6 +571,10 @@
   box-shadow: 0 0 0 1px var(--b-border);
 }
 /* docked over the pinned column (Floating): an opaque swap of the inspector while the pointer rests on a tile */
+.campaign-theme[data-ui-inventory='b'] .chr .chr-tip[data-docked] .cmp-table thead th {
+  padding-inline: var(--b-s1);
+  letter-spacing: 0; /* "Candidate" was cut in the column's width */
+}
 .campaign-theme[data-ui-inventory='b'] .chr .chr-tip[data-docked] {
   background: var(--b-panel);
   box-shadow: none;
@@ -930,8 +934,16 @@
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail:has(.cmp-b) {
     max-height: 90dvh;
   }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail :is(.fgt-stack, .fgt, .cmp-b) {
+    width: 100%; /* the sheet's whole width: four columns need it */
+    max-width: none;
+  }
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table th:first-child {
-    width: 42%;
+    width: 40%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table thead th {
+    padding-inline: 2px;
+    letter-spacing: 0;
   }
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table :is(tbody th, tbody td) {
     padding-block: 2px;
@@ -1008,8 +1020,11 @@
     order: 5;
   }
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-chips {
-    order: 6;
+    order: 5; /* its own row, above the search + sort + junk row */
     flex-basis: 100%;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-gridbox {
+    flex: 0 0 100%; /* the bag keeps its own row; `flex: none` let it squeeze beside the buttons */
   }
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-search {
     order: 6;
@@ -1034,5 +1049,21 @@
   }
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='bag'] .chr-detail:not(.has) {
     display: none;
+  }
+}
+
+/* phones: the four vault pages take their own row under the count (they printed over each other) */
+@media (max-width: 560px) {
+  .campaign-theme[data-ui-stash='b'] .vlt .vlt-tabs {
+    flex-wrap: wrap;
+  }
+  .campaign-theme[data-ui-stash='b'] .vlt .vlt-tabs h3 {
+    flex-basis: 100%;
+  }
+  .campaign-theme[data-ui-stash='b'] .vlt .vlt-tabs .b-tab {
+    flex: 1 0 0;
+    justify-content: center;
+    min-height: var(--b-touch);
+    padding-inline: 0;
   }
 }
