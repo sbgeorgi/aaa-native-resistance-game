@@ -37,7 +37,7 @@
     "attack": {
       "crouch": 0.4,
       "land": 0.8,
-      "travel": 0.0,
+      "travel": 0,
       "peak": 0.049
     },
     "bones": {
@@ -67,7 +67,7 @@
     "attack": {
       "crouch": 0.389,
       "land": 0.806,
-      "travel": 0.0,
+      "travel": 0,
       "peak": 0.059
     },
     "bones": {
@@ -119,5 +119,154 @@
       4781
     ],
     "source": "Z sunfang (Grab3D jaguar, CC0 1.0), brow horns and hair strands removed, Jaw bone added"
+  },
+  "barracuda": {
+    "file": "barracuda.glb",
+    "lod": "barracuda-lod.glb",
+    "height": 0.316,
+    "stride": {
+      "walk": 1.8,
+      "run": 5.4
+    },
+    "attack": {
+      "crouch": 0.45,
+      "land": 0.7,
+      "travel": 0,
+      "peak": 0
+    },
+    "bones": {
+      "root": "Root",
+      "head": "Head",
+      "neck": "Head",
+      "spine": [
+        "Root"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      5842,
+      1500
+    ],
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/barracuda.py)"
+  },
+  "moray": {
+    "file": "moray.glb",
+    "lod": "moray-lod.glb",
+    "height": 0.594,
+    "stride": {
+      "walk": 0.5,
+      "run": 1
+    },
+    "attack": {
+      "crouch": 0.525,
+      "land": 0.75,
+      "travel": 0,
+      "peak": 0
+    },
+    "bones": {
+      "root": "Root",
+      "head": "Head",
+      "neck": "Neck",
+      "spine": [
+        "Root",
+        "Body1"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      8922,
+      2399
+    ],
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/moray.py)"
+  },
+  "shark": {
+    "file": "shark.glb",
+    "lod": "shark-lod.glb",
+    "height": 1.007,
+    "stride": {
+      "walk": 1.7,
+      "run": 4.6
+    },
+    "attack": {
+      "crouch": 0.42,
+      "land": 0.7,
+      "travel": 0,
+      "peak": 0
+    },
+    "bones": {
+      "root": "Root",
+      "head": "Head",
+      "neck": "Neck",
+      "spine": [
+        "Root",
+        "Chest"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      13024,
+      3499
+    ],
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/shark.py)"
+  },
+  "octopus": {
+    "file": "octopus.glb",
+    "lod": "octopus-lod.glb",
+    "height": 1.012,
+    "stride": {
+      "walk": 0.9,
+      "run": 3.2
+    },
+    "attack": {
+      "crouch": 0.42,
+      "land": 0.7,
+      "travel": 0,
+      "peak": 0
+    },
+    "bones": {
+      "root": "Root",
+      "head": "Root",
+      "neck": "Mantle",
+      "spine": [
+        "Root",
+        "Mantle"
+      ],
+      "jaw": null
+    },
+    "tris": [
+      17637,
+      4781
+    ],
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/octopus.py)"
+  },
+  "oldtooth": {
+    "file": "oldtooth.glb",
+    "lod": "oldtooth-lod.glb",
+    "height": 3.606,
+    "stride": {
+      "walk": 3.2,
+      "run": 8.5
+    },
+    "attack": {
+      "crouch": 0.42,
+      "land": 0.7,
+      "travel": 0,
+      "peak": 0
+    },
+    "bones": {
+      "root": "Root",
+      "head": "Head",
+      "neck": "Neck",
+      "spine": [
+        "Root",
+        "Chest"
+      ],
+      "jaw": "Jaw"
+    },
+    "tris": [
+      18712,
+      5000
+    ],
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/oldtooth.py)"
   }
 }

@@ -1,6 +1,6 @@
-:HL["/aaa-native-resistance-game/_next/static/chunks/3zib-zrhip-ty.css","style"]
+:HL["/aaa-native-resistance-game/_next/static/chunks/2xmudjm_wzpzx.css","style"]
 :HC["/",""]
 :HL["/aaa-native-resistance-game/_next/static/chunks/2zj8cax866k88.css","style"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"play","h":96,"c":"$Q2"}]]
-0:{"b":"GV3lf5wvViP0kRtnT7dlY","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"bw4jRXOb-DnbTFVL1sii-","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
