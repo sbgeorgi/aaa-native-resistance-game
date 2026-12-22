@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { bare, rand, tau } from './world'
 import type { Simulation } from './simulation'
-import { deepTint } from './deep-look'
+import { deepTint, under } from './deep-look'
 
 // Deterministic reef patches share a few surface meshes and keep the seabed playable.
 const WHITE = new T.Color(0xffffff)
@@ -55,7 +55,7 @@ export function createReef(scene: T.Scene, compact: boolean) {
   const groups=geometry.map((g,n)=> { const obj=new T.InstancedMesh(g,mats[n],max); obj.count=0;obj.visible=false; obj.receiveShadow=false;obj.frustumCulled=false;scene.add(obj);return obj })
   const colors=[[0xe29179,0xbf665d,0xf1ac6a,0x958bd8,0xdb805a],[0xbfaa87,0x9a8872,0x8fa58a,0xa6937a],[0x84a45e,0x6f8950,0x59815e,0x64875a]]
   const proxy=new T.Object3D(), color=new T.Color()
-  let lastX=Infinity,lastZ=Infinity
+  let lastX=Infinity,lastZ=Infinity,known=false
   // the kits' shapes for a kind (0 branches, 1 mounds, 2 grass), several to a kind; the built shape goes
   const kits:T.InstancedMesh[][]=[[],[],[]]
   const dress=(kind:number,shapes:{geometry:T.BufferGeometry;material:T.Material|T.Material[]}[])=>{
@@ -67,8 +67,10 @@ export function createReef(scene: T.Scene, compact: boolean) {
     groups.forEach((m,k)=>{m.visible=show&&!kits[k].length;for(const o of kits[k])o.visible=show})
     if(!show)return
     const actor=sim.j, width=21,cx=Math.floor(actor.x/width),cz=Math.floor(actor.z/width)
-    if(cx===lastX&&cz===lastZ)return
-    lastX=cx;lastZ=cz
+    // the finds of an island are known a moment after it is reached
+    const finds=sim.deep.things,found=finds.length>0
+    if(cx===lastX&&cz===lastZ&&(known||!found))return
+    lastX=cx;lastZ=cz;known=found
     for(const s of sites)s.length=0
     const spread=compact?1:2
     for(let dx=-spread;dx<=spread;dx++) for(let dz=-spread;dz<=spread;dz++) {
@@ -79,7 +81,8 @@ export function createReef(scene: T.Scene, compact: boolean) {
         const warp=bare({x:x+1,z:z+1})
         if(Math.abs(warp-y)>.9)continue
         const key=random()<.27?0:random()<.48?1:2
-        sites[key].push({x,y:y-.03,z,s:Math.min(-y*.75,(.4+random()**2*1.68)*(key===1?1.48:1)),yaw:random()*tau,hue:Math.floor(random()*colors[key].length)})
+        const s=Math.min(-y*.75,(.4+random()**2*1.68)*(key===1?1.48:1)),yaw=random()*tau,hue=Math.floor(random()*colors[key].length)
+        if(!finds.some(f=>Math.hypot(f.x-x,f.z-z)<1.2+s*.6))sites[key].push({x,y:y-.03,z,s,yaw,hue})
       }
     }
     sites.forEach((patch,k)=>{
@@ -87,7 +90,8 @@ export function createReef(scene: T.Scene, compact: boolean) {
       const kit=kits[k],n=Math.min(max,patch.length)
       for(let i=0;i<n;i++){
         const obj=kit.length?kit[i%kit.length]:groups[k],at=kit.length?Math.floor(i/kit.length):i
-        const p=patch[i];proxy.rotation.set(0,p.yaw,0);proxy.position.set(p.x,p.y,p.z);proxy.scale.setScalar(p.s);proxy.updateMatrix();obj.setMatrixAt(at,proxy.matrix);color.setHex(colors[k][p.hue]);if(kit.length)color.lerp(WHITE,.75);obj.setColorAt(at,color)
+        // the kits' heads are far bigger than the mound they replace
+        const p=patch[i];proxy.rotation.set(0,p.yaw,0);proxy.position.set(p.x,p.y,p.z);proxy.scale.setScalar(kit.length?under(obj.geometry,p.y,k===1?p.s*.6:p.s):p.s);proxy.updateMatrix();obj.setMatrixAt(at,proxy.matrix);color.setHex(colors[k][p.hue]);if(kit.length)color.lerp(WHITE,.75);obj.setColorAt(at,color)
         obj.count=at+1
       }
       for(const obj of kit.length?kit:[groups[k]]){if(!n)obj.count=0;obj.instanceMatrix.needsUpdate=true;if(obj.instanceColor)obj.instanceColor.needsUpdate=true}

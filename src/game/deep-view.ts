@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { OldTooth } from './deep'
-import { deepClock, deepTint } from './deep-look'
+import { deepClock, deepTint, under } from './deep-look'
 import { deepThings, HOLE, PLAIN, type DeepSite, type Thing, type ThingKind } from './deep-sites'
 import type { Simulation } from './simulation'
 import { FISH, Shoal, swims } from './shoal'
@@ -817,7 +817,8 @@ export class DeepView {
         this.layout(a).forEach((o, i) => {
           const slot = this.slots[o.key]
           // a kit brings its own colours: the built shape's only tints it
-          if (slot) this.put(slot.more ? slot.more[i % slot.more.length] : slot.mesh, o.x, o.y, o.z, o.yaw, o.s, o.sy, slot.more ? C.set(o.color).lerp(WHITE, .72).getHex() : o.color, o.tip, o.roll)
+          const mesh = slot?.more ? slot.more[i % slot.more.length] : slot?.mesh, fit = slot?.more ? under(mesh.geometry, o.y, o.sy) / o.sy : 1
+          if (slot) this.put(mesh, o.x, o.y, o.z, o.yaw, o.s * fit, o.sy * fit, slot.more ? C.set(o.color).lerp(WHITE, .72).getHex() : o.color, o.tip, o.roll)
         })
       }
     }

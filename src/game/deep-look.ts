@@ -48,3 +48,9 @@ export function deepTint(m: T.Material) {
   }
   m.customProgramCacheKey = () => 'deep|' + key
 }
+
+/** The scale at which a plant rooted at y still ends under the surface */
+export function under(g: T.BufferGeometry, y: number, s: number) {
+  if (!g.boundingBox) g.computeBoundingBox()
+  return Math.min(s, (-y - .35) / g.boundingBox!.max.y)
+}
