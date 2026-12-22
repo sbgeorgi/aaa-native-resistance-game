@@ -1,38 +1,38 @@
 {
  "id": "bubble-vent",
- "atlas_fill": 0.51,
+ "atlas_fill": 0.56,
  "full": {
   "file": "bubble-vent.glb",
-  "kb": 149,
-  "rawKb": 174,
-  "tris": 1200,
+  "kb": 141,
+  "rawKb": 169,
+  "tris": 1699,
   "nodes": {
-   "base": 1200
+   "base": 1699
   },
   "textures": [
-   "normal 512x512 58KB",
-   "orm 256x256 11KB",
-   "base 512x512 44KB"
+   "normal 512x512 53KB",
+   "orm 256x256 10KB",
+   "base 512x512 41KB"
   ],
   "clips": [],
   "webp": 70
  },
  "lod": {
   "file": "bubble-vent-lod.glb",
-  "kb": 78,
-  "rawKb": 87,
+  "kb": 70,
+  "rawKb": 78,
   "tris": 400,
   "nodes": {
    "base": 400
   },
   "textures": [
-   "normal 256x256 30KB",
-   "orm 128x128 7KB",
-   "base 256x256 24KB"
+   "normal 256x256 27KB",
+   "orm 128x128 6KB",
+   "base 256x256 22KB"
   ],
   "clips": [],
   "webp": 86
  },
- "seconds": 80,
- "peak_mb": 802
+ "seconds": 145,
+ "peak_mb": 830
 }

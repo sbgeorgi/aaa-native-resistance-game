@@ -1,0 +1,29 @@
+{
+  "file": "barracuda.glb",
+  "lod": "barracuda-lod.glb",
+  "height": 0.316,
+  "stride": {
+    "walk": 1.8,
+    "run": 5.4
+  },
+  "attack": {
+    "crouch": 0.45,
+    "land": 0.7,
+    "travel": 0.0,
+    "peak": 0.0
+  },
+  "bones": {
+    "root": "Root",
+    "head": "Head",
+    "neck": "Head",
+    "spine": [
+      "Root"
+    ],
+    "jaw": "Jaw"
+  },
+  "tris": [
+    5842,
+    1500
+  ],
+  "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/barracuda.py)"
+}

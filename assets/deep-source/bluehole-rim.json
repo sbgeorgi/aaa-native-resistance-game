@@ -1,0 +1,80 @@
+{
+ "id": "bluehole-rim",
+ "atlas_fill": 0.86,
+ "texels_per_m": 189,
+ "puts": 125,
+ "modules": {
+  "wall": [
+   336,
+   12
+  ],
+  "wall2": [
+   336,
+   12
+  ],
+  "ledge": [
+   736,
+   8
+  ],
+  "shelf": [
+   156,
+   14
+  ],
+  "lump": [
+   192,
+   11
+  ],
+  "knob": [
+   108,
+   38
+  ],
+  "sponge": [
+   318,
+   14
+  ],
+  "fan": [
+   617,
+   5
+  ],
+  "brain": [
+   144,
+   11
+  ]
+ },
+ "full": {
+  "file": "bluehole-rim.glb",
+  "kb": 1312,
+  "rawKb": 1858,
+  "tris": 26997,
+  "nodes": {
+   "base": 26997
+  },
+  "textures": [
+   "normal 1024x1024 245KB",
+   "orm 512x512 52KB",
+   "base 2048x2048 549KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 28531
+ },
+ "lod": {
+  "file": "bluehole-rim-lod.glb",
+  "kb": 342,
+  "rawKb": 481,
+  "tris": 6188,
+  "nodes": {
+   "base": 6188
+  },
+  "textures": [
+   "normal 512x512 69KB",
+   "orm 256x256 15KB",
+   "base 1024x1024 118KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 6188
+ },
+ "seconds": 261,
+ "peak_mb": 1014
+}

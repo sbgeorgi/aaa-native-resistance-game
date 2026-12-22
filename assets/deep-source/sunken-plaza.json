@@ -1,0 +1,112 @@
+{
+ "id": "sunken-plaza",
+ "atlas_fill": 0.72,
+ "texels_per_m": 292,
+ "puts": 217,
+ "modules": {
+  "slab": [
+   108,
+   39
+  ],
+  "slabc": [
+   108,
+   3
+  ],
+  "step": [
+   108,
+   25
+  ],
+  "wall": [
+   108,
+   48
+  ],
+  "drum": [
+   140,
+   18
+  ],
+  "broken": [
+   140,
+   6
+  ],
+  "capital": [
+   220,
+   4
+  ],
+  "disc": [
+   640,
+   1
+  ],
+  "boss": [
+   168,
+   1
+  ],
+  "hoop": [
+   330,
+   1
+  ],
+  "ray": [
+   48,
+   14
+  ],
+  "soft": [
+   420,
+   8
+  ],
+  "soft2": [
+   360,
+   10
+  ],
+  "sponge": [
+   538,
+   4
+  ],
+  "brain": [
+   120,
+   5
+  ],
+  "rock": [
+   56,
+   15
+  ],
+  "sand": [
+   112,
+   15
+  ]
+ },
+ "full": {
+  "file": "sunken-plaza.glb",
+  "kb": 1059,
+  "rawKb": 1525,
+  "tris": 15999,
+  "nodes": {
+   "base": 15999
+  },
+  "textures": [
+   "normal 1024x1024 142KB",
+   "orm 512x512 33KB",
+   "base 2048x2048 434KB"
+  ],
+  "clips": [],
+  "webp": 78,
+  "before_cap": 22031
+ },
+ "lod": {
+  "file": "sunken-plaza-lod.glb",
+  "kb": 330,
+  "rawKb": 485,
+  "tris": 4050,
+  "nodes": {
+   "base": 4050
+  },
+  "textures": [
+   "normal 512x512 36KB",
+   "orm 256x256 11KB",
+   "base 1024x1024 119KB"
+  ],
+  "clips": [],
+  "webp": 78,
+  "before_cap": 4050
+ },
+ "seconds": 123,
+ "peak_mb": 1287
+}

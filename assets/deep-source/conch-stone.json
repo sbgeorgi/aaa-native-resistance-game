@@ -3,38 +3,38 @@
  "atlas_fill": 0.79,
  "full": {
   "file": "conch-stone.glb",
-  "kb": 339,
-  "rawKb": 385,
-  "tris": 2986,
+  "kb": 354,
+  "rawKb": 399,
+  "tris": 2976,
   "nodes": {
-   "base": 2986
+   "base": 2976
   },
   "textures": [
    "emit 512x512 5KB",
-   "normal 1024x1024 156KB",
-   "orm 512x512 32KB",
-   "base 1024x1024 99KB"
+   "normal 1024x1024 163KB",
+   "orm 512x512 34KB",
+   "base 1024x1024 104KB"
   ],
   "clips": [],
   "webp": 78
  },
  "lod": {
   "file": "conch-stone-lod.glb",
-  "kb": 156,
-  "rawKb": 171,
+  "kb": 159,
+  "rawKb": 176,
   "tris": 999,
   "nodes": {
    "base": 999
   },
   "textures": [
    "emit 256x256 3KB",
-   "normal 512x512 66KB",
-   "orm 256x256 17KB",
-   "base 512x512 47KB"
+   "normal 512x512 67KB",
+   "orm 256x256 18KB",
+   "base 512x512 48KB"
   ],
   "clips": [],
   "webp": 86
  },
- "seconds": 71,
- "peak_mb": 1238
+ "seconds": 75,
+ "peak_mb": 1235
 }

@@ -2,7 +2,7 @@
  "id": "wreck-nao",
  "atlas_fill": 0.73,
  "texels_per_m": 227,
- "puts": 429,
+ "puts": 431,
  "modules": {
   "plank": [
    76,
@@ -18,7 +18,7 @@
   ],
   "beam": [
    108,
-   116
+   115
   ],
   "deck": [
    60,
@@ -78,7 +78,7 @@
   ],
   "rope": [
    44,
-   13
+   16
   ],
   "sand": [
    120,
@@ -99,11 +99,11 @@
  },
  "full": {
   "file": "wreck-nao.glb",
-  "kb": 1358,
-  "rawKb": 2181,
-  "tris": 33707,
+  "kb": 1356,
+  "rawKb": 2176,
+  "tris": 33552,
   "nodes": {
-   "base": 33707
+   "base": 33552
   },
   "textures": [
    "normal 1024x1024 99KB",
@@ -112,15 +112,15 @@
   ],
   "clips": [],
   "webp": 78,
-  "before_cap": 33707
+  "before_cap": 33552
  },
  "lod": {
   "file": "wreck-nao-lod.glb",
-  "kb": 535,
-  "rawKb": 816,
-  "tris": 9710,
+  "kb": 534,
+  "rawKb": 814,
+  "tris": 9651,
   "nodes": {
-   "base": 9710
+   "base": 9651
   },
   "textures": [
    "normal 512x512 40KB",
@@ -129,8 +129,8 @@
   ],
   "clips": [],
   "webp": 86,
-  "before_cap": 9710
+  "before_cap": 9651
  },
- "seconds": 189,
- "peak_mb": 1282
+ "seconds": 152,
+ "peak_mb": 1272
 }

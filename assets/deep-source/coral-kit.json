@@ -1,14 +1,14 @@
 {
  "id": "coral-kit",
- "atlas_fill": 0.59,
+ "atlas_fill": 0.56,
  "full": {
   "file": "coral-kit.glb",
-  "kb": 841,
-  "rawKb": 1045,
-  "tris": 12088,
+  "kb": 808,
+  "rawKb": 1011,
+  "tris": 11702,
   "nodes": {
    "brain": 1144,
-   "elkhorn": 2297,
+   "elkhorn": 1911,
    "fan": 837,
    "pillar": 1230,
    "sponge": 1382,
@@ -17,9 +17,9 @@
    "tubes": 1326
   },
   "textures": [
-   "normal 1024x1024 300KB",
-   "orm 512x512 48KB",
-   "base 1024x1024 278KB"
+   "normal 1024x1024 289KB",
+   "orm 512x512 44KB",
+   "base 1024x1024 255KB"
   ],
   "clips": [],
   "webp": 78
@@ -30,23 +30,23 @@
   "rawKb": 328,
   "tris": 2975,
   "nodes": {
-   "brain": 282,
-   "elkhorn": 570,
-   "fan": 206,
-   "pillar": 304,
-   "sponge": 341,
-   "staghorn": 368,
-   "table": 575,
-   "tubes": 329
+   "brain": 292,
+   "elkhorn": 489,
+   "fan": 213,
+   "pillar": 315,
+   "sponge": 354,
+   "staghorn": 379,
+   "table": 594,
+   "tubes": 339
   },
   "textures": [
-   "normal 512x512 79KB",
-   "orm 256x256 17KB",
-   "base 512x512 87KB"
+   "normal 512x512 78KB",
+   "orm 256x256 16KB",
+   "base 512x512 89KB"
   ],
   "clips": [],
   "webp": 78
  },
- "seconds": 62,
- "peak_mb": 1272
+ "seconds": 144,
+ "peak_mb": 1346
 }

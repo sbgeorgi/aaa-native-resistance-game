@@ -11,7 +11,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sea_lib as s  # noqa: E402
 from sea_lib import Piece, mat  # noqa: E402
-from chests import _slab, treasure  # noqa: E402
+from chests import _slab  # noqa: E402
 
 
 def strap(m, pts, up, w=0.066, seed=0, rivets=0.085):
@@ -22,6 +22,30 @@ def ring(m, c, r, t, seed=0, lo_steps=12):
     a = np.linspace(0, 2 * math.pi, 25)[:-1]
     pts = np.stack([np.cos(a) * r, np.sin(a) * r, a * 0], 1) + c
     return s.tube(pts, t, m, seed, lo_seg=5, lo_steps=lo_steps, closed=True, caps=False)
+
+
+def coin(m, r):
+    """A struck coin: raised rim, sunk field, boss; eight sides in the game mesh."""
+    t = r * 0.22
+    return s.lathe([(0, 0), (r, 0), (r, t), (r * 0.82, t), (r * 0.76, t * 0.5), (r * 0.34, t * 0.5), (r * 0.26, t * 1.1), (0, t * 1.2)], m,
+                   hi_seg=20, lo_seg=8, soften=0, lo_profile=[(r, 0), (r, t), (0, t)])
+
+
+def hoard(w, d, h):
+    """Dark gold bed, whole discs baked on it (they overlap only a little), fourteen real coins on top."""
+    rng = np.random.default_rng(21)
+    gold = mat('gold', wear=1.0, tint='#ffb428')
+    bed = s.drift((w * 1.35, d * 1.35, h), mat('gold', wear=0.0, tint='#2a1400', pigment='#4a2a05'), 21, lo=(18, 6), lumps=0.3, power=3.2)
+    bed = bed.warp(lambda v: np.clip(v, (-w / 2, -d / 2, -1), (w / 2, d / 2, 1))).dens(1.6)
+    for g in bed.hi:
+        g.cav = np.ones(len(g.v))  # all of the bed takes the dark pigment
+    box = lambda p, n: ((np.abs(p[:, 0]) < w * 0.46) & (np.abs(p[:, 1]) < d * 0.43)) * 1.0
+
+    def laid(r, tilt):
+        return coin(gold, r).at(rx=rng.uniform(-tilt, tilt), ry=rng.uniform(-tilt, tilt))
+    flat = s.scatter(bed, lambda i: laid(rng.uniform(0.026, 0.032), 14), 95, 21, box, (0.9, 1.1), upright=0.35, gap=0.05)
+    real = s.scatter(bed, lambda i: coin(gold, 0.037).at(rx=rng.uniform(14, 34)), 14, 24, box, (0.9, 1.12), sink=-0.008, upright=0.55, gap=0.11)
+    return bed + flat.hi_only() + real
 
 
 def strongbox():
@@ -77,8 +101,7 @@ def strongbox():
     base += s.block((0.011, 0.008, 0.032), black, 2, r=0.003, wear=0, chips=0, res=0.003, cuts=(0, 0, 0)).at(0, fy - 0.030, cz - 0.014)
 
     # what it holds: coin and shell, an astrolabe, a ship's bell, dividers, chain
-    hoard = treasure(W - 0.15, D - 2 * T - 0.015, 0.17, 21, 0.75).at(z=0.21)
-    base += Piece(hoard.hi, hoard.lo[:9])  # the bed and eight standing coins; shells and beads are not worth their triangles
+    base += hoard(W - 0.15, D - 2 * T - 0.015, 0.17).at(z=0.21)
     astro = ring(gold, (0, 0, 0), 0.098, 0.013, 4, 10) + ring(gold, (0, 0, 0), 0.05, 0.006, 5, 8).hi_only()
     for a in (0, 90):
         astro += s.tube([(-0.095, 0, 0), (0, 0, 0), (0.095, 0, 0)], 0.008, gold, a, lo_seg=4, lo_steps=2).at(rz=a + 20)
@@ -215,9 +238,9 @@ def conch_stone():
         return out
     base = st.warp(shape).at(z=z0 + H / 2)
     top = z0 + H - 0.045
-    base += conch(mat('shell', algae=0.05, tint='#ffbd86'), mat('bone', tint='#ff6a6e', wear=0.4), 0.72).at(0.0, 0.0, top + 0.155, ry=-13)
+    base += conch(mat('shell', algae=0.05, tint='#ffbd86'), mat('bone', tint='#ff6a6e', wear=0.4), 0.72).at(0.0, 0.0, top + 0.11, ry=-13)
     base += s.block((0.94, 0.54, 0.15), foot, 5, r=0.03, chips=0.04, wear=0.012, cuts=(6, 3, 1), relief=s.carve(s.within(s.waves(0.14, 0.07, 0.0), -0.4, 0.4, -0.05, 0.05), depth=0.012)).at(z=0.07)
-    base += s.block((0.2, 0.15, 0.1), foot, 8, r=0.03, chips=0.02, cuts=(1, 1, 1)).at(z=top - 0.02)  # a wedge stone: no daylight under the shell
+    base += s.block((0.34, 0.24, 0.14), foot, 8, r=0.03, chips=0.02, cuts=(2, 1, 1)).at(z=top)  # a wedge stone: no daylight under the shell
     for i, (bx, by, bz, size, rz, ry) in enumerate(((-0.53, -0.17, 0.05, (0.22, 0.17, 0.13), 34, 14), (0.55, 0.06, 0.04, (0.17, 0.2, 0.11), -22, -18), (0.36, -0.36, 0.02, (0.13, 0.11, 0.08), 61, 9))):
         base += s.block(size, foot, 40 + i, r=0.03, chips=0.035, wear=0.012, cuts=(2, 2, 1), res=0.007).at(ry=ry).at(bx, by, bz, rz=rz)
     base += bank((1.35, 0.92, 0.075), 9, (-0.02, 0.07))

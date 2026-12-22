@@ -1,0 +1,38 @@
+{
+ "id": "stingray",
+ "atlas_fill": 0.62,
+ "full": {
+  "file": "stingray.glb",
+  "kb": 82,
+  "rawKb": 100,
+  "tris": 1351,
+  "nodes": {
+   "base": 1351
+  },
+  "textures": [
+   "normal 512x512 33KB",
+   "orm 256x256 6KB",
+   "base 512x512 24KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "lod": {
+  "file": "stingray-lod.glb",
+  "kb": 36,
+  "rawKb": 46,
+  "tris": 799,
+  "nodes": {
+   "base": 799
+  },
+  "textures": [
+   "normal 256x256 10KB",
+   "orm 128x128 2KB",
+   "base 256x256 10KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "seconds": 16,
+ "peak_mb": 548
+}

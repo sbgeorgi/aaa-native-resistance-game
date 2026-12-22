@@ -25,7 +25,7 @@
    3
   ],
   "jar": [
-   416,
+   520,
    4
   ],
   "bowl": [
@@ -59,38 +59,38 @@
  },
  "full": {
   "file": "wreck-canoa.glb",
-  "kb": 726,
-  "rawKb": 909,
-  "tris": 8998,
+  "kb": 722,
+  "rawKb": 906,
+  "tris": 8997,
   "nodes": {
-   "base": 8998
+   "base": 8997
   },
   "textures": [
    "normal 1024x1024 99KB",
    "orm 512x512 22KB",
-   "base 2048x2048 440KB"
+   "base 2048x2048 435KB"
   ],
   "clips": [],
   "webp": 78,
-  "before_cap": 9907
+  "before_cap": 10258
  },
  "lod": {
   "file": "wreck-canoa-lod.glb",
-  "kb": 281,
-  "rawKb": 337,
-  "tris": 2491,
+  "kb": 280,
+  "rawKb": 336,
+  "tris": 2499,
   "nodes": {
-   "base": 2491
+   "base": 2499
   },
   "textures": [
    "normal 512x512 41KB",
    "orm 256x256 10KB",
-   "base 1024x1024 168KB"
+   "base 1024x1024 167KB"
   ],
   "clips": [],
   "webp": 86,
-  "before_cap": 2542
+  "before_cap": 2567
  },
- "seconds": 142,
- "peak_mb": 1177
+ "seconds": 147,
+ "peak_mb": 1181
 }

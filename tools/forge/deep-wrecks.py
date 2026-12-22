@@ -130,7 +130,7 @@ def sand(size, seed, lo=(15, 4)):
 def canoa():
     wood = dict(sand=0.22, algae=0.22)
     hull_m, dark = mat('wood_dark', pigment=RED, **wood), mat('wood_dark', **wood)
-    drift, clay = mat('driftwood', sand=0.2, algae=0.2), mat('clay', sand=0.25, algae=0.2)
+    loose, clay = mat('wood_dark', sand=0.15, algae=0.3), mat('clay', sand=0.25, algae=0.2)  # thwarts, paddles: pale driftwood glows in the sea
     L, H, T, half = 2.4, 1.1, 0.075, 4.7
     zig = lambda x, z: np.maximum(1 - s.smooth(np.abs(np.abs(((x / 0.24) % 1) - 0.5) * 0.21 - 0.0525 - (z - 0.985)), 0.012, 0.020),
                                   1 - s.smooth(np.hypot(((x / 0.24) % 1 - 0.5) * 0.24, z - 1.022), 0.012, 0.019))
@@ -159,13 +159,13 @@ def canoa():
     prow += s.scatter(prow, lambda i: s.barnacles(mat('barnacle'), i, 8, 0.016, 0.07, hi_seg=14, rows=5), 7, 5, lambda p, q: (p[:, 2] < 0.6) * (np.abs(q[:, 0]) > 0.5) + 1e-9, (0.7, 1.3), sink=0.002).hi_only()
     mods['prow'] = prow.dens(1.1)
     mods['stern'] = horn([(0.42, 0.42), (0.0, 0.42), (-0.45, 0.50), (-0.85, 0.72), (-1.12, 0.96)], [0.60, 0.60, 0.56, 0.50, 0.44], [0.80, 0.80, 0.56, 0.26, 0.15], hull_m, 6, 9, lambda d, c, f: stripes(d, c, f) * (d > 0.4), seg_lo=10)
-    mods['thwart'] = s.plank(1.35, 0.26, 0.055, drift, 8, cuts=2, splits=3)
-    mods['jar'] = pot(0.27, clay, 1)
+    mods['thwart'] = s.plank(1.35, 0.26, 0.055, loose, 8, cuts=2, splits=3)
+    mods['jar'] = pot(0.27, clay, 1, lo=20)
     mods['bowl'] = s.lathe([(0, 0), (0.09, 0), (0.17, 0.06), (0.225, 0.15), (0.235, 0.16), (0.215, 0.165), (0.155, 0.075), (0, 0.03)], clay, 3, hi_seg=140, lo_seg=14, soften=2, res=0.008, disp=lambda t_, a_, v: 0.004 * np.cos(t_ * 28) * (v[:, 2] > 0.11))
     curl = lambda v: np.stack([np.sin(v[:, 0] / 0.27) * (0.27 - v[:, 1]), 0.27 - np.cos(v[:, 0] / 0.27) * (0.27 - v[:, 1]), v[:, 2]], 1)
     mods['shard'] = skin(0.40, 0.30, 0.022, clay, 9, cuts=4, zs=4, end=lambda k: (0.02, 0.10, 0.05, 0.14, 0.07)[k], top=lambda i: (0.7, 1, 0.8, 0.95, 0.6)[i], adze=0, cracks=0, res=0.004, taper=0.01).warp(curl)
     blade = [(-0.95, 0.018), (-0.35, 0.02), (0.05, 0.02), (0.22, 0.05), (0.42, 0.10), (0.62, 0.105), (0.80, 0.06), (0.88, 0.012)]
-    mods['paddle'] = horn([(x, 0) for x, _ in blade], [2 * w for _, w in blade], [0.04, 0.04, 0.042, 0.034, 0.026, 0.024, 0.02, 0.012], drift, 12, 12, seg_lo=6, res=0.008)
+    mods['paddle'] = horn([(x, 0) for x, _ in blade], [2 * w for _, w in blade], [0.04, 0.04, 0.042, 0.034, 0.026, 0.024, 0.02, 0.012], loose, 12, 12, seg_lo=6, res=0.008)
     mods['sand'] = sand((2.6, 1.5, 0.30), 4)
     mods.update(growth())
 
@@ -191,7 +191,7 @@ def canoa():
             bend = (lambda v, f=f: f(v * (-1, 1, 1))) if (i == 2 if broken else i % 2) else f
             ship.append(put('split' if broken else 'skin', bend=bend))  # one log: no tint, or the joints show
     ship += [put('prow', 0, -half + 0.02, 0.05), put('stern', 0, half - 0.02, 0.05, rz=180)]
-    ship += [put('thwart', 0, -2.55, 0.60, rx=90, rz=2, s=(0.98, 1, 1)), put('thwart', 0.02, 1.9, 0.60, rx=90, rz=-3, tint='#e8dcc8'), put('thwart', -0.22, 0.05, 0.34, rx=80, ry=34, rz=12, s=0.9)]
+    ship += [put('thwart', 0, -2.55, 0.60, rx=90, rz=2, s=(0.98, 1, 1)), put('thwart', 0.02, 1.9, 0.60, rx=90, rz=-3, tint='#e8dcc8'), put('thwart', -0.22, 0.05, 0.27, rx=80, ry=31, rz=12, s=0.9)]  # fallen: low end under the sand, high end on the side
     ship += [put('jar', -0.08, 2.6, 0.12, rx=8, ry=-6), put('jar', 0.05, 3.25, 0.13, s=0.82, rz=80, tint='#f2d6c4'), put('bowl', -0.1, -1.7, 0.09, rx=12), put('sand', 0.0, -3.2, 0.05, rz=90, s=(1.0, 0.8, 0.85)), put('sand', -0.05, 1.0, 0.02, rz=92, s=(1.1, 0.8, 0.8))]
     out = moved(ship, 0.0, 0.5, -0.07, rx=-1.0, ry=-9, rz=0)
     out += [put('split', 2.0, 0.9, 0.05, rx=80, rz=112, s=(0.8, 0.8, 0.8), bend=lambda v: v + np.c_[v[:, 0] * 0, 0.22 * (v[:, 2] - 0.5) ** 2, v[:, 0] * 0])]

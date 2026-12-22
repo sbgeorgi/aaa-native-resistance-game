@@ -75,13 +75,21 @@ def flutes(x, y, L, N):
     return np.abs(np.cos(N * phi)) ** 0.6 - 0.6, smooth(L - y, 0, 0.55 * L), phi
 
 
-def valve(m, W, L, upper, zl, apex, floor, N=5.0, amp=0.13, fr=0.13, wall=0.05, scale_h=0.026, gap=0.034, rows=9.0, seed=0, tris=2000):
+def zigzag(x, y, L, N, zl, amp):
+    """Sharp-toothed lip, its peaks on the ribs."""
+    _, e, phi = flutes(x, y, L, N)
+    return zl + amp * (np.abs(2 * ((N * phi / math.pi) % 1) - 1) - 0.5) * e
+
+
+def valve(m, W, L, upper, zl, apex, floor, N=5.0, amp=0.13, fr=0.13, wall=0.05, scale_h=0.026, gap=0.034, rows=9.0, seed=0, tris=2000, zig=False):
     """One half of a shell. Lower: bowl from z=apex up to the lip at zl, inner floor at `floor`. Upper: the same seen from above."""
-    n_th, n_o, n_i = 288, 96, 50
+    n_th, n_o, n_i = 256 if zig else 288, 96, 50
     th = np.arange(n_th) * TAU / n_th
     x, y = outline(th, W, L)
     f, e, _ = flutes(x, y, L, N)
     lipz = zl + amp * f * e + (gap if upper else 0)
+    if zig:  # the teeth, and a gap that closes toward the hinge
+        lipz = zigzag(x, y, L, N, zl, amp) + ((gap * e + 0.008) if upper else 0)
     ri = 1 - wall / W
 
     def ring(a, inner):
@@ -131,13 +139,15 @@ def mantle(m, W, L, zl, N, amp, fr, wall, seed=4):
     th = np.arange(n_th) * TAU / n_th
     x, y = outline(th, W, L)
     f, e, _ = flutes(x, y, L, N)
-    lipz = zl + amp * f * e
+    lipz = zigzag(x, y, L, N, zl, amp)
     k = np.linspace(1, 0.004, n_k)[:, None]
     ri = (1 - wall / W) * (1 + 0.85 * fr * f * e * k ** 2) * 1.012
+    ri = ri + (0.954 + 0.012 * np.sin(th * 26) - ri) * smooth(k, 0.84, 0.95)  # up over the lip (its rim still shows): a shut clam's blue band
     X, Y = x * k * ri, y * k * ri
     wob = noise(np.stack([X.ravel() * 6, Y.ravel() * 6, X.ravel() * 0], 1), seed).reshape(X.shape)
     frill = np.sin(th * 24 + 5 * wob + k * 9) * smooth(k, 0.5, 0.78) * smooth(1 - k, 0.0, 0.12)
     Z = zl * (1 - k ** 3) + lipz * k ** 3 - 0.042 + 0.10 * np.sin(math.pi * np.minimum(k, 0.96) ** 1.25) + 0.024 * frill + 0.012 * wob * (1 - k)
+    Z = Z + e * np.exp(-((k - 0.95) / 0.055) ** 2) * (0.068 + 0.018 * np.sin(th * 26 + 5 * wob))
     sx = X - 0.028 * np.sin(Y * 22)
     Z = Z - 0.11 * np.exp(-(sx / 0.03) ** 2) * smooth(0.52 - np.abs(Y + 0.08), 0, 0.14) - 0.03 * np.exp(-(sx / 0.1) ** 2)
     d = np.hypot(X, Y - 0.24)
@@ -145,16 +155,18 @@ def mantle(m, W, L, zl, N, amp, fr, wall, seed=4):
     g = s._loft(np.stack([X, Y, Z], 2), m, caps=False, arc=True)
     rng = np.random.default_rng(seed)
     a, q = rng.uniform(0, TAU, 170), np.sqrt(rng.uniform(0.05, 0.8, 170))
-    a, q = np.concatenate([a, np.arange(46) * TAU / 46]), np.concatenate([q, np.full(46, 0.88)])  # the row of eyes by the rim
+    a, q = np.concatenate([a, np.arange(46) * TAU / 46]), np.concatenate([q, np.full(46, 0.95)])  # the row of eyes by the rim
     cx, cy = outline(a, W, L)
     c = np.stack([cx * q * (1 - wall / W), cy * q * (1 - wall / W)], 1)
     rad = np.concatenate([rng.uniform(0.009, 0.026, 170), np.full(46, 0.014)])
     dist = np.min([np.hypot(g.v[:, 0] - p[0], g.v[:, 1] - p[1]) / r for p, r in zip(c, rad)], 0)
+    for p in g.v[np.argmin(np.abs(k[:, 0] - 0.972)) * n_th + rng.integers(0, n_th, 90)]:  # spots on the outer frill, in 3D: it stands upright
+        dist = np.minimum(dist, np.linalg.norm(g.v - p, axis=1) / 0.017)
     g.cav = 1 - smooth(dist, 0.6, 1.05)
     g.tip = smooth(dist, 0.8, 1.1) * (1 - smooth(dist, 1.45, 2.0))
     g.cav = np.maximum(g.cav, np.exp(-((d.ravel() - 0.048) / 0.013) ** 2) * 0.8)
     g.pid = s._pid(seed)
-    return s.Piece([g], [s.lowpoly(g, 900)])
+    return s.Piece([g], [s.lowpoly(g, 1400)])
 
 
 def rock(sx, sy, sz, m, seed, tris=300, amp=0.3):
@@ -190,14 +202,14 @@ def pebbles(n, rx, ry, m, seed, size=(0.02, 0.045), z=0.02):
 # ---------- assets ----------
 
 def giant_clam():
-    W, L, zl = 0.56, 0.69, 0.36
+    W, L, zl = 0.56, 0.69, 0.33
     skin = mat('clam', algae=0.42, pink=0.3, sand=0.2)
-    deep = dict(N=7.0, amp=0.23, fr=0.27, scale_h=0.031, rows=7.0)
-    lower = valve(skin, W, L, False, zl, -0.03, 0.13, seed=1, tris=2400, **deep)
-    upper = valve(skin, W, L, True, zl, 0.8, 0.7, seed=2, tris=2300, **deep)
+    deep = dict(N=8.0, amp=0.2, fr=0.13, scale_h=0.018, rows=7.0, wall=0.038, gap=0.09, zig=True)
+    lower = valve(skin, W, L, False, zl, -0.03, 0.13, seed=1, tris=2150, **deep)
+    upper = valve(skin, W, L, True, zl, 0.62, 0.55, seed=2, tris=2050, **deep)
     lid = upper + s.scatter(upper, lambda i: s.barnacles(mat('barnacle'), i, n=6, r=0.015), 7, 11,
                             lambda p, n: (n[:, 2] > 0.2) * (p[:, 1] > -0.1) + 1e-9, sink=0.004, gap=0.16).hi_only()
-    base = lower + mantle(mat('mantle', wear=0.0, glow=('#2fd6ff', 0.55), glow_from='cav'), W, L, zl, 7.0, 0.23, 0.27, 0.05)
+    base = lower + mantle(mat('mantle', wear=0.0, glow=('#2fd6ff', 0.55), glow_from='cav'), W, L, zl, 8.0, 0.2, 0.13, 0.038)
     base += s.scatter(lower, lambda i: s.barnacles(mat('barnacle'), i, n=6, r=0.014), 8, 12,
                       lambda p, n: (p[:, 2] < 0.24) * (p[:, 2] > 0.08) * (np.hypot(p[:, 0] / W, p[:, 1] / L) > 0.7) * (n[:, 2] < 0.4) + 1e-9, sink=0.004, gap=0.14).hi_only()
     base += sand(1.1, 1.36, 0.1, 5)
@@ -221,7 +233,7 @@ def oyster_pair(seed, tris):
 
 
 def pearl_oyster():
-    base = rock(0.33, 0.37, 0.11, mat('reefrock', algae=0.28, pink=0.55, sand=0.25), 3, 360, 0.22)
+    base = rock(0.33, 0.37, 0.11, mat('reefrock', algae=0.28, pink=0.55, sand=0.45), 3, 360, 0.22)
     low, up = oyster_pair(30, 210)
     place = dict(x=0.0, y=-0.062, z=0.092, rx=-11)
     base += low.at(**place)
@@ -236,15 +248,18 @@ def pearl_oyster():
         base += (a + b.at(z=-0.01)).at(s=k).at(**at)
     base += s.coral_branch(0.11, mat('coral_red'), 8, levels=3, r=0.009, lo_tris=90).at(-0.012, 0.135, 0.07)
     base += s.scatter(base, lambda i: s.barnacles(mat('barnacle'), i, n=4, r=0.007, area=0.02), 5, 13, s.shelter_mask(0.09), sink=0.002, gap=0.05).hi_only()
-    base += sand(0.43, 0.47, 0.035, 6, lo=(16, 2))
+    # no sand skirt: its pale polygon read as a plate; loose rubble breaks the footprint instead
+    base += pebbles(6, 0.17, 0.19, mat('reefrock', algae=0.2, pink=0.3, sand=0.6), 61, (0.012, 0.022), 0.022)
     m = np.array(s.Euler((math.radians(place['rx']), 0, 0)).to_matrix())
     hinge = tuple(m @ (0, 0.092, 0.040) + (place['x'], place['y'], place['z']))
     assert sum(b[1] for b in lid.bounds()) / 2 < hinge[1], 'the lid must lie in front of its hinge'
+    sunk = -0.022
+    base, lid, hinge = base.at(z=sunk), lid.at(z=sunk), (hinge[0], hinge[1], hinge[2] + sunk)
     return dict(nodes={'base': (base, (0, 0, 0)), 'lid': (lid, hinge)}, size=512, orm=256, tris=1200, lod=400, cap_kb=150, lod_kb=80,
                 emissive=True, cage=0.011, depth=0.022)
 
 
-def chimney(h, r, seed, tris, lip_tris, lean=(0.0, 0.0), at=(0.0, 0.0)):
+def chimney(h, r, seed, tris, lean=(0.0, 0.0), at=(0.0, 0.0)):
     """Crooked knobbly tube with a flared yellow lip."""
     pr = [(1.75, 0), (1.3, 0.13), (0.98, 0.36), (0.86, 0.6), (0.92, 0.82), (1.22, 0.95), (1.2, 0.985), (0.82, 0.985), (0.56, 0.91), (0.3, 0.83), (0, 0.8)]
     pr = [(a * r, b * h) for a, b in pr]
@@ -264,26 +279,29 @@ def chimney(h, r, seed, tris, lip_tris, lean=(0.0, 0.0), at=(0.0, 0.0)):
     g.cav = ((rad < r * 0.68) & (g.v[:, 2] > h * 0.75)) * (1 - smooth(g.v[:, 2], h * 0.86, h * 0.99))
     g.tip = smooth(g.v[:, 2], h * 0.58, h * 0.98)
     g.v = bend(g.v)
-    ring = [(0.84, 0.955), (1.24, 0.94), (1.42, 0.975), (1.34, 1.01), (1.08, 1.022), (0.84, 0.995), (0.84, 0.955)]
+    # low lip is its own 16-sided lathe: collapse decimation made spikes of it
+    ring = [(0.84, 0.955), (1.22, 0.938), (1.39, 0.956), (1.43, 0.987), (1.33, 1.014), (1.08, 1.026), (0.84, 0.998), (0.84, 0.955)]
 
     def wavy(th, sl, v):
-        return r * (0.13 * np.sin(th * 7 + seed) ** 2 + 0.14 * noise(v * (4 / r), seed + 5))
+        return r * (0.05 * np.sin(th * 2.5 + seed) ** 2 + 0.045 * noise(v * (1.5 / r), seed + 5))
 
-    q = s.lathe([(a * r, b * h) for a, b in ring], mat('sulphur', wear=0.7), seed + 9, hi_seg=110, disp=wavy, soften=1, res=r / 22).hi[0]
-    q.v = bend(q.v)
-    return s.Piece([g], [s.lowpoly(g, tris)]) + s.Piece([q], [s.lowpoly(q, lip_tris)])
+    lip = s.lathe([(a * r, b * h) for a, b in ring], mat('sulphur', wear=0.7), seed + 9, lo_seg=16, hi_seg=112, disp=wavy, soften=1, res=r / 22).warp(bend)
+    lip.hi[0].push(-0.005 * smooth(noise(lip.hi[0].v * 85, seed + 11), 0.15, 0.55))  # crust pores, bake only
+    return s.Piece([g], [s.lowpoly(g, tris)]) + lip
 
 
 def bubble_vent():
-    base = chimney(0.80, 0.105, 2, 460, 140, lean=(0.035, 0.03))
-    base += chimney(0.43, 0.064, 4, 150, 80, lean=(-0.09, -0.02), at=(-0.21, -0.02))
-    base += chimney(0.27, 0.052, 6, 100, 60, lean=(0.08, -0.04), at=(0.17, -0.15))
+    base = chimney(0.80, 0.105, 2, 460, lean=(0.035, 0.03))
+    base += chimney(0.43, 0.064, 4, 150, lean=(-0.09, -0.02), at=(-0.21, -0.02))
+    base += chimney(0.27, 0.052, 6, 100, lean=(0.08, -0.04), at=(0.17, -0.15))
     stone = mat('reefrock', algae=0.3, pink=0.3, sand=0.3)
     base += rock(0.46, 0.50, 0.15, stone, 9, 180) + rock(0.2, 0.24, 0.13, stone, 12, 60).at(0.2, 0.13, -0.01)
     base += s.scatter(base, lambda i: s.barnacles(mat('barnacle'), i, n=5, r=0.011, area=0.035), 8, 14, s.shelter_mask(0.45), sink=0.003, gap=0.09).hi_only()
     base += s.sponge_tubes(0.2, mat('coral_violet'), 15, n=4, r=0.023, lo_seg=5).at(0.12, 0.2, 0.05)
-    base += sand(0.72, 0.76, 0.075, 7, lo=(18, 2))
-    return dict(nodes={'base': (base, (0, 0, 0))}, size=512, orm=256, tris=1200, lod=400, cap_kb=150, lod_kb=80, cage=0.018, depth=0.035)
+    # skirt rim under the bed, so no plate edge shows
+    base += sand(0.72, 0.76, 0.075, 7, lo=(18, 2)).warp(lambda v: v - (0, 0, 1) * (0.016 * (1 - smooth(v[:, 2:3], 0.002, 0.03))))
+    return dict(nodes={'base': (base, (0, 0, 0))}, size=512, orm=256, tris=1700, lod=400, cap_kb=150, lod_kb=80, cage=0.018, depth=0.035,
+                ground=False)  # the bake's floor blackens the buried sand rim, which then shows as dark shards
 
 
 ASSETS = {'giant-clam': giant_clam, 'pearl-oyster': pearl_oyster, 'bubble-vent': bubble_vent}

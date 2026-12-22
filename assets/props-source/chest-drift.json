@@ -1,40 +1,40 @@
 {
  "id": "chest-drift",
- "atlas_fill": 0.73,
+ "atlas_fill": 0.77,
  "full": {
   "file": "chest-drift.glb",
-  "kb": 395,
-  "rawKb": 477,
-  "tris": 4851,
+  "kb": 414,
+  "rawKb": 502,
+  "tris": 5160,
   "nodes": {
-   "base": 3817,
+   "base": 4126,
    "lid": 1034
   },
   "textures": [
-   "normal 1024x1024 139KB",
-   "orm 512x512 33KB",
-   "base 1024x1024 142KB"
+   "normal 1024x1024 141KB",
+   "orm 512x512 30KB",
+   "base 1024x1024 156KB"
   ],
   "clips": [],
   "webp": 70
  },
  "lod": {
   "file": "chest-drift-lod.glb",
-  "kb": 141,
-  "rawKb": 164,
-  "tris": 1141,
+  "kb": 150,
+  "rawKb": 176,
+  "tris": 1290,
   "nodes": {
-   "base": 896,
-   "lid": 245
+   "base": 1031,
+   "lid": 259
   },
   "textures": [
-   "normal 512x512 51KB",
-   "orm 256x256 14KB",
-   "base 512x512 44KB"
+   "normal 512x512 52KB",
+   "orm 256x256 13KB",
+   "base 512x512 49KB"
   ],
   "clips": [],
   "webp": 78
  },
- "seconds": 93,
- "peak_mb": 1145
+ "seconds": 199,
+ "peak_mb": 1311
 }

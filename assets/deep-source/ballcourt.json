@@ -1,0 +1,92 @@
+{
+ "id": "ballcourt",
+ "atlas_fill": 0.75,
+ "texels_per_m": 236,
+ "puts": 261,
+ "modules": {
+  "wave": [
+   580,
+   2
+  ],
+  "spiral": [
+   580,
+   2
+  ],
+  "lattice": [
+   580,
+   2
+  ],
+  "step": [
+   156,
+   67
+  ],
+  "rubble": [
+   108,
+   60
+  ],
+  "pave": [
+   128,
+   82
+  ],
+  "hoop": [
+   288,
+   2
+  ],
+  "marker": [
+   120,
+   3
+  ],
+  "sand": [
+   128,
+   18
+  ],
+  "brain": [
+   120,
+   11
+  ],
+  "branch": [
+   420,
+   6
+  ],
+  "sponge": [
+   610,
+   6
+  ]
+ },
+ "full": {
+  "file": "ballcourt.glb",
+  "kb": 1394,
+  "rawKb": 2014,
+  "tris": 25898,
+  "nodes": {
+   "base": 25898
+  },
+  "textures": [
+   "normal 1024x1024 232KB",
+   "orm 512x512 38KB",
+   "base 2048x2048 578KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 28360
+ },
+ "lod": {
+  "file": "ballcourt-lod.glb",
+  "kb": 421,
+  "rawKb": 622,
+  "tris": 6403,
+  "nodes": {
+   "base": 6403
+  },
+  "textures": [
+   "normal 512x512 51KB",
+   "orm 256x256 12KB",
+   "base 1024x1024 149KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 6403
+ },
+ "seconds": 157,
+ "peak_mb": 1292
+}

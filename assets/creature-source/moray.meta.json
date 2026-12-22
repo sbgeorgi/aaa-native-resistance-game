@@ -1,0 +1,30 @@
+{
+  "file": "moray.glb",
+  "lod": "moray-lod.glb",
+  "height": 0.594,
+  "stride": {
+    "walk": 0.5,
+    "run": 1.0
+  },
+  "attack": {
+    "crouch": 0.525,
+    "land": 0.75,
+    "travel": 0.0,
+    "peak": 0.0
+  },
+  "bones": {
+    "root": "Root",
+    "head": "Head",
+    "neck": "Neck",
+    "spine": [
+      "Root",
+      "Body1"
+    ],
+    "jaw": "Jaw"
+  },
+  "tris": [
+    8922,
+    2399
+  ],
+  "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/moray.py)"
+}

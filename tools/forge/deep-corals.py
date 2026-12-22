@@ -14,7 +14,7 @@ TAU = 2 * math.pi
 # deep (base, grooves) -> body -> tip. Warm and saturated: blue water eats red first.
 COLOURS = {
     'k_stag': ('#b0234a', '#ff6458', '#7ff7e2'),
-    'k_elk': ('#8e2c10', '#ff761c', '#ffd2a0'),
+    'k_elk': ('#d2993c', '#fcd27e', '#fffdf2'),
     'k_brain': ('#3d6a1e', '#e8bc14', '#fff650'),
     'k_fan': ('#4b168c', '#a238e6', '#ff86d6'),
     'k_tube': ('#40188a', '#8a46ea', '#48f5e4'),
@@ -103,29 +103,25 @@ def staghorn(seed=3):
     return out
 
 
-def blade(ctl, w0, w1, th, m, seed, lobes):
-    """One flattened elkhorn antler: elliptical rings along a path, the far end cut into lobes."""
-    pieces = []
-    for n, k in ((70, 44), (7, 10)):
-        C = s.curve(ctl, n)
-        u = np.linspace(0, 1, n)
-        T = np.gradient(C, axis=0)
-        T /= np.linalg.norm(T, axis=1, keepdims=True)
-        L = np.cross((0, 0, 1), T)
-        L /= np.linalg.norm(L, axis=1, keepdims=True)
-        N = np.cross(T, L)
-        a = np.arange(k) * TAU / k
-        ca, sa = np.cos(a), np.sin(a)
-        W = (w0 + (w1 - w0) * s.smooth(u, 0.0, 0.75)) * (1 - 0.3 * s.smooth(u, 0.88, 1.0))
-        H = th * (1 - 0.55 * u) * (1 - 0.6 * s.smooth(u, 0.9, 1.0))
-        reach = s.smooth(u, 0.55, 1.0) ** 2 * np.linalg.norm(ctl[-1] - ctl[0]) * 0.11
-        tooth = np.abs(np.sin(ca * lobes * 1.45 + seed)) - 0.4
-        R = C[:, None] + L[:, None] * (W[:, None] * ca)[..., None] + N[:, None] * (H[:, None] * sa)[..., None] + T[:, None] * (reach[:, None] * tooth)[..., None]
-        g = s._loft(R, m, chart=0.4)
-        g.tip = np.clip(np.maximum(np.repeat(u, k) * 0.62, np.abs(np.tile(ca, n)) ** 6 * 0.9 * np.repeat(s.smooth(u, 0.2, 0.7), k) + s.smooth(np.repeat(u, k), 0.82, 1.0)), 0, 1)
-        g.pid = s._pid(seed)
-        pieces.append(g)
-    return knobs(s.Piece(pieces[:1], pieces[1:]), 0.011, 30, seed)
+def blade(ctl, w, th, u, m, seed, n=26, k=20):
+    """One flat piece of antler: rounded-slab rings, thicker at the two edges. w: half widths, u: 0 trunk .. 1 tip, per control point."""
+    C = s.curve(ctl, n)
+    t = np.linspace(0, 1, n)
+    at = lambda v: np.interp(t, np.linspace(0, 1, len(v)), v)
+    W, U = at(w), at(u)
+    T = np.gradient(C, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    L = np.cross((0, 0, 1), T)
+    L /= np.linalg.norm(L, axis=1, keepdims=True)
+    N = np.cross(T, L)
+    a = np.arange(k) * TAU / k
+    ca, sa = np.cos(a), np.sin(a)
+    H = np.minimum(th, W * 0.85)[:, None] * np.sign(sa) * np.abs(sa) ** 0.6 * (0.7 + 0.4 * ca ** 4)
+    R = C[:, None] + L[:, None] * (W[:, None] * np.sign(ca) * np.abs(ca) ** 0.8)[..., None] + N[:, None] * H[..., None]
+    g = s._loft(R, m)
+    g.tip = np.clip(np.repeat(U ** 1.6, k) * 0.9 + np.tile(np.abs(ca) ** 8, n) * 0.4 * np.repeat(s.smooth(U, 0.15, 0.6), k), 0, 1)
+    g.pid = s._pid(seed)
+    return g
 
 
 def elkhorn(seed=5):
@@ -133,30 +129,29 @@ def elkhorn(seed=5):
     out = foot(0.34, seed)
     out += limb([(0, 0, 0), (0.03, 0.02, 0.3), (0, 0, 0.55)], [0.22, 0.14, 0.15], 0.0, 0.3, m, seed, lo_seg=8, lo_steps=3, hi_seg=40, knob=0.016)
 
-    def fingers(end, along, n, base, size):
-        p = s.Piece()
-        side = unit(np.cross(along, (0, 0, 1)))
-        for j in range(n):
-            k = j / (n - 1) * 2 - 1
-            e = unit(along + side * k * 0.9 + (0, 0, rng.uniform(0.1, 0.55)))
-            q = end + side * k * base - along * 0.07 * (1 + abs(k))
-            ln = size * rng.uniform(0.55, 0.9)
-            p += limb([q, q + e * ln * 0.55, q + e * ln + (0, 0, ln * 0.2)], [0.064, 0.05, 0.022], 0.45, 0.82, m, seed + 60 + j, lo_seg=5, lo_steps=2, knob=0.009)
-        return p
+    geos = []
 
-    for i, (az, reach, z) in enumerate(((10, 0.92, 0.9), (82, 0.66, 1.32), (158, 0.86, 0.74), (232, 0.68, 1.2), (305, 0.82, 0.88))):
+    def antler(p, e, w, ln, level, u0):
+        """A blade that forks: two or three children start inside its end; the last level tapers to a flat point."""
+        side = unit(np.cross(e, (0, 0, 1)))
+        q = p + e * ln + (0, 0, ln * 0.08)
+        u1 = u0 + (1 - u0) / (level + 1)
+        if not level:
+            geos.append(blade([p, p + e * ln * 0.36, q - e * ln * 0.25 + (0, 0, ln * 0.08)], [w, w * 0.9, 0.034], 0.03, [u0, (u0 + 1) / 2, 1.0], m, seed + len(geos)))
+            return
+        geos.append(blade([p, p + e * ln * 0.5, q], [w, w * 0.92, w * 1.12], 0.03 + 0.006 * level, [u0, (u0 + u1) / 2, u1], m, seed + len(geos)))
+        for turn in (-1, 1) if rng.random() < 0.6 or level < 2 else (-1.25, 0, 1.25):
+            a = turn * rng.uniform(0.38, 0.55)
+            d = unit(e * math.cos(a) + side * math.sin(a) + (0, 0, rng.uniform(-0.05, 0.3)))
+            antler(q + side * turn * w * 0.5 - e * w * 0.35, d, w * 0.72, ln * rng.uniform(0.68, 0.9), level - 1, u1)
+
+    for az, ln, up, z0 in ((10, 0.42, 0.55, 0.42), (82, 0.33, 1.25, 0.5), (158, 0.42, 0.3, 0.36), (232, 0.34, 1.0, 0.52), (305, 0.4, 0.5, 0.45)):
         a = math.radians(az)
-        d = np.array([math.cos(a), math.sin(a), 0])
-        z0 = 0.36 + 0.05 * (i % 3)
-        ctl = np.array([d * 0.03 + (0, 0, z0), d * reach * 0.4 + (0, 0, z0 + (z - z0) * 0.68), d * reach * 0.82 + (0, 0, z)])
-        out += blade(ctl, 0.085, rng.uniform(0.21, 0.27), 0.06, m, seed + i, 3)
-        out += fingers(ctl[2], unit(ctl[2] - ctl[1]), 4, 0.15, 0.2)
-        a2 = a + math.radians(48 if i % 2 else -48)
-        d2 = np.array([math.cos(a2), math.sin(a2), 0])
-        q = s.curve(ctl, 40)[17]
-        fork = np.array([q, q + d2 * reach * 0.22 + (0, 0, 0.1), q + d2 * reach * 0.42 + (0, 0, 0.16)])
-        out += blade(fork, 0.08, 0.15, 0.045, m, seed + 10 + i, 3)
-        out += fingers(fork[2], unit(fork[2] - fork[1]), 3, 0.08, 0.14)
+        e = unit(np.array([math.cos(a), math.sin(a), up]))
+        antler(np.array([math.cos(a) * 0.04, math.sin(a) * 0.04, z0]), e, 0.17, ln, 2, 0.35)
+    g = s.fuse(geos, 0.011, m)
+    g.pid = s._pid(seed)
+    out += knobs(s.Piece([g], [s.lowpoly(g, 1700)]), 0.007, 34, seed)
     return out
 
 

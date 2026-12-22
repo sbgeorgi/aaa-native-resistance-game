@@ -41,14 +41,20 @@ def treasure(w, d, h, seed, rich):
 
 def drift_chest():
     W, D, H = 0.86, 0.50, 0.34
-    wood = [mat('driftwood', sand=0.25, algae=0.3), mat('driftwood', sand=0.25, algae=0.15, tint='#d9b98f'), mat('driftwood', sand=0.25, algae=0.2, tint='#b9b3a6')]
+    # our own warmer, harder-grained wood: the shared driftwood turns into one teal box under the sea
+    s.KINDS['chestwood'] = lambda n: s._wood(n, '#4a2f1c', '#96683f', '#cfa06a', '#f4dcb0', '#8a8a62')
+    wood = [mat('chestwood', sand=0.2, algae=0.2), mat('chestwood', sand=0.2, algae=0.1, tint='#ffe6c6'), mat('chestwood', sand=0.2, algae=0.15, tint='#d8c4ac')]
+    paint = '#c4452c'
+    wave = s.carve(s.within(s.waves(0.125, 0.074, 0.0), -0.33, 0.33, -0.05, 0.05), s.lines(0.043, -0.043, w=0.004), depth=0.009)
     cord, red, T = mat('rope', algae=0.2), mat('rope', algae=0.1, tint='#e2583a'), 0.030
     rng, base = np.random.default_rng(4), Piece()
     for sy in (-1, 1):  # long walls: three uneven boards that overrun the corners
         z = 0.02
         for i, h in enumerate((0.118, 0.096, 0.112)):
             L = W + rng.uniform(-0.05, 0.05)
-            base += s.plank(L, h, T, wood[(i + (sy > 0)) % 3], 10 * i + sy + 3, cuts=3).at(rng.uniform(-0.012, 0.012), sy * (D / 2 - T / 2) + sy * rng.uniform(-0.004, 0.004), z + h / 2, ry=rng.uniform(-1.1, 1.1))
+            carved = dict(relief=wave, side='-y') if (sy, i) == (-1, 1) else {}
+            m = mat('chestwood', sand=0.15, algae=0.1, pigment=paint) if carved else wood[(i + (sy > 0)) % 3]
+            base += s.plank(L, h, T, m, 10 * i + sy + 3, cuts=3, splits=4, grain=0.0028, **carved).dens(1.6 if sy < 0 else 0.8).at(rng.uniform(-0.012, 0.012), sy * (D / 2 - T / 2) + sy * rng.uniform(-0.004, 0.004), z + h / 2, ry=rng.uniform(-1.1, 1.1))
             z += h + 0.004
     for sx in (-1, 1):
         z = 0.02
@@ -71,14 +77,18 @@ def drift_chest():
     for sx in (-1, 1):  # rope carrying loops on the ends
         q = s.curve([(sx * (W / 2 - 0.06), -0.10, 0.27), (sx * (W / 2 + 0.005), -0.085, 0.235), (sx * (W / 2 + 0.03), 0, 0.185), (sx * (W / 2 + 0.005), 0.085, 0.235), (sx * (W / 2 - 0.06), 0.10, 0.27)], 40)
         base += s.rope(q, 0.013, red, 8, lo_seg=5, lo_steps=8)
-    base += treasure(W - 0.2, D - 2 * T - 0.01, 0.17, 3, 0.25).at(z=0.07)
+    base += treasure(W - 0.2, D - 2 * T - 0.01, 0.17, 3, 0.55).at(z=0.11)
     top = 0.352
     lid, y = Piece(), -D / 2 - 0.02
     for i, w in enumerate((0.145, 0.118, 0.150, 0.125)):  # bowed lid boards of uneven length
         L = W + 0.05 + rng.uniform(-0.045, 0.03)
         yy = y + w / 2
         lift = 0.024 * (1 - (yy / (D / 2)) ** 2)
-        lid += s.plank(L, w, 0.027, wood[(i * 2) % 3], 120 + i, cuts=3, splits=3).at(rx=90).at(rng.uniform(-0.015, 0.015), yy, top + 0.0135 + lift, rx=-yy * 16, rz=rng.uniform(-0.8, 0.8))
+        dx = rng.uniform(-0.015, 0.015)
+        # one sun across the four boards: after rx=90 a board's top is its +y side and its local z runs toward -y
+        c = (-dx, yy)
+        sun = s.carve(s.rays(0.066, 0.19, 12, c), s.rays(0.0, 0.038, 1000, c), s.rays(0.049, 0.058, 1000, c), depth=0.008)
+        lid += s.plank(L, w, 0.027, mat('chestwood', sand=0.15, algae=0.1, pigment=paint), 120 + i, cuts=3, splits=3, grain=0.0026, relief=sun, side='+y').dens(1.6).at(rx=90).at(dx, yy, top + 0.0135 + lift, rx=-yy * 16, rz=rng.uniform(-0.8, 0.8))
         y += w + 0.004
     for sx in (-1, 1):
         lid += s.tube([(sx * 0.27, -D / 2 - 0.035, top + 0.038), (sx * 0.275, 0, top + 0.074), (sx * 0.265, D / 2 + 0.015, top + 0.04)], [0.017, 0.021, 0.016], wood[1], 60 + sx, lo_steps=5, lo_seg=7, bumps=0.004, freq=30)
@@ -94,7 +104,12 @@ def drift_chest():
     base += s.rope([(-0.03, -D / 2 - 0.004, top - 0.075), (-0.012, -D / 2 - 0.062, top - 0.10), (0.0, -D / 2 - 0.004, top - 0.14)], 0.008, cord, 22, lo_seg=4, lo_steps=4)
     lid += s.scatter(lid, lambda i: s.barnacles(mat('barnacle'), i, 6, 0.011, 0.035), 5, 3, lambda p, n: s.up_mask(p, n) * (p[:, 0] < -0.1), (0.7, 1.1), sink=0.002).hi_only()
     base += s.scatter(Piece(base.hi[:3]), lambda i: s.barnacles(mat('barnacle'), 30 + i, 7, 0.012, 0.04), 7, 5, lambda p, n: (n[:, 1] < -0.6) * s.smooth(0.2 - p[:, 2], 0, 0.15), (0.7, 1.2), sink=0.001).hi_only()
-    return dict(nodes={'base': (base, (0, 0, 0)), 'lid': (lid, (0, D / 2, top))}, tris=5000, lod=1150)
+    cx, cy = W / 2 - 0.02, -D / 2 - 0.035  # a coral and barnacle cluster on the front right foot
+    base += s.coral_brain((0.15, 0.13, 0.11), mat('coral_gold', algae=0.15, tint='#eaa264'), 6, ridge=0.004, pitch=0.018, lo=(10, 4), hi=(90, 45)).at(cx + 0.015, cy - 0.005, -0.008)
+    base += s.sponge_tubes(0.13, mat('coral_violet'), 4, n=4, r=0.019, lo_seg=6).at(cx + 0.04, cy + 0.075, 0)
+    base += s.scatter(base, lambda i: s.barnacles(mat('barnacle'), 50 + i, 6, 0.01, 0.03), 5, 12,
+                      lambda p, n: (p[:, 0] > cx - 0.09) * (p[:, 1] < -0.2) * (p[:, 2] < 0.16) + 1e-9, (0.8, 1.3), sink=0.001, gap=0.045).hi_only()
+    return dict(nodes={'base': (base, (0, 0, 0)), 'lid': (lid, (0, D / 2, top))}, tris=5400, lod=1300)
 
 
 FRET = ['##########', '#........#', '#.######.#', '#.#....#.#', '#.#.##.#.#', '#.#.#..#.#', '#.#.####.#', '#.#......#', '#.########', '#.........']

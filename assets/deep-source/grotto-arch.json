@@ -1,0 +1,84 @@
+{
+ "id": "grotto-arch",
+ "atlas_fill": 0.75,
+ "texels_per_m": 170,
+ "puts": 75,
+ "modules": {
+  "shaft": [
+   600,
+   6
+  ],
+  "crown": [
+   812,
+   3
+  ],
+  "lump": [
+   428,
+   11
+  ],
+  "knob": [
+   224,
+   19
+  ],
+  "dome": [
+   360,
+   1
+  ],
+  "slab": [
+   320,
+   6
+  ],
+  "sponge": [
+   510,
+   11
+  ],
+  "fan": [
+   617,
+   9
+  ],
+  "brain": [
+   144,
+   6
+  ],
+  "drift": [
+   144,
+   3
+  ]
+ },
+ "full": {
+  "file": "grotto-arch.glb",
+  "kb": 1131,
+  "rawKb": 1581,
+  "tris": 19921,
+  "nodes": {
+   "base": 19921
+  },
+  "textures": [
+   "normal 1024x1024 146KB",
+   "orm 512x512 35KB",
+   "base 2048x2048 550KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 21820
+ },
+ "lod": {
+  "file": "grotto-arch-lod.glb",
+  "kb": 328,
+  "rawKb": 468,
+  "tris": 5178,
+  "nodes": {
+   "base": 5178
+  },
+  "textures": [
+   "normal 512x512 39KB",
+   "orm 256x256 10KB",
+   "base 1024x1024 138KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 5178
+ },
+ "seconds": 135,
+ "peak_mb": 1132
+}

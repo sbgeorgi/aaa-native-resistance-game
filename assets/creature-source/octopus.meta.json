@@ -1,0 +1,30 @@
+{
+  "file": "octopus.glb",
+  "lod": "octopus-lod.glb",
+  "height": 1.012,
+  "stride": {
+    "walk": 0.9,
+    "run": 3.2
+  },
+  "attack": {
+    "crouch": 0.42,
+    "land": 0.7,
+    "travel": 0.0,
+    "peak": 0.0
+  },
+  "bones": {
+    "root": "Root",
+    "head": "Root",
+    "neck": "Mantle",
+    "spine": [
+      "Root",
+      "Mantle"
+    ],
+    "jaw": null
+  },
+  "tris": [
+    17637,
+    4781
+  ],
+  "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/octopus.py)"
+}
