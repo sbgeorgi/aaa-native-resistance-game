@@ -971,12 +971,15 @@
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-orbs li {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 11em; /* fixed: an `auto` button column let a long reason crush the orb text */
+  grid-template-columns: 32px minmax(0, 1fr) 18em; /* fixed: an `auto` button column let a long reason crush the orb text; wide enough for two lines */
   align-items: center;
   gap: var(--b-s3);
   min-height: 56px;
   padding: var(--b-s1) 0;
   border-bottom: 1px solid var(--b-border);
+}
+.campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-orbs li .fg-act {
+  padding-block: var(--b-s1); /* nine orbs on screen without a cut row */
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-orb-t {
   font-size: var(--b-t-data);
