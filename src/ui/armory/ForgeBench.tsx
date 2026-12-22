@@ -611,6 +611,9 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
           {cur && ctx ? (
             <div className="fg-work">
               <div className="fg-tipcol" style={rarityStyle(cur.rarity)} data-rarity={cur.rarity}>
+                <span className="fg-workpiece" aria-hidden="true">
+                  <ItemIcon item={cur} size={256} />
+                </span>
                 <ItemTooltipCard item={cur} j={j} hints={[]} equipped slot={wornSlot ?? undefined} flash={flash?.uid === cur.uid ? flash : undefined} />
                 <div className="fg-slab a-rail" aria-hidden="true" />
               </div>

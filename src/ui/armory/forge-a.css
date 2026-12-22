@@ -865,3 +865,35 @@
     padding-block: var(--a-s1);
   }
 }
+
+/* the workpiece on the anvil: its painted art, large, in the rarity glow above the card (desktop with room only) */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-workpiece {
+  display: none;
+}
+@media (min-width: 900px) and (min-height: 700px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-workpiece {
+    flex: none;
+    display: block;
+    width: clamp(88px, 12vh, 180px);
+    aspect-ratio: 1;
+    filter: drop-shadow(0 0 28px color-mix(in srgb, var(--rc, var(--a-guanin)) 45%, transparent));
+    pointer-events: none;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol {
+    gap: var(--a-s2);
+    padding-block: var(--a-s2);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt .fgt-art {
+    display: none; /* the large art above the card already shows it */
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-workpiece .av-icon,
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-workpiece img {
+    width: 100% !important; /* ItemIcon sets its size inline */
+    height: 100% !important;
+  }
+}
+/* the gear strip scrolls on a quiet bronze bar */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--a-bronze) 70%, transparent) transparent;
+}
