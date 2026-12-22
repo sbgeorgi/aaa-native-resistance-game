@@ -3,7 +3,6 @@
 // delta on top and one footer hint line. It composes two ItemTooltipCards (one card anatomy), so every row, tier badge and roll meter reads the same.
 // At 560 px and under it is a tabbed sheet (Item | Equipped | Tiers) with the delta strip pinned on top. The hover host (CharacterScreen's Floating)
 // mounts it in place of ItemTooltipCard for an item that is not worn and has a worn counterpart; anything else falls back to the single card.
-import { ArrowUp } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { UNIQUE_BY_ID, compareItemWithEquipped, itemPower, statText, targetSlot, type ItemInstance, type JourneyLike, type Slot } from '@/game/items'
 import { HintBar } from '../Ornaments'
@@ -88,15 +87,30 @@ export function CompareCard({
             <i />
           </span>
         </span>
-        <ul className="cmp-deltas">
-          {deltas.map((d) => (
-            <li key={d.stat} className={d.delta > 0 ? 'up' : 'down'}>
-              {d.delta > 0 && <ArrowUp size={12} aria-label="Better" />}
-              {statText(d.stat, d.delta)}
-            </li>
+        <div className="cmp-deltas">
+          {(
+            [
+              ['up', 'Gains', deltas.filter((d) => d.delta > 0)],
+              ['down', 'Losses', deltas.filter((d) => d.delta <= 0)],
+            ] as const
+          ).map(([side, label, list]) => (
+            <ul key={side} className={side} aria-label={label}>
+              <li className="a-eyebrow" aria-hidden>
+                {label}
+              </li>
+              {list.map((d) => {
+                const text = statText(d.stat, d.delta),
+                  cut = text.indexOf(' ')
+                return (
+                  <li key={d.stat}>
+                    <b>{text.slice(0, cut)}</b> <span>{text.slice(cut + 1)}</span>
+                  </li>
+                )
+              })}
+              {!list.length && <li className="more">None</li>}
+            </ul>
           ))}
-          {!deltas.length && <li className="more">No stat change</li>}
-        </ul>
+        </div>
       </div>
       <div className="cmp-tabs" role="tablist" aria-label="Compare">
         {(['item', 'equipped'] as const).map((t) => (

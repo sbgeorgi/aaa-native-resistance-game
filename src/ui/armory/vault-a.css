@@ -1139,7 +1139,8 @@
     display: grid;
     position: sticky;
     top: 0;
-    float: right;
+    flex: none;
+    align-self: flex-end; /* the sheet is a flex column: a float did nothing and the X sat on the left */
     margin: calc(var(--a-s3) * -1) calc(var(--a-s3) * -1) 0 0;
   }
   [data-ui-inventory='a'] .chr-pincard {
@@ -1410,6 +1411,30 @@
   [data-ui-inventory='a']:has(> .chr-tip) .chr-detail > * {
     opacity: 0; /* not visibility: the card inside sets visibility itself */
     pointer-events: none;
+  }
+}
+
+/* wide desktop: the right column holds the whole compare pair, so a hover never covers the bag, its search or its tabs */
+@media (min-width: 1800px) and (min-height: 501px) {
+  [data-ui-inventory='a'].chr {
+    grid-template-columns: minmax(0, 28fr) minmax(0, 37fr) minmax(0, 35fr);
+  }
+  [data-ui-inventory='a'] .chr-tip:has(> .cmp) {
+    width: calc(35% - 8px);
+  }
+  [data-ui-inventory='a'] .chr-tip > .cmp {
+    width: 100%;
+  }
+}
+
+/* phone compare: the sheet takes the whole scroll area (over the section tabs) and its close button shares the delta strip's row */
+@media (max-width: 560px) {
+  [data-ui-inventory='a'] .chr-detail:not(.empty):has(.cmp) {
+    z-index: 5;
+    max-height: calc(var(--a-modal-h) * 0.885);
+  }
+  [data-ui-inventory='a'] .chr-detail:has(.cmp) > .chr-x {
+    margin-bottom: calc(var(--a-touch) * -1 - 0.4em);
   }
 }
 

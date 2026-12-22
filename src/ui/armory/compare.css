@@ -1,5 +1,5 @@
 /* Mockup A compare card (024a): EQUIPPED and CANDIDATE at equal width, rows aligned by section (both cards are subgrids of one 13-row set, see
-   tooltip.css), a power-pill strip on top, one footer hint line. At <= 560 px it is a tabbed sheet with the strip pinned. Sizes from the --a-* tokens. */
+   tooltip.css), a power-pill strip with a Gains | Losses table on top, one footer hint line. At <= 560 px it is a tabbed sheet. Sizes from the --a-* tokens. */
 .cmp {
   --cmp-w: clamp(272px, calc(var(--u, 1vw) * 16.67), 320px); /* one card, 320 at 1920 (same as --fgt-w) */
   display: grid;
@@ -63,27 +63,41 @@
   }
 }
 .cmp-deltas {
-  display: grid; /* aligned columns, not a run of text */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
-  gap: 2px var(--a-s4);
+  display: grid; /* two columns, values in one rail: not a run of text */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  column-gap: var(--a-s4);
   flex: 1 1 100%;
+}
+.cmp-deltas ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .cmp-deltas li {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: 4.2em minmax(0, 1fr);
+  column-gap: var(--a-s2);
+  padding-block: 1px;
 }
-.cmp-deltas .up {
+.cmp-deltas li.a-eyebrow,
+.cmp-deltas li.more {
+  display: block;
+  color: var(--a-muted);
+}
+.cmp-deltas li.a-eyebrow {
+  border-bottom: 1px solid color-mix(in srgb, var(--a-guanin) 30%, transparent);
+  margin-bottom: 2px;
+}
+.cmp-deltas b {
+  text-align: right;
+  font-weight: 700;
+}
+.cmp-deltas .up b {
   color: var(--a-gain);
 }
-.cmp-deltas .down {
+.cmp-deltas .down b {
   color: var(--a-loss);
-}
-.cmp-deltas .more {
-  color: var(--a-muted);
 }
 /* ---- the pair ---- */
 .cmp-pair > .fgt {
@@ -127,10 +141,23 @@
     overscroll-behavior: contain;
     pointer-events: auto; /* the hover host is pointer-events: none; a sheet scrolls and its tabs take taps */
   }
+  .cmp-strip {
+    gap: var(--a-s1) var(--a-s3);
+    padding: var(--a-s2) var(--a-s3);
+    padding-right: var(--a-touch); /* the sheet's close button sits over this corner */
+  }
+  .cmp-bar {
+    display: none; /* it only repeats the percentage, and costs the strip a second row */
+  }
   .cmp-deltas {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); /* every delta readable; no sideways scroll */
-    gap: 2px var(--a-s3);
+    column-gap: var(--a-s2);
+    margin-right: calc(var(--a-s3) - var(--a-touch));
     font-size: 12px;
+    line-height: 1.25;
+  }
+  .cmp-deltas li {
+    grid-template-columns: 3.6em minmax(0, 1fr);
+    column-gap: var(--a-s1);
   }
   .cmp-tabs {
     display: flex;
