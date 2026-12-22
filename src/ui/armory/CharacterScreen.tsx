@@ -9,7 +9,7 @@ import {
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, itemPower, weaponPower, salvageItem,
+  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, headline, isMythic, itemPower, rarityLabel, weaponPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -428,7 +428,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           <div className="chr-d-line">
             <b style={{ color: c.hex }}>{itemName(it)}</b>
             <span className="chr-meta">
-              {c.label} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
+              {rarityLabel(it)} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
               {selSlot ? ' · worn' : ''}
             </span>
           </div>
@@ -479,7 +479,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   }
                 }}
               >
-                {confirm === it.uid ? `Destroy ${it.rarity}? Confirm` : 'Salvage'}
+                {confirm === it.uid ? `Destroy ${isMythic(it) ? 'mythic' : it.rarity}? Confirm` : 'Salvage'}
               </button>
             )}
             <button type="button" className="chr-btn" onClick={(e) => openFrom(e, () => setForge(it.uid))}>

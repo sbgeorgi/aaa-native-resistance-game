@@ -115,5 +115,15 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   const power = Math.round(I.weaponPower(macana, 1))
   assert(power > 42, 'fixture: an item level 60 weapon is above the catalog power')
   assert(card(macana, 'weapon').includes(`${power} power`), 'the weapon tooltip shows the computed weapon power, not the catalog number')
+
+  const { ItemTile } = require('../src/ui/armory/ItemTile.tsx')
+  const crown = { uid: 'h', baseId: 'helm_plate_5', rarity: 'unique', uniqueId: 'm_stormcrown', ilvl: 60, affixes: [], uRolls: [0.58, 0.5] }
+  const rolled = I.itemMods(crown, 'helm').find((m) => m.stat === 'spirit' && m.label === I.UNIQUE_BY_ID.m_stormcrown.name)
+  assert.equal(rolled.value, 48.7, 'fixture: the roll is above the 47.5 centre')
+  const tip = card(crown, 'helm')
+  assert(tip.includes('Mythic Helm') && !tip.includes('Unique Helm'), 'a Mythic is named Mythic, not Unique')
+  assert(tip.includes('Mythic Power') && tip.includes('The Storm lasts twice as long'), 'a Mythic shows its Mythic Power block with its signature')
+  assert(tip.includes(I.modText({ stat: 'spirit', value: 48.7 })), 'the tooltip prints the roll of this copy, not the centre of the range')
+  assert(html(h(ItemTile, { item: crown })).includes(', Mythic,'), 'the grid tile is read out as Mythic')
 }
 console.log('ui-depth-check ok')

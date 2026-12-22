@@ -26,8 +26,10 @@ import {
   modText,
   mwMult,
   procText,
+  rarityLabel,
   socketKind,
   statText,
+  uniqueMods,
   weaponPower,
   type AspectDef,
   type CondId,
@@ -153,7 +155,7 @@ export function ItemTooltipCard({
     glow = (i: number) => (flash?.rows.includes(i) ? ' fgt-flash' : ''),
     fkey = (i: number) => `${i}-${flash?.id ?? 0}`
   const type = [
-    `${c.label} ${SLOT_NAME[at]}`,
+    `${rarityLabel(item)} ${SLOT_NAME[at]}`,
     base?.weight ? cap(base.weight) : (base?.name ?? item.baseId),
     ...(base?.weight && (unique || set) ? [base.name] : []),
     `Item level ${item.ilvl}`,
@@ -203,7 +205,7 @@ export function ItemTooltipCard({
         )}
         {(unique?.mods.length || item.affixes.length > 0 || tempers.length > 0) && (
           <div className="fgt-g">
-            {unique?.mods.map((m, i) => (
+            {uniqueMods(item).map((m, i) => (
               <Line key={'u' + i} className="fgt-accent" tag="Fixed">
                 {modText(m)}
               </Line>
@@ -271,8 +273,10 @@ export function ItemTooltipCard({
             {aspectFx.flavour && <div className="fgt-flav">{aspectFx.flavour}</div>}
           </div>
         )}
-        {unique && (unique.procs?.length || unique.hook) && (
+        {unique && (unique.procs?.length || unique.hook || unique.signature) && (
           <div className="fgt-g fgt-accent">
+            {unique.mythic && <div className="fgt-gh">Mythic Power</div>}
+            {unique.signature && <div>{accent(unique.signature)}</div>}
             {unique.procs?.map((p, i) => (
               <div key={i}>{accent(procText(p))}</div>
             ))}

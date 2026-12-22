@@ -58,7 +58,7 @@ import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
 import { Combat, fallOf, type Body } from './combat'
-import { applyHook, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
+import { applyHook, isMythic, BASE_BY_ID, RARITIES_ORDER, type ItemInstance } from './items'
 import { STASH_MAX, WEAPON_BASE_BY_INDEX } from './items/migrate'
 import { TIDE_TIERS } from './progression'
 import { Traffic, festivalResult, type Sail } from './fleet'
@@ -1405,7 +1405,7 @@ export class Simulation {
     }
     ground.splice(ground.indexOf(near), 1)
     j.stash.push(near.item)
-    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${near.item.rarity})`, 2)
+    this.brief(`Picked up · ${BASE_BY_ID[near.item.baseId]?.name ?? 'item'} (${isMythic(near.item) ? 'mythic' : near.item.rarity})`, 2)
     sound.play('clear')
     this.persist()
   }
