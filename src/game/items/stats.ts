@@ -358,7 +358,7 @@ export function aggregateStats(j: Memoable): Aggregate {
 export function targetSlot(equipped: Equipped, item: ItemInstance): Slot {
   const base = BASE_BY_ID[item.baseId]
   if (base.slot !== 'ring1') return base.slot
-  return !equipped.ring1 ? 'ring1' : !equipped.ring2 ? 'ring2' : 'ring1'
+  return !equipped.ring1 ? 'ring1' : !equipped.ring2 || itemPower(equipped.ring2) < itemPower(equipped.ring1) ? 'ring2' : 'ring1'
 }
 
 // Port of B stats.ts:215 compareItemWithEquipped: stat deltas if `item` replaced what `slot` holds (default: the slot it would take,

@@ -351,8 +351,7 @@ def _(i):
         clay = lambda v: mix('#8f4a2c', '#c9764a', 0.5 + v[1] * 1.6)
         m.lathe([(0, -0.23), (0.075, -0.23), (0.09, -0.19), (0.075, -0.13), (0.1, -0.04), (0.112, 0.05), (0.1, 0.13), (0.075, 0.17), (0.085, 0.2), (0.075, 0.21), (0.06, 0.18), (0, 0.16)], clay, 'soft', 18, 0.8)
         m.face(0.17, 0.17, 0.06, '#c9764a', 'gem', (0, 0.055, 0.07), mouth='#3a1c12')
-        for x in (-1, 1):  # little arms on the belly, ear lugs
-            m.tube([(x * 0.1, -0.03, 0.02), (x * 0.115, -0.08, 0.05), (x * 0.06, -0.1, 0.085), (x * 0.02, -0.09, 0.09)], [0.018, 0.016, 0.014, 0.011], '#b5653e', 'soft', 6)
+        for x in (-1, 1):  # two lug handles
             m.ring(0.024, 0.009, '#b5653e', 'soft', (x * 0.12, 0.07, 0), 'z', 10, 5)
         for y in (-0.16, -0.185):
             m.ring(0.083, 0.005, '#f0dcc0', 'soft', (0, y, 0), 'y', 18, 4, 0.8)
@@ -362,7 +361,7 @@ def _(i):
         return m
     if i == 'off_totem_3':
         m = Model(gem='#e0a030', acc='#c8402f')
-        for k, (y, w, c) in enumerate(((-0.15, 0.17, '#8a5a34'), (0.0, 0.16, '#a06c3e'), (0.145, 0.15, '#8a5a34'))):  # three elders, one over the other
+        for k, (y, w, c) in enumerate(((-0.15, 0.17, '#8a5a34'), (0.0, 0.16, '#a06c3e'), (0.145, 0.15, '#8a5a34'))):  # three carved bosses, one over the other
             m.face(w, 0.155, 0.15, c, 'gem' if k == 1 else '#1d1512', (0, y, 0), teeth=BONE if k != 1 else None)
             m.ring(w * 0.46, 0.009, ('#c8402f', '#1c8a78', '#efe4ca')[k], 'soft', (0, y - 0.072, 0), 'y', 16, 4, 0.92)
         m.lathe([(0, -0.27), (0.085, -0.27), (0.09, -0.25), (0.07, -0.22)], '#5e3d24', 'soft', 14)
@@ -375,11 +374,7 @@ def _(i):
         m = Model(gem='#ffc94a', acc=GOLD, gem_glow=1.0)
         m.box(0.17, 0.42, 0.11, WOOD['ebony'], 'soft', bevel=0.3)
         m.face(0.24, 0.27, 0.13, '#46301f', '#1d1512', (0, 0.05, 0.035), teeth=GOLD)
-        for x in (-1, 1):  # the guanin eyes
-            with m.at((x * 0.053, 0.066, 0.102)):
-                m.ring(0.036, 0.008, GOLD, 'metal', axis='z', seg=14, tseg=5)
-                m.plate(oval(0.033, 0.033, 12), 0.01, GOLD, 'metal', dome=0.006)
-                m.gem(0.017, (0, 0, 0.01))
+        for x in (-1, 1):  # side rings
             m.ring(0.03, 0.007, GOLD, 'metal', (x * 0.13, 0.0, 0.02), 'x', 12, 5)
         for y in (-0.12, -0.19):
             m.box(0.19, 0.022, 0.13, GOLD, 'metal', (0, y, 0))
@@ -515,7 +510,7 @@ def _(i):
                 m.ball(0.0045, '#2a1a10', 'soft', (x, y, 0.017), (1, 1, 0.5), 6, 3)
             m.gem(0.0095, (0, 0.047, 0.02))
         return m
-    if i == 'a_cemi':  # named Shell Amulet in the game: a carved conch face
+    if i == 'a_cemi':  # a carved shell disc
         m = Model(gem='#e0a030', acc=GOLD)
         with necklace(m, '#7c4728', beads=(0.0075, (PEARL, CORAL))):
             m.face(0.088, 0.105, 0.05, '#f0dfc6', 'gem', mouth='#8a3a2c', cls='gloss')

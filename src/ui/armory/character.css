@@ -637,8 +637,8 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 36%;
-  height: 36%;
+  width: min(36%, 26px);
+  height: min(36%, 26px);
   transform: translate(-50%, -50%);
   color: #ff7a6b;
   filter: drop-shadow(0 1px 2px #000);

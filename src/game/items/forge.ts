@@ -97,6 +97,7 @@ export function addSocket(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail('a branded item takes no craft')
   const sockets = hit.item.sockets ?? []
   if (sockets.length >= socketCap(hit.item)) return fail('the item has all the sockets it can hold')
   if (!have(j, 'prism')) return fail('a socket needs a tide prism')
@@ -164,6 +165,7 @@ export function imprintAspect(j: ForgeJourney, uid: string, aspectId: string): O
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail('a branded item takes no craft')
   const def = ASPECT_BY_ID[aspectId]
   const roll = j.codex?.[aspectId]
   if (!def || roll === undefined) return fail('that aspect is not in your codex')
@@ -192,6 +194,7 @@ export function temperItem(j: ForgeJourney, uid: string, manualId: string, rng: 
   if (!hit) return fail('item not found')
   const item = hit.item
   if (item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail('a branded item takes no craft')
   if (!TEMPER_RARITIES.includes(item.rarity)) return fail('only a rare or better item can be tempered')
   const manual = MANUAL_BY_ID[manualId]
   if (!manual || !j.manuals?.includes(manualId)) return fail('you have not learned that manual')
@@ -219,6 +222,7 @@ export function masterwork(j: ForgeJourney, uid: string, rng: () => number): Ok 
   if (!hit) return fail('item not found')
   const item = hit.item
   if (item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail('a branded item takes no craft')
   const rank = item.mw?.rank ?? 0
   if (rank >= MW_MAX_RANK) return fail('the item is at the top masterwork rank')
   const slots = item.affixes.length + (item.tempers?.length ?? 0)
@@ -237,6 +241,7 @@ export function resetMasterwork(j: ForgeJourney, uid: string): Ok {
   const hit = locate(j, uid)
   if (!hit) return fail('item not found')
   if (hit.item.locked) return fail('the item is locked')
+  if (hit.item.brand) return fail('a branded item takes no craft')
   if (!hit.item.mw) return fail('the item has no masterwork')
   const cost = mwResetCost(hit.item)
   if (j.gold < cost) return fail(`clearing the masterwork costs ${cost} guanín`)

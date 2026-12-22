@@ -193,11 +193,11 @@ const affixLine = (family: string, value: number) => {
   return accent(f ? familyText(f, value) : family)
 }
 // What a tier can roll, "a to b", for the table's After column
-const tierText = (family: string, tier: number, from?: number) => {
+const tierText = (family: string, tier: number, from: number, k: number) => {
   const f = AFFIX_FAMILY_BY_ID[family]
   const range = f && valueRange(f, tier)
   if (!f || !range) return 'the same or higher'
-  return accent(spanText(familyText(f, from ?? range[0]), familyText(f, Math.max(from ?? range[0], range[1]))))
+  return accent(spanText(familyText(f, round2(from * k)), familyText(f, round2(Math.max(from, range[1]) * k))))
 }
 // two readings of one line that differ in one number read as "lo–hi"
 const spanText = (a: string, b: string) => {
@@ -217,10 +217,14 @@ function RefineTab({ c }: { c: Ctx }) {
   const heat = item.cx ?? { pol: 0, foc: 0, enc: 0, n: 0 }
   const rich = !['normal', 'magic'].includes(item.rarity)
   const rare = rich ? undefined : 'Rare or better only'
-  const barred = item.brand ? 'Branded' : undefined
+  const barred = item.locked ? 'Locked' : item.brand ? 'Branded' : undefined
+  const armed = useRef(0)
+  // what the piece really gives: masterwork scales each line
+  const real = (value: number, i: number) => round2(value * mwMult(item, i))
   const left = (k: keyof typeof CRAFT_LIMIT) => CRAFT_LIMIT[k] - heat[k]
   if (heat.pend) {
-    const old = item.affixes.find((a) => a.family === heat.pend)
+    const at = item.affixes.findIndex((a) => a.family === heat.pend), old = item.affixes[at]
+    const named = (family: string, value: number) => (AFFIX_FAMILY_BY_ID[family] ? familyText(AFFIX_FAMILY_BY_ID[family], value) : family)
     return (
       <div className="fg-tab">
         <p className="fg-hint">Take one of these in place of the old affix, or keep it. The price is paid.</p>
@@ -230,14 +234,14 @@ function RefineTab({ c }: { c: Ctx }) {
             rows={enchantCandidates(item, heat.pend, j.weapon).map((a, i) => ({
               key: a.family,
               label: (
-                <button type="button" className="primary fg-mini" onClick={() => run(enchantPick(j, item.uid, i as 0 | 1 | 2), 'Enchanted')}>
+                <button type="button" className="primary fg-mini" disabled={item.locked} aria-label={`Take ${named(a.family, real(a.value, at))}`} onClick={() => run(enchantPick(j, item.uid, i as 0 | 1 | 2), 'Enchanted')}>
                   Take
                 </button>
               ),
-              now: affixLine(old.family, old.value),
+              now: affixLine(old.family, real(old.value, at)),
               after: (
                 <>
-                  {affixLine(a.family, a.value)} <span className="fg-tag">T{a.tier}</span>
+                  {affixLine(a.family, real(a.value, at))} <span className="fg-tag">T{a.tier}</span>
                 </>
               ),
             }))}
@@ -261,7 +265,7 @@ function RefineTab({ c }: { c: Ctx }) {
           <div className="fg-pick" role="group" aria-label="Affix to work on">
             {item.affixes.map((x, i) => (
               <button key={x.family} type="button" className="fg-opt" aria-pressed={i === idx} onClick={() => setSel(i)}>
-                <span>{affixLine(x.family, x.value)}</span>
+                <span>{affixLine(x.family, real(x.value, i))}</span>
                 <span className="fg-tag">{item.sealed === x.family ? 'sealed' : `T${x.tier}`}</span>
               </button>
             ))}
@@ -269,8 +273,8 @@ function RefineTab({ c }: { c: Ctx }) {
           <Delta
             caption="What each craft can give"
             rows={[
-              { key: 'pol', label: `Polish · ${left('pol')} left`, now: affixLine(a.family, a.value), after: tierText(a.family, a.tier, a.value) },
-              { key: 'enc', label: `Enchant · ${left('enc')} left`, now: affixLine(a.family, a.value), after: 'your pick of 3 other affixes, or keep it' },
+              { key: 'pol', label: `Polish · ${left('pol')} left`, now: affixLine(a.family, real(a.value, idx)), after: tierText(a.family, a.tier, a.value, mwMult(item, idx)) },
+              { key: 'enc', label: `Enchant · ${left('enc')} left`, now: affixLine(a.family, real(a.value, idx)), after: 'your pick of 3 other affixes, or keep it' },
               { key: 'seal', label: 'Seal', now: sealed ? 'sealed' : 'open', after: sealed ? 'open again' : 'crafts skip this affix' },
             ]}
           />
@@ -315,15 +319,20 @@ function RefineTab({ c }: { c: Ctx }) {
                 </li>
               ))}
             </ul>
-            <div className="fg-extract">
+            {/* a held Enter or a double click must not run through the confirmation */}
+            <div className="fg-extract" onKeyDown={(e) => e.repeat && e.key === 'Enter' && e.preventDefault()}>
               <Act
                 j={j}
                 label={confirm ? 'Confirm the brand' : 'Brand'}
                 quiet={!confirm}
                 cost={{ gold: 2 * fee(item), mats: { ember_shard: 1 } }}
-                why={isMythic(item) ? 'A Mythic cannot be branded' : !['rare', 'legendary', 'set', 'unique'].includes(item.rarity) ? 'Rare, legendary, set or unique only' : undefined}
+                why={item.locked ? 'Locked' : isMythic(item) ? 'A Mythic cannot be branded' : !['rare', 'legendary', 'set', 'unique'].includes(item.rarity) ? 'Rare, legendary, set or unique only' : undefined}
                 onClick={() => {
-                  if (!confirm) return setConfirm(true)
+                  if (!confirm) {
+                    armed.current = Date.now()
+                    return setConfirm(true)
+                  }
+                  if (Date.now() - armed.current < 500) return
                   setConfirm(false)
                   const r = brandItem(j, item.uid)
                   run(r, r.ok && r.outcome ? `The brand gave ${BRAND_TEXT[r.outcome]}` : undefined)

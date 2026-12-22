@@ -288,7 +288,8 @@
 
 /* ---------- trader ---------- */
 :scope .trd {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
+  grid-template-rows: auto auto 1fr; /* a tall item card stretches the last row, not the rack */
 }
 :scope .trd-rack {
   grid-column: 1;
@@ -366,6 +367,7 @@
 @media (max-width: 1100px) {
   :scope .trd {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
   }
   :scope .trd-rack,
   :scope .trd-detail,
@@ -512,7 +514,7 @@
 }
 :scope .trd-acts .chr-btn,
 :scope .trd-detail > .chr-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 18px;
 }
 :scope .trd-detail {
@@ -520,6 +522,7 @@
 }
 :scope .trd-detail > .chr-btn {
   justify-content: center;
+  max-width: 330px;
   position: sticky;
   bottom: 0;
 }
@@ -586,4 +589,13 @@
     filter: brightness(2.6);
   }
 }
+}
+@media (max-width: 640px) {
+  :scope .cache-box.bundle > header {
+    flex-wrap: wrap;
+  }
+  :scope .cache-box.bundle > header p {
+    order: 3;
+    width: 100%;
+  }
 }

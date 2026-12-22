@@ -1473,7 +1473,8 @@ export class Simulation {
     return f === 'all' || RARITIES_ORDER.indexOf(item.rarity) >= RARITIES_ORDER.indexOf(f)
   }
   // Ground items are picked up by walking near (16 m from the deck of a ship), fights included. Nothing on the ground is ever lost: what
-  // expires, overflows or is left far behind goes to the pack, or is salvaged when the filter hides it or the pack is full
+  // expires, overflows or is left far behind goes to the pack, or is salvaged when the filter hides it or the pack is full.
+  // A full pack stops the clock for wanted drops: they wait where they lie until there is room
   pickUp(dt: number) {
     const j = this.j,
       ground = this.groundItems
@@ -1499,10 +1500,10 @@ export class Simulation {
       ground.splice(k, 1)
       stowed = true
     }
-    // The clock runs only out of battle; legendary and better never expire, they are only carried along when left far behind
+    // The clock runs only out of battle, and with a full pack only for what the filter hides; legendary and better never expire, they are only carried along when left far behind
     for (let i = ground.length - 1; i >= 0; i--) {
       const g = ground[i]
-      const old = rankOf(g) < LEGENDARY && !this.inBattle && (g.age += dt) >= GROUND_TTL_S
+      const old = rankOf(g) < LEGENDARY && !this.inBattle && (j.stash.length < STASH_MAX || !this.wanted(g.item)) && (g.age += dt) >= GROUND_TTL_S
       if ((old || dist(j, g) > LEFT_BEHIND) && this.stow(g)) {
         ground.splice(i, 1)
         stowed = true

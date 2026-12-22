@@ -5,7 +5,7 @@ const ROOT = path.join(__dirname, '..')
 const TS_OPTS = { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }
 require.extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), TS_OPTS).outputText, file)
 const req = (rel) => require(path.join(ROOT, rel))
-const B = req('src/ui/armory/bag.ts'), D = req('src/game/items/data.ts'), G = req('src/game/items/generate.ts')
+const B = req('src/ui/armory/bag.ts'), D = req('src/game/items/data.ts'), G = req('src/game/items/generate.ts'), J = req('src/game/journey.ts')
 
 const base = Object.values(D.BASE_BY_ID).find((b) => b.slot === 'weapon' && b.reqLevel === 1)
 const it = (uid, rarity, over = {}) => ({ uid, baseId: base.id, rarity, ilvl: 5, affixes: [], sockets: [], ...over })
@@ -18,8 +18,24 @@ assert.deepEqual(B.belowRare(j).map((i) => i.uid), ['n', 'm'])
 // best gear: the strongest piece per slot, junk left alone, rings replace the weaker one
 const ring = Object.values(D.BASE_BY_ID).find((b) => b.slot === 'ring1' && b.reqLevel === 1)
 const r = (uid, ilvl) => it(uid, 'rare', { baseId: ring.id, ilvl })
-const best = B.bestGear({ level: 10, weapon: base.weaponSchool, equipped: { weapon: worn, ring1: r('a', 30), ring2: r('b', 10) }, stash: [r('c', 20), r('d', 25), stash[6], { ...r('e', 90), junk: true }] })
+const hero = { ...J.fresh(), level: 10 }
+const best = B.bestGear({ ...hero, weapon: base.weaponSchool, equipped: { weapon: worn, ring1: r('a', 30), ring2: r('b', 10) }, stash: [r('c', 20), r('d', 25), stash[6], { ...r('e', 90), junk: true }] })
 assert.deepEqual(best.map((p) => p.slot + ':' + p.item.uid), ['weapon:up', 'ring2:d'])
+// ... and never a piece that costs more Damage and Toughness than it brings, whatever its item power says
+const amu = Object.values(D.BASE_BY_ID).find((b) => b.slot === 'amulet' && b.reqLevel === 1)
+const a = (uid, ilvl, affixes) => it(uid, 'rare', { baseId: amu.id, ilvl, affixes })
+const lifeAmulet = a('life', 20, [{ family: 'life', side: 'prefix', tier: 4, value: 60 }]), bare = a('bare', 40, [])
+const pick = (worn, bag) => B.bestGear({ ...hero, equipped: { amulet: worn }, stash: [bag] }).map((p) => p.item.uid)
+assert.equal(B.isUpgrade(bare, { level: 10, equipped: { amulet: lifeAmulet } }), true)
+assert.deepEqual(pick(lifeAmulet, bare), [])
+assert.deepEqual(pick(a('old', 10, []), bare), ['bare'])
+
+// two rings on: a stashed ring is measured against the weaker one, and a favourite is never offered as junk
+const band = Object.values(D.BASE_BY_ID).find((b) => b.slot === 'ring1' && b.reqLevel === 1)
+const band1 = (uid, ilvl, more) => it(uid, 'normal', { baseId: band.id, ilvl, affixes: [], ...more })
+const rings = { ...hero, equipped: { ring1: band1('strong', 30), ring2: band1('weak', 2) }, stash: [band1('mid', 15), band1('low', 1), band1('kept', 1, { fav: true })] }
+assert.equal(B.isUpgrade(rings.stash[0], rings), true)
+assert.deepEqual(B.belowRare(rings).map((i) => i.uid), ['low'])
 
 assert.ok(B.barable('fire_gourd') && B.barable('salve') && !B.barable('tidestone'))
 

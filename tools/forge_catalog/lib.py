@@ -390,20 +390,26 @@ class Model:
         return self
 
     def face(self, w, h, d, col, eye='gem', p=(0, 0, 0), rot=(0, 0, 0), mouth='#1d1512', cls='soft', teeth=None):
-        """A carved zemi face looking to local +Z: heavy brow, ringed eyes, wide mouth."""
+        """A carved boss toward local +Z: a dome in a raised rim, a shell spiral cut round one stone, beads when teeth is set. No likeness: loot shows no sacred figure."""
         with self.at(p, rot):
-            self.ball(0.5, col, cls, s=(w, h, d), seg=12, rings=8)
-            self.box(w * 0.78, h * 0.12, d * 0.3, shade(col, 0.8), cls, (0, h * 0.17, d * 0.4), (0.2, 0, 0))
-            self.box(w * 0.14, h * 0.26, d * 0.3, shade(col, 0.95), cls, (0, 0.0, d * 0.48))
-            for x in (-1, 1):
-                self.ring(w * 0.13, w * 0.035, shade(col, 0.7), cls, (x * w * 0.22, h * 0.06, d * 0.43), 'z', 10, 4)
-                if eye in ('gem', 'glow', 'acc'):
-                    self.gem(w * 0.1, (x * w * 0.22, h * 0.06, d * 0.44), cls=eye)
-                else:
-                    self.ball(w * 0.09, eye, 'gloss', (x * w * 0.22, h * 0.06, d * 0.42), seg=6, rings=4)
-            self.box(w * 0.5, h * 0.12, d * 0.2, mouth, cls, (0, -h * 0.22, d * 0.42))
-            for i in range(5 if teeth else 0):
-                self.box(w * 0.075, h * 0.085, d * 0.1, teeth, 'gloss', ((i - 2) * w * 0.095, -h * 0.21, d * 0.51))
+            self.ball(0.5, col, cls, s=(w, h, d), seg=14, rings=8)
+            with self.at(s=(w, h, w)):
+                self.ring(0.47, 0.045, shade(col, 0.78), cls, (0, 0, d / w * 0.12), 'z', 22, 5)
+                for k, c in ((0, shade(col, 0.62)), (PI, mouth)):  # two arms of one spiral, lying on the dome
+                    pts = []
+                    for n in range(19):
+                        t = n / 18
+                        q, a = 0.37 - 0.2 * t, k + 1.35 * TAU * t
+                        pts.append((q * math.cos(a), q * math.sin(a), d / w * math.sqrt(0.25 - q * q)))
+                    self.tube(pts, lambda t: 0.026 * (1 - 0.4 * t), c, cls, 5)
+                if teeth:
+                    for n in range(12):
+                        a = TAU * n / 12
+                        self.ball(0.032, teeth, 'gloss', (0.43 * math.cos(a), 0.43 * math.sin(a), d / w * 0.27), seg=6, rings=4)
+            if eye in ('gem', 'glow', 'acc'):
+                self.gem(w * 0.13, (0, 0, d * 0.5), cls=eye, seg=8)
+            else:
+                self.ball(w * 0.11, eye, 'gloss', (0, 0, d * 0.46), seg=8, rings=5)
         return self
 
     def rosettes(self, pts, r, col='#2a1a10', seg=6):

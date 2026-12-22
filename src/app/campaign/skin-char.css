@@ -162,7 +162,6 @@
   flex: 1 1 0;
 }
 :scope .chr-chip {
-  min-width: 2em;
   padding: 0 0.35em;
 }
 :scope .chr-tools > .chr-btn {
@@ -467,8 +466,18 @@
   :scope .chr-left > .chr-attrs {
     order: 3;
   }
-  :scope .chr-doll {
-    height: 46vh;
+  :scope .chr-head span {
+    font-size: 11px;
+    letter-spacing: 0;
+    gap: 3px;
+  }
+  :scope .chr-head span svg {
+    display: none;
+  }
+  @media (min-height: 501px) {
+    :scope .chr-doll {
+      height: 46vh;
+    }
   }
   :scope .chr-slot > .chr-tile::after {
     border-width: 6px;
@@ -515,6 +524,9 @@
     min-height: 44px;
   }
   :scope .chr-keys {
+    display: none;
+  }
+  :scope .chr-detail:not(.open) {
     display: none;
   }
   :scope .chr-detail.open {

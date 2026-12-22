@@ -159,6 +159,12 @@ check('validJourney refuses a present but bad attrs, gearVault, codex or manuals
   const j = base(); j.attrs = { might: 4, grace: 0, lore: 0, resolve: 0 }; j.codex = { [asp3[0]]: 1 }; j.manuals = [man2[0]]; j.gearVault = [mk('h_cap', { ilvl: 3 })]
   assert.ok(J.validJourney(j))
 })
+check('a pile of 40 drops on the ground survives a save and load', () => {
+  const j = J.fresh(); j.level = 5; j.left = Array.from({ length: 40 }, (_, i) => ({ ...mk('h_cap', { ilvl: 3 }), uid: 'g' + i }))
+  assert.ok(J.validJourney(j)); store.clear(); assert.ok(J.save(j))
+  const back = J.readSlot(C.defaults).journey; store.clear()
+  assert.equal(back.left.length, 40)
+})
 check('an expedition carries its own copy of attrs, codex and manuals', () => {
   const camp = J.fresh(); camp.level = 20; camp.attrs.might = 5; camp.codex = { [asp3[0]]: 0.4 }; camp.manuals = [man2[0]]; camp.flags.push('campaign_complete')
   const run = J.expedition(C.defaults, 0, false, camp)

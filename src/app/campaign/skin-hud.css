@@ -375,6 +375,9 @@
 :scope .hud:has(.boss-bar) .herald-live {
   top: calc(4.6% + 138px);
 }
+:scope .hud:has(.boss-bar) .game-toast {
+  top: calc(4.6% + 134px);
+}
 
 /* ---- top right: the round map ---- */
 :scope .chart-corner {
@@ -616,6 +619,14 @@
   :scope .dock {
     bottom: calc(4.2% + 122px);
   }
+  /* clear of the action bar and the use prompt */
+  :scope .hud .coach {
+    top: 27%;
+    bottom: auto;
+    width: min(300px, 80vw);
+    border-color: #a07c43;
+    background: linear-gradient(180deg, #2a2219f2, #100d0af2);
+  }
   :scope .orb b {
     opacity: 1;
   }
@@ -688,6 +699,9 @@
   :scope .hud:has(.boss-bar) .herald-live {
     top: calc(4% + 196px);
   }
+  :scope .hud:has(.boss-bar) .game-toast {
+    top: calc(4% + 192px);
+  }
 }
 @media (max-width: 680px) and (orientation: portrait) {
   :scope .dock {
@@ -752,6 +766,9 @@
     animation: none;
     transition: none;
   }
+}
+:scope .large-text .loot-feed li {
+  font-size: 15px;
 }
 :scope .hud.still .orb canvas,
 :scope .hud.still .loot-feed li,

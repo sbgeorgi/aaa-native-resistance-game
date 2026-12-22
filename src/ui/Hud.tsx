@@ -181,6 +181,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     >
       <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
       <div className="sky-shade" />
+      <CombatText engine={engine} />
       <div className="lead">
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
@@ -255,7 +256,6 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <ChevronDown size={18} />
         </div>
       )}
-      <CombatText engine={engine} />
       {frame.labels.map((v, k) => {
         // the top bar carries this foe's name and life; its plate keeps only the attack warning
         const barred = !!boss && v.danger && v.health === boss.hp / boss.max && v.name === (boss.title ?? boss.name)

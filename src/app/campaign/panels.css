@@ -21,7 +21,7 @@
   isolation: isolate;
   background:
     radial-gradient(ellipse at 90% -10%, #25403b 0%, transparent 60%),
-    linear-gradient(122deg, #0a1d1de8, #081a1a 92%);
+    linear-gradient(122deg, #14100ae8, #0c0a07 92%);
   box-shadow: 0 26px 110px #010b0b99;
   border: 1px solid #cab1776e;
   animation: rise 0.27s;
@@ -214,7 +214,7 @@
   flex: none;
 }
 .secondary {
-  background: #0c222264;
+  background: #14100a64;
   color: #efce99;
   border-color: #d0ad7178;
 }
@@ -455,7 +455,7 @@
   width: 34px;
   aspect-ratio: 1;
   border: 1px solid #ffd39575;
-  background: #081a19c2;
+  background: #0c0a07c2;
 }
 .zoom-controls svg {
   width: 17px;
@@ -778,7 +778,7 @@
 .item-summary {
   padding: 1.5em;
   border: 1px solid var(--line);
-  background: linear-gradient(135deg, #2840385c, #0822242e);
+  background: linear-gradient(135deg, #3a2e1a5c, #14100a2e);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1123,7 +1123,7 @@
 }
 .pause-layer {
   justify-content: flex-start;
-  background: linear-gradient(90deg, #031112fa, #082020e3 33%, #02131536 90%);
+  background: linear-gradient(90deg, #0b0906fa, #14100ae3 33%, #0b090636 90%);
   backdrop-filter: blur(7px);
 }
 .pause-layer .close,

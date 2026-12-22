@@ -604,14 +604,17 @@ check('recipes: every part exists and no charm sells for more than its makings c
   const fill = (s) => { while (s.j.stash.length < STASH_MAX) s.j.stash.push(piece('normal')) }
   const has = (s, g) => s.j.stash.some((i) => i.uid === g.item.uid)
 
-  check('an expired drop goes to the pack; with a full pack or filtered it is salvaged, and legendary stays', () => {
+  check('an expired drop goes to the pack; a full pack keeps it on the ground, the filter salvages it, and legendary stays', () => {
     const s = make(), a = lay(s, 'rare', 20, GROUND_TTL_S)
     s.pickUp(0.1)
     assert.ok(has(s, a) && !s.groundItems.length, 'kept in the pack')
     fill(s)
     const b = lay(s, 'rare', 20, GROUND_TTL_S), keep = lay(s, 'legendary', 20, GROUND_TTL_S), stones = s.j.inventory.tidestone ?? 0
     s.pickUp(0.1)
-    assert.ok(!has(s, b) && s.j.inventory.tidestone > stones && s.j.stash.length === STASH_MAX, 'salvaged')
+    assert.deepEqual(s.groundItems, [b, keep], 'both wait for room')
+    b.x = s.j.x + 200
+    s.pickUp(0.1)
+    assert.ok(!has(s, b) && s.j.inventory.tidestone > stones && s.j.stash.length === STASH_MAX, 'left far behind: salvaged')
     assert.deepEqual(s.groundItems, [keep])
     s.j.stash.length = 0
     s.j.lootFilter = 'legendary'
@@ -643,7 +646,8 @@ check('recipes: every part exists and no charm sells for more than its makings c
     for (let i = 0; i < 30; i++) lay(s, 'normal', 20)
     s.store()
     assert.equal(s.j.left.length, 30)
-    assert.ok(req('src/game/journey.ts').validJourney(JSON.parse(JSON.stringify({ ...fresh(defaults), left: s.j.left }))), 'the save is not quarantined')
+    const cap = /j\.left\.length <= (\d+)/.exec(fs.readFileSync(path.join(ROOT, 'src/game/journey.ts'), 'utf8'))
+    assert.ok(cap && +cap[1] >= 40, 'journey.ts accepts as many ground drops as the simulation keeps')
   })
   check('a sunk ship spills gear where it went down, taken from the deck within 16 m', () => {
     const s = make(), hull = { x: s.j.x + 10, z: s.j.z, name: 'Corsair sloop', boat: true, boss: false, level: 5, hp: 0 }

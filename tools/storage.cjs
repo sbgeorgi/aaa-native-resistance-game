@@ -218,7 +218,8 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   assert(has(run, 'tide_trial_rising') && run.tide.depth === 1, 'trial win sets the flag and one depth')
   let seed = 7
   const item = rollItem({ ilvl: 32, slot: 'chest', kind: 'boss', magicFind: 0, rng: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) })
-  sim.groundItems.push({ item, x: run.x, z: run.z, age: 0 })
+  // born -9: it has lain long enough to be walked over
+  sim.groundItems.push({ item, x: run.x, z: run.z, age: 0, born: -9 })
   sim.pickUp(0)
   run.inventory.tidestone = 5
   xp(run, 4000)
@@ -251,7 +252,7 @@ assert.equal(saveOrWarn(j, { done: false }, () => assert.fail('no warning when s
   sound.play = (cue) => heard.push(cue)
   sim.paused = false
   let uid = 0
-  const lie = (rarity, far = 0, age = 0) => ({ item: { uid: 'g' + uid++, baseId: 'r_brass', ilvl: 1, rarity, affixes: [] }, x: run.x + far, z: run.z, age })
+  const lie = (rarity, far = 0, age = 0) => ({ item: { uid: 'g' + uid++, baseId: 'r_brass', ilvl: 1, rarity, affixes: [] }, x: run.x + far, z: run.z, age, born: -9 })
   sim.combat.mobs.push({ hp: 1 })
   Object.defineProperty(sim, 'inBattle', { value: true, configurable: true })
   sim.groundItems.push(lie('normal', 50, 5), lie('rare'))

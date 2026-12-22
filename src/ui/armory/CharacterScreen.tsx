@@ -407,9 +407,10 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         if (e.shiftKey || junkMode) return junk(it)
         pickGear(it, null)
       }}
-      onDoubleClick={() => !junkMode && primary(it, slot)}
+      onDoubleClick={(e) => !junkMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && primary(it, slot)}
       onContextMenu={(e) => {
         e.preventDefault()
+        if (e.ctrlKey) return lock(it) // Ctrl-click on a Mac arrives as a context menu
         primary(it, slot)
       }}
       onKeyDown={(e) => {
@@ -467,7 +468,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     attrs = aggregateStats(j).attrs,
     points = attrPointsLeft(j),
     main = SCHOOL_ATTR[j.weapon],
-    xpPct = Math.min(100, Math.round((j.xp / Math.max(1, xpTarget(j))) * 100))
+    xpPct = Number.isFinite(xpTarget(j)) ? Math.min(100, Math.round((j.xp / Math.max(1, xpTarget(j))) * 100)) : 100
 
   const chip = (id: 'all' | Slot) => {
     const Icon = id === 'all' ? null : SLOT_ICON[id],
@@ -739,7 +740,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           <span className="chr-xp" role="progressbar" aria-label="Experience" aria-valuemin={0} aria-valuemax={xpTarget(j)} aria-valuenow={j.xp}>
             <i style={{ width: xpPct + '%' }} />
             <em>
-              {j.xp} / {xpTarget(j)} xp
+              {Number.isFinite(xpTarget(j)) ? `${j.xp} / ${xpTarget(j)} xp` : 'Highest level'}
             </em>
           </span>
         </div>

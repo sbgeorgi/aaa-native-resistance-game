@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { gearArt } from '@/ui/armory/art'
+import { gearThumb } from '@/ui/armory/ItemIcon'
 import { RARITIES_ORDER, RARITY_COLORS, type ItemInstance, type Rarity } from './items'
 import { GROUND_TTL_S, type Mote } from './simulation'
 import { ground } from './world'
@@ -91,46 +91,19 @@ function pillarMaterial() {
 }
 
 const pictures = new Map<string, T.SpriteMaterial>()
-// Its painted picture, or a small cut stone in the rarity colour for gear with none
+// The picture its bag tile shows, of its own model; until that is drawn the pillar, the ring and the name plate mark the spot
 function pictureFor(item: ItemInstance): T.SpriteMaterial {
-  const url = gearArt(item)?.src, key = url ?? item.rarity
+  const key = `${item.uniqueId ?? ''}|${item.baseId}|${item.rarity}`
   let m = pictures.get(key)
   if (m) return m
-  let map: T.Texture
-  if (url) map = new T.TextureLoader().load(url)
-  else {
-    const c = document.createElement('canvas')
-    c.width = c.height = 64
-    const g = c.getContext('2d')!
-    const facet = (shade: string, ...at: number[]) => {
-      g.beginPath()
-      g.moveTo(at[0], at[1])
-      for (let i = 2; i < at.length; i += 2) g.lineTo(at[i], at[i + 1])
-      g.closePath()
-      g.fillStyle = RARITY_COLORS[item.rarity].hex
-      g.fill()
-      g.fillStyle = shade
-      g.fill()
-    }
-    g.strokeStyle = '#1a120b'
-    g.lineWidth = 7
-    g.lineJoin = 'round'
-    g.beginPath()
-    for (const [x, y] of [[22, 14], [42, 14], [54, 28], [32, 55], [10, 28]]) g.lineTo(x, y)
-    g.closePath()
-    g.stroke()
-    facet('rgba(255,255,255,.45)', 22, 14, 42, 14, 40, 28, 24, 28)
-    facet('rgba(255,255,255,.18)', 22, 14, 24, 28, 10, 28)
-    facet('rgba(0,0,0,.22)', 42, 14, 54, 28, 40, 28)
-    facet('rgba(0,0,0,.08)', 10, 28, 24, 28, 32, 55)
-    facet('rgba(0,0,0,.24)', 24, 28, 40, 28, 32, 55)
-    facet('rgba(0,0,0,.45)', 40, 28, 54, 28, 32, 55)
-    map = new T.CanvasTexture(c)
-  }
-  map.colorSpace = T.SRGBColorSpace
-  m = new T.SpriteMaterial({ map, transparent: true, depthWrite: false })
-  pictures.set(key, m)
-  return m
+  const made = (m = new T.SpriteMaterial({ transparent: true, depthWrite: false, visible: false }))
+  pictures.set(key, made)
+  gearThumb(item, (url) => {
+    made.map = new T.TextureLoader().load(url)
+    made.map.colorSpace = T.SRGBColorSpace
+    made.visible = made.needsUpdate = true
+  })
+  return made
 }
 
 // At sea a thing floats where the ship went down; a diver's finds stay on the bed
@@ -140,7 +113,7 @@ type Drop = { sprite: T.Sprite; rank: number; color: T.Color; born: number; base
 
 // One shade per face, so an unlit mote still reads as a cut stone
 function moteGeometry() {
-  const g = new T.OctahedronGeometry(0.15), n = g.getAttribute('position').count
+  const g = new T.OctahedronGeometry(0.075), n = g.getAttribute('position').count
   const shade = [1, 0.55, 0.3, 0.75, 0.6, 0.25, 0.18, 0.4]
   g.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => shade[Math.floor(i / 9) % 8]), 3))
   return g
@@ -186,7 +159,7 @@ export function createLootBeams(parent: T.Object3D) {
         const t = still || !world ? 99 : now - drop.born, a = Math.min(1, t / FLY_S), from = d.from ?? d
         const x = from.x + (d.x - from.x) * a, z = from.z + (d.z - from.z) * a
         const hop = a < 1 ? 0.45 * (1 - a) + Math.sin(a * Math.PI) * 1.4 : t - FLY_S < BOUNCE_S ? Math.sin(((t - FLY_S) / BOUNCE_S) * Math.PI) * 0.22 : 0
-        const size = r >= 3 ? 1.05 : 0.85
+        const size = r >= 3 ? 0.52 : 0.42
         drop.sprite.position.set(x, drop.base + size * 0.55 + hop + (still ? 0 : Math.sin(now * 1.9 + drop.born) * 0.04), z)
         drop.sprite.scale.setScalar(size)
         if (n >= MAX) continue
@@ -217,11 +190,11 @@ export function createLootBeams(parent: T.Object3D) {
           continue
         }
         f.sprite.position.set(f.from.x + (world!.j.x - f.from.x) * k * k, f.from.y + (world!.y + 1.1 - f.from.y) * k * k, f.from.z + (world!.j.z - f.from.z) * k * k)
-        f.sprite.scale.setScalar(0.85 * (1 - k * 0.6))
+        f.sprite.scale.setScalar(0.42 * (1 - k * 0.6))
       }
 
       let k = 0
-      for (const mote of world?.motes ?? []) {
+      for (const mote of still ? [] : (world?.motes ?? [])) {
         const age = now - mote.born
         if (age > MOTE_S || age < 0 || k >= MOTE_MAX) continue
         // out on an arc, a short rest, then pulled into the hero

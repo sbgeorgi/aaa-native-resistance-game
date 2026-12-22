@@ -374,6 +374,13 @@ check('a bundle costs its price once, and refuses a full bag or a short purse', 
   assert.ok(C.bundlePrice(30, 'amulet') > C.bundlePrice(30, 'helm'))
 })
 
+check('a branded item takes no craft, but its gems still move', () => {
+  const it = item('h_cap', 'legendary', { brand: { o: 'ash' }, sockets: ['gem_x'], mw: { rank: 1, crits: [] } })
+  const j = journey({ stash: [it] })
+  for (const f of [() => F.addSocket(j, it.uid), () => F.temperItem(j, it.uid, 'any', () => 0), () => F.masterwork(j, it.uid, () => 0), () => F.resetMasterwork(j, it.uid), () => F.imprintAspect(j, it.uid, ASPECT.id)]) refuses(j, f, 'branded')
+  ok(F.unsocket(j, it.uid, 0), 'unsocket')
+})
+
 check('extracting an aspect returns the gems and spares a favourite', () => {
   const it = item('h_cap', 'legendary', { aspect: { id: ASPECT.id, roll: 0.5 }, sockets: ['gem_x', null] })
   const j = journey({ stash: [{ ...it, fav: true }] })

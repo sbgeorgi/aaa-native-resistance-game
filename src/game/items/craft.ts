@@ -464,7 +464,7 @@ export function recordDrop(j: Pick<JourneyLike, 'pity' | 'foundUniques'>, kind: 
 }
 
 // §6.5 equip gate: journey level >= base.reqLevel. The item must be in the stash. Items/* never sets journey.weapon: the caller syncs the school (H8).
-// `slot` picks the ring (ring1/ring2) the player chose; the default is targetSlot's first empty ring, else ring1.
+// `slot` picks the ring (ring1/ring2) the player chose; the default is targetSlot's first empty ring, else the weaker one.
 export function equipItem(j: JourneyLike, item: ItemInstance, slot?: Slot): Ok {
   const stashIdx = j.stash.findIndex((i) => i.uid === item.uid)
   if (stashIdx < 0) return fail('item is not in the stash')

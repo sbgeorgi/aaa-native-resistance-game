@@ -23,6 +23,21 @@
     margin: 0;
     white-space: nowrap;
   }
+  :scope .panel progress {
+    appearance: none;
+    height: 6px;
+    border: 1px solid #6d5532;
+    background: #0a0806;
+  }
+  :scope .panel progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  :scope .panel progress::-webkit-progress-value {
+    background: linear-gradient(#f0c97a, #a8742c);
+  }
+  :scope .panel progress::-moz-progress-bar {
+    background: #cf9a48;
+  }
   :scope .panel > .panel-foot {
     min-height: 0;
     padding-block: 5px;
@@ -712,7 +727,7 @@
       padding-block: 9px 6px;
     }
     /* the title alone names the panel here: one line beside a 44 px close */
-    :scope .panel:not(.panel-inventory) > .section-head .eyebrow {
+    :scope .panel > .section-head .eyebrow {
       display: none;
     }
     :scope .panel .head-actions .close {
@@ -765,6 +780,8 @@
     }
     :scope .shop-host .item-summary {
       flex: none;
+      width: auto;
+      align-self: stretch;
       max-height: 48%;
       display: grid;
       grid-template-columns: 96px minmax(0, 1fr);

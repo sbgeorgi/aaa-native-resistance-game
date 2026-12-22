@@ -248,10 +248,10 @@ export function makeFX(scene: T.Scene, low: boolean) {
       // a bare footprint: round heel, narrow arch, wide ball, toe pad; the toe points along the travel direction (uv v)
       float heel = length(vec2(e.x / .5, (e.y + .62) / .36)), ball = length(vec2(e.x / .78, (e.y - .12) / .5)), toe = length(vec2((e.x - .16) / .34, (e.y - .86) / .2));
       float foot = max(max(smoothstep(1., .72, heel), smoothstep(1., .72, ball)), smoothstep(1., .72, toe)) * (.8 + .2 * smoothstep(.2, 1., r));
-      float m = vKind < .5 ? foot : vKind < 1.5 ? smoothstep(1., .25, r) * (.72 + .28 * sin(vQ.x * 23. + vQ.y * 17.)) : smoothstep(1., .88, r) * smoothstep(.4, .68, r);
+      float m = vKind < .5 ? foot : vKind < 1.5 ? smoothstep(1., .25, r) * (.72 + .28 * sin(vQ.x * 23. + vQ.y * 17.)) : smoothstep(1., .3, r + .09 * sin(atan(e.y, e.x) * 5. + 1.3) + .05 * sin(atan(e.y, e.x) * 11.)) * .62;
       diffuseColor.a *= m * vFade;`)
   }
-  dMat.customProgramCacheKey = () => 'tideborn-marks'
+  dMat.customProgramCacheKey = () => 'tideborn-marks-2'
   const decals = new T.InstancedMesh(dGeo, dMat, DECALS),
     mark = new T.Object3D(),
     markColor = new T.Color()

@@ -125,7 +125,7 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   const macana = { uid: 'w', baseId: 'w_macana_5', rarity: 'rare', ilvl: 60, bq: 1, affixes: [] }
   const power = Math.round(I.weaponPower(macana, 1))
   assert(power > 42, 'fixture: an item level 60 weapon is above the catalog power')
-  assert(card(macana, 'weapon').includes(`${power} power`), 'the weapon tooltip shows the computed weapon power, not the catalog number')
+  assert(card(macana, 'weapon').includes(`<b>${power}</b> Damage`), 'the weapon tooltip shows the computed weapon power, not the catalog number')
 
   const { ItemTile } = require('../src/ui/armory/ItemTile.tsx')
   const crown = { uid: 'h', baseId: 'helm_plate_5', rarity: 'unique', uniqueId: 'm_stormcrown', ilvl: 60, affixes: [], uRolls: [0.58, 0.5] }
@@ -152,7 +152,7 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   const pick = new Simulation(fieldJourney('duel', 'Balanced'), input, () => {}, 'duel')
   Object.defineProperty(pick, 'inBattle', { value: false })
   pick.persist = () => {}
-  pick.groundItems.push({ item: crown, x: pick.j.x, z: pick.j.z, age: 0 })
+  pick.groundItems.push({ item: crown, x: pick.j.x, z: pick.j.z, age: 0, born: -99 })
   pick.pickUp(0)
   assert(pick.life.feed.at(-1)?.text.endsWith('(mythic)'), 'the pickup line in the loot feed (0.26: no toast) says mythic: ' + pick.life.feed.at(-1)?.text)
 

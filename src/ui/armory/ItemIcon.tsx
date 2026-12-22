@@ -171,6 +171,18 @@ function watch(key: string, shape: Shape, cb: () => void) {
   }
 }
 
+/** The same picture outside React (the drops on the ground): now if it is drawn, else when it is; never when the item has none. */
+export function gearThumb({ baseId, uniqueId, rarity }: Shape, show: (url: string) => void) {
+  const key = `${uniqueId ?? ''}|${baseId}|${rarity}`
+  const off = watch(key, { baseId, uniqueId, rarity }, () => {
+    const url = cache.get(key)
+    off()
+    if (url) show(url)
+  })
+  const url = cache.get(key)
+  if (url) show(url)
+}
+
 export function ItemIcon({ item, size = 56 }: { item: ItemInstance; size?: number }) {
   const { baseId, uniqueId, rarity } = item,
     key = `${uniqueId ?? ''}|${baseId}|${rarity}`,

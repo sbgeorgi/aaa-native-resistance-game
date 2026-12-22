@@ -36,7 +36,15 @@ export function CombatText({ engine }: { engine: Engine }) {
       el.tabIndex = -1 // walking over picks up too: the plates stay out of the tab order and never take the keyboard from the game
       el.hidden = true
       el.append(chip)
-      el.addEventListener('pointerdown', (e) => e.preventDefault())
+      el.addEventListener('contextmenu', (e) => e.preventDefault())
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault()
+        if (e.button !== 2) return
+        // a plate over the fight must not swallow the guard
+        const { input } = live.current.sim
+        input.down('guard')
+        doc.addEventListener('pointerup', () => input.up('guard'), { once: true })
+      })
       el.addEventListener('click', () => void live.current.sim.takeLoot(el.dataset.uid!))
       layer.append(el)
       return { el, chip, uid: '', w: 0, h: 0 }
@@ -115,8 +123,8 @@ export function CombatText({ engine }: { engine: Engine }) {
         const big = f.kind === 'crit'
         // a short punch in, then it drifts up and lets go
         const scale = calm ? 1 : age < 0.14 ? 1 + (big ? 1.2 : 0.6) * (1 - age / 0.14) : 1 - k * 0.14
-        const x = Math.max(p.half, Math.min(W - p.half, q.x * W + ((f.id % 5) - 2) * 15))
-        const y = q.y * H - (f.id % 3) * 11 - (calm ? 0 : (1 - (1 - k) * (1 - k)) * 52)
+        const x = Math.max(p.half, Math.min(W - p.half, q.x * W + ((f.id % 5) - 2) * 30))
+        const y = q.y * H - (f.id % 3) * 24 - (calm ? 0 : (1 - (1 - k) * (1 - k)) * 52)
         p.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-50%) scale(${scale.toFixed(3)})`
         p.el.style.opacity = String(k < 0.65 ? 1 : (1 - k) / 0.35)
       }

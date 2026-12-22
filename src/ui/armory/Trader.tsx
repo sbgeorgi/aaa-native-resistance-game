@@ -82,7 +82,7 @@ export function Trader({ j, done, onCache }: { j: Journey; done: (msg?: string) 
     taken = j.vendor?.taken ?? [],
     item = rack[sel],
     waiting = !!j.cache?.length
-  const run = (r: Ok, ok: string) => {
+  const run = (r: Ok, ok?: string) => {
     if (!r.ok) return setRefused(r.reason)
     setRefused('')
     done(ok)
@@ -97,7 +97,7 @@ export function Trader({ j, done, onCache }: { j: Journey; done: (msg?: string) 
           onClick={() => {
             if (waiting) return onCache()
             const r = buyCache(j, Math.random)
-            run(r, 'War Cache bought')
+            run(r)
             if (r.ok) onCache()
           }}
         >
@@ -157,7 +157,7 @@ export function Trader({ j, done, onCache }: { j: Journey; done: (msg?: string) 
                     if (!r.ok) return setRefused(r.reason)
                     setRefused('')
                     setOpened(r.item)
-                    done(`${bundleName(slot)} bundle bought`)
+                    done()
                   }}
                 >
                   <span className="trd-wrap" aria-hidden>

@@ -39,8 +39,9 @@ export function verdict(j: Journey, item: ItemInstance, slot: Slot = targetSlot(
   return { damage: pct(a.damage, b.damage), toughness: pct(a.toughness, b.toughness) }
 }
 
-/** 'Best gear': the strongest wearable piece for every slot it beats. Rings replace the weaker one; the weapon keeps the school in hand */
-export function bestGear(j: Pick<Journey, 'equipped' | 'level' | 'stash' | 'weapon'>) {
+/** 'Best gear': the strongest wearable piece for every slot it beats, unless Damage and Toughness together would fall.
+ *  Rings replace the weaker one; the weapon keeps the school in hand */
+export function bestGear(j: Journey) {
   const worn: Partial<Record<Slot, ItemInstance>> = { ...j.equipped },
     picks = new Map<Slot, ItemInstance>()
   for (const item of [...j.stash].sort((a, b) => itemPower(b) - itemPower(a))) {
@@ -49,6 +50,8 @@ export function bestGear(j: Pick<Journey, 'equipped' | 'level' | 'stash' | 'weap
     const power = (s: Slot) => (worn[s] ? itemPower(worn[s]!) : -1),
       slot = base.slot === 'ring1' ? (power('ring2') < power('ring1') ? 'ring2' : 'ring1') : base.slot
     if (picks.has(slot) || itemPower(item) <= power(slot)) continue
+    const v = verdict({ ...j, equipped: worn }, item, slot)
+    if (v.damage + v.toughness < 0) continue
     worn[slot] = item
     picks.set(slot, item)
   }
@@ -57,7 +60,7 @@ export function bestGear(j: Pick<Journey, 'equipped' | 'level' | 'stash' | 'weap
 
 /** What 'Junk below rare' marks: stashed normal and magic pieces that are not locked and not an upgrade */
 export const belowRare = (j: Pick<JourneyLike, 'equipped' | 'level' | 'stash'>) =>
-  j.stash.filter((i) => !i.junk && !i.locked && (i.rarity === 'normal' || i.rarity === 'magic') && !isUpgrade(i, j))
+  j.stash.filter((i) => !i.junk && !i.locked && !i.fav && (i.rarity === 'normal' || i.rarity === 'magic') && !isUpgrade(i, j))
 
 /** Keys 1-4 take charms and supplies */
 export const barable = (id: string) => (CHARM_IDS as readonly string[]).includes(id) || (SUPPLIES as readonly string[]).includes(id)
