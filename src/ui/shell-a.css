@@ -1648,3 +1648,33 @@
     margin-top: var(--a-s1);
   }
 }
+
+/* ---- round-3: the title menu is a hung banner, not a box (a frieze rail on top, the shore showing through to the
+   right), and the key hints read against bright water ---- */
+.front[data-ui-title='a'] .menu-plate.a-frame {
+  clip-path: none;
+  background: linear-gradient(90deg, rgba(7, 15, 15, 0.82) 30%, rgba(7, 15, 15, 0.5) 72%, rgba(7, 15, 15, 0.08));
+  box-shadow: inset 2px 0 0 var(--a-guanin);
+}
+.front[data-ui-title='a'] .menu-plate.a-frame::before {
+  inset: 0 0 auto;
+  height: 8px;
+  background: var(--a-tex-bronze) center / auto 100% repeat-x, var(--a-bronze);
+  box-shadow: none;
+  clip-path: none;
+  mask-image: linear-gradient(90deg, #000 60%, transparent);
+}
+.front[data-ui-title='a'] .front-hints {
+  color: var(--a-sand);
+  text-shadow:
+    0 0 3px #000,
+    0 1px 8px rgba(0, 0, 0, 0.95);
+}
+.front[data-ui-title='a'] .front-hints kbd {
+  border-color: var(--a-guanin);
+}
+@media (max-width: 560px) {
+  .front[data-ui-title='a'] .menu-plate.a-frame {
+    background: rgba(7, 15, 15, 0.72);
+  }
+}
