@@ -144,7 +144,8 @@ export function Currents({ j, done }: { j: Journey; done: (msg?: string) => void
       <SpiralGlyph name={n.current.toLowerCase() as Lowercase<CurrentId>} />
       <strong>{n.name}</strong>
       <em>{n.pool === 'stones' ? tidePath[n.id][1] : n.text}</em>
-      <small>{stateText(n)}</small>
+      {/* a chain reason ("Needs X") is the row above and the details pane: kept in the row's name, not drawn on a desktop */}
+      <small data-chain={(state(n) === 'locked' && /^needs /i.test(block(n))) || undefined}>{stateText(n)}</small>
     </button>
   )
 
@@ -360,16 +361,20 @@ export function Currents({ j, done }: { j: Journey; done: (msg?: string) => void
         <div className="cur-board">
           {CURRENTS.map((c) => {
             const nodes = BOARD.filter((n) => n.current === c),
-              owned = nodes.filter((n) => ownsNode(j, n.id)).length
+              owned = nodes.filter((n) => ownsNode(j, n.id)).length,
+              why = new Set(nodes.map((n) => (ownsNode(j, n.id) ? '' : block(n)))),
+              gate = why.size === 1 ? [...why][0] : '' // one lock for the whole column is said once, under its title
             return (
-              <section key={c} className="cur-col" data-on={tab === c} style={{ '--pc': COLOR[c] } as CSSProperties} aria-label={c}>
+              <section key={c} className="cur-col" data-gate={!!gate || undefined} data-on={tab === c} style={{ '--pc': COLOR[c] } as CSSProperties} aria-label={c}>
                 <h3>
                   <SpiralGlyph name={c.toLowerCase() as Lowercase<CurrentId>} />
                   {c}
                   <small>
-                    {owned} / {nodes.length} awakened
+                    {owned} / {nodes.length}
+                    <span className="cur-word"> awakened</span>
                   </small>
                 </h3>
+                {gate && <p className="cur-gate cur-why">{gate}</p>}
                 <h4 className="b-eyebrow">{FOUNDATIONS[c]} · sunstones</h4>
                 {nodes.filter((n) => n.pool === 'stones').map(row)}
                 <h4 className="b-eyebrow">Current · path points</h4>
