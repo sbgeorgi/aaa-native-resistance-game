@@ -180,7 +180,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--b-s2);
-  min-height: 0;
 }
 .campaign-theme[data-ui-loot='b'] .war-card {
   flex: 1; /* the whole card shows; the list is the one scroller */
@@ -201,8 +200,12 @@
   color: var(--b-muted);
 }
 .campaign-theme[data-ui-loot='b'] .war-actions {
+  position: sticky; /* every choice keeps its buttons on screen, however tall its card */
+  bottom: calc(var(--b-s3) * -1);
   display: flex;
   gap: var(--b-s2);
+  padding: var(--b-s2) 0;
+  background: var(--b-panel);
 }
 .campaign-theme[data-ui-loot='b'] .war-actions button {
   flex: 1;
