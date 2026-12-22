@@ -642,7 +642,7 @@ export function ForgeBench({ j, uid, tab: tabProp, onChange, onClose }: { j: For
             </p>
           )}
         </div>
-        <HintBar hints={[['Esc', 'Close'], ['Tab', 'Next control'], ['Enter', 'Apply']]} />
+        <HintBar hints={[['Tab', 'Next control'], ['Enter', 'Apply']]} />
       </div>
     </div>
   )

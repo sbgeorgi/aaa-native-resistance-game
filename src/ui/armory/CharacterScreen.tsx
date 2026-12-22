@@ -137,7 +137,8 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       r = root.current
     if (!el || !r) return
     el.style.zoom = ''
-    const fit = (r.clientHeight - 8) / el.getBoundingClientRect().height // a tall compare pair shrinks (never below 0.75) to stay inside the screen root
+    const room = r.clientHeight - (r.querySelector<HTMLElement>(':scope > .a-modal-foot')?.offsetHeight ?? 0) // the hint line stays uncovered
+    const fit = (room - 8) / el.getBoundingClientRect().height // a tall compare pair shrinks (never below 0.75) to stay inside it
     const z = fit < 1 ? Math.max(0.75, fit) : 1
     if (z < 1) el.style.zoom = String(z)
     const a = anchor.getBoundingClientRect(),
@@ -145,8 +146,10 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       w = el.getBoundingClientRect().width,
       h = el.getBoundingClientRect().height,
       visibleW = r.clientWidth,
-      visibleH = r.clientHeight
-    let left = a.right - b.left + r.scrollLeft + 8
+      visibleH = room
+    // dock at the right edge (over the empty detail pane, off the doll and stats) when that clears the hovered cell, else beside it
+    let left = visibleW + r.scrollLeft - w - 4
+    if (left < a.right - b.left + r.scrollLeft + 8) left = a.right - b.left + r.scrollLeft + 8
     if (left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
     const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
@@ -159,6 +162,14 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       {children}
     </div>
   )
+}
+
+// Phone portrait: the pinned sheet shows the tabbed Item | Equipped compare instead of the lone candidate card.
+const PHONE = '(max-width: 560px)'
+const subscribePhone = (cb: () => void) => {
+  const m = matchMedia(PHONE)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
 }
 
 // Phone landscape: character.css lays the screen out as two scrolling columns, and the detail card moves to the left one.
@@ -207,6 +218,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     closeSheet = useCallback(() => setSheet(false), []),
     closeInspect = useCallback(() => setInspect(false), [])
   const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
+  const phone = useSyncExternalStore(subscribePhone, () => matchMedia(PHONE).matches, () => false)
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
   const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
@@ -508,7 +520,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             </span>
           </div>
           <div className="chr-pincard">
-            <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} hints={[]} />
+            {phone && !selSlot ? (
+              <CompareCard item={it} j={j} slot={ringTo ?? undefined} hints={[]} />
+            ) : (
+              <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} hints={[]} />
+            )}
           </div>
           <div className="chr-d-actions">
             {selSlot ? (
@@ -871,9 +887,9 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       {card && cardGear && (
         <Floating anchor={card.el} root={root} k={card.key}>
           {wornSlotOf(cardGear.uid) ? (
-            <ItemTooltipCard item={cardGear} j={j} equipped slot={cardSlot} />
+            <ItemTooltipCard item={cardGear} j={j} equipped slot={cardSlot} hints={[]} />
           ) : (
-            <CompareCard item={cardGear} j={j} slot={cardSlot} />
+            <CompareCard item={cardGear} j={j} slot={cardSlot} hints={[]} />
           )}
         </Floating>
       )}

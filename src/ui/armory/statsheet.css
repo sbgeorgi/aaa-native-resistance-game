@@ -246,3 +246,65 @@
 .fg-card .fg-more .beaten {
   opacity: 0.55;
 }
+
+/* readable rail: 13 px copy, one-line badge, labelled threshold bar, materials that keep their contrast at zero */
+.fg-card .fg-points small,
+.fg-card .fg-attr-sub,
+.fg-card .fg-awk,
+.fg-card .fg-mats li span,
+.fg-card .fg-gemsum li {
+  font-size: max(13px, 0.9em);
+}
+.fg-card .fg-main {
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+.fg-card .fg-awk-next {
+  margin: 0 0 3px;
+  color: var(--fg-pale);
+  font-variant-numeric: tabular-nums;
+}
+.fg-card .fg-awk progress {
+  appearance: none;
+  height: 6px;
+  border: 0;
+  background: rgba(243, 232, 208, 0.14);
+}
+.fg-card .fg-awk progress::-webkit-progress-bar {
+  background: rgba(243, 232, 208, 0.14);
+}
+.fg-card .fg-awk progress::-webkit-progress-value {
+  background: var(--fg-gold);
+}
+.fg-card .fg-awk progress::-moz-progress-bar {
+  background: var(--fg-gold);
+}
+.fg-card .fg-mats li > span:last-of-type {
+  text-align: left;
+}
+.fg-card .fg-mats li > span:not(:last-of-type) {
+  flex: none;
+}
+.fg-card .fg-mats li.fg-dim {
+  opacity: 1;
+}
+
+/* the drawer uses the screen: body-size rows instead of a small dense card */
+@media (min-width: 1001px) and (min-height: 700px) {
+  .fg-scrim .fg-card.wide {
+    width: min(94%, 1420px);
+    height: min(94%, 940px);
+  }
+  .fg-card .fg-sheet {
+    font-size: var(--a-t-body, 14px);
+    grid-template-columns: 330px minmax(0, 1fr) 270px;
+  }
+}
+
+/* a long attribute name plus the badge wraps inside its column instead of scrolling it sideways */
+.fg-card .fg-col {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fg-card .fg-attr-h {
+  flex-wrap: wrap;
+}

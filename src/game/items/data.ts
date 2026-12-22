@@ -185,7 +185,7 @@ export const MATERIALS: readonly { id: MaterialId; name: string }[] = [
   { id: 'orb_transmute', name: 'Tideglass Etching' },
   { id: 'orb_augment', name: 'Tideglass Mending' },
   { id: 'orb_alchemy', name: 'Sunstone Seal' },
-  { id: 'orb_regal', name: 'Guanin Inlay' },
+  { id: 'orb_regal', name: 'Guanín Inlay' },
   { id: 'orb_exalt', name: 'Master’s Etch' },
   { id: 'orb_chaos', name: 'Riptide' },
   { id: 'orb_annul', name: 'Obsidian Shard' },

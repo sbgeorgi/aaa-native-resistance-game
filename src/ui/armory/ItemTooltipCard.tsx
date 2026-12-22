@@ -235,13 +235,9 @@ export function ItemTooltipCard({
     : []
   const lowLevel = !!base && j.level < base.reqLevel
   const greater = item.affixes.some((a) => a.tier >= 8)
-  // Affix rows: the item's own order, or the shared family order of a comparison with a ghost row where this card has no such family.
-  const order: (number | null)[] = align
-    ? align.fams.map((f) => {
-        const i = item.affixes.findIndex((a) => a.family === f)
-        return i < 0 ? null : i
-      })
-    : item.affixes.map((_, i) => i)
+  // Affix rows: the item's own order, or in a comparison the shared families first (same line on both cards), then the rest.
+  const shared = (align?.fams ?? []).map((f) => item.affixes.findIndex((a) => a.family === f)).filter((i) => i >= 0)
+  const order = [...shared, ...item.affixes.map((_, i) => i).filter((i) => !shared.includes(i))]
   const mark = (i: number): 'up' | 'down' | 'new' | 'lost' | '' => {
     if (!role || !vs) return ''
     const o = vs.affixes.findIndex((x) => x.family === item.affixes[i].family)
@@ -327,7 +323,6 @@ export function ItemTooltipCard({
             ))}
             {align && pad(align.fixed, fixedMods.length, 'gu')}
             {order.map((i, k) => {
-              if (i === null) return <Ghost key={'g' + k} />
               const a = item.affixes[i],
                 f = AFFIX_FAMILY_BY_ID[a.family],
                 value = affixValue(item, i),

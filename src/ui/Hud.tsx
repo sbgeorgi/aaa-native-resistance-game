@@ -139,9 +139,10 @@ function Hold({
 // Name plates that would sit on each other are pushed upward, the nearest (lowest) one keeping its place
 function stacked<T extends { x: number; y: number }>(drops: readonly T[]) {
   const placed: T[] = []
+  const wide = typeof innerWidth === 'number' ? Math.max(0.14, 210 / innerWidth) : 0.14 // a plate is about 210 px, over half a phone
   for (const d of [...drops].sort((a, b) => b.y - a.y)) {
     let y = d.y
-    while (placed.some((p) => Math.abs(p.x - d.x) < 0.14 && Math.abs(p.y - y) < 0.06)) y -= 0.06
+    while (placed.some((p) => Math.abs(p.x - d.x) < wide && Math.abs(p.y - y) < 0.06)) y -= 0.06
     placed.push({ ...d, y })
   }
   return placed
@@ -363,7 +364,7 @@ export function Hud({ engine, frame, coached, seen, filter }: { engine: Engine; 
           key={d.uid}
           type="button"
           className={'loot-label' + (d.mythic ? ' mythic' : '')}
-          style={{ left: d.x * 100 + '%', top: d.y * 100 + '%', '--rc': RARITY_COLORS[d.rarity].hex } as CSSProperties}
+          style={{ left: d.x * 100 + '%', top: d.y * 100 + '%', '--x': clamp(d.x, 0, 1), '--rc': RARITY_COLORS[d.rarity].hex } as CSSProperties}
           aria-label={`Take ${d.name}, ${d.mythic ? 'Mythic ' : ''}${d.rarity}, item level ${d.ilvl}${d.upgrade ? ', better than worn' : ''}`}
           disabled={d.d > 10 || s.inBattle}
           onClick={() => s.takeDrop(d.uid)}

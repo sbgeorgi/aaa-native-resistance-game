@@ -1255,7 +1255,7 @@
 [data-ui-character='a'] .chr-vitals {
   container-type: inline-size;
 }
-@container (max-width: 330px) {
+@container (max-width: 380px) {
   [data-ui-character='a'] .chr-vit em small {
     display: none;
   }
@@ -1340,4 +1340,41 @@
   margin-top: -28px;
   background: linear-gradient(transparent, rgba(10, 18, 17, 0.92));
   pointer-events: none;
+}
+
+/* hover card: body-size text, no HintBar (the screen footer carries Alt) */
+[data-ui-inventory='a'] .chr-tip > .fgt {
+  font-size: var(--a-t-body);
+}
+/* try-on label sits under the doll, not across its head */
+[data-ui-character='a'] .chr-try {
+  top: auto;
+  bottom: var(--a-s2);
+}
+/* phone sheet: actions stay on screen; the tabbed compare scrolls with the sheet, not inside itself */
+@media (max-width: 560px) {
+  [data-ui-inventory='a'] .chr-detail .chr-d-actions {
+    position: sticky;
+    bottom: calc(var(--a-s4) * -1);
+    z-index: 2;
+    margin: 0 calc(var(--a-s3) * -1);
+    padding: var(--a-s2) var(--a-s3) var(--a-s3);
+    border-top: 1px solid var(--a-bronze);
+    background: var(--a-slate-raised);
+  }
+  [data-ui-inventory='a'] .chr-pincard .cmp {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* the compare pair hides what is under it, gap included */
+[data-ui-inventory='a'] .chr-tip:has(> .cmp) {
+  background: var(--a-obsidian-900);
+}
+/* phone: a compare sheet needs more height than a single card */
+@media (max-width: 560px) {
+  [data-ui-inventory='a'] .chr-detail:has(.cmp) {
+    max-height: calc(var(--a-modal-h) * 0.74);
+  }
 }

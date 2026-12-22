@@ -73,7 +73,14 @@ function Awakenings({ attr, total }: { attr: (typeof ATTR_KEYS)[number]; total: 
   const next = AWAKENINGS[attr].find((a) => total < a.at)
   return (
     <div className="fg-awk">
-      {next && <progress value={total} max={next.at} aria-label={`${ATTR_LABEL[attr]}: ${next.at - total} points to ${next.name}`} />}
+      {next && (
+        <>
+          <p className="fg-awk-next">
+            {total} / {next.at} to {next.name}
+          </p>
+          <progress value={total} max={next.at} aria-label={`${ATTR_LABEL[attr]}: ${next.at - total} points to ${next.name}`} />
+        </>
+      )}
       <ul className="fg-plain">
         {AWAKENINGS[attr].map((a) => (
           <li key={a.at} className={total >= a.at ? 'fg-lit' : 'fg-dim'}>

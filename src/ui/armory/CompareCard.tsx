@@ -11,7 +11,6 @@ import { uiAttr } from '../direction'
 import { ItemTooltipCard, useAltHeld, type CardAlign } from './ItemTooltipCard'
 import './compare.css'
 
-const MAX_DELTAS = 6
 const TICK_MS = 240
 
 // A number that counts up to `to` over 240 ms (0 ms under reduced motion). The first paint already shows the final value.
@@ -68,11 +67,10 @@ export function CompareCard({
     a = fam(worn),
     b = fam(item),
     align: CardAlign = {
-      fams: [...b.filter((f) => a.includes(f)), ...b.filter((f) => !a.includes(f)), ...a.filter((f) => !b.includes(f))],
+      fams: b.filter((f) => a.includes(f)), // shared families line up first; each card then lists its own, without ghost gaps
       fixed: Math.max(...[worn, item].map((it) => (it.uniqueId ? (UNIQUE_BY_ID[it.uniqueId]?.mods.length ?? 0) : 0))),
       tempers: Math.max(worn.tempers?.length ?? 0, item.tempers?.length ?? 0),
     }
-  const shown = deltas.slice(0, MAX_DELTAS)
   return (
     <div className="cmp" {...uiAttr('compare')} data-tab={tab}>
       <div className="cmp-strip a-frame raised">
@@ -91,13 +89,12 @@ export function CompareCard({
           </span>
         </span>
         <ul className="cmp-deltas">
-          {shown.map((d) => (
+          {deltas.map((d) => (
             <li key={d.stat} className={d.delta > 0 ? 'up' : 'down'}>
               {d.delta > 0 && <ArrowUp size={12} aria-label="Better" />}
               {statText(d.stat, d.delta)}
             </li>
           ))}
-          {deltas.length > shown.length && <li className="more">+{deltas.length - shown.length} more</li>}
           {!deltas.length && <li className="more">No stat change</li>}
         </ul>
       </div>
@@ -115,7 +112,7 @@ export function CompareCard({
         <ItemTooltipCard item={worn} j={j} slot={target} role="equipped" vs={item} align={align} alt={alt} />
         <ItemTooltipCard item={item} j={j} slot={target} role="candidate" vs={worn} align={align} alt={alt} />
       </div>
-      <HintBar hints={hints} />
+      {hints.length > 0 && <HintBar hints={hints} />}
     </div>
   )
 }

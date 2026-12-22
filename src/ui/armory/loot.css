@@ -113,3 +113,33 @@
     transform: translateY(12px);
   }
 }
+
+/* bigger cards on a wide screen; a phone stacks them, each with its actions pinned while it is on screen */
+[data-ui-loot='a'] .cache-box {
+  width: min(100%, 1320px);
+}
+[data-ui-loot='a'] .cache-cards article .fgt {
+  font-size: var(--a-t-body);
+}
+[data-ui-loot='a'] .cache-actions .a-btn {
+  white-space: nowrap;
+  padding-inline: var(--a-s2);
+  letter-spacing: 0.02em;
+}
+[data-ui-loot='a'] .cache-actions small {
+  font-size: var(--a-t-small);
+}
+@media (max-width: 700px) {
+  [data-ui-loot='a'] .cache-cards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  [data-ui-loot='a'] .cache-box header p {
+    order: 3;
+    flex-basis: 100%;
+  }
+  [data-ui-loot='a'] .cache-box header h2 {
+    flex: 1;
+  }
+}

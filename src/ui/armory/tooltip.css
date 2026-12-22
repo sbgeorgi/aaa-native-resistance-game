@@ -309,7 +309,10 @@
 }
 .fgt[data-ui-tooltip='a'] .fgt-name.a-nameplate {
   display: block;
-  padding: 2px var(--a-s2);
+  padding: 0 0 var(--a-s1);
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--rb, var(--a-guanin)) 70%, transparent);
+  background: none;
 }
 .fgt[data-ui-tooltip='a'] .fgt-sub {
   margin-top: 2px;

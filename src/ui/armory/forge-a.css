@@ -710,7 +710,7 @@
     bottom: var(--a-s3);
     width: auto;
   }
-  .fg-scrim[data-ui-forge='a'] .fg-card .a-modal-foot span:nth-child(2) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .a-modal-foot span:nth-child(1) {
     display: none; /* the Tab hint means nothing on a touch screen */
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-gemrow {
@@ -787,5 +787,55 @@
 @media (max-width: 560px) {
   .fg-scrim[data-ui-forge='a'] .fg-card > .a-modal-foot {
     visibility: hidden;
+  }
+}
+
+/* board fixes (024a): gear strip fades instead of a clipped tile, labels on their own band, a bigger workpiece card,
+   and on a phone wrapped tabs with the workpiece pinned above the work */
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
+  padding-right: 40px;
+  scrollbar-width: thin;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile {
+  width: max(var(--a-tile-md), 68px);
+  gap: var(--a-s1);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tile small {
+  width: 100%;
+  border-radius: var(--a-radius-well);
+  background: rgba(7, 15, 15, 0.86);
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt {
+  --fgt-w: clamp(272px, calc(var(--u, 1vw) * 22), 420px);
+  font-size: var(--a-t-body);
+}
+@media (max-width: 560px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: auto;
+    grid-auto-rows: var(--a-touch);
+    gap: 0;
+    overflow: visible;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button {
+    min-width: 0;
+    padding: 0;
+    letter-spacing: 0.04em;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-work .fg-tipcol {
+    order: -2;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    justify-content: flex-start;
+    max-height: 24dvh;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--a-bronze);
+    background: var(--a-obsidian-800);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-work .fg-slab {
+    display: none;
   }
 }

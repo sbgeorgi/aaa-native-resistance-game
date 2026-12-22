@@ -40,7 +40,7 @@
 [data-ui-skills='a'] .cur-respec small,
 [data-ui-skills='a'] .cur-why {
   color: var(--a-muted);
-  font-size: 12px;
+  font-size: var(--a-t-small);
 }
 [data-ui-skills='a'] button {
   min-height: 32px;
@@ -78,13 +78,13 @@
 [data-ui-skills='a'] em {
   color: var(--a-muted);
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--a-t-small);
 }
 [data-ui-skills='a'] i,
 [data-ui-skills='a'] button small {
   color: var(--a-soft);
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--a-t-small);
 }
 [data-ui-skills='a'] .cur-tabs {
   display: none;
@@ -141,7 +141,7 @@
 [data-ui-skills='a'] h4 {
   margin-top: var(--a-s2);
   color: var(--cur);
-  font: 400 12px/1.2 var(--a-font-eyebrow);
+  font: 400 var(--a-t-small)/1.2 var(--a-font-eyebrow);
   letter-spacing: var(--a-track-caps);
   text-transform: uppercase;
 }
@@ -160,7 +160,7 @@
   align-items: center;
   gap: var(--a-s2);
   border-style: dashed;
-  font-size: 12px;
+  font-size: var(--a-t-small);
 }
 [data-ui-skills='a'] .cur-gems {
   padding-top: var(--a-s2);
@@ -185,7 +185,7 @@
 }
 [data-ui-skills='a'] .cur-pillar header small {
   color: var(--a-muted);
-  font-size: 12px;
+  font-size: var(--a-t-small);
 }
 [data-ui-skills='a'] .cur-medal {
   display: grid;
@@ -254,4 +254,30 @@
   [data-ui-skills='a'] button {
     transition: none;
   }
+}
+
+/* locked and learned stay readable (the global disabled opacity washed them out); the active variation reads as chosen, not off */
+[data-ui-skills='a'] button:disabled {
+  opacity: 1;
+}
+[data-ui-skills='a'] .cur-var[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--a-guanin) 18%, var(--a-slate));
+}
+[data-ui-skills='a'] .cur-var[aria-pressed='true'] em,
+[data-ui-skills='a'] .cur-node.unlocked em {
+  color: var(--a-sand);
+}
+[data-ui-skills='a'] .cur-var[aria-pressed='true'] small {
+  color: var(--a-guanin);
+}
+/* more below: a fade at the scroll edge instead of a card sliced in half */
+[data-ui-skills='a'].currents::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  height: 32px;
+  margin-top: -32px;
+  background: linear-gradient(transparent, var(--a-obsidian-900));
+  pointer-events: none;
 }

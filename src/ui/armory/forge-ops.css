@@ -79,3 +79,19 @@
     min-height: 44px;
   }
 }
+
+/* two orb columns on a wide bench so the whole pouch fits; a row that cannot apply stays readable (its art is what dims) */
+.fg-card .fg-orbs {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+}
+@media (min-width: 561px) {
+  .fg-card .fg-orbs li {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(108px, 11em); /* a long refusal wraps inside the button, not the orb's text */
+  }
+}
+.fg-card .fg-orbs li.off .fg-orbtext {
+  opacity: 0.85;
+}
+.fg-scrim .fg-card .fg-ops .fg-act:disabled {
+  opacity: 0.85;
+}
