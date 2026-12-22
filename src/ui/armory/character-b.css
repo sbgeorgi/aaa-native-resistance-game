@@ -928,6 +928,7 @@
 @media (max-width: 560px) {
   /* a tapped item's sheet: tall enough for card, actions and materials, the screen behind it dimmed (not sliced) */
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail.has {
+    flex-basis: calc(100% + var(--b-s3) * 2); /* the negative margins alone left it 24 px short of the screen */
     max-height: 82dvh;
     box-shadow: 0 0 0 100vmax var(--b-scrim);
   }
@@ -939,7 +940,7 @@
     max-width: none;
   }
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table th:first-child {
-    width: 40%;
+    width: 37%;
   }
   .campaign-theme[data-ui-inventory='b'] .chr .chr-detail .cmp-table thead th {
     padding-inline: 2px;
