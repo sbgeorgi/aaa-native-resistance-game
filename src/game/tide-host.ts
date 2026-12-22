@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { SharedWorld } from './shared-world'
 import { Simulation, type Overlay } from './simulation'
+import { idlePlates, plate, plateY } from './packs'
 import { Input, type Control } from './input'
 import { createCast } from './actors'
 import { makeFX } from './particles'
@@ -11,7 +12,7 @@ import { buildChamber } from './temple'
 import { creatureGate, modelsOf, SPECIES } from './bestiary'
 import { CreatureActor, requestCreature } from './creatures'
 import { fieldJourney } from './field'
-import { fresh, maxHp, maxSpirit, maxStamina, target, type Journey } from './journey'
+import { expedition, fresh, maxHp, maxSpirit, maxStamina, target, type Journey } from './journey'
 import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, rand, step, type Point } from './world'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
@@ -50,7 +51,7 @@ function surfaceForMode(mode: string): SlotSurface {
   const m = mode.toLowerCase()
   if (m === 'landing' || m === 'home' || m === '/') return 'landing'
   if (m === 'title' || m === 'menu') return 'title'
-  if (m === 'campaign') return 'campaign'
+  if (m === 'campaign' || m.startsWith('roam')) return 'campaign'
   return 'play'
 }
 
@@ -306,7 +307,14 @@ export class SlotRuntime {
       return this.snapshot()
     }
 
-    const j = isScenario(this.mode) ? fieldJourney(this.mode as ScenarioId, this.quality) : fresh()
+    // roam[:island[:level]]: an expedition's free roam, where the 0.25 packs live
+    const [kind, site, level] = this.mode.split(':'),
+      base = fresh()
+    const j = isScenario(this.mode)
+      ? fieldJourney(this.mode as ScenarioId, this.quality)
+      : kind === 'roam'
+        ? expedition(base.settings, Number(site) || 0, false, { ...base, level: Number(level) || 1 })
+        : base
     j.settings.quality = this.quality
     if (opts.seedArmory) seedJourneyArmory(j, this.slot)
     if (opts.pos) {
@@ -327,6 +335,7 @@ export class SlotRuntime {
       isScenario(this.mode) ? (this.mode as ScenarioId) : undefined,
     )
     if (opts.weather) this.sim.weather = opts.weather as typeof this.sim.weather
+    this.sim.packs.light = this.world.compact || this.quality === 'Performance'
     this.sim.paused = Boolean(this.panel)
     this.sim.time = Math.max(0, j.playtimeMs / 1000)
     // Keep parallel slots 100% isolated from shared browser localStorage
@@ -596,20 +605,23 @@ export class SlotRuntime {
     const frame: Frame = { fps: this.lastRenderMs > 0 ? Math.round(1000 / this.lastRenderMs) : 0, labels: [] }
     if (t) frame.marker = this.project(t, Math.max(0.01, s.floor(t)) + 2.06)
     for (const m of c.live) {
-      const sp = SPECIES[m.name]
-      const q = this.project(m, Math.max(-0.14, s.floor(m)) + (m.boat ? 7 : m.boss ? 2.62 : sp?.creature ? (sp.tellY ?? 0.7) + 0.55 : 2.02))
+      const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
       if (q.visible) {
         frame.labels.push({
           ...q,
-          name: m.name,
+          ...plate(s, m),
           danger: true,
           health: m.hp / m.max,
           warning: m.wind > 0,
           heavy: m.heavy,
-          poise: clamp(m.poise / (m.boss ? 100 : 60)),
+          poise: clamp(m.poise / (m.boss || m.unique ? 100 : 60)),
           stunned: m.staggered > 0,
         })
       }
+    }
+    for (const { m, plate: v } of idlePlates(s)) {
+      const q = this.project(m, Math.max(-0.14, s.floor(m)) + plateY(m))
+      if (q.visible) frame.labels.push({ ...q, ...v, danger: false })
     }
     this.lastFrame = frame
   }

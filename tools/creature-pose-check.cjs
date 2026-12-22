@@ -125,7 +125,7 @@ const assets = src('src/game/assets.ts')
 ok(!assets.includes('creatures/') && !assets.includes('/creatures'), 'no creature path in assets.ts (creatures load lazily, never in the boot Promise.all)')
 ok(/troop-kit[\s\S]{0,500}?\.catch\(/.test(assets), 'the troop-kit load is caught, so a missing kit cannot reject the boot')
 const actors = src('src/game/actors.ts')
-const loop = actors.indexOf('for (const mob of c.mobs)'),
+const loop = actors.indexOf('for (const mob of s.packs.idle.length ? [...c.mobs, ...s.packs.idle] : c.mobs)'),
   loopNpc = actors.indexOf('npc(drawAt', loop),
   loopCreature = actors.slice(loop, loopNpc).search(/creature\(|isCreature\(|\.creature\b/)
 ok(loop > 0 && loopNpc > loop && loopCreature >= 0, 'the mob loop routes creatures before the soldier npc() call')
@@ -136,7 +136,7 @@ ok(/const GRIP = new T\.Vector3\(/.test(actors) && /const FIGHT = new T\.Quatern
 ok(/const AIM = /.test(actors), 'actors.ts has the AIM hold for kit.aim weapons')
 const engine = src('src/game/engine.ts')
 ok(/creatureGate\.check = /.test(engine) && engine.includes('compileAsync'), 'engine.ts assigns creatureGate.check with a compileAsync warm-up')
-ok(/tellY[^\n]*\+ 0\.55/.test(engine), 'creature labels sit at tellY + 0.55')
+ok(/tellY[^\n]*\+ 0\.55/.test(src('src/game/packs.ts')) && engine.includes('+ plateY(m)'), 'creature labels sit at tellY + 0.55')
 ok(!/probe\.dispose\(\)/.test(engine), 'the warm-up probe is kept, so its compiled program stays referenced (three frees a program at 0 users)')
 const creatures = src('src/game/creatures.ts')
 ok(creatures.includes('SkeletonUtils') && creatures.includes('MeshoptDecoder') && creatures.includes('/creatures/creatures.json'), 'creatures.ts clones skins with SkeletonUtils, decodes Meshopt and reads the sidecar')

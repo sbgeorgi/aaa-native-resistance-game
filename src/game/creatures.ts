@@ -139,9 +139,12 @@ export class CreatureActor {
   }
 
   // Old Tusker reuses the hog: a scale and a darker tint per call, as the pool hands the same actor to either
-  look(scale: number, tint: number) {
+  private readonly hue = new T.Color()
+  // hue: a ranked roaming foe's colour. The hog's coat is near black, so a colour needs lifting to show on it
+  look(scale: number, tint: number, hue?: number, lift = 1) {
     this.root.scale.setScalar(scale)
-    this.material?.color.copy(this.baseColor).multiplyScalar(tint)
+    this.material?.color.copy(this.baseColor).multiplyScalar(hue === undefined ? tint : lift)
+    if (hue !== undefined) this.material?.color.multiply(this.hue.setHex(hue))
   }
 
   // Handed to a new mob or body from the pool: alive, standing, idle

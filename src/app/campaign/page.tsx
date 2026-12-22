@@ -124,7 +124,15 @@ function Campaign() {
         )
         if (!engine || stop.signal.aborted) return
         const sim = engine.sim
-        if (playing.roam) sim.settle = () => !!camp.current && settleExpedition(camp.current, sim.j) && save(camp.current)
+        let owed = false // news the last write failed to store
+        if (playing.roam)
+          sim.settle = () => {
+            if (!camp.current) return false
+            owed = settleExpedition(camp.current, sim.j) || owed
+            if (!owed || !save(camp.current)) return false
+            owed = false
+            return true
+          }
         setGame(engine)
         engine.resume()
         if (!playing.roam) {

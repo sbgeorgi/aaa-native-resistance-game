@@ -3,9 +3,23 @@ import { SPECIES, SQUADS } from './bestiary'
 import { court } from './field'
 import { campaign } from './missions'
 import { markers, populateMap } from './places'
-import { bare, dist, ground, outpost, place, step, village, type Point } from './world'
+import { AL_CAP, expeditionAl } from './progression'
+import { bare, clamp, dist, ground, islands, outpost, place, step, village, type Point } from './world'
 
 export type Patrol = Point & { key: string; kind: 'inland' | 'shore'; squad: string; n: number }
+
+// 0.25 level bands (free roam): an island starts at its expedition level by the landing and climbs LAND_SPAN levels to its far end,
+// so the way inland is the way up and the next island starts where the middle of this one is
+export const LAND_SPAN = 5
+export function landBand(tier: 0 | 1 | 2 | 3, site: number, depth = 0): [lo: number, hi: number] {
+  const lo = Math.min(AL_CAP - 1, expeditionAl(tier, site, depth))
+  return [lo, Math.min(AL_CAP - 1, lo + LAND_SPAN)]
+}
+export function levelAt(tier: 0 | 1 | 2 | 3, site: number, depth: number, p: Point) {
+  const [lo, hi] = landBand(tier, site, depth), a = islands[site]
+  // the power: ground grows faster than distance, and each level should get a fair share of it
+  return Math.round(lo + (hi - lo) * clamp((dist(p, place(site, 0, 40)) - 25) / (a.rz * 1.7)) ** 1.7)
+}
 
 let camps: Point[] | undefined
 // A patrol keeps off the story: on land, 40 m from the landing, 25 m from every POI, watch, camp and village point of its site

@@ -307,6 +307,45 @@
 .actor-label span {
   text-shadow: 0 0 5px #081213;
 }
+/* Free-roam plates: the level coloured against yours, the rank in the name, the affixes under it */
+.actor-label:has(em) span,
+.actor-label small {
+  text-shadow:
+    0 0 2px #081213,
+    0 1px 3px #081213,
+    0 0 8px #081213;
+}
+.actor-label em {
+  font-style: normal;
+  margin-right: 5px;
+  color: #f4ecd2;
+}
+.actor-label em.grey {
+  color: #a4a9a6;
+}
+.actor-label em.green {
+  color: #8fdc84;
+}
+.actor-label em.orange {
+  color: #ffb052;
+}
+.actor-label em.red {
+  color: #ff7a66;
+}
+.actor-label.champion span {
+  color: #a9c8ff;
+}
+.actor-label.leader span {
+  color: #ffd45e;
+}
+.actor-label.unique span {
+  color: #e7a8ff;
+}
+.actor-label small {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e9dcc0;
+}
 .actor-label.hostile span {
   color: #ffb396;
 }
@@ -404,6 +443,20 @@
 }
 .hud-map > b.grove {
   background: #8fcf7e;
+}
+.hud-map > b.pack {
+  width: 5%;
+  background: #b6483a;
+}
+.hud-map > b.champion {
+  background: #6ea5ff;
+}
+.hud-map > b.leader {
+  background: #ffcf4d;
+}
+.hud-map > b.unique {
+  width: 9%;
+  background: #d873ff;
 }
 .hud-map > b.spent {
   opacity: 0.35;
