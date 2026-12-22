@@ -28,6 +28,7 @@ import {
   procText,
   socketKind,
   statText,
+  weaponPower,
   type AspectDef,
   type CondId,
   type HookId,
@@ -189,7 +190,7 @@ export function ItemTooltipCard({
             {imp && (
               <Line tag="Base">
                 {imp.kind === 'weaponPower'
-                  ? `${weapons[imp.weaponIndex]?.power ?? 0} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
+                  ? `${Math.round(weaponPower(item, imp.weaponIndex))} power · ${weapons[imp.weaponIndex]?.school ?? ''}`
                   : modText(imp)}
               </Line>
             )}

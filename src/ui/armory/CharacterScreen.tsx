@@ -403,7 +403,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             <span className="item-num">{n + 1}</span>
             <span>
               <strong>{sc.name}</strong>
-              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + sc.power + ' power'}</em>
+              <em>{!has(j, sc.requires) ? sc.hint : locked ? `Needs level ${req}` : sc.school + '  ·  ' + (n === j.weapon ? Math.round(weaponPower(j.equipped.weapon, n)) + ' power' : sc.power + ' base power')}</em>
             </span>
             {locked ? <Lock /> : j.weapon === n ? <GoldDiamond /> : <span>School</span>}
           </button>

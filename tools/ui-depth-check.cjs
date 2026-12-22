@@ -99,4 +99,21 @@ assert(page.includes('firstRunMotion(') && page.includes('Try again') && page.in
 assert(pack.includes('guanín') && !pack.includes('} G`') && pack.includes('aria-label={`${j.stones} sunstones`}'))
 assert(page.includes('key={tries}') && /function start\(j: Journey, settings = options\)[^}]*setGame\(null\)/.test(page) && page.includes('start(playing, o)'), 'a retry remounts the canvas and drops the lost engine')
 assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a cancelled touch leaves the pinch, a shown tip stays its 6 s')
+// Armory surfaces rendered to markup: what the player reads equals the computed value (i24 defects 5-7).
+{
+  const Module = require('node:module'), path = require('node:path')
+  const resolve = Module._resolveFilename
+  Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(__dirname, '..', 'src', id.slice(2)) : id, ...rest) }
+  require.extensions['.css'] = () => {}
+  require.extensions['.tsx'] = (module, p) => module._compile(ts.transpileModule(fs.readFileSync(p, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX }, fileName: p }).outputText, p)
+  const { createElement: h } = require('react'), { renderToStaticMarkup: html } = require('react-dom/server')
+  const I = require('../src/game/items/index.ts')
+  const { ItemTooltipCard } = require('../src/ui/armory/ItemTooltipCard.tsx')
+  const card = (item, slot) => html(h(ItemTooltipCard, { item, j: { equipped: { [slot]: item }, level: 60 }, equipped: true }))
+
+  const macana = { uid: 'w', baseId: 'w_macana_5', rarity: 'rare', ilvl: 60, bq: 1, affixes: [] }
+  const power = Math.round(I.weaponPower(macana, 1))
+  assert(power > 42, 'fixture: an item level 60 weapon is above the catalog power')
+  assert(card(macana, 'weapon').includes(`${power} power`), 'the weapon tooltip shows the computed weapon power, not the catalog number')
+}
 console.log('ui-depth-check ok')
