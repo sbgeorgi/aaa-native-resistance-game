@@ -418,7 +418,7 @@
 [data-ui-character='a'] .chr-vit em {
   position: relative;
   display: block;
-  padding: 0 var(--a-s2);
+  padding: 0 var(--a-s1);
   font: 600 max(12px, var(--a-t-small)) / calc(var(--a-ctl) * 0.7) var(--a-font-data);
   font-style: normal;
   font-variant-numeric: tabular-nums;
