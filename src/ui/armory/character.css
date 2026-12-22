@@ -820,8 +820,8 @@
     height: 44vh;
     min-height: 0;
   }
-  .chr-gridbox {
-    flex: none;
+  .chr .chr-gridbox {
+    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
     overflow: visible;
   }
   .chr-grid {
@@ -1032,8 +1032,8 @@
   .chr-chips {
     flex-basis: 100%;
   }
-  .chr-gridbox {
-    flex: none;
+  .chr .chr-gridbox {
+    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
     overflow: visible;
   }
   .chr-grid {
