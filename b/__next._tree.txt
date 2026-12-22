@@ -1,4 +1,4 @@
 :HL["/aaa-native-resistance-game/b/_next/static/chunks/3zib-zrhip-ty.css","style"]
 :HC["/",""]
 1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"kno55ROXBUKtz7JqNE3fa","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"6FpFfgrMrF_KZhiBO6rod","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
