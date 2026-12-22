@@ -24,7 +24,11 @@ import { maskKey } from './scars'
 import { landscape } from './village'
 import { weatheredStone } from './materials'
 import { wildSites } from './wilds'
-import { buildChamber } from './temple'
+import { RiftView } from './rift-view'
+import { buildChamber, type Chamber } from './temple'
+import { MistPass } from './depths/mist'
+import { useField } from './depths/light'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
@@ -235,13 +239,18 @@ export class Engine {
   private reef: ReturnType<typeof createReef>
   private terrain: ReturnType<typeof createTerrain>
   private cast: ReturnType<typeof createCast>
-  private cave: ReturnType<typeof buildChamber> | null = null
+  private cave: Chamber | null = null
+  private vaultLit = false
+  private mist: MistPass | null = null
+  private sanitize: ShaderPass | null = null
+  private vaultEnv: T.WebGLRenderTarget | null = null
   private courtFx: Court | null = null
   private effects: ReturnType<typeof makeFX>
   private beams!: ReturnType<typeof createLootBeams>
   private props!: PropView
   private deep!: DeepView
   private spells!: SpellView
+  private rifts!: RiftView
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
   private callback: Callbacks
@@ -386,6 +395,7 @@ export class Engine {
     this.props = new PropView(this.scene, this.data.compact, boulder, (o) => this.compile(o))
     this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony, tx.sand)
     this.spells = new SpellView(this.scene, this.data.compact)
+    this.rifts = new RiftView(this.scene, this.data, this.data.compact || this.sim.settings.quality === 'Performance', { tint: this.tint.value, sun: this.sun, ambient: this.ambient, rim: this.rim })
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
@@ -483,6 +493,9 @@ export class Engine {
       this.composer?.dispose()
       this.composer = null
       this.bloomPass = null
+      this.mist?.dispose()
+      this.mist = null
+      this.sanitize = null
       this.atmoPass = null
       this.fxaaPass = null
       return
@@ -498,10 +511,16 @@ export class Engine {
       const rt = new T.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
         type: T.HalfFloatType,
         samples,
+        depthTexture: new T.DepthTexture(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr))),
       })
       this.composer = new EffectComposer(this.gl, rt)
       this.composer.addPass(new RenderPass(this.scene, this.eye))
-      this.composer.addPass(new ShaderPass(SanitizeShader))
+      this.mist?.dispose()
+      this.mist = new MistPass(this.eye, this.quality === 'Cinematic')
+      this.mist.enabled = false
+      this.composer.addPass(this.mist)
+      this.sanitize = new ShaderPass(SanitizeShader)
+      this.composer.addPass(this.sanitize)
       this.bloomPass = new UnrealBloomPass(
         new T.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
         0.24,
@@ -636,6 +655,56 @@ export class Engine {
     // Sanctum Gold (0.13): Blender-forged braziers and steles on a paved flagstone court with a bronze sun-wheel inlay
     const fast = this.low || this.sim.settings.quality === 'Performance'
     this.courtFx = buildCourt(this.sea, center, this.data.textures as unknown as Record<string, T.Texture>, this.data.court, fast)
+  }
+
+  /** Below ground the temple's own theme replaces the sky's light, under the settings themes.ts was tuned with. */
+  private vaultLight() {
+    const s = this.sim,
+      cave = s.below && this.cave?.ready ? this.cave : null,
+      mist = this.mist
+    if (mist) mist.enabled = !!cave
+    if (this.sanitize) this.sanitize.enabled = !cave || !mist
+    if (!cave) {
+      if (!this.vaultLit) return
+      this.vaultLit = false
+      this.scene.environmentIntensity = 1
+      this.lastEnvKey = ''
+      this.lastLight = -99
+      return
+    }
+    const theme = cave.theme,
+      haze = this.scene.fog as T.FogExp2
+    this.vaultLit = true
+    haze.color.setHex(theme.fog)
+    haze.density = theme.density
+    ;(this.scene.background as T.Color).setHex(theme.fog)
+    this.ambient.color.setHex(theme.hemi[0])
+    this.ambient.groundColor.setHex(theme.hemi[1])
+    this.ambient.intensity = theme.hemi[2]
+    // the sun stands in as the moon: high over the hero, so shadows fall under people and props
+    this.sun.color.setHex(theme.moon)
+    this.sun.intensity = 0.55
+    this.sun.shadow.intensity = 1
+    this.gl.shadowMap.autoUpdate = !this.low
+    this.sun.target.position.set(s.j.x, s.y, s.j.z)
+    this.sun.position.set(s.j.x + 5, s.y + 22, s.j.z + 8)
+    this.rim.intensity = 0
+    this.gl.toneMappingExposure = theme.exposure * (this.low ? 1.35 : 1) // no bloom or mist on a phone, and a small screen
+    if (!this.vaultEnv) {
+      const room = new RoomEnvironment()
+      this.vaultEnv = this.pmrem.fromScene(room, 0.04)
+      room.dispose()
+    }
+    this.scene.environment = this.vaultEnv.texture
+    this.scene.environmentIntensity = 0.22
+    if (this.bloomPass) {
+      this.bloomPass.strength = 0.2
+      this.bloomPass.radius = 0.28
+    }
+    if (mist && cave.field) {
+      mist.theme(theme)
+      mist.feed(cave.field.lamps, this.anchor, s.time)
+    }
   }
 
   private illumination(dt: number) {
@@ -807,7 +876,7 @@ export class Engine {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch)),
           y = this.anchor.y + Math.sin(pitch) * k
         if (
-          (s.below ? Math.abs(p.x) > 7.39 || p.z < -56 || p.z > 7 : ground(p) > y - 0.29) ||
+          (s.below ? s.temple.solid(p, y) || y > s.temple.floor(p) + 7 : ground(p) > y - 0.29) ||
           (!s.below &&
             !aboard &&
             s.barriers.some(
@@ -836,7 +905,8 @@ export class Engine {
       this.anchor.y + Math.sin(pitch) * d + sy,
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + this.side * Math.sin(rad),
     )
-    if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
+    else if (!s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
     else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
 
     const targetRoll = s.settings.motion ? -s.glideBank * 0.18 + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
@@ -868,11 +938,24 @@ export class Engine {
     const s = this.sim,
       j = s.j
     this.t = this.clock.value = s.time
-    if (this.cave) this.cave.hall.visible = s.below
     if (s.below) {
-      if (!this.cave) this.cave = buildChamber(this.scene, this.data, this.low)
-      this.cave.hall.visible = true
-      this.cave.update(s)
+      // one hall per floor: another temple or another run's seed rebuilds it
+      if (this.cave && this.cave.dungeon !== s.temple) {
+        this.cave.dispose()
+        this.cave = null
+      }
+      this.cave ??= buildChamber(this.scene, this.data, this.low, s.temple, {
+        canvas: this.gl.domElement,
+        warm: (hall) => {
+          hall.traverse((o) => {
+            if (o instanceof T.Mesh) for (const m of [o.material].flat()) for (const v of Object.values(m)) if (v instanceof T.Texture) this.gl.initTexture(v)
+          })
+          return this.gl.compileAsync(hall, this.eye, this.scene)
+        },
+      })
+    }
+    this.cave?.update(s)
+    if (s.below) {
       s.barriers = []
     } else {
       const nearest = nearSite(j)
@@ -901,6 +984,8 @@ export class Engine {
     }
     this.camera(dt)
     this.illumination(dt)
+    this.vaultLight()
+    this.rifts.update(s, dt) // after the sky is set: an open rift leans on it
     if (!s.below) {
       this.terrain.update(j, s.night, this.eye)
       this.channels(s)
@@ -1079,6 +1164,9 @@ export class Engine {
     cancelAnimationFrame(this.id)
     this.sim.input.dispose()
     for (const biome of this.biomes.values()) biome.dispose()
+    this.cave?.dispose()
+    this.mist?.dispose()
+    this.vaultEnv?.dispose()
     this.composer?.dispose()
     this.envRT?.dispose()
     this.pmrem.dispose()

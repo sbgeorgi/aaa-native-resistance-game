@@ -201,7 +201,7 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
     const V = require('../src/ui/hud/view.ts'), art = (n) => fs.existsSync(__dirname + '/../public/ui/skills/' + n + '.webp')
     for (const n of [...Object.values(V.CHARM_ART), ...Object.values(V.SCHOOL_ART), 'anchor', 'wave', 'sun', 'eye', 'call', 'vortex', 'dash', 'aegis']) assert(art(n), 'painting exists: ' + n)
     assert.equal(Object.keys(V.SCHOOL_ART).length, new Set(require('../src/game/catalog.ts').weapons.map((w) => w.school)).size, 'every school has its painting')
-    assert(V.phaseTicks({ boss: true, max: 990 }).length === 2 && V.phaseTicks({ boss: true, max: 220 }).length === 1 && !V.phaseTicks({ boss: false, max: 990 }).length, 'phase ticks')
+    assert(V.phaseTicks({ boss: true, max: 990 }).length === 2 && V.phaseTicks({ boss: true, max: 220 }).length === 1 && !V.phaseTicks({ boss: false, max: 990 }).length && V.phaseTicks({ boss: true, max: 990, script() {} })[0] === 2 / 3, 'phase ticks')
     const at = (x, more) => ({ x, z: 0, hp: 10, boss: false, ...more }), here = { x: 0, z: 0 }
     assert.equal(V.bossOf([at(3, {}), at(30, { boss: true }), at(9, { unique: {} }), at(1, { boss: true, hp: 0 })], here).x, 9, 'the nearest living boss or unique, within reach')
     assert.equal(V.bossOf([at(60, { boss: true })], here), undefined)

@@ -28,6 +28,10 @@ import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
+import { Threshold } from './delve/Threshold'
+import { BoonChoice } from './delve/Boon'
+import { Tally } from './delve/Tally'
+import { header } from '@/game/places'
 import { add, areaLevel, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
 import { TIDE_TIERS } from '@/game/progression'
 import { dialogueNames, options } from '@/game/missions'
@@ -76,6 +80,9 @@ const headings: Record<Panel, [string, string]> = {
   defeat: ['', 'Defeated'],
   pause: ['', ''],
   confirm: ['', ''],
+  delve: ['', 'Temple door'],
+  boon: ['', 'Choose a boon'],
+  tally: ['', 'Back to the light'],
 }
 
 function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
@@ -749,8 +756,8 @@ function PromptPanel(props: PanelProps) {
   useModalFocus(box)
   return (
     <div className="prompt-layer">
-      <section ref={box} tabIndex={-1} className="prompt-card" role="dialog" aria-modal="true" aria-label={panel.title || headings[type][1]} data-type={type} data-night={type === 'rest' && (hour < 6 || hour > 18) ? '' : undefined}>
-        {type !== 'defeat' && <Close onClick={close} />}
+      <section ref={box} tabIndex={-1} className="prompt-card" role="dialog" aria-modal="true" aria-label={(type !== 'delve' && panel.title) || headings[type][1]} data-type={type} data-night={type === 'rest' && (hour < 6 || hour > 18) ? '' : undefined}>
+        {type !== 'defeat' && type !== 'boon' && <Close onClick={close} />}
         {type === 'puzzle' ? (
           <StoneDial {...props} />
         ) : type === 'confirm' ? (
@@ -769,7 +776,13 @@ function PromptPanel(props: PanelProps) {
               </button>
             </div>
           </>
-        ) : !game || !j || !ship ? null : type === 'rest' ? (
+        ) : !game || !j || !ship ? null : type === 'delve' ? (
+          <Threshold {...props} />
+        ) : type === 'boon' ? (
+          <BoonChoice {...props} />
+        ) : type === 'tally' ? (
+          <Tally {...props} />
+        ) : type === 'rest' ? (
           <>
             <Clock />
             <h2>Rest at the fire</h2>
@@ -936,14 +949,15 @@ export function Panels(props: PanelProps) {
   const p = props.panel.type
   if (p === 'dialogue') return <Dialogue {...props} />
   if (p === 'pause') return <Pause {...props} />
-  if (['rest', 'sail', 'defeat', 'confirm', 'puzzle', 'shipName'].includes(p))
+  if (['rest', 'sail', 'defeat', 'confirm', 'puzzle', 'shipName', 'delve', 'boon', 'tally'].includes(p))
     return <PromptPanel {...props} />
   return <PanelFrame {...props} />
 }
 function PanelFrame(props: PanelProps) {
   const { panel, j, close } = props,
     p = panel.type,
-    [tag, title] = headings[p],
+    floor = p === 'atlas' ? props.game?.sim.delve : null, // underground the map key shows the floor
+    [tag, title] = floor ? ['Floor chart', header(floor.dungeon.site)] : headings[p],
     box = useRef<HTMLElement>(null)
   useModalFocus(box)
   return (
@@ -963,12 +977,12 @@ function PanelFrame(props: PanelProps) {
         }}>
         <Heading tag={tag} title={title}>
           <div className="head-actions">
-            {p === 'atlas' && (
+            {p === 'atlas' && !floor && (
               <span>
                 <Compass /> {j ? j.discovered.length + ` / ${NAMED_ISLES} discovered` : `${NAMED_ISLES} islands · 4 seas`}
               </span>
             )}
-            {p === 'atlas' && j && <TideTier j={j} game={props.game} refresh={props.refresh} close={close} note={props.note} />}
+            {p === 'atlas' && !floor && j && <TideTier j={j} game={props.game} refresh={props.refresh} close={close} note={props.note} />}
             <Close onClick={close} />
           </div>
         </Heading>
@@ -993,7 +1007,7 @@ function PanelFrame(props: PanelProps) {
           <button aria-label="Back" onClick={close}>
             <Key>Esc</Key>Back
           </button>
-          {p === 'atlas' ? (
+          {p === 'atlas' && !floor ? (
             <span>{zoomHint(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)}</span>
           ) : p === 'settings' ? (
             <span>Tideborn · v{VERSION}</span>

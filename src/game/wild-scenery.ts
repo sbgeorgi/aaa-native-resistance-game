@@ -15,6 +15,12 @@ const WALL: Spec[] = Array.from({ length: 16 }, (_, k): Spec | null =>
 
 export const LAYOUT: Record<WildKind, readonly Spec[]> = {
   patrol: [],
+  // The storm rift's ring and two fires. rift-view.ts draws them; village.ts only lays their collision circles
+  rift: [
+    ...Array.from({ length: 9 }, (_, k): Spec => ['RiftStone', 9, (k + 0.5) / 9, 0, k % 2 ? 1.12 : 0.9, 0.8]),
+    ['Brazier', 6.4, 0, 0, 1, 0.55],
+    ['Brazier', 6.4, 0.5, 0, 1, 0.55],
+  ],
   hunt: [['Den', 8, 0, 0, 1, 2.4]],
   grove: [
     ['Cairn', 0, 0, 0, 1, 1.1],

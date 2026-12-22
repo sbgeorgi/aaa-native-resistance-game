@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { Assets } from './assets'
 import {
   bare,
+  daylight,
   digSite,
   dist,
   ground,
@@ -25,6 +26,8 @@ import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
 import { floraFill } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
+import { boulderScan, SCANS, scanSpots, wildScans } from './scan-kit'
+import { approachCuts, templeApproach } from './temple-approach'
 
 export function install(
   parent: T.Object3D,
@@ -63,6 +66,12 @@ export function texturedBlock(
   obj.receiveShadow = obj.castShadow = true
   parent.add(obj)
   return obj
+}
+const ash = new WeakMap<T.MeshStandardMaterial, T.MeshStandardMaterial>() // Ceniza's stone is dark
+function darkened(m: T.MeshStandardMaterial) {
+  let d = ash.get(m)
+  if (!d) { ash.set(m, (d = m.clone())); d.color.multiplyScalar(0.55) }
+  return d
 }
 export function cliffShape(low = false) {
   const shape = new T.IcosahedronGeometry(1, low ? 0 : 2),
@@ -504,7 +513,16 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     }
   }
   // 0.26 Paths and landmarks (flora-trails.ts): what grows on them gives way, then the landmark's rocks, dead tree or flowers go in
-  const dead: Scatter[] = []
+  const dead: Scatter[] = [], spots = scanSpots(), scans = fast ? undefined : assets.scans
+  // 0.28 The way to the temple (temple-approach.ts): what stands on it gives way first
+  const way = main ? approachCuts(i) : [], onWay = (p: Point, pad = 0) => way.some((c) => dist(p, c) < c.r + pad)
+  if (main) {
+    const keep = (points: Scatter[], pad: number) => { let n = 0; for (const q of points) if (!onWay(q, pad)) points[n++] = q; points.length = n }
+    keep(palms, 1); keep(boulders, 1.5); keep(leaves[0], 0); keep(leaves[1], 0)
+    for (let k = barriers.length - 1; k >= 0; k--) if ((barriers[k].k === 'palm' || barriers[k].k === 'boulder') && onWay(barriers[k], 1)) barriers.splice(k, 1)
+    rebin()
+  }
+  const approach = main ? templeApproach(hill, parent, a, { assets, stone, y: (p) => bare(p, a), busy, mark, scans: scans && spots }) : null
   if (i < 26) {
     const shut = (p: Point, part: number, path: number) => trailAt(a, p.x, p.z) < path || atLandmark(a, p, part)
     const keep = (points: Scatter[], part: number, path: (p: Scatter) => number) => { let n = 0; for (const q of points) if (!shut(q, part, path(q))) points[n++] = q; points.length = n }
@@ -524,10 +542,17 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       if (l.trunk) {
         dead.push({ x: l.x, z: l.z, y: bare(l, a) - 0.2, yaw: l.trunk * 4, scale: l.trunk, light: 1.7 })
         Object.assign(mark(l, 0.25 * l.trunk, 0, undefined, true), { tree: true })
+        spots.root_cluster_01.push({ x: l.x, z: l.z, y: bare(l, a) - 0.12, yaw: l.trunk * 2, scale: l.trunk * 1.25, light: 1.1, reach: 72 })
       }
       for (const q of l.flowers) install(hill, kit('Flowers'), q, bare(q, a), q.yaw, q.size)
     }
   }
+  // 0.28 Cliffs, driftwood, logs and roots, off every road, path, site, marker and the village
+  if (scans && i < 26) wildScans(a, spots, { bare, mark, free: (p, r, clear) =>
+    road(a, p.x - a.x, p.z - a.z) >= clear && !(main && p.z - a.z + a.rz < 70 && Math.abs(p.x - a.x) < 48) &&
+    !busy(p, r) && !onWay(p, r) && !atLandmark(a, p) && !(clearing && dist(p, clearing) < 24) &&
+    [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, z]) => trailAt(a, p.x + x * clear * 0.7, p.z + z * clear * 0.7) > clear * 0.3) &&
+    !wild?.some((w) => dist(p, w) < w.r + clear) && !markers.some((o) => o.site === i && dist(p, o) < clear) })
   // The forest (0.20): a real tree stands at every tree plate that keeps `gap` from the last one, off the paths and the map's points.
   // Chosen after the scatter with no rng draw, so nothing above moves. Its circle is 0 until the model is in (flora-runtime sets it).
   const forest: Scatter[] = []
@@ -537,7 +562,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     for (const o of markers) if (o.site === i) spots.get(bin(o))?.push(o) ?? spots.set(bin(o), [o])
     // The plates are a quarter as close together on the wider island (0.26), too few to seed the forest: more places are tried, from a
     // stream of their own so nothing placed above moves
-    const more: Scatter[] = [], seed = rand(5119 + i * 89), grounds = wild?.flatMap(wildCuts) ?? []
+    const more: Scatter[] = [], seed = rand(5119 + i * 89), grounds = [...(wild?.flatMap(wildCuts) ?? []), ...way]
     for (let k = 0; k < (main ? 11400 : 1300); k++) {
       const x = (seed() * 2 - 1) * a.rx * 1.12, z = (seed() * 2 - 1) * a.rz * 1.12, p = { x: a.x + x, z: a.z + z }, h = bare(p, a)
       if (h < 1.44 || (z + a.rz < 50 && Math.abs(x) < 42) || (volcano && h > 50) || (main && dist(p, temple(i)) < 14) || trailAt(a, p.x, p.z) < 3 || atLandmark(a, p) || (clearing && dist(p, clearing) < 21) || grounds.some((c) => dist(p, c) < c.r)) continue
@@ -617,7 +642,10 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const trunks = grove(woods, palmGeometry(false), bark, [...palms, ...dead], true), // the dead trees are trunks no frond ever grew back on
     crowns = grove(woods, palmGeometry(true), canopy(tx.frond, clock, 0.19), palms, true),
     leafGroves = leaves.map((all, n) => grove(woods, shapes[n], greens[n], all, n <= 1))
-  const draw = [trunks, crowns, grove(woods, stoneShape, rock, boulders, !fast), ...leafGroves]
+  // 0.28 big boulders are scanned stone (same place, size and circle); small ones stay scree
+  const blobs = scans ? boulders.filter((q) => q.scale < 1.6 || !spots[boulderScan(q, volcano)].push({ ...q, reach: 72 })) : boulders
+  const draw = [trunks, crowns, grove(woods, stoneShape, rock, blobs, !fast), ...leafGroves]
+  const scanDraw = scans ? SCANS.map((n) => grove(woods, scans[n].geometry, volcano ? darkened(scans[n].material) : scans[n].material, spots[n], n.startsWith('rock_face') || n === 'namaqualand_boulder_02')) : []
   for (const p of lopped) crowns.hide(palms.indexOf(p)) // fronds down, trunk stands
   // Stumps and felled logs: one small mesh per island, 256 (64 on phones), oldest replaced first
   const cap = fast ? 64 : 256, timber = new T.Object3D()
@@ -659,7 +687,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   // 0.26 What the bigger island is short of, round the hero only (flora-fill.ts). Tries a square metre = the first map's less those above
   const short = main ? 3 : i < 26 ? 1.56 : 0
   const tries = (n: number, span: number) => (short * n) / (span * a.rx * a.rz)
-  const clear = wild?.flatMap(wildCuts) ?? []
+  const clear = [...(wild?.flatMap(wildCuts) ?? []), ...way]
   const shut = (p: Point, r: number, part: number, path: number) =>
     busy(p, r) || trailAt(a, p.x, p.z) < path || atLandmark(a, p, part) || (!!clearing && dist(p, clearing) < 21) || clear.some((c) => dist(p, c) < c.r * part)
   const outside = (p: Point, over: number) => Math.abs(p.x - a.x) > a.rx * over || Math.abs(p.z - a.z) > a.rz * over
@@ -752,6 +780,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     update(cam: T.PerspectiveCamera, p: Point, d: number, quality: number) {
       parent.visible = d < 245
       if (!parent.visible) return
+      // the hero's journey is what is passed here, and it has the hour
+      approach?.update(1 - daylight((p as Point & { hour?: number }).hour ?? 12), clock.value)
       hill.visible = d < 212
       for (const c of camps) c.g.visible = dist(c.at, p) < (fast ? 120 : 170)
       town.visible = main && dist(place(i, 0, 40), p) < (fast ? 149 : 228)
@@ -762,6 +792,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       cullHill(cam, f, fast)
       const range = (fast ? 0.55 : 1) * quality
       draw.forEach((v, k) => v(f, cam, [145, 145, 72, 195, 54, 42, 31][k] * range))
+      scanDraw.forEach((v, k) => v(f, cam, [90, 90, 48, 32, 44, 36, 32, 28][k] * range)) // SCANS order: triangles are dear
       regionalPlants.update(f, cam, quality)
       fill?.update(f, p, range)
     },

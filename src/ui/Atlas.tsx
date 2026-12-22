@@ -23,9 +23,19 @@ import { CompassRose, GoldDiamond } from './Ornaments'
 import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
 import { GROUPS, pinClass, pinGroup, places, type PinGroup } from './hud/view'
+import { DelveMap, roman } from './delve/DelveMap'
 
 const chart = (p: Point) => ({ left: `${50 + (100 * p.x) / EXTENT}%`, top: `${50 + (100 * p.z) / EXTENT}%` })
-export function Atlas({ j, game, close, refresh, note }: PanelProps) {
+export function Atlas(props: PanelProps) {
+  return props.game?.sim.delve ? (
+    <div className="delve-chart-frame">
+      <DelveMap sim={props.game.sim} big />
+    </div>
+  ) : (
+    <WorldAtlas {...props} />
+  )
+}
+function WorldAtlas({ j, game, close, refresh, note }: PanelProps) {
   const [site, setSite] = useState(
     j?.cave != null && j.cave >= 0 ? j.cave : j ? Math.min(25, nearSite(j).id) : 0,
   )
@@ -190,6 +200,11 @@ export function Atlas({ j, game, close, refresh, note }: PanelProps) {
                   )
                 ) : (
                   <GoldDiamond size={9} />
+                )}
+                {!!j?.delve?.best[i] && (
+                  <b className="depth-badge" title={`Deepest depth ${roman(j.delve.best[i])}`}>
+                    {roman(j.delve.best[i])}
+                  </b>
                 )}
               </span>
               {(i < 8 || zoom > 1.8 || site === i) && <em>{s.name}</em>}

@@ -108,7 +108,7 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
 // 0.22 interface floor: text is never set under 12 px, every sheet with controls sizes them to 44 px for touch, focus is never hidden
-const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css']
+const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css', 'src/ui/delve/delve.css']
 const GLYPHS = ['.hud-map > span', '.zone-star text', '.sea-name'] // a map marker glyph, SVG text that scales with its drawing, and the atlas's sea lettering, which scales with the chart zoom (up to 3.6x): not reading text
 for (const f of SHEETS) {
   const css = fs.readFileSync(f, 'utf8')
@@ -128,4 +128,34 @@ for (const f of SHEETS) {
   assert(/aria-label=\{`Change equipment · \$\{weapons\[j\.weapon\]\.name\}/.test(fs.readFileSync('src/ui/Hud.tsx', 'utf8')), 'the equipment button is named by its weapon, not by a symbol')
   assert(/className="chr-left" inert=\{modal\}/.test(fs.readFileSync('src/ui/armory/CharacterScreen.tsx', 'utf8')), 'the inventory behind an open bench, sheet or inspect card is inert')
 }
-console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial, toggle-button, text-size, touch-size and modal-focus checks passed.')
+// 0.28 temple run screens, rendered to markup: what the card says is what the run will be
+{
+  const Module = require('node:module'), path = require('node:path')
+  const resolve = Module._resolveFilename
+  Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(__dirname, '..', 'src', id.slice(2)) : id, ...rest) }
+  require.extensions['.css'] = () => {}
+  require.extensions['.tsx'] = (module, p) => module._compile(ts.transpileModule(fs.readFileSync(p, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX }, fileName: p }).outputText, p)
+  const { createElement: h } = require('react'), { renderToStaticMarkup } = require('react-dom/server')
+  const { newRun, newDelve, delveAl } = require('../src/game/delve/rules.ts')
+  const { Threshold } = require('../src/ui/delve/Threshold.tsx')
+  const { BoonChoice } = require('../src/ui/delve/Boon.tsx')
+  const { Tally } = require('../src/ui/delve/Tally.tsx')
+  const j = fresh()
+  j.delve = { ...newDelve(), best: [0, 0, 0, 4, 0, 0, 0, 0] }
+  const game = { sim: { delve: { summary: { site: 3, depth: 3, secs: 412, slain: 63, gold: 318, caches: 1, best: 'Reach', fell: true } } } }
+  const out = (C, panel) => renderToStaticMarkup(h(C, { panel, game, j, close() {} })).replace(/<!-- -->/g, '')
+  const door = out(Threshold, { type: 'delve', value: 3 })
+  assert.equal((door.match(/aria-label="Depth \d"/g) || []).length, 5, 'depths 1..best+1')
+  const next = newRun(j, 3, 5, [])
+  assert(next.omens.length === 1 && door.includes('Bound by the depth'), 'depth 5 shows the omen it binds')
+  assert(door.includes(`foe level <b>${delveAl(j, 5)}</b>`) && door.includes('Descend'))
+  j.delve.run = { ...newRun(j, 3, 3, ['vigil']), gold: 240, shares: 2, offer: ['coldwater', 'urchin', 'glasstide'] }
+  const deeper = out(Threshold, { type: 'delve', value: 3, title: 'deeper' })
+  assert(deeper.includes('240 guanín and 1 War Cache') && deeper.includes('A fall halves it') && deeper.includes('Surface') && deeper.includes('to IV'))
+  const boon = out(BoonChoice, { type: 'boon' })
+  assert.equal((boon.match(/class="boon"/g) || []).length, 3)
+  assert(boon.includes(`take ${8 + 2 * delveAl(j, 3)} damage`), 'a boon that grows shows its number, not the formula')
+  const tally = out(Tally, { type: 'tally' })
+  assert(tally.includes('6:52') && tally.includes('Carried back') && tally.includes('Reach'))
+}
+console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial, toggle-button, text-size, touch-size, modal-focus and temple-run screen checks passed.')

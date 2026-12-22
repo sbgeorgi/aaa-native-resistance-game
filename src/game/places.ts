@@ -1,7 +1,6 @@
 import { elders, eldersAt, foesOfTheFleet } from './catalog'
 import { iri, toaro, sairo } from './missions'
 import {
-  caveFloor,
   digSite,
   dist,
   ground,
@@ -37,6 +36,8 @@ export type PoiType =
   | 'inscription'
   | 'exit'
   | 'sideReturn'
+  | 'stele'
+  | 'shrine'
 export type POI = Point & {
   id: string
   site: number
@@ -52,6 +53,9 @@ const ids = new Set<string>()
 export const berth = (type: number) => (type >= 5 ? 10.2 : type === 4 ? 8.5 : type === 3 ? 3.4 : 2.5)
 export const dockPoint = (i: number) => place(i, 4.5, -11)
 export const wildCache = (i: number) => place(i, 0, islands[i].rz * 0.57)
+// 0.28 The way to a temple (temple-approach.ts stands its stones here)
+export const steleSpots = (i: number) => [-1, 1].map((s) => ({ x: digSite(i).x + s * 3.3, z: digSite(i).z - 12.5 }))
+export const shrineSpot = (i: number) => ({ x: digSite(i).x + 6.4, z: digSite(i).z - 6 })
 export const chiefPoints = [
   toaro,
   place(1, -7, 24),
@@ -132,6 +136,8 @@ export function populateMap() {
     addPOI(market(i), i, 'market', 'Harbor market')
     addPOI(dockPoint(i), i, 'pier', 'Board a vessel')
     addPOI(digSite(i), i, 'door', header(i))
+    steleSpots(i).forEach((p, n) => addPOI(p, i, 'stele', 'Read the stele', n))
+    addPOI(shrineSpot(i), i, 'shrine', 'Touch the shrine')
     if (i === 1 || i === 2)
       addPOI(
         temple(i),
@@ -178,32 +184,6 @@ export function populateMap() {
   }
   addPOI(place(2, -32, 71), 2, 'animal', 'MistHeron', 3)
   addPOI(place(4, 31, -17), 4, 'animal', 'LaughingRay', 4)
-}
-export const traps = [
-  { x: 0, z: -8, r: 2.85, offset: 0 },
-  { x: -3, z: -16, r: 3.7, offset: 1.1 },
-  { x: 3, z: -23, r: 3.7, offset: 2.3 },
-  { x: -1, z: -33, r: 3.25, offset: 0.4 },
-  { x: 2, z: -41, r: 2.95, offset: 1.5 },
-]
-export const trapAt = (n: number, t: number, site: number) => {
-  const v = traps[n]
-  if (site < 1) return v
-  return {
-    ...v,
-    x: v.x * (site % 2 === 0 ? -1 : 0.88) + Math.sin(0.91 * t + v.offset + site) * ((site % 3) + 1) * 0.96,
-    r: v.r * (site === 5 ? 0.89 : 0.98),
-  }
-}
-export const trapCycle = (n: number, t: number, site: number) =>
-  (t * (0.93 + site * 0.038) + traps[n].offset) % 3.5
-export function cavePoints(site: number): POI[] {
-  return [
-    { kind: 'exit', name: 'Return to the surface', x: 0, z: 5, n: 0, flag: '' },
-    { kind: 'inscription', name: 'Read the carved panel', x: -5, z: -6, n: 0, flag: '' },
-    { kind: 'inscription', name: 'Study the footprints', x: 5, z: -27, n: 1, flag: '' },
-    { kind: 'ruin', name: 'Align the sun disc', x: 0, z: -51, n: site, flag: `ruin_${site}` },
-  ].map((p, n) => ({ ...p, id: `tomb_${site}_${n}`, site, y: caveFloor(p) }) as POI)
 }
 export const inscriptions = [
   [

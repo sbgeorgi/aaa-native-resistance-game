@@ -1,0 +1,819 @@
+import { clamp, rand, type Point } from './world'
+import type { TrapKind } from './delve/view'
+
+// Pure data: a drowned temple as rooms on a 1 m grid. No rendering, no simulation, fully seeded.
+// The way in is always at the origin, the way down is toward -z. Heights fall room by room.
+// Prop and Urn: `model` is an asset id, `s` the height in metres to draw it at, `y` its base
+// (when y is above floor() the renderer draws a plinth under it). yaw is three.js rotation.y.
+
+export const W = 170,
+  D = 210,
+  OX = -W / 2,
+  OZ = -D + 14
+export const SOLID = 0,
+  FLOOR = 1,
+  GATE = 2, // a closed door: solid until it opens
+  PIT = 3 // open air over a drop: you see across it, you cannot stand on it
+export type RoomKind = 'entry' | 'hall' | 'gauntlet' | 'arena' | 'crossing' | 'font' | 'boss' | 'vault' | 'shrine' | 'sigil' | 'secret' | 'flood' | 'rite' | 'sluice' | 'cells'
+export type Room = {
+  id: number
+  kind: RoomKind
+  x: number // centre
+  z: number
+  w: number
+  d: number
+  h: number // floor height
+  round: boolean
+  path: number // order on the critical path, -1 for a side room
+  from: number // the room it hangs from
+  dir: number // 0 north (-z), 1 east, 2 west
+}
+export type Link = { a: number; b: number; x0: number; z0: number; x1: number; z1: number; dir: number; h0: number; h1: number; width: number }
+/** sealed: the warden door (needs both seals). ambush: stands open, falls during a fight. cracked: a secret's wall. */
+export type Gate = { id: number; x: number; z: number; across: boolean; width: number; h: number; kind: 'sealed' | 'ambush' | 'cracked'; room: number; cells: number[]; open: boolean }
+export type Solid = Point & { r: number; h: number }
+export type Torch = Point & { y: number; kind: 'wall' | 'brazier' | 'candles'; nx: number; nz: number; lit: boolean }
+export type Urn = Point & { id: number; y: number; model: string; yaw: number; s: number }
+export type Prop = Point & { y: number; model: string; yaw: number; s: number; node?: number }
+/** tier: 0 gallery cache, 1 vault, 2 secret, 3 the warden's (shown from the start, opened once he falls) */
+export type Chest = Point & { id: number; y: number; yaw: number; tier: number; cursed: boolean }
+/** phase is a fraction of the period (0..1). yaw points along (sin yaw, cos yaw). across: the blade swings along x. */
+export type Trap = Point & { y: number; period: number; phase: number } & (
+    | { type: 'spikes'; w: number; d: number } // w along x, d along z
+    | { type: 'pendulum'; across: boolean; reach: number }
+    | { type: 'flame' | 'jet'; yaw: number; reach: number }
+    | { type: 'boulder'; x2: number; z2: number; r: number }
+  )
+export type Mark = Point & { y: number; n: number }
+
+// Each spine holds one rite room ('rite', 'sluice' or the first 'cells'), one champion 'arena' and one 'gauntlet'
+const S = (spine: string, sides: string) => ({
+  spine: spine.split(' ') as RoomKind[],
+  sides: sides.split(' ').map((s) => [s.split('@')[0], +s.split('@')[1]] as [RoomKind, number]),
+})
+export const RECIPES = [
+  S('hall gauntlet rite hall arena font boss', 'vault@0.1 shrine@0.5 vault@0.8 secret@0.9'), // Chamber of Dawn
+  S('hall flood gauntlet sluice arena font boss', 'vault@0.4 shrine@0.7 vault@0.2 secret@0.9'), // Hall of Rain
+  S('hall arena crossing rite gauntlet font boss', 'vault@0.8 shrine@0.2 vault@0.5 secret@0.9'), // Root Sanctuary
+  S('hall gauntlet crossing arena rite font boss', 'vault@0.6 shrine@0.3 vault@0.15 secret@0.85'), // Sunken Choir
+  S('hall gauntlet hall arena rite font boss', 'vault@0.15 vault@0.45 vault@0.75 shrine@0.6 secret@0.9'), // Salt Archive
+  S('hall gauntlet arena crossing rite font boss', 'vault@0.1 shrine@0.5 vault@0.8 secret@0.9'), // Star Temple
+  S('crossing gauntlet arena crossing rite font boss', 'vault@0.4 shrine@0.7 vault@0.2 secret@0.9'), // Heart of Ash
+  S('hall cells gauntlet cells arena font boss', 'vault@0.2 vault@0.6 shrine@0.4 secret@0.9'), // Captive Zemi
+]
+
+const MIX: TrapKind[][] = [['spikes'], ['jet', 'pendulum'], ['spikes', 'boulder'], ['pendulum', 'jet'], ['spikes', 'boulder'], ['pendulum'], ['flame', 'boulder'], ['spikes', 'jet', 'pendulum', 'flame', 'boulder']]
+const PERIOD: Record<TrapKind, number> = { spikes: 3.2, flame: 3.2, jet: 3.6, pendulum: 3, boulder: 7 }
+const IDOL = ['idol-manta', 'idol-manta', 'idol-whale', 'idol-manta', 'idol-shark', 'idol-whale', 'idol-shark', 'loot-saint-statue']
+const RUBBLE = [['rock-boulder'], ['rock-reef-set'], ['root-mass', 'root-single', 'rock-moss-set'], ['rock-reef-set'], ['rock-boulder'], ['rock-boulder'], ['rock-basalt'], ['rock-boulder']]
+const INVADED = 7 // the one temple the invaders hold: their cargo, their statues
+
+export class Plan {
+  grid = new Uint8Array(W * D)
+  high = new Float32Array(W * D)
+  owner = new Int16Array(W * D)
+  walk = new Uint8Array(W * D)
+  rev = 0 // bumps whenever walk changes, so cached paths know
+  rooms: Room[] = []
+  links: Link[] = []
+  gates: Gate[] = []
+  solids: Solid[] = []
+  torches: Torch[] = []
+  urns: Urn[] = []
+  props: Prop[] = []
+  chests: Chest[] = []
+  traps: Trap[] = []
+  pillars: (Point & { y: number; s: number; broken: boolean })[] = []
+  steles: Mark[] = [] // 0 and 1 are the inscriptions on the main path, 2 is hidden
+  font!: Point & { y: number }
+  exit: Point = { x: 0, z: 5 }
+  altar: Point = { x: 0, z: 0 }
+  boss!: Room
+  wardenRoom!: Room
+  sealRoom!: Room
+  riteRoom!: Room
+  shrineRoom: Room | null = null
+  curseRoom: Room | null = null
+  /** Story points by 'mission:beat', in the order missions.ts lists them. */
+  beats: Record<string, Point[]> = {}
+  private buckets = new Map<number, Solid[]>()
+  private paved = false
+
+  constructor(
+    readonly site: number,
+    readonly seed: number,
+    readonly story: boolean,
+  ) {
+    const rng = rand((seed * 7919 + site * 104729 + 17) >>> 0)
+    for (let i = 0; i < 6; i++) rng()
+    let attempt = 0
+    while (!this.lay(rng, attempt)) if (++attempt > 80) throw new Error(`no layout for temple ${site} seed ${seed}`)
+    const path = this.rooms.filter((r) => r.path >= 0)
+    this.wardenRoom = this.boss
+    this.sealRoom = path.find((r) => r.kind === 'arena')!
+    this.riteRoom = path.find((r) => r.kind === 'rite' || r.kind === 'sluice' || r.kind === 'cells')!
+    this.shrineRoom = this.rooms.find((r) => r.kind === 'shrine') ?? null
+    this.curseRoom = this.rooms.filter((r) => r.kind === 'vault')[1] ?? null
+    this.script()
+    this.furnish(rng)
+    this.bar()
+    for (const s of this.solids) this.bucket(s)
+    this.pave()
+    this.light()
+  }
+
+  // ---------------------------------------------------------------- grid helpers
+  at(x: number, z: number) {
+    const i = Math.floor(x - OX),
+      k = Math.floor(z - OZ)
+    return i < 0 || k < 0 || i >= W || k >= D ? -1 : k * W + i
+  }
+  tile(x: number, z: number) {
+    const n = this.at(x, z)
+    return n < 0 ? SOLID : this.grid[n]
+  }
+  open(x: number, z: number) {
+    return this.tile(x, z) === FLOOR
+  }
+  /** Room id, 1000 + link index in a corridor, -1 in stone. */
+  roomAt(p: Point) {
+    const n = this.at(p.x, p.z)
+    return n < 0 ? -1 : this.owner[n]
+  }
+  /** Floor height: bilinear over the cells you could stand on, so rooms are flat and stairs are smooth underfoot. */
+  floor(p: Point) {
+    const u = p.x - OX - 0.5,
+      v = p.z - OZ - 0.5,
+      i = Math.floor(u),
+      k = Math.floor(v),
+      fx = u - i,
+      fz = v - k
+    let sum = 0,
+      weight = 0
+    for (let a = 0; a < 2; a++)
+      for (let b = 0; b < 2; b++) {
+        const x = i + a,
+          z = k + b
+        if (x < 0 || z < 0 || x >= W || z >= D) continue
+        const n = z * W + x
+        if (this.grid[n] === SOLID || this.grid[n] === PIT) continue
+        const w = (a ? fx : 1 - fx) * (b ? fz : 1 - fz) + 1e-5
+        sum += this.high[n] * w
+        weight += w
+      }
+    return weight > 0 ? sum / weight : this.high[clamp(k, 0, D - 1) * W + clamp(i, 0, W - 1)]
+  }
+  private bucket(s: Solid) {
+    const r = Math.ceil(s.r + 0.7)
+    for (let i = -r; i <= r; i++)
+      for (let k = -r; k <= r; k++) {
+        const n = this.at(s.x + i, s.z + k)
+        if (n < 0) continue
+        const list = this.buckets.get(n)
+        if (list) {
+          if (!list.includes(s)) list.push(s)
+        } else this.buckets.set(n, [s])
+      }
+  }
+  /** Recomputes where a body fits: after a gate moves, a pot breaks or something is set down. */
+  private pave() {
+    for (let n = 0; n < W * D; n++) this.walk[n] = this.grid[n] === FLOOR ? 1 : 0
+    for (const s of this.solids) {
+      const want = s.r + 0.36,
+        r = Math.ceil(want)
+      for (let i = -r; i <= r; i++)
+        for (let k = -r; k <= r; k++) {
+          const x = Math.floor(s.x + i - OX),
+            z = Math.floor(s.z + k - OZ)
+          if (Math.hypot(s.x - OX - x - 0.5, s.z - OZ - z - 0.5) < want) this.walk[z * W + x] = 0
+        }
+    }
+    this.paved = true
+    this.rev++
+  }
+  addSolid(s: Solid) {
+    this.solids.push(s)
+    this.bucket(s)
+    this.pave()
+  }
+  dropSolid(p: Point) {
+    const s = this.solids.find((v) => Math.abs(v.x - p.x) < 0.02 && Math.abs(v.z - p.z) < 0.02)
+    if (!s) return
+    this.solids.splice(this.solids.indexOf(s), 1)
+    for (const list of this.buckets.values()) {
+      const i = list.indexOf(s)
+      if (i >= 0) list.splice(i, 1)
+    }
+    this.pave()
+  }
+  /** Push a circle out of walls, closed gates, drops and furniture. */
+  confine(p: Point, r = 0.42) {
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false
+      const i0 = Math.floor(p.x - OX),
+        k0 = Math.floor(p.z - OZ)
+      for (let k = k0 - 1; k <= k0 + 1; k++)
+        for (let i = i0 - 1; i <= i0 + 1; i++) {
+          if (i >= 0 && k >= 0 && i < W && k < D && this.grid[k * W + i] === FLOOR) continue
+          const x0 = OX + i,
+            z0 = OZ + k,
+            cx = clamp(p.x, x0, x0 + 1),
+            cz = clamp(p.z, z0, z0 + 1),
+            dx = p.x - cx,
+            dz = p.z - cz,
+            d = Math.hypot(dx, dz)
+          if (d >= r) continue
+          if (d > 1e-5) {
+            p.x = cx + (dx / d) * r
+            p.z = cz + (dz / d) * r
+            moved = true
+          } else {
+            // centre inside a wall cell: leave by the nearest open side
+            const sides: [number, number, number][] = [
+              [p.x - x0, -1, 0],
+              [x0 + 1 - p.x, 1, 0],
+              [p.z - z0, 0, -1],
+              [z0 + 1 - p.z, 0, 1],
+            ]
+            sides.sort((a, b) => a[0] - b[0])
+            const best = sides.find(([, sx, sz]) => this.open(x0 + 0.5 + sx, z0 + 0.5 + sz))
+            if (!best) continue
+            p.x += best[1] * (best[0] + r)
+            p.z += best[2] * (best[0] + r)
+            moved = true
+          }
+        }
+      const near = this.buckets.get(this.at(p.x, p.z))
+      if (near)
+        for (const s of near) {
+          const dx = p.x - s.x,
+            dz = p.z - s.z,
+            d = Math.hypot(dx, dz),
+            want = s.r + r * 0.8
+          if (d < want) {
+            p.x = s.x + (d > 1e-4 ? dx / d : 1) * want
+            p.z = s.z + (d > 1e-4 ? dz / d : 0) * want
+            moved = true
+          }
+        }
+      if (!moved) break
+    }
+    // deep in stone, or wedged between a wall and a pot
+    if (!this.open(p.x, p.z)) Object.assign(p, this.nearest(p))
+    return p
+  }
+  /** Straight line over open floor or open air (shots cross a pit, blades do not cross a wall). */
+  sees(a: Point, b: Point): boolean {
+    if (a.x > b.x || (a.x === b.x && a.z > b.z)) [a, b] = [b, a] // same samples both ways
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.45)
+    for (let i = 1; i < n; i++) {
+      const t = this.tile(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)
+      if (t === SOLID || t === GATE) return false
+    }
+    return true
+  }
+  /** The closest place a body fits (plain open floor while the temple is still being built). */
+  nearest(p: Point): Point {
+    const ok = (x: number, z: number) => {
+      const n = this.at(x, z)
+      return n >= 0 && (this.paved ? this.walk[n] === 1 : this.grid[n] === FLOOR)
+    }
+    if (ok(p.x, p.z)) return { x: p.x, z: p.z }
+    for (let r = 1; r < 60; r++)
+      for (let a = 0; a < r * 8; a++) {
+        const t = (a / (r * 8)) * Math.PI * 2,
+          q = { x: p.x + Math.cos(t) * r, z: p.z + Math.sin(t) * r }
+        if (ok(q.x, q.z)) return { x: Math.floor(q.x) + 0.5, z: Math.floor(q.z) + 0.5 }
+      }
+    return { x: 0, z: 2.5 }
+  }
+  openGate(g: Gate) {
+    this.set(g, true)
+    this.pave()
+  }
+  shutGate(g: Gate) {
+    this.set(g, false)
+    this.pave()
+  }
+  private set(g: Gate, open: boolean) {
+    for (const n of g.cells) this.grid[n] = open ? FLOOR : GATE
+    g.open = open
+  }
+
+  // ---------------------------------------------------------------- layout
+  private lay(rng: () => number, attempt: number) {
+    this.grid.fill(SOLID)
+    this.high.fill(0)
+    this.owner.fill(-1)
+    this.rooms = []
+    this.links = []
+    const taken: [number, number, number, number][] = []
+    const size: Record<RoomKind, () => [number, number, boolean]> = {
+      entry: () => [13, 15, false],
+      hall: () => [17 + Math.floor(rng() * 6), 17 + Math.floor(rng() * 5), rng() < 0.2],
+      gauntlet: () => [9, 25, false],
+      arena: () => [25, 25, true],
+      crossing: () => [25, 23, false],
+      font: () => [11, 11, true],
+      boss: () => [33, 33, true],
+      vault: () => [11, 11, false],
+      shrine: () => [11, 11, true],
+      sigil: () => [21, 21, true],
+      secret: () => [9, 9, false],
+      flood: () => [21, 19, false],
+      rite: () => [21, 21, true],
+      sluice: () => [19, 17, false],
+      cells: () => [23, 19, false],
+    }
+    const free = (x0: number, z0: number, x1: number, z1: number) =>
+      x0 > OX + 3 && x1 < OX + W - 3 && z0 > OZ + 3 && z1 < OZ + D - 1 && !taken.some(([a, b, c, d]) => x0 < c && x1 > a && z0 < d && z1 > b)
+    const attach = (from: Room, kind: RoomKind, dirs: number[], path: number): Room | null => {
+      for (let t = 0; t < 26; t++) {
+        const dir = dirs[Math.floor(rng() * dirs.length)]
+        let [w, d, round] = size[kind]()
+        if (kind === 'gauntlet' && dir) [w, d] = [d, w]
+        const len = 5 + Math.floor(rng() * 4) + (path >= 0 ? 1 : 0),
+          sx = dir === 1 ? 1 : dir === 2 ? -1 : 0,
+          sz = dir === 0 ? -1 : 0,
+          slide = Math.round((rng() - 0.5) * 5)
+        const x = Math.round(from.x + sx * (from.w / 2 + len + w / 2) + (dir === 0 ? slide : 0)),
+          z = Math.round(from.z + sz * (from.d / 2 + len + d / 2) + (dir === 0 ? 0 : slide))
+        const x0 = x - Math.floor(w / 2),
+          z0 = z - Math.floor(d / 2)
+        if (!free(x0 - 3, z0 - 3, x0 + w + 3, z0 + d + 3)) continue
+        const drop = path >= 0 ? 1.1 + rng() * 0.9 : (rng() - 0.35) * 1.1
+        const room: Room = { id: this.rooms.length, kind, x: x0 + w / 2, z: z0 + d / 2, w, d, h: clamp(from.h - drop, 0.5, 17), round, path, from: from.id, dir }
+        // the corridor runs along the line both rooms share
+        const cx = dir === 0 ? clamp(room.x, from.x - from.w * 0.25, from.x + from.w * 0.25) : 0,
+          cz = dir === 0 ? 0 : clamp(room.z, from.z - from.d * 0.25, from.z + from.d * 0.25),
+          width = path >= 0 ? 6 : 4
+        if (dir === 0 && Math.abs(cx - room.x) > w * 0.3) continue
+        if (dir !== 0 && Math.abs(cz - room.z) > d * 0.3) continue
+        const link: Link =
+          dir === 0
+            ? { a: from.id, b: room.id, x0: Math.round(cx - width / 2), x1: Math.round(cx - width / 2) + width, z0: Math.round(room.z + d / 2), z1: Math.round(from.z - from.d / 2), dir, h0: from.h, h1: room.h, width }
+            : dir === 1
+              ? { a: from.id, b: room.id, x0: Math.round(from.x + from.w / 2), x1: Math.round(room.x - w / 2), z0: Math.round(cz - width / 2), z1: Math.round(cz - width / 2) + width, dir, h0: from.h, h1: room.h, width }
+              : { a: from.id, b: room.id, x0: Math.round(room.x + w / 2), x1: Math.round(from.x - from.w / 2), z0: Math.round(cz - width / 2), z1: Math.round(cz - width / 2) + width, dir, h0: from.h, h1: room.h, width }
+        this.rooms.push(room)
+        this.links.push(link)
+        taken.push([x0 - 1, z0 - 1, x0 + w + 1, z0 + d + 1])
+        taken.push([link.x0 - 1, link.z0 - 1, link.x1 + 1, link.z1 + 1])
+        return room
+      }
+      return null
+    }
+    const entry: Room = { id: 0, kind: 'entry', x: 0.5, z: -0.5, w: 13, d: 15, h: 17, round: false, path: 0, from: -1, dir: 0 }
+    this.rooms.push(entry)
+    taken.push([-8, -10, 9, 9])
+    // The critical path bends, so no temple reads as a corridor
+    const recipe = RECIPES[this.site]
+    const spine = recipe.spine
+    let last: Room | null = entry
+    for (let i = 0; i < spine.length; i++) {
+      const bend = i === 0 ? [0] : spine[i] === 'boss' ? [0, 0, 1, 2] : last!.dir === 0 ? [0, 1, 2, 1, 2] : [0, 0, last!.dir]
+      last = attach(last!, spine[i], bend, i + 1)
+      if (!last) return false
+    }
+    this.boss = last!
+    // hosts: path rooms, nearest the wanted position first (0 = first hall, 1 = last room before the boss)
+    const path = this.rooms.filter((r) => r.path >= 0 && r.kind !== 'boss').sort((p, q) => p.path - q.path)
+    const side = (from: Room, kind: RoomKind) => {
+      const next = this.rooms.find((r) => r.path === from.path + 1)
+      const free = [0, 1, 2].filter((d) => d !== next?.dir && !(from.dir === 1 && d === 2) && !(from.dir === 2 && d === 1))
+      return attach(from, kind, free, -1)
+    }
+    for (const [kind, at] of recipe.sides) {
+      const want = at * (path.length - 1)
+      const hosts = [...path].sort((p, q) => Math.abs(p.path - want) - Math.abs(q.path - want))
+      if (!hosts.some((h) => side(h, kind)) && attempt < 40) return false
+    }
+
+    // carve
+    for (const r of this.rooms) {
+      const x0 = Math.round(r.x - r.w / 2),
+        z0 = Math.round(r.z - r.d / 2)
+      for (let k = 0; k < r.d; k++)
+        for (let i = 0; i < r.w; i++) {
+          const u = (i + 0.5) / r.w - 0.5,
+            v = (k + 0.5) / r.d - 0.5
+          if (r.round && u * u + v * v > 0.252) continue
+          const n = this.at(x0 + i + 0.5, z0 + k + 0.5)
+          if (n < 0) return false
+          this.grid[n] = FLOOR
+          // a flooded hall: knee-deep corners, a dry cross of causeways between the doors
+          this.high[n] = r.kind === 'flood' && Math.abs(u * r.w) > 3.5 && Math.abs(v * r.d) > 3.5 ? r.h - 0.45 : r.h
+          this.owner[n] = r.id
+        }
+    }
+    for (let index = 0; index < this.links.length; index++) {
+      const l = this.links[index]
+      const along = l.dir === 0 ? l.z1 - l.z0 : l.x1 - l.x0
+      // reach into round rooms, whose edge falls short of the bounding box
+      const pad = 5
+      for (let k = l.z0 - (l.dir === 0 ? pad : 0); k < l.z1 + (l.dir === 0 ? pad : 0); k++)
+        for (let i = l.x0 - (l.dir ? pad : 0); i < l.x1 + (l.dir ? pad : 0); i++) {
+          const n = this.at(i + 0.5, k + 0.5)
+          if (n < 0 || this.grid[n] === FLOOR) continue
+          const t = l.dir === 0 ? (l.z1 - k - 0.5) / along : l.dir === 1 ? (i + 0.5 - l.x0) / along : (l.x1 - i - 0.5) / along
+          this.grid[n] = FLOOR
+          this.high[n] = l.h0 + (l.h1 - l.h0) * clamp(t * 1.16 - 0.08)
+          this.owner[n] = 1000 + index
+        }
+    }
+    // the crossing: stone bridges over a drop
+    for (const c of this.rooms.filter((r) => r.kind === 'crossing')) {
+      const doors = this.links.filter((l) => l.a === c.id || l.b === c.id)
+      const x0 = Math.round(c.x - c.w / 2),
+        z0 = Math.round(c.z - c.d / 2)
+      for (let k = 2; k < c.d - 2; k++)
+        for (let i = 2; i < c.w - 2; i++) {
+          const x = x0 + i + 0.5,
+            z = z0 + k + 0.5
+          const hub = Math.hypot(x - c.x, z - c.z) < 5.3
+          const bridge = doors.some((l) =>
+            l.dir === 0 ? x > l.x0 - 0.2 && x < l.x1 + 0.2 && (l.a === c.id ? z < c.z + 1 : z > c.z - 1) : z > l.z0 - 0.2 && z < l.z1 + 0.2 && ((l.a === c.id) === (l.dir === 1) ? x > c.x - 1 : x < c.x + 1),
+          )
+          // a corridor may meet the room off centre: join its lane to the hub
+          const joint = doors.some((l) => (l.dir === 0 ? Math.abs(z - c.z) < 2 && x > Math.min(c.x, l.x0) && x < Math.max(c.x, l.x1) : Math.abs(x - c.x) < 2 && z > Math.min(c.z, l.z0) && z < Math.max(c.z, l.z1)))
+          if (!hub && !bridge && !joint) this.grid[this.at(x, z)] = PIT
+        }
+    }
+    const b = this.boss,
+      out = b.d / 2 - 4.6
+    this.altar = { x: b.x + (b.dir === 1 ? out : b.dir === 2 ? -out : 0), z: b.z - (b.dir === 0 ? out : 0) }
+    return true
+  }
+
+  /** A room's own frame: `across` to the right of the way in, `along` deeper. */
+  private rel(r: Room, across: number, along: number): Point {
+    return r.dir === 0 ? { x: r.x + across, z: r.z - along } : r.dir === 1 ? { x: r.x + along, z: r.z + across } : { x: r.x - along, z: r.z - across }
+  }
+  /** Where the campaign's underground beats stand. Laid down before the furniture, which keeps off them. */
+  private script() {
+    const path = this.rooms.filter((r) => r.path >= 0).sort((a, b) => a.path - b.path),
+      boss = this.boss,
+      rite = this.riteRoom
+    if (this.site === 5) {
+      const [, hall, gallery, arena] = path,
+        crossing = path.find((r) => r.kind === 'crossing')!,
+        font = path.find((r) => r.kind === 'font')!
+      const lane = (next: boolean): Point => {
+        const l = this.links.find((v) => (next ? v.a === crossing.id && this.rooms[v.b].path >= 0 : v.b === crossing.id))!,
+          s = (l.a === crossing.id) === (l.dir === 1) ? 1 : -1
+        return l.dir === 0 ? { x: (l.x0 + l.x1) / 2, z: crossing.z + (l.a === crossing.id ? -8 : 8) } : { x: crossing.x + s * 8, z: (l.z0 + l.z1) / 2 }
+      }
+      const long = gallery.dir === 0 ? gallery.d : gallery.w
+      this.beats['3-2:2'] = [this.rel(hall, -2, 0), this.rel(gallery, -2, long / 2 - 2.5), this.rel(arena, 3, 0)]
+      this.beats['3-2:3'] = [lane(false), { x: crossing.x, z: crossing.z }, lane(true)]
+      this.beats['3-2:4'] = [this.rel(rite, -5.5, 0), this.rel(rite, 0, 2.5), this.rel(rite, 5.5, 0)]
+      this.beats['3-2:5'] = [this.rel(font, -2.8, 0)]
+      this.beats['3-3:0'] = [this.rel(boss, -7, -6), this.rel(boss, -7, 6), this.rel(boss, 7, 6), this.rel(boss, 7, -6)]
+      this.beats['3-3:1'] = [this.rel(boss, 0, 2)]
+      this.beats['3-3:2'] = [this.exit]
+    }
+    if (this.site === 7) {
+      const wings = path.filter((r) => r.kind === 'cells')
+      this.beats['4-4:1'] = Array.from({ length: 12 }, (_, i) => this.rel(wings[Math.floor(i / 6)], i % 2 ? 7 : -7, ((Math.floor(i / 2) % 3) - 1) * 5.5))
+      this.beats['4-4:2'] = [{ x: boss.x, z: boss.z }]
+      const dx = boss.x - this.altar.x,
+        dz = boss.z - this.altar.z,
+        d = Math.hypot(dx, dz)
+      this.beats['4-4:3'] = [{ x: this.altar.x + (dx / d) * 2.2, z: this.altar.z + (dz / d) * 2.2 }]
+      this.beats['4-4:4'] = [this.exit]
+    }
+  }
+
+  // ---------------------------------------------------------------- furnishing
+  private furnish(rng: () => number) {
+    const site = this.site,
+      invaded = site === INVADED
+    const used: Solid[] = []
+    const y = (p: Point) => this.floor(p)
+    const pick = <T>(list: T[]) => list[Math.floor(rng() * list.length)]
+    const clear = (p: Point, r: number) => {
+      for (let a = 0; a < 8; a++) if (!this.open(p.x + Math.cos((a * Math.PI) / 4) * r, p.z + Math.sin((a * Math.PI) / 4) * r)) return false
+      return !used.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < s.r + r)
+    }
+    const keep = (p: Point, r: number) => used.push({ x: p.x, z: p.z, r, h: 0 })
+    // lanes into every room stay clear, and so do the story's spots
+    for (const l of this.links) {
+      const mx = (l.x0 + l.x1) / 2,
+        mz = (l.z0 + l.z1) / 2
+      for (const s of [-1, 1]) keep(l.dir === 0 ? { x: mx, z: s < 0 ? l.z0 - 1.5 : l.z1 + 1.5 } : { x: s < 0 ? l.x0 - 1.5 : l.x1 + 1.5, z: mz }, 2.4)
+    }
+    keep({ x: 0, z: 3 }, 3.2)
+    keep(this.altar, 3)
+    for (const list of Object.values(this.beats)) for (const p of list) keep(p, 1.2)
+    const solid = (p: Point, r: number, h: number) => {
+      this.solids.push({ x: p.x, z: p.z, r, h })
+      keep(p, r)
+    }
+    const spot = (r: Room, edge: number, size: number): Point | null => {
+      for (let t = 0; t < 30; t++) {
+        const a = rng() * Math.PI * 2,
+          p = r.round
+            ? { x: r.x + Math.cos(a) * (r.w / 2) * edge, z: r.z + Math.sin(a) * (r.d / 2) * edge }
+            : rng() < 0.5
+              ? { x: r.x + (rng() < 0.5 ? -1 : 1) * (r.w / 2 - 1.3), z: r.z + (rng() - 0.5) * (r.d - 3) }
+              : { x: r.x + (rng() - 0.5) * (r.w - 3), z: r.z + (rng() < 0.5 ? -1 : 1) * (r.d / 2 - 1.3) }
+        if (clear(p, size)) return p
+      }
+      return null
+    }
+
+    const urn = (p: Point, model: string) => {
+      const big = model.startsWith('inv-')
+      this.urns.push({ id: this.urns.length, ...p, y: y(p), model, yaw: rng() * 6.28, s: model === 'inv-barrel' ? 1.1 : model === 'inv-crate' ? 0.9 : 0.65 + rng() * 0.3 })
+      this.solids.push({ x: p.x, z: p.z, r: big ? 0.45 : 0.28, h: 1 })
+      keep(p, 0.5)
+    }
+    const pots = invaded ? ['inv-barrel', 'inv-crate', 'pot-clay'] : ['pot-clay', 'pot-clay', 'pot-lidded']
+    const cluster = (r: Room, n: number) => {
+      for (let c = 0; c < n; c++) {
+        const base = spot(r, 0.84, 1.1)
+        if (!base) continue
+        const count = 2 + Math.floor(rng() * 4),
+          main = pick(pots)
+        for (let i = 0; i < count; i++) {
+          const a = rng() * 6.28,
+            p = { x: base.x + Math.cos(a) * i * 0.42, z: base.z + Math.sin(a) * i * 0.42 }
+          if (clear(p, 0.34)) urn(p, rng() < 0.6 ? main : pick(pots))
+        }
+      }
+    }
+    const rubble = (r: Room, n: number) => {
+      for (let c = 0; c < n; c++) {
+        const p = spot(r, 0.9, 0.8)
+        if (!p) continue
+        const model = pick(RUBBLE[site]),
+          s = 0.8 + rng() * 0.8
+        this.props.push({ ...p, y: y(p) - 0.06, model, yaw: rng() * 6.28, s, node: Math.floor(rng() * 6) })
+        solid(p, 0.45 * s, 0.6)
+      }
+    }
+    const statue = (p: Point, face: Point, model = IDOL[site], s = 2.2, r = 0.75, plinth = 0.8) => {
+      if (!clear(p, r)) return
+      this.props.push({ ...p, y: y(p) + plinth, model, yaw: Math.atan2(face.x - p.x, face.z - p.z), s })
+      solid(p, r, 3)
+    }
+    const offering = (p: Point) => {
+      const q = this.nearest(p)
+      const model = invaded ? pick(['loot-goblets', 'loot-candelabra', 'loot-bust']) : pick(['offering-gold-vase', 'offering-copper-urn', 'offering-conch'])
+      this.props.push({ ...q, y: y(q), model, yaw: rng() * 6.28, s: model === 'offering-conch' ? 0.35 : model === 'loot-candelabra' ? 1.2 : 0.55 })
+    }
+    const candles = (p: Point) => {
+      const q = this.nearest(p)
+      this.torches.push({ ...q, y: y(q) + 0.42, kind: 'candles', nx: 0, nz: 1, lit: true })
+    }
+    const brazier = (p: Point) => {
+      if (!clear(p, 0.7)) return
+      this.torches.push({ ...p, y: y(p) + 0.95, kind: 'brazier', nx: 0, nz: 1, lit: true })
+      solid(p, 0.62, 0.9)
+    }
+    const pillar = (p: Point, h: number, s: number, r: number, broken: boolean) => {
+      if (!clear(p, r + 0.2)) return
+      this.pillars.push({ ...p, y: h, s, broken })
+      solid(p, r, 6)
+    }
+    const chest = (p: Point, tier: number, face: Point, cursed = false) => {
+      const q = this.nearest(p)
+      this.chests.push({ id: this.chests.length, ...q, y: y(q), yaw: Math.atan2(face.x - q.x, face.z - q.z), tier, cursed })
+      solid(q, 0.72, 0.9)
+    }
+    const stele = (p: Point) => {
+      const q = this.nearest(p)
+      this.steles.push({ ...q, y: y(q), n: this.steles.length })
+      solid(q, 0.5, 2)
+    }
+    const period = (kind: TrapKind) => (kind === 'spikes' && site === 0 ? 3.5 : kind === 'spikes' && site === 4 ? 2.9 : kind === 'pendulum' && site === 3 ? 2.8 : PERIOD[kind])
+    const spikes = (p: Point, w: number, d: number, phase: number) => this.traps.push({ type: 'spikes', ...p, y: y(p), w, d, period: period('spikes'), phase })
+    const pendulum = (p: Point, across: boolean, reach: number, phase: number) => this.traps.push({ type: 'pendulum', ...p, y: y(p), across, reach, period: period('pendulum'), phase })
+    const vent = (type: 'flame' | 'jet', p: Point, to: Point, reach: number, phase: number) => {
+      const yaw = Math.atan2(to.x - p.x, to.z - p.z)
+      this.traps.push({ type, ...p, y: y(p) + 1.05, yaw, reach, period: period(type), phase })
+      if (invaded && type === 'flame') this.props.push({ ...p, y: y(p) + 0.6, model: 'flame-lion', yaw, s: 0.9 })
+    }
+
+    // the two inscriptions first, so nothing takes their wall
+    const entry = this.rooms[0],
+      before = this.rooms.find((r) => r.path === this.riteRoom.path - 1)!
+    stele({ x: entry.x - 4.7, z: entry.z + 4.8 })
+    stele(spot(before, 0.8, 0.9) ?? this.rel(before, 3, 0))
+
+    for (const r of this.rooms) {
+      const c = { x: r.x, z: r.z },
+        door = r.from >= 0 ? this.rooms[r.from] : c,
+        along = r.dir === 0 ? r.d : r.w, // length and breadth as seen from the way in
+        wide = r.dir === 0 ? r.w : r.d
+      const at = (across: number, deep: number) => this.rel(r, across, deep)
+      switch (r.kind) {
+        case 'entry':
+          for (const s of [-1, 1]) {
+            statue({ x: r.x + s * 4.4, z: r.z - 5 }, { x: 0, z: 3 }, IDOL[site], 2.4)
+            brazier({ x: r.x + s * 4.6, z: r.z + 1.4 })
+          }
+          candles({ x: r.x - 3.4, z: r.z + 5.6 })
+          cluster(r, 1)
+          break
+        case 'hall':
+          // Root Sanctuary and Salt Archive: beds heave up between the pillar rows
+          if (site === 2 || site === 4) for (const s of [-1, 1]) spikes(at(s * 1.7, s * along * 0.18), 3, 3, s > 0 ? 0.5 : 0)
+          for (const sx of [-1, 1]) for (const sz of [-1.5, -0.5, 0.5, 1.5]) pillar({ x: r.x + sx * r.w * 0.26, z: r.z + (sz * r.d) / 4.6 }, r.h, 1, 0.72, rng() < 0.24)
+          rubble(r, 3)
+          cluster(r, 4)
+          for (const s of [-1, 1]) statue({ x: r.x + s * (r.w / 2 - 1.6), z: r.z }, c, IDOL[site], 2.2, 0.8)
+          break
+        case 'gauntlet': {
+          const mix = MIX[site],
+            rolls = mix.includes('boulder'),
+            kinds = mix.filter((k) => k !== 'boulder'),
+            start = Math.floor(rng() * 2)
+          // five kinds in one temple need a fifth bay
+          const bays = kinds.length > 3 ? [-7.5, -3.75, 0, 3.75, 7.5] : [-7, -2.4, 2.4, 7]
+          bays.forEach((deep, i) => {
+            const kind = kinds[i % kinds.length],
+              // beside a rolling stone everything sits on one side, so the other stays the way past
+              side = ((rolls ? 0 : i) + start) % 2 ? 1 : -1,
+              phase = (i * 0.23) % 1
+            // every bed and jet covers one side only: the other side is the way past
+            if (kind === 'spikes') {
+              const p = at(side * (rolls ? 3 : 1.5), deep),
+                w = rolls ? 3 : 6
+              spikes(p, r.dir === 0 ? w : 2, r.dir === 0 ? 2 : w, phase)
+            } else if (kind === 'pendulum') {
+              pendulum(at(0, deep), r.dir === 0, 3.7, phase)
+              if (site === 3) pendulum(at(0, deep + 1.8), r.dir === 0, 3.7, (phase + 0.5) % 1)
+            } else if (kind === 'flame' || kind === 'jet') vent(kind, at(side * 4.3, deep), at(0, deep), 6, phase)
+          })
+          if (rolls) {
+            const a = at(0, along / 2 - 1.8),
+              b = at(0, -along / 2 + 1.8)
+            this.traps.push({ type: 'boulder', ...a, y: y(a), x2: b.x, z2: b.z, r: 1.1, period: 7, phase: 0 })
+          }
+          // the cache sits on the beds' side, clear of any door in that wall
+          const nook = start ? 3.6 : -3.6
+          chest(at(nook, [0, 4.75, -4.75, 9.8, -9.8].find((t) => clear(at(nook, t), 0.85)) ?? 0), 0, c)
+          for (const s of [-1, 1]) candles(at(s * 3.8, along / 2 - 1.5))
+          break
+        }
+        case 'arena':
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + 0.52,
+              p = { x: r.x + Math.cos(a) * 8.6, z: r.z + Math.sin(a) * 8.6 }
+            if (i % 2) brazier(p)
+            else pillar(p, r.h, 1.1, 0.78, i === 2)
+          }
+          rubble(r, 3)
+          cluster(r, 2)
+          break
+        case 'crossing':
+          for (const [sx, sz] of [[-1, -1], [1, 1], [-1, 1], [1, -1]]) brazier({ x: r.x + sx * 3.3, z: r.z + sz * 3.3 })
+          if (MIX[site].includes('pendulum'))
+            for (const l of this.links.filter((v) => (v.a === r.id || v.b === r.id) && v.width === 6)) {
+              const out = l.a === r.id,
+                p = l.dir === 0 ? { x: (l.x0 + l.x1) / 2, z: r.z + (out ? -8 : 8) } : { x: r.x + (out === (l.dir === 1) ? 8 : -8), z: (l.z0 + l.z1) / 2 }
+              // off the story's stepping points
+              const q = site === 5 ? (l.dir === 0 ? { x: p.x, z: p.z + Math.sign(r.z - p.z) * 2.6 } : { x: p.x + Math.sign(r.x - p.x) * 2.6, z: p.z }) : p
+              pendulum(q, l.dir === 0, 3.2, out ? 0.5 : 0)
+            }
+          break
+        case 'sigil':
+        case 'rite':
+        case 'sluice':
+          // the middle belongs to the rite: everything stands outside it
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + 0.785,
+              k = r.round ? r.w / 2 - 1.8 : Math.hypot(r.w, r.d) / 2 - 2.6,
+              p = { x: r.x + Math.cos(a) * k, z: r.z + Math.sin(a) * k }
+            if (i < 2 === (r.kind === 'sluice')) statue(p, c, IDOL[site], 2.2)
+            else brazier(p)
+          }
+          if (r.kind === 'sluice') cluster(r, 2)
+          rubble(r, 2)
+          break
+        case 'flood':
+          for (let i = 0; i < 4; i++) {
+            const sx = i % 2 ? 1 : -1,
+              sz = i < 2 ? 1 : -1
+            pillar({ x: r.x + sx * 4.6, z: r.z + sz * 4.6 }, r.h - 0.45, 0.9, 0.65, rng() < 0.5)
+          }
+          if (MIX[site].includes('jet')) for (const s of [-1, 1]) vent('jet', at(s * (wide / 2 - 0.7), s * 2.2), at(0, s * 2.2), 6, s > 0 ? 0.5 : 0)
+          rubble(r, 5)
+          cluster(r, 2)
+          break
+        case 'cells':
+          // six cages stand two by three (the story's points); the invaders' racks and cargo between
+          for (const s of [-1, 1]) {
+            brazier(at(s * 3.5, along / 2 - 2.5))
+            const p = at(s * (wide / 2 - 1.2), 2.75)
+            if (clear(p, 0.6)) {
+              this.props.push({ ...p, y: y(p), model: s > 0 ? 'rack-estoc' : 'rack-shield', yaw: Math.atan2(c.x - p.x, c.z - p.z), s: 1.6 })
+              solid(p, 0.6, 1.6)
+            }
+          }
+          cluster(r, 4)
+          break
+        case 'vault': {
+          chest(c, 1, door, r === this.curseRoom)
+          for (const s of [-1, 1]) {
+            candles({ x: r.x + s * 1.9, z: r.z - 1.2 })
+            statue({ x: r.x + s * 3.4, z: r.z - 3.4 }, c, invaded ? 'loot-bust' : IDOL[site], 1.3, 0.5, 0.9)
+            offering({ x: r.x + s * 1.4, z: r.z + 1 })
+          }
+          cluster(r, 3)
+          break
+        }
+        case 'secret':
+          chest(c, 2, door)
+          stele({ x: r.x + 2.6, z: r.z - 2.6 })
+          for (const s of [-1, 1]) candles({ x: r.x + s * 1.7, z: r.z + 1.4 })
+          offering({ x: r.x - 2, z: r.z - 1.5 })
+          break
+        case 'shrine':
+          statue(c, door, IDOL[site], 2.4, 0.8)
+          for (let i = 0; i < 4; i++) {
+            candles({ x: r.x + Math.cos(i * 1.57 + 0.6) * 1.9, z: r.z + Math.sin(i * 1.57 + 0.6) * 1.9 })
+            if (i < 2) offering({ x: r.x + Math.cos(i * 1.57 + 1.4) * 1.5, z: r.z + Math.sin(i * 1.57 + 1.4) * 1.5 })
+          }
+          cluster(r, 1)
+          break
+        case 'font':
+          this.font = { ...c, y: r.h }
+          solid(c, 1.15, 1)
+          for (let i = 0; i < 3; i++) candles({ x: r.x + Math.cos(i * 2.1) * 2.4, z: r.z + Math.sin(i * 2.1) * 2.4 })
+          break
+        case 'boss': {
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2 + 0.31,
+              p = { x: r.x + Math.cos(a) * 13.3, z: r.z + Math.sin(a) * 13.3 }
+            if (i % 2) brazier(p)
+            else pillar(p, r.h, 1.25, 0.88, i === 4)
+          }
+          // the middle stays bare for the fight; low candles light it
+          for (let i = 0; i < 4; i++) candles({ x: r.x + Math.cos(i * 1.57) * 6, z: r.z + Math.sin(i * 1.57) * 6 })
+          const behind = (d: number, across: number) => this.rel(r, across, r.d / 2 - 4.6 + d)
+          statue(behind(2.4, 0), c, invaded ? 'loot-saint-statue' : site === 3 || site === 0 ? 'idol-whale' : IDOL[site], 3.6, 0.9, 1.1)
+          for (const s of [-1, 1]) {
+            candles(behind(0.2, s * 2.6))
+            offering(behind(1.2, s * 2))
+          }
+          chest(behind(0.8, 4.2), 3, c)
+          rubble(r, 3)
+          break
+        }
+      }
+    }
+    // the hidden tablet, when the secret room found no place
+    if (this.steles.length < 3) {
+      const font = this.rooms.find((r) => r.kind === 'font')!
+      stele(this.rel(font, 3, 0))
+    }
+  }
+
+  private bar() {
+    for (const l of this.links) {
+      const kind: Gate['kind'] | null = this.rooms[l.b].kind === 'secret' ? 'cracked' : l.b === this.boss.id ? 'sealed' : l.a === this.sealRoom.id || l.b === this.sealRoom.id ? 'ambush' : null
+      if (!kind) continue
+      const across = l.dir === 0,
+        mid = across ? Math.round((l.z0 + l.z1) / 2) : Math.round((l.x0 + l.x1) / 2)
+      const cells = Array.from({ length: l.width }, (_, i) => (across ? this.at(l.x0 + i + 0.5, mid + 0.5) : this.at(mid + 0.5, l.z0 + i + 0.5)))
+      const g: Gate = {
+        id: this.gates.length,
+        x: across ? (l.x0 + l.x1) / 2 : mid + 0.5,
+        z: across ? mid + 0.5 : (l.z0 + l.z1) / 2,
+        across,
+        width: l.width,
+        h: this.high[cells[cells.length >> 1]],
+        kind,
+        room: kind === 'cracked' ? l.b : kind === 'sealed' ? this.boss.id : this.sealRoom.id,
+        cells,
+        open: true,
+      }
+      this.set(g, this.story || kind === 'ambush')
+      this.gates.push(g)
+    }
+  }
+
+  /** Sconces along the walls, then low candles wherever the floor is still far from any flame. */
+  private light() {
+    for (let k = 1; k < D - 1; k++)
+      for (let i = 1; i < W - 1; i++) {
+        const n = k * W + i
+        if (this.grid[n] !== FLOOR) continue
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (this.grid[n + dz * W + dx] !== SOLID) continue
+          const x = OX + i + 0.5 + dx * 0.42,
+            z = OZ + k + 0.5 + dz * 0.42
+          if (!this.torches.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 72)) this.torches.push({ x, z, y: this.high[n] + 2.35, kind: 'wall', nx: -dx, nz: -dz, lit: true })
+        }
+      }
+    for (let k = 1; k < D - 1; k++)
+      for (let i = 1; i < W - 1; i++) {
+        if (!this.walk[k * W + i]) continue
+        const x = OX + i + 0.5,
+          z = OZ + k + 0.5
+        if (!this.torches.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 <= 81)) this.torches.push({ x, z, y: this.high[k * W + i] + 0.42, kind: 'candles', nx: 0, nz: 1, lit: true })
+      }
+  }
+}

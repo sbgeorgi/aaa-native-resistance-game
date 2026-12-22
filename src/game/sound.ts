@@ -6,6 +6,8 @@ type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 
   | Cue | 'thunk' | 'report'
   // 0.26 loot: a drop by rarity, and the pickup
   | 'drop-normal' | 'drop-magic' | 'drop-rare' | 'drop-legend' | 'pickup'
+  // 0.28 temples: a gate, a trap's warning, the four echo notes, a seal won, a warden's arrival
+  | 'gate' | 'tell' | 'note0' | 'note1' | 'note2' | 'note3' | 'seal' | 'warden'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
 class Soundscape {
@@ -315,6 +317,30 @@ class Soundscape {
         break
       case 'water':
         this.gust(1663, 273, 0.72, 0.224)
+        break
+      case 'gate': // stone dragging on stone, then the sill
+        this.gust(520, 70, 0.9, 0.34)
+        this.tone(74, 38, 0.8, 0.3, 0.02, 0.55)
+        break
+      case 'tell':
+        this.gust(2600, 1100, 0.18, 0.22)
+        this.tone(196, 262, 0.22, 0.18)
+        break
+      case 'note0':
+      case 'note1':
+      case 'note2':
+      case 'note3': {
+        const hz = [262, 330, 392, 523][Number(effect[4])]
+        this.tone(hz, hz, 0.55, 0.16, 0.02)
+        this.tone(hz * 2, hz * 2, 0.4, 0.04, 0.02)
+        break
+      }
+      case 'seal':
+        ;[392, 494, 587, 784].forEach((v, i) => this.tone(v, v, 1.8 - i * 0.2, 0.12, 0.02, i * 0.1))
+        break
+      case 'warden':
+        this.gust(300, 60, 1.6, 0.4)
+        ;[55, 82, 110].forEach((v, i) => this.tone(v, v * 0.94, 2.2, 0.2 - i * 0.05, 0.08, i * 0.06))
         break
       // 0.18 creature voices: noise through a sweeping band for breath, falling or rising tones for the throat
       case 'growl':

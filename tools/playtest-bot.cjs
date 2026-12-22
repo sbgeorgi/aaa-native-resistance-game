@@ -3,7 +3,7 @@
 // explore: the open world on one island, story ignored, hero matched to the land's level (the design.md gate).
 // Exit code 1 when a design.md target is missed.
 // Steers only through sim.input. Fixed 1/30 s step, seeded Math.random, one process per seed.
-// Limits: no renderer, so no barriers (boulders, walls) and creature models count as loaded; dialogs cost no time.
+// Limits: no renderer, so no barriers above ground (boulders, walls; temple stone is real) and creature models count as loaded; dialogs cost no time.
 // New systems: add a row to SYSTEMS (a counter that rises when engaged, and spots worth walking to).
 const fs = require('node:fs'), ts = require('typescript'), { fork } = require('node:child_process')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
@@ -110,6 +110,8 @@ function run(seed) {
     if (p.type === 'dialogue') { dialogs++; p.finish?.(p.choice ? options(p.choice)[0].flag : '') }
     else if (p.type === 'puzzle') p.finish?.()
     else if (p.type === 'shipName') p.finish?.('Playtest')
+    else if (p.type === 'boon') s.takeBoon(j().delve?.run?.offer?.[0])
+    else if (p.type === 'delve' && p.title === 'deeper') s.ascend() // the door card and the tally just close
   }
   const block = (key, seconds) => blocked.set(key, t + seconds)
   const free = (key) => !(blocked.get(key) > t)
@@ -165,7 +167,8 @@ function run(seed) {
     const d = dist(j(), p)
     if (d <= stop) return d
     wantedMove = true
-    const want = angle(j(), p) + (t < detourUntil ? detour : 0)
+    // in a temple, walk the way round the stone rather than at the goal
+    const want = angle(j(), s.below ? s.temple.toward(j(), p) : p) + (t < detourUntil ? detour : 0)
     if (s.sailing) {
       // Far off, follow a sea chart round the land (a player reads the map); close in, steer straight
       if (d > 60) {
@@ -196,7 +199,7 @@ function run(seed) {
         return
       }
       go(foe, 3)
-    }
+    } else if (s.below && s.blocked(at, foe, false)) return void go(foe, 0.5) // no swinging at stone
     const reach = (weapons[at.weapon].reach ?? 3) + (foe.boat ? 4 : 0), ranged = reach > 6
     const winding = c.live.find((m) => m.wind > 0 && m.wind < 0.4 && dist(at, m) < (m.range ?? 3) + 1.5)
     if (winding && t > guardUntil) {

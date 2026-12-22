@@ -12,6 +12,9 @@ import { STASH_MAX } from '@/game/items/migrate'
 import { moveHint, pickTip, zoneHint } from '@/game/ui-rules'
 import { ownsNode } from '@/game/skills'
 import { GoldDiamond, Key, Sun } from './Ornaments'
+import { DelveMap, roman } from './delve/DelveMap'
+import { BOON_GLYPH } from './delve/Boon'
+import { boonById, omenById } from '@/game/delve/rules'
 import { ZoneStar } from './ZoneStar'
 import { ActionBar, Art, Cool } from './hud/ActionBar'
 import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Streak } from './hud/Notices'
@@ -120,7 +123,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     dry = j.spirit < (c.chain ? 8 : 4) * (1 - c.gear().stats.spiritCostRed / 100),
     fresh = newGear(j),
     share = xpShare(j),
-    stormNeed = ownsNode(j, 49) ? 60 : 100
+    stormNeed = ownsNode(j, 49) ? 60 : 100,
+    floor = s.below ? s.delve : null,
+    run = floor?.run // a story visit keeps the mission's own card
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const { marker } = frame
@@ -186,17 +191,27 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
-          {m ? acts[m.act] : `${TIDE_TIERS[j.tide.tier].name} Tide`}
+          {run ? `Depth ${roman(run.depth)}` : m ? acts[m.act] : `${TIDE_TIERS[j.tide.tier].name} Tide`}
+          {run && <em>Seals {run.seals}/2</em>}
         </span>
-        <h2>{m?.name ?? 'Open Waters'}</h2>
+        {!run && <h2>{m?.name ?? 'Open Waters'}</h2>}
         <p>
-          {objectiveText}
-          {!j.pin && t && t.count > 1 && (
+          {run ? floor.objective.text : objectiveText}
+          {!run && !j.pin && t && t.count > 1 && (
             <b>
               {j.done + c.mobs.filter((e) => e.hp <= 0).length} / {t.count}
             </b>
           )}
         </p>
+        {run && run.omens.length > 0 && (
+          <span className="delve-omens">
+            {run.omens.map((id) => (
+              <i key={id} title={omenById(id)?.text}>
+                {omenById(id)?.name}
+              </i>
+            ))}
+          </span>
+        )}
       </button>
       <Board sim={s} />
       </div>
@@ -303,12 +318,18 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <Streak sim={s} />
       <div className="chart-corner">
         <button
-          className="hud-map"
-          aria-label="World atlas"
+          className={'hud-map' + (floor ? ' delving' : '')}
+          aria-label={floor ? 'Floor chart' : 'World atlas'}
           style={s.below ? {} : mapStyle}
           onClick={() => engine.pause('atlas')}
         >
-          {s.below ? (
+          {floor ? (
+            <>
+              <DelveMap sim={s} />
+              <em>N</em>
+              <i style={{ rotate: `${j.yaw}rad` }} />
+            </>
+          ) : s.below ? (
             <Sun />
           ) : (
             <>
@@ -351,7 +372,26 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <div className="dock">
         <Orb kind="life" name="Vitality" value={j.hp} max={maxHp(j)} still={!j.settings.motion} />
         <div className="dock-mid">
-          <Buffs sim={s} />
+          <div className="buff-row">
+            <Buffs sim={s} />
+            {run && run.boons.length > 0 && (
+              <ul className="buffs delve-boons" aria-label="Boons">
+                {[...new Set(run.boons)].map((id) => {
+                  const b = boonById(id),
+                    n = run.boons.filter((x) => x === id).length
+                  if (!b) return null
+                  const Glyph = BOON_GLYPH[b.school],
+                    label = `${b.name}${n > 1 ? ` ×${n}` : ''}: ${b.text}`
+                  return (
+                    <li key={id} data-school={b.school} title={label} aria-label={label}>
+                      <Glyph aria-hidden />
+                      {n > 1 && <b>{n}</b>}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
           <div className="gear-title">
             {s.sailing
               ? s.riding + ' · ' + Math.ceil(j.hull) + ' hull'

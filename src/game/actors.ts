@@ -12,7 +12,9 @@ import type { ItemInstance, Slot } from './items'
 import { berth, type POI } from './places'
 import { rival } from './fleet'
 import { DROP_TIME, gunKick } from './marine'
-import { bodyHold, bodySink, fallOf, type Body, type Mob } from './combat'
+import { bodyHold, bodySink, fallOf, type Body, type Hazard, type Mob } from './combat'
+import { telegraphs, type Telegraphs } from './depths/fx-telegraph'
+import type { Shape } from './delve/hazards'
 import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
 import type { Rank } from './packs'
 import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
@@ -1324,16 +1326,18 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         danger.rotation.x = -Math.PI / 2
       }
     }
-    // Announced blasts: the rim stands where it will land, the disc fills to it as the time runs out
-    for (const z of c.hazards) {
-      const y = (s.diving ? s.y - 0.5 : Math.max(s.floor(z), -0.72)) + 0.14
-      ring('blast-rim', 0xff5a30, s, z, y, z.r)
-      lay(reuse(
-        'blast-disc',
-        () => new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshBasicMaterial({ color: 0xff6a3a, side: T.DoubleSide, transparent: true, opacity: 0.3, depthWrite: false })),
-        z, y, 0, Math.max(0.05, z.r * clamp(1 - z.left / z.total)),
-      ), s, z, z.r)
-    }
+    // Announced blasts, above ground and below: one pooled pass, a fill that grows to the deadline (depths/fx-telegraph.ts)
+    const warn = reuse('telegraph', () => {
+      const pass = telegraphs()
+      pass.mesh.userData.pass = pass
+      return pass.mesh
+    }, { x: 0, z: 0 }).userData.pass as Telegraphs
+    const under = s.delve?.dungeon,
+      ground0 = (p: Point) => (s.diving ? s.y - 0.5 : under ? under.floor(p) : Math.max(s.floor(p), -0.72) + 0.06) // open ground ripples above its own height
+    warn.begin()
+    for (const z of c.hazards as (Hazard & { shape?: Shape })[])
+      warn.add(z.shape ?? { kind: 'circle', x: z.x, z: z.z, r: z.r, arm: z.total, share: 0 }, z.total - z.left, ground0)
+    warn.end()
     c.bodyCap = fast ? 4 : 8
     lie(s, c, dt, t)
     // The Old Tooth once its chain breaks: the death clip is the breaking, then it swims off

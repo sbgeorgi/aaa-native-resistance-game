@@ -12,7 +12,7 @@ import { angle, delta, dist, type Point } from '@/game/world'
 export const GROUPS = { wild: 'Places', chest: 'Chests', event: 'Events', spring: 'Springs', sea: 'Under sea', loot: 'Loot', quest: 'Side quests' } as const
 export type PinGroup = keyof typeof GROUPS
 const GROUP: Record<PinKind, PinGroup> = {
-  camp: 'wild', stronghold: 'wild', cache: 'wild', grove: 'wild', hunt: 'wild', patrol: 'wild', hamlet: 'wild',
+  camp: 'wild', stronghold: 'wild', cache: 'wild', grove: 'wild', hunt: 'wild', patrol: 'wild', hamlet: 'wild', rift: 'wild',
   chest: 'chest', hoard: 'chest', spring: 'spring', event: 'event', hunter: 'event', lair: 'event', loot: 'loot',
   reef: 'sea', wreck: 'sea', ruin: 'sea', seacave: 'sea', pearl: 'sea', quest: 'quest',
 }
@@ -91,7 +91,7 @@ export function bossOf(mobs: readonly Mob[], from: Point) {
   return best
 }
 /** Where combat.ts turns a boss to its next phase, as shares of its life */
-export const phaseTicks = (m: { boss: boolean; max: number }) => (m.boss ? (m.max > 610 ? [0.56, 0.22] : [0.56]) : [])
+export const phaseTicks = (m: { boss: boolean; max: number; script?: unknown }) => (m.script ? [2 / 3, 1 / 3] : m.boss ? (m.max > 610 ? [0.56, 0.22] : [0.56]) : [])
 
 export const xpShare = (j: { xp: number; level: number }) => {
   const need = xpToNext(j.level)

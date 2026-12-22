@@ -5,9 +5,11 @@ require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule
 const T = require('three')
 const W = require('../src/game/world.ts'), { landscape } = require('../src/game/village.ts'), { wildSites, reach } = require('../src/game/wilds.ts')
 const S = require('../src/game/scars.ts'), { packSpots } = require('../src/game/packs.ts'), F = require('../src/game/flora-trails.ts')
+const pen = new Proxy({}, { get: () => () => pen })
+globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
 const mesh = () => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial())); return g }
 const lib = () => new Proxy({ getObjectByName: () => mesh() }, { get: (o, k) => o[k] ?? mesh() })
-const assets = { textures: new Proxy({}, { get: () => new T.Texture() }), models: new Proxy({}, { get: (_, k) => (k === 'sovereign' ? lib() : mesh()) }), legacy: lib(), house: mesh(), frontier: lib() }
+const assets = { textures: new Proxy({}, { get: () => new T.Texture() }), models: new Proxy({}, { get: (_, k) => (k === 'sovereign' ? lib() : mesh()) }), legacy: lib(), house: mesh(), frontier: lib(), court: { brazier: mesh(), stele: mesh() } }
 
 const a = W.islands[1], wild = wildSites(a.id), packs = packSpots(a.id), marks = F.landmarks(a)
 // paths and landmarks

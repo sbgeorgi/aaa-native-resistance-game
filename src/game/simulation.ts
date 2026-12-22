@@ -1,7 +1,6 @@
 import {
   angle,
   bare,
-  caveFloor,
   clamp,
   daylight,
   delta,
@@ -45,15 +44,11 @@ import {
 } from './journey'
 import { FOODS, elders, items, keeperChoices, keyLabel, vessels, weapons, wildlife, type Action } from './catalog'
 import {
-  cavePoints,
   echoes,
   header,
   inscriptions,
   markers,
   populateMap,
-  trapAt,
-  trapCycle,
-  traps,
   type POI,
 } from './places'
 import { campaign, gate, type Beat, type Choice } from './missions'
@@ -78,6 +73,11 @@ import { Errands } from './errands'
 import { Deep } from './deep'
 import { Satchel } from './satchel'
 import { Life } from './living'
+import { bank, Director } from './delve/director'
+import { discoverLandmarks, readStele, touchShrine } from './temple-lore'
+import { LORE } from './delve/lore'
+import { newDelve, newRun } from './delve/rules'
+import { dungeonFor, type Dungeon } from './dungeon'
 import type { ScenarioId } from '@/lib/trials'
 import { logFind } from './items/collection'
 
@@ -116,6 +116,9 @@ export type Panel =
   | 'credits'
   | 'backup'
   | 'confirm'
+  | 'delve' // the temple door: depth and omens; title 'deeper' after a warden falls
+  | 'boon'
+  | 'tally'
 export type Overlay = {
   type: Panel
   lines?: string[]
@@ -236,12 +239,11 @@ export class Simulation {
   collected: Collected[] = []
   caveSites: POI[] = []
   nearby: POI[] = []
-  room = -1
+  private room: Dungeon | null = null // whose points are cached
   memory = ''
   raceTime = 0
   trigger = 0
   lastSave = 0
-  hazardTime = 0
   shake = 0
   scrapeT = -9
   onRock = false // the last hullClear() was stopped by a boulder
@@ -257,11 +259,12 @@ export class Simulation {
     populateMap()
     // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
     const ids = new Set(markers.map((o) => o.id))
-    j.spent = j.spent.filter((id) => ids.has(id))
+    j.spent = j.spent.filter((id) => ids.has(id) || id.startsWith('tomb_')) // a temple's cleared rooms live there too
     j.moored ??= null // saves from before 0.16 have neither field
     j.fights ??= {}
     this.combat = new Combat(this)
     this.life = new Life(this)
+    if (j.cave >= 0) this.delve = new Director(this)
     this.position()
     if (scenario) this.field = new FieldTrial(scenario, this)
     this.refresh()
@@ -283,6 +286,46 @@ export class Simulation {
   get sailing() {
     return this.j.aboard !== -1
   }
+  /** The temple floor being played, null above ground (delve/director.ts) */
+  delve: Director | null = null
+  descend(site: number, depth: number, omens: string[]) {
+    const j = this.j
+    if (j.delve?.run) bank(this) // another temple's hoard is paid before this one is opened
+    const run = newRun(j, site, depth, omens)
+    const d = (j.delve ??= newDelve())
+    d.run = run
+    d.runs++
+    this.enter(site)
+  }
+  takeBoon(id: string) {
+    const run = this.j.delve?.run
+    if (!run?.offer) return
+    if (run.offer.includes(id)) run.boons.push(id)
+    delete run.offer
+    this.store()
+  }
+  /** After a warden: the next floor down, with the boons and the hoard */
+  deeper(omens: string[]) {
+    const j = this.j,
+      from = j.delve?.run
+    if (!from?.done.includes('warden')) return
+    j.delve!.run = newRun(j, from.site, from.depth + 1, omens, from)
+    j.delve!.runs++
+    this.enter(from.site)
+  }
+  /** Leave with the hoard (surface() is the sea's height) */
+  ascend() {
+    const d = this.delve,
+      tally = bank(this)
+    this.exit()
+    if (!d || !tally) return
+    this.delve = d
+    d.tally(tally)
+  }
+  /** The current story beat plays inside this temple */
+  storyAt(site: number) {
+    return !!this.task?.inside && campaign[this.j.mission].site === site
+  }
   get below() {
     return this.j.cave >= 0
   }
@@ -299,7 +342,7 @@ export class Simulation {
     return current(this.j)
   }
   get goal() {
-    return waypoint(this.j)
+    return this.delve?.run ? (this.delve.objective.at ?? undefined) : waypoint(this.j)
   }
   get storm() {
     return this.weather === 'Storm'
@@ -326,10 +369,15 @@ export class Simulation {
     return this.sailing ? vessels[this.j.aboard].name : ''
   }
   get questPresent() {
-    return !!this.task && !!this.task.inside === this.below
+    // an inside beat plays in its own temple only
+    return !!this.task && !!this.task.inside === this.below && (!this.below || this.j.cave === campaign[this.j.mission].site)
+  }
+  /** The temple underfoot (meaningful while `below`) */
+  get temple() {
+    return dungeonFor(this.j)
   }
   floor(p: Point) {
-    return this.below ? caveFloor(p) : this.deep.floorAt(p)
+    return this.below ? this.temple.floor(p) : this.deep.floorAt(p)
   }
   get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : 1 }
   surface(p: Point) {
@@ -432,6 +480,7 @@ export class Simulation {
     this.pitch = 0.14
     this.vx = this.vz = this.vy = this.speed = this.air = this.sailSpeed = 0
     this.breath = this.maxBreath
+    if (this.below) this.temple.confine(j) // a save may stand in what is now stone
     this.y = this.drowning ? -3.5 : j.aboard >= 0 ? 0 : Math.max(-0.87, this.floor(j))
     this.swimming = !this.sailing && this.y < -0.58
     this.diving = this.drowning
@@ -441,7 +490,9 @@ export class Simulation {
     this.refresh()
   }
   warp(p: Point, yaw: number, cave = -1) {
+    if (cave < 0 && this.delve) this.combat.reset()
     Object.assign(this.j, { x: p.x, z: p.z, yaw, cave, aboard: -1, pin: null })
+    this.delve = cave >= 0 ? new Director(this) : null
     this.position()
     this.persist()
   }
@@ -475,7 +526,8 @@ export class Simulation {
     this.persist()
   }
   enter(site: number) {
-    this.warp({ x: 0, z: 2.5 }, 0, site)
+    const d = dungeonFor({ cave: site, delve: this.j.delve })
+    this.warp(d.spawn, d.spawnYaw, site)
     this.brief(header(site))
     sound.play('bell')
   }
@@ -582,9 +634,10 @@ export class Simulation {
       source = this.combat.lastHitBy,
       reset = this.task?.kind === 'fight' || this.task?.kind === 'fleet' ? this.task.count : 0
     restore(j)
+    this.delve?.fall()
     const room = this.below,
-      point = room ? { x: 0, z: 3 } : returnPoint(j)
-    this.warp(point, 0, room ? j.cave : -1)
+      point = room ? this.temple.spawn : returnPoint(j)
+    this.warp(point, room ? this.temple.spawnYaw : 0, room ? j.cave : -1)
     if (reset) j.done = 0
     this.defeat = { source, progress: reset ? `0/${reset}` : '', place: room ? header(j.cave) : siteName(j) }
     this.menu({ type: 'defeat' })
@@ -620,7 +673,10 @@ export class Simulation {
       this.warp(place(0, -5, 17), 0)
       this.brief('The Tide Answers · ' + this.key('tidecall') + '  Tidecall', 4)
     }
-    if (before.kind === 'door') this.enter(prev.site)
+    if (before.kind === 'door') {
+      if (this.j.delve?.run?.site === prev.site) bank(this)
+      this.enter(prev.site)
+    }
     if (before.kind === 'exit') this.exit()
     if (t?.kind === 'night') this.brief('Rest at the marked site until nightfall')
     if (t?.kind === 'talk' && this.sailing && p && this.floor(p) > 0) this.leave()
@@ -663,7 +719,7 @@ export class Simulation {
     const j = this.j,
       p = t.points[j.done]
     if (p) {
-      this.collected.push({ o: { ...p, y: ground(p), kind: 'task' }, t0: this.time })
+      this.collected.push({ o: { ...p, y: this.below ? this.floor(p) : ground(p), kind: 'task' }, t0: this.time })
       this.reachT0 = this.time
       this.reachAt = p
       this.pulse('spark', 1.4, p, gold)
@@ -746,6 +802,16 @@ export class Simulation {
     }
     this.increment(t)
   }
+  /** The old ruin reward, once: by the story's dial or by a temple's rite */
+  solveRuin(site: number) {
+    if (has(this.j, `ruin_${site}`)) return
+    flag(this.j, `ruin_${site}`)
+    this.j.stones++
+    add(this.j.inventory, 'jade', 2)
+    xp(this.j, 90)
+    this.brief('Disc restored · +1 sunstone · +2 greenstone')
+    this.persist()
+  }
   puzzle(main: boolean, site: number) {
     this.menu({
       type: 'puzzle',
@@ -753,14 +819,7 @@ export class Simulation {
       value: site,
       finish: () => {
         if (main) this.finish()
-        else {
-          flag(this.j, `ruin_${site}`)
-          this.j.stones++
-          add(this.j.inventory, 'jade', 2)
-          xp(this.j, 90)
-          this.brief('Disc restored · +1 sunstone · +2 greenstone')
-          this.persist()
-        }
+        else this.solveRuin(site)
         sound.play('clear')
         this.pulse('burst', 12, this.j, gold)
       },
@@ -828,6 +887,12 @@ export class Simulation {
     this.persist()
     if (o.flag && has(j, o.flag)) return
     switch (o.kind) {
+      case 'stele':
+        readStele(this, o)
+        return
+      case 'shrine':
+        touchShrine(this)
+        return
       case 'market':
         this.menu({ type: 'market', value: o.site })
         return
@@ -850,16 +915,24 @@ export class Simulation {
         this.side(n)
         return
       case 'door':
-        this.enter(o.site)
+        // the story walks straight in, an unfinished run resumes, else the threshold asks how deep
+        // the story walks its own floor: a run left here is paid out first
+        if (this.storyAt(o.site) && this.j.delve?.run?.site === o.site) bank(this)
+        if (this.storyAt(o.site) || this.j.delve?.run?.site === o.site) this.enter(o.site)
+        else this.menu({ type: 'delve', value: o.site })
         return
       case 'exit':
-        this.exit()
+        if (this.delve?.run?.done.includes('warden')) this.ascend()
+        else this.exit()
         return
       case 'ruin':
-        this.puzzle(false, n)
+        // in a run the rite chamber is the puzzle
+        if (this.delve?.run) this.brief(this.delve.rite.prompt, 4, true)
+        else this.puzzle(false, n)
         return
       case 'inscription':
-        this.talk([`${header(o.site)}|${inscriptions[o.site][n]}`], () => {
+        const tablet = this.delve?.read(n) ?? LORE[o.site].tablets[n]
+        this.talk([`${header(o.site)}|${inscriptions[o.site][n]}`, `${header(o.site)}|${tablet}`], () => {
           const key = `inscription_${o.site * 2 + n}`
           if (!has(j, key)) {
             flag(j, key)
@@ -944,9 +1017,10 @@ export class Simulation {
     const j = this.j,
       s = nearSite(j)
     this.location = s.id
-    if (this.room !== j.cave) {
-      this.room = j.cave
-      this.caveSites = this.below ? cavePoints(j.cave) : []
+    const temple = this.below ? this.temple : null
+    if (this.room !== temple) {
+      this.room = temple
+      this.caveSites = temple?.pois() ?? []
     }
     const poi = this.below ? this.caveSites : markers
     this.points = poi.filter(
@@ -970,6 +1044,7 @@ export class Simulation {
       this.brief('Discovered · ' + s.name)
       this.persist()
     }
+    discoverLandmarks(this)
     this.claim()
     if (!this.below && s.id < 8 && dist(j, village(s.id)) < 43) j.home = s.id
     for (const a of islands)
@@ -1005,6 +1080,12 @@ export class Simulation {
     this.prompt = null
     this.focus = undefined
     if (this.trigger > 0 || (this.paused && dt > 0)) return
+    // rite parts and kegs stay usable with foes standing
+    const hand = this.delve?.prompt()
+    if (hand && (hand.fight || !this.combat.mobs.length)) {
+      offer(hand.label, hand.use)
+      return
+    }
     // a story fight in reach takes over from a pack fight (14 is its range below)
     if (this.combat.mobs.length && !(this.combat.pack && t?.kind === 'fight' && this.questPresent && d < 14)) {
       if (this.sailing && this.combat.canGrapple())
@@ -1415,13 +1496,8 @@ export class Simulation {
   confine(next: Point, water: boolean) {
     next.x = clamp(next.x, -LIMIT, LIMIT)
     next.z = clamp(next.z, -LIMIT, LIMIT)
-    if (this.below) {
-      const width = next.z < -39 ? 8.65 : 7.2
-      next.x = clamp(next.x, -width, width)
-      next.z = clamp(next.z, -55.8, 6)
-      for (const z of [-4, -14, -24, -34, -44, -54])
-        for (const x of [-6.3, 6.3]) this.resolve(next, { x, z, r: 1.06, h: 10 })
-    } else if (!water) {
+    if (this.below) this.temple.confine(next)
+    else if (!water) {
       for (const w of this.barriers)
         if (Math.abs(next.x - w.x) < w.r + 0.45 && Math.abs(next.z - w.z) < w.r + 0.45 && this.y < w.h)
           this.resolve(next, w)
@@ -1429,6 +1505,7 @@ export class Simulation {
   }
   // A lunge is a step: same confinement as walking, and it must not end in water or need a climb
   lungeSpot(p: Point): Point | null {
+    if (this.below && this.blocked(this.j, p, false)) return null
     const next = { x: p.x, z: p.z }
     this.confine(next, false)
     const here = this.floor(this.j), there = this.floor(next)
@@ -1438,14 +1515,18 @@ export class Simulation {
   }
   // Cover: a solid circle above the strike height between a and b, or (melee) a step of 1.6 m or more between their floors
   blocked(a: Point, b: Point, melee: boolean) {
-    if (this.below) return false
+    if (this.below) return this.temple.sight(a, b)
     const base = a === this.j ? this.y : this.floor(a), swimmer = (a as { y?: number }).y ?? (b as { y?: number }).y
     const apart = swimmer === undefined ? Math.abs(this.floor(a) - this.floor(b)) >= 1.6 : Math.abs(swimmer - this.y) > 1.8 || this.y > this.surface(this.j) - 1.2 // head up, nothing below bites
     return (melee && apart) || !!blocker(this.barriers, a, b, base + 0.9)
   }
   // A foe's step (chase or knockback) stops at barriers and at the shoreline; never deeper than where it stands
   shove(m: Point, to: Point) {
-    if (!this.below) {
+    if (this.below) {
+      const d = this.temple
+      d.confine(to)
+      return !d.sight(m, to) // a long knock must not jump a thin wall
+    } else {
       for (const w of this.barriers) if (Math.abs(w.x - to.x) < w.r + 0.46 && Math.abs(w.z - to.z) < w.r + 0.46) this.resolve(to, w)
       if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
@@ -1615,20 +1696,6 @@ export class Simulation {
     this.move(dt)
     if (this.paused) return
     this.memory = ''
-    if (this.below && this.hazardTime < this.time) {
-      for (let n = 0; n < traps.length; n++)
-        if (
-          trapCycle(n, this.time, j.cave) > 2.71 &&
-          dist(j, trapAt(n, this.time, j.cave)) < trapAt(n, this.time, j.cave).r &&
-          this.y < caveFloor(j) + 0.75
-        ) {
-          this.hazardTime = this.time + 1.45
-          this.pulse('burst', 3, j, 0xff6237)
-          this.combat.damage(18)
-          this.brief('Tide trap · Jump over the glowing rings')
-          break
-        }
-    }
     if (this.paused) return
     if (Math.floor(this.time * 6) !== Math.floor((this.time - dt) * 6)) this.refresh()
     if (j.pin && dist(j, j.pin) < 4.5) {
@@ -1672,6 +1739,7 @@ export class Simulation {
           break
         }
       }
+    this.delve?.tick(dt)
     this.seek(dt)
     if (this.paused) return
     if (this.groundItems.length) this.pickUp(dt)

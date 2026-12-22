@@ -322,6 +322,8 @@ export function groundGrid(a: Site) {
         const d = Math.max(Math.abs(x - tx), Math.abs(z - tz))
         y = mix(platform, y, smooth(13, 32, d))
       }
+      // 0.28 Ceniza's temple sits on a ridge: a graded way up from the harbor side, or its mouth is a cliff the camera buries in
+      if (a.id === 6 && z < tz) y = mix(y, mix(platform, y, smooth(13, 110, tz - z)), 1 - smooth(7, 24, Math.abs(x - tx)))
       heights[(z + rz) * w + x + rx] = y
     }
   const grid = { heights, rx, rz, w }
@@ -372,8 +374,6 @@ export function road(a: Site, x: number, z: number) {
     Math.max(0, v - d + 9)
   return Math.min(side, main, Math.hypot(x, v - 33) - 3.4)
 }
-export const caveFloor = (p: Point) =>
-  p.z < -39 ? 2.4 : p.z < -30 ? ((-30 - p.z) * 2.4) / 9 : p.z > 0 ? p.z * 0.22 : 0
 export const daylight = (hour: number) => smooth(4, 7.9, hour) * (1 - smooth(17.8, 20.2, hour))
 export const tide = (x: number, z: number, t: number, power = 1) =>
   power * (Math.sin(x * .071 + z * .021 + t * .92) * .168 +

@@ -3,6 +3,9 @@ import { binds, defaults, elders, items, tidePath, weapons, type Settings, type 
 import { BAR } from './satchel'
 import { validDeep, type DeepSave } from './deep-sites'
 import { validErrands, type ErrandSave } from './errand-list'
+import { validDelve } from './delve/rules'
+import { dungeon, dungeonFor } from './dungeon'
+import type { DelveSave } from './delve/view'
 import { campaign, options, type Beat } from './missions'
 import { aggregateStats, applyHook, equipItem, type ItemInstance, type Slot } from './items'
 import type { SkillId, SkillSeat } from './items/types'
@@ -212,8 +215,8 @@ export function fresh(settings: Settings = defaults) {
     lootFilter: 'all' as LootFilter,
     found: [] as string[], // 0.26: wild places discovered (wilds.ts ids); a found hamlet is a travel point
     // 0.26: side quests (errands) and what was found under the sea (deep). Absent until first used, so a save reads back equal
-    // contracts: how many are done. left: the best gear still on the ground
-    ...({} as { errands?: ErrandSave; deep?: DeepSave; contracts?: number; left?: ItemInstance[] }),
+    // contracts: how many are done. left: the best gear still on the ground. delve: temple depths, tablets and the run in play
+    ...({} as { errands?: ErrandSave; deep?: DeepSave; contracts?: number; left?: ItemInstance[]; delve?: DelveSave }),
     vault: { wood: 4, leaf: 2 } as Stock,
     hold: {} as Stock,
     ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
@@ -239,7 +242,7 @@ export type Journey = ReturnType<typeof fresh>
 // `from` is the campaign journey: an expedition copies its level, gear and tide state (SPEC2 H7). Without it the old level-7 start remains.
 export function expedition(settings: Settings, site: number, cave: boolean, from?: Journey) {
   const j = fresh(settings)
-  const start = cave ? { x: 0, z: 2.5 } : place(site, 0, site < 8 ? 40 : Math.round(islands[site].rz * 0.32))
+  const start = cave ? dungeon(site).spawn : place(site, 0, site < 8 ? 40 : Math.round(islands[site].rz * 0.32))
   Object.assign(j, start, {
     roam: true,
     cave: cave ? site : -1,
@@ -257,6 +260,8 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     lootFilter: from?.lootFilter ?? j.lootFilter,
     deep: structuredClone(from?.deep),
     errands: structuredClone(from?.errands),
+    // a new voyage keeps the depths reached and the tablets read, never a run in progress
+    delve: from?.delve && { best: [...from.delve.best], lore: [...from.delve.lore], runs: from.delve.runs },
     slain: from ? { ...from.slain } : j.slain,
     currents: from ? [...(from.currents ?? [])] : j.currents,
     seats: from ? structuredClone(from.seats ?? {}) : j.seats,
@@ -306,6 +311,15 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
 // seats. Left at camp, a gem taken out of its place on an expedition would be lost at settle.
 const CARRIED = Object.keys(items).filter((id) => ['Material', 'Gem', 'Glyph'].includes(items[id].kind))
 export function current(j: Journey): Beat | undefined {
+  const t = beat(j)
+  if (!t?.inside) return t
+  // below, the story stands where this temple laid it out
+  const m = campaign[j.mission],
+    // the plan's own array, not anchor()'s copies: a goal stays the same object from frame to frame, as the mission data did
+    points = dungeonFor({ cave: m.site, delve: j.delve }).plan.beats[`${m.id}:${j.beat}`]
+  return points ? { ...t, points } : t
+}
+function beat(j: Journey): Beat | undefined {
   const m = campaign[j.mission],
     s = m?.steps[j.beat]
   if (!s) return
@@ -356,7 +370,10 @@ export function current(j: Journey): Beat | undefined {
 }
 export const waypoint = (j: Journey): Point | undefined => {
   const t = current(j)
-  if (j.cave >= 0 && !t?.inside) return has(j, `ruin_${j.cave}`) ? { x: 0, z: 5 } : { x: 0, z: -51 }
+  if (j.cave >= 0 && !(t?.inside && j.cave === campaign[j.mission].site)) {
+    const d = dungeonFor(j)
+    return has(j, `ruin_${j.cave}`) ? d.exit : d.objective
+  }
   if (!t) return
   if (j.cave < 0 && t.inside) return digSite(campaign[j.mission].site)
   return t.points[Math.min(j.done, t.points.length - 1)]
@@ -673,6 +690,7 @@ export function validJourney(value: unknown): value is Journey {
     !(j.contracts === undefined || (Number.isInteger(j.contracts) && j.contracts >= 0)) ||
     !(j.left === undefined || (Array.isArray(j.left) && j.left.length <= 40 && j.left.every((it) => itemOk(it)))) ||
     !validErrands(j.errands) ||
+    !validDelve(j.delve) ||
     !Array.isArray(j.found) || j.found.length > FOUND_MAX || !j.found.every((id) => typeof id === 'string' && id.length < 40) ||
     !j.slain ||
     typeof j.slain !== 'object' ||
@@ -1026,10 +1044,10 @@ export function routeTo(j: Journey, p: Point, label: string) {
 export function objective(j: Journey) {
   const t = current(j)
   if (j.pin && j.cave < 0) return j.pin.label
-  if (j.cave >= 0 && !t?.inside)
+  if (j.cave >= 0 && !(t?.inside && j.cave === campaign[j.mission].site))
     return has(j, `ruin_${j.cave}`)
-      ? 'Return through the arch'
-      : 'Cross the trapped gallery and read the sun disc'
+      ? 'Return to the temple entrance'
+      : j.cave === 5 ? 'Descend to the sun disc' : 'Descend to the rite hall'
   if (t?.inside && j.cave < 0) return 'Return to the underground temple'
   return t?.label ?? 'Explore the Sovereign Isles'
 }

@@ -10,12 +10,12 @@ import type { Simulation } from './simulation'
 import type { Point } from './world'
 
 /** What a player did that others may care about. `secret`: a hidden stash, hoard or keepsake. `dive`: a place on the sea floor found */
-export type Deed = 'kill' | 'break' | 'chest' | 'gather' | 'secret' | 'event' | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hamlet' | 'hunt' | 'patrol' | 'dive' | 'pearl' | 'contract'
+export type Deed = 'kill' | 'break' | 'chest' | 'gather' | 'secret' | 'event' | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hamlet' | 'hunt' | 'patrol' | 'rift' | 'dive' | 'pearl' | 'contract'
 export type DeedInfo = { name?: string; rank?: Rank | 'common'; boss?: boolean; undersea?: boolean; tier?: number }
 
 /** One marker on the minimap, the compass and the Atlas. `ready` can be done now, `live` is happening now, `spent` waits or is done */
 export type PinKind =
-  | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hunt' | 'patrol' | 'hamlet' // wild places
+  | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hunt' | 'patrol' | 'hamlet' | 'rift' // wild places
   | 'chest' | 'hoard' | 'spring' | 'event' | 'hunter' | 'lair' | 'loot'
   | 'reef' | 'wreck' | 'ruin' | 'seacave' | 'pearl' // under the sea
   | 'quest' // a side quest: its giver (ready) or where it wants you (live)

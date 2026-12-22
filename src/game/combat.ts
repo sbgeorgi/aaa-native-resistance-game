@@ -11,6 +11,9 @@ import { ownsNode, resolveSeat, SKILL_GATE } from './skills'
 import { bandOf, CURRENCY_CHANCE, foeHp, foePower, killXp, pickCurrency, STORY_AL, storyFoeScale } from './progression'
 import { sound } from './sound'
 import type { Simulation } from './simulation'
+import { inHazard, lasts, spent, TICK, type Shape } from './delve/hazards'
+import { delveAl, delveMods, delveProcs, mfBonus, omenFx } from './delve/rules'
+import { phaseOf } from './delve/temples'
 import { sideOf } from './marine'
 import { ZONE_CONTROL } from './input'
 import { BESTIARY_ELITES, isCreature, SPECIES, SQUADS, type Dash } from './bestiary'
@@ -76,13 +79,20 @@ const PACK_MAX = 14 // foes in one pack fight; no other pack joins and no adds c
 const CROWD = 6 // with this many on you two of them may strike at once, never three
 const LEASH = 46, LEASH_HOME = 75 // metres: from the nearest foe, and from where the fight began
 // A blast that is announced on the ground first: it hurts whoever still stands in the ring when it fills
-export type Hazard = Point & { r: number; left: number; total: number; power: number; color: number; by: string }
+// shape: a delve shape (delve/hazards) bites by its outline at total - left seconds instead of as a ring that fills; next: when it may bite each body again
+export type Hazard = Point & { r: number; left: number; total: number; power: number; color: number; by: string; shape?: Shape; from?: object; next?: Map<Point, number>; burst?: boolean }
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 // The story bosses that drop a War Cache: the Prologue's and each act's last one (spec 4.4); every Tide trial boss does too
 const WAR_CACHE_BOSSES = ['Captain Vela', 'The Ash Warden', 'The Salt Baron', 'Captain Ibarra', 'Governor Valderrama']
 export type Mob = Point & {
   index: number
   name: string
+  // temple guardians (startBoss): `script` moves it, `stage` is its third of life; `ward` takes no damage. way: the step round stone, re-aimed at wayAt
+  script?: (m: Mob, stage: number, dt: number) => boolean | void
+  stage?: number
+  ward?: boolean
+  way?: Point
+  wayAt?: number
   hp: number
   max: number
   range: number
@@ -253,7 +263,9 @@ export class Combat {
   gear = (m?: Mob): HookCtx => {
     const a = aggregateStats(this.sim.j),
       procs = this.procState.buffs.length ? activeBuffs(this.procState, this.sim.time) : NO_BUFFS,
-      buffs = this.boon && this.boon.until > this.sim.time ? [...procs, ...this.boon.mods] : procs
+      run = this.run,
+      own = this.boon && this.boon.until > this.sim.time ? [...procs, ...this.boon.mods] : procs,
+      buffs = run ? [...own, ...delveMods(run, delveAl(this.sim.j, run.depth))] : own
     // Hawk Sense (Vision variation 1): a marked foe takes 15% more of the additive bucket
     const hawk = m && (m.markedUntil ?? 0) > this.sim.time && !this.sim.j.seats?.vision?.v
     const all = hawk ? [...buffs, { stat: 'dmgInc' as const, value: 15 }] : buffs
@@ -338,9 +350,11 @@ export class Combat {
   event(ev: EventId, strike = 0, at?: Mob) {
     if (this.inProc) return
     const s = this.sim,
-      a = aggregateStats(s.j)
-    if (!a.procs.length && !a.words.length) return
-    for (const f of fireEvent(a, this.procState, ev, s.time, this.rng)) this.applyFired(f, strike, at)
+      a = aggregateStats(s.j),
+      run = this.run,
+      all = run ? { ...a, procs: [...a.procs, ...delveProcs(run)] } : a
+    if (!all.procs.length && !all.words.length) return
+    for (const f of fireEvent(all, this.procState, ev, s.time, this.rng)) this.applyFired(f, strike, at)
   }
   // The effects exactly as the EFFECT_IDS comments in items/types.ts define them
   applyFired(f: Fired, strike: number, at?: Mob) {
@@ -389,6 +403,32 @@ export class Combat {
   }
   get live() {
     return this.mobs.filter((m) => m.hp > 0)
+  }
+  /** The delve run on the floor underfoot: its boons and omens are in force */
+  get run() {
+    const j = this.sim.j, r = j.delve?.run
+    return r && r.site === j.cave ? r : undefined
+  }
+  // below, a body stands on floor it could have walked to: never past stone from where it was placed
+  seat(m: Point, from: Point) {
+    const s = this.sim
+    if (!s.below) return
+    if (s.blocked(from, m, false)) Object.assign(m, { x: from.x, z: from.z })
+    s.confine(m, false)
+  }
+  /** A temple guardian: a foe with its own hp row, size and name, whose `script` adds moves to its melee (stages at 66% and 33%) */
+  startBoss(name: string, p: Point, o: { hp: number; scale: number; tint: number; title: string; level: number; reward: string; script: NonNullable<Mob['script']> }) {
+    if (this.mobs.length && !this.pack) return
+    this.start(name, 1, p, 'optional', o.reward, o.level)
+    const stand = this.mobs[0]
+    if (!stand || this.reward !== o.reward) return
+    const m = this.foe(name, 0, p, o.level, o.hp, true)
+    Object.assign(m, { title: o.title, tint: o.tint, size: o.scale, script: o.script, stage: 1 })
+    if (stand.hp < stand.max) m.hp = Math.round(m.max * (stand.hp / stand.max)) // a fight left half-won
+    this.seat(m, p)
+    this.mobs = [m]
+    this.sim.brief(o.title, 3, true)
+    return m
   }
   get nearest() {
     const s = this.sim
@@ -456,6 +496,7 @@ export class Combat {
         naval ? 14 : n > 1 ? 3.6 : dist(j, p) < 3 ? 3 : 0,
       )
       const m = this.foe(id, k, pos, al, undefined, boss)
+      if (!naval) this.seat(m, p)
       if (naval) {
         m.max = m.hp = mode === 'bounty' ? 340 : (campaign[j.mission]?.act || 1) === 4 ? 290 : 145
         Object.assign(m, { boat: true, range: 48, power: 15, interval: 4.7 }) // naval foes keep their live numbers
@@ -489,15 +530,18 @@ export class Combat {
       lord = boss || !!base,
       story = al <= STORY_AL ? storyFoeScale(al) : null,
       max = story ? Math.round((base ?? hp) * (lord ? story.bossHp : story.hp)) : foeHp(base ?? hp, lord ? 'boss' : kind, al),
-      brain = brainOf(id, boss, j.settings.difficulty === 'Story')
+      brain = brainOf(id, boss, j.settings.difficulty === 'Story'),
+      run = this.run,
+      omen = run ? omenFx(run) : { hp: 1, power: 1 },
+      life = Math.round(max * omen.hp)
     return {
       x: p.x, z: p.z,
       index: ++this.serial,
       name: id,
-      hp: max,
-      max,
+      hp: life,
+      max: life,
       range,
-      power: story ? Math.round(power * story.power) : foePower(power, al, kind),
+      power: Math.round((story ? Math.round(power * story.power) : foePower(power, al, kind)) * omen.power),
       timer: 1.22 + k * 0.39,
       interval,
       boss,
@@ -635,18 +679,37 @@ export class Combat {
     sound.play('hurt')
     return true
   }
-  /** Marks a blast on the ground; it lands `left` seconds from now */
-  mark(p: Point, r: number, left: number, m: Mob, color: number, share = 1.3) {
-    this.hazards.push({ x: p.x, z: p.z, r, left, total: left, power: m.power * share, color, by: m.title ?? m.name })
+  /** A blast announced on the floor. extra.kind makes it a delve shape: it bites by that outline for `share` of your max health,
+   *  stays for extra.hold, and with extra.foe catches foes too. m: who is blamed (a trap or a rite passes a name and power 0) */
+  mark(p: Point, r: number, left: number, m: Pick<Mob, 'name' | 'title' | 'power'>, color: number, share = 1.3, extra?: Partial<Shape>) {
+    const shape: Shape | undefined = extra?.kind ? { ...extra, kind: extra.kind, x: p.x, z: p.z, r, arm: left, share } : undefined
+    this.hazards.push({ x: p.x, z: p.z, r, left, total: left, power: shape ? maxHp(this.sim.j) * share : m.power * share, color, by: m.title ?? m.name, shape, from: m })
   }
   private blasts(dt: number) {
-    const s = this.sim, due = this.hazards.filter((h) => (h.left -= dt) <= 0)
-    if (!due.length) return
-    this.hazards = this.hazards.filter((h) => h.left > 0)
-    for (const h of due) {
-      s.pulse('burst', h.r, h, h.color)
-      sound.play('burst')
-      if (dist(s.j, h) > h.r || s.air > 0.5 || s.sailing) continue
+    const s = this.sim, all = this.hazards
+    for (const h of all) h.left -= dt
+    // a ring is gone once it fills, a shape once it has had its say
+    this.hazards = all.filter((h) => (h.shape ? !spent(h.shape, h.total - h.left) : h.left > 0))
+    for (const h of all) {
+      const shape = h.shape
+      if (h.left > 0) continue
+      if (!h.burst) {
+        h.burst = true
+        s.pulse('burst', !shape || shape.kind === 'circle' || shape.kind === 'pool' ? h.r : 2, h, h.color)
+        sound.play('burst')
+      }
+      // a long frame must not step over an instant strike
+      const t = h.total - h.left, at = shape ? Math.min(t, shape.arm + lasts(shape)) : t,
+        next = (h.next ??= new Map()), again = shape?.kind === 'pool' ? TICK : shape?.kind === 'beam' ? 1 : Infinity,
+        caught = (b: Point, lift: number) => {
+          if (t < (next.get(b) ?? 0) || !(shape ? inHazard(shape, b, at, lift) : dist(b, h) <= h.r)) return false
+          next.set(b, t + again)
+          return true
+        }
+      if (shape?.foe)
+        for (const f of this.live)
+          if ((f !== h.from || dist(f, h) > 0.1) && caught(f, 0)) this.hit(f, f.boss ? 30 : 46, 0, angle(h, f), true, 0, false)
+      if (s.air > 0.5 || s.sailing || !caught(s.j, s.air)) continue
       if (this.dodge > 0.045) { this.slip(); continue }
       this.damage(h.power)
       this.lastHitBy = h.by
@@ -662,6 +725,16 @@ export class Combat {
   }
   // Affix casts and signature moves of a ranked foe. True while it stands still for one
   private signature(m: Mob, d: number, dt: number) {
+    if (m.script) {
+      const stage = phaseOf(m.hp / m.max)
+      if (stage > m.stage!) {
+        m.stage = stage
+        m.stun = 0.6
+        this.sim.pulse('burst', 5, m, fire)
+        this.sim.brief(`${m.title} · ${stage === 2 ? 'Second wind' : 'Last stand'}`)
+      }
+      return !!m.script(m, stage, dt)
+    }
     if (!m.rank) return false
     const s = this.sim, j = s.j
     if ((m.castT = (m.castT ?? 3) - dt) <= 0 && d < 20) {
@@ -680,7 +753,8 @@ export class Combat {
     if (q.adds && m.hp < (m.max * (2 - (m.calls ?? 0))) / 3) {
       m.calls = (m.calls ?? 0) + 1
       for (let k = 0; k < 2 && this.live.length < PACK_MAX; k++) {
-        const at = step(m, m.yaw + (k ? 2 : -2), 3), level = Math.max(1, m.level! - 1), add = this.foe(q.adds, k, s.floor(at) > 0.2 ? at : m, level)
+        const at = step(m, m.yaw + (k ? 2 : -2), 3), level = Math.max(1, m.level! - 1), add = this.foe(q.adds, k, s.below || s.floor(at) > 0.2 ? at : m, level)
+        this.seat(add, m)
         this.promote(add, level)
         this.mobs.push(add)
         s.pulse('burst', 1.6, add, m.tint)
@@ -710,7 +784,7 @@ export class Combat {
     } else {
       s.pulse('burst', 2.2, m, 0xb9b2a6)
       const to = step(j, s.facing + Math.PI, 2.4)
-      if (s.floor(to) > 0.2 && s.shove(m, to)) Object.assign(m, { x: to.x, z: to.z, yaw: angle(to, j) })
+      if ((s.below || s.floor(to) > 0.2) && s.shove(m, to)) Object.assign(m, { x: to.x, z: to.z, yaw: angle(to, j) })
       m.timer = 0.55 // the wind-up that follows is the warning
     }
     return !!m.root
@@ -954,6 +1028,10 @@ export class Combat {
       if (byPlayer && knock > 0) this.foeFloat(m, 'block', 0, 'Immune')
       return
     }
+    if (m.ward) {
+      if (byPlayer && knock > 0) this.foeFloat(m, 'block', 0, 'Warded')
+      return
+    }
     const s = this.sim,
       j = s.j,
       g = this.gear(m),
@@ -1024,7 +1102,7 @@ export class Combat {
     if (riposte && knock > 0) s.pulse('spark', 1.85, m, sun)
     if (!m.boat) {
       const to = step(m, dir, Math.min(knock * 0.12, 2.2))
-      if ((!s.below || (Math.abs(to.x) < 6 && to.z < 4 && to.z > -53)) && s.shove(m, to)) Object.assign(m, to)
+      if (s.shove(m, to)) Object.assign(m, to)
     }
     s.pulse('spark', 1.4, m, energy ? sea : fire)
     sound.play('hit')
@@ -1082,7 +1160,7 @@ export class Combat {
         this.event('kill', amount, m)
         if (!m.boat && kindOf(m) !== 'foot') this.event('eliteKill', amount, m)
       }
-    } else if (m.boss && m.phase === 1 && m.hp < m.max * 0.56) {
+    } else if (m.boss && !m.script && m.phase === 1 && m.hp < m.max * 0.56) {
       m.phase = 2
       m.guard = null // phase 2 attacks from 12 m, so it stops guarding
       m.interval *= 0.78
@@ -1116,7 +1194,7 @@ export class Combat {
     const forceRarity = m.rarity ?? pityForce(j.pity, kind, band, ilvl)
     const trial = this.reward.startsWith('tide_trial_') && m.boss
     const opts = {
-      ilvl, slot, kind, magicFind, rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al, level: j.level,
+      ilvl, slot, kind, magicFind: magicFind + (this.run ? mfBonus(this.run) : 0), rng: this.rng, forceRarity, band, school: j.weapon, pity: j.pity, seen: j.foundUniques, al, level: j.level,
       boss: trial ? m.name : undefined, sure: m.sure,
     }
     let item = rollItem(opts)
@@ -1160,6 +1238,7 @@ export class Combat {
     const s = this.sim, a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.1
     let to: Point = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }
     if (s.floor(to) < -0.3 && s.floor(at) >= -0.3) to = at
+    this.seat(to, at)
     s.groundItems.push({ item, x: to.x, z: to.z, age: 0, from: { x: at.x, z: at.z } })
   }
   broadside(side: -1 | 1) {
@@ -1741,8 +1820,14 @@ export class Combat {
         m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' || sp?.creature ? null
           : this.rng() < m.brain.guard ? MIRROR[this.aim] : ZONES[Math.floor(this.rng() * ZONES.length)]
       }
+      // below, a foe that cannot walk straight at you takes the temple's way round, re-aimed three times a second
+      if (s.below && s.time >= (m.wayAt ?? 0)) {
+        m.wayAt = s.time + 0.33
+        const w = s.temple.toward(m, j)
+        m.way = w === j ? undefined : w
+      }
       const d = dist(m, j),
-        turn = angle(m, j),
+        turn = m.way ? angle(m, m.way) : angle(m, j),
         approach = m.boat && j.aboard >= 4 ? turn + (d < 34 ? 1.34 : d < 58 ? .63 : .17) : turn,
         speed = (this.has(m, 'swift') ? 1.35 : 1) * (sp?.speed ?? (m.boat ? 6.1 : m.boss ? 3.92 : m.name === 'Corsair' ? 4.6 : 3.15))
       // An ambusher lies still until you come inside its ambush range, hurt it, or its patience runs out
@@ -1832,11 +1917,11 @@ export class Combat {
       // Tactical group AI: flanking strafe when another ally is already winding up
       const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81
       // A circling creature strafes around you while its timer runs
-      const circling = !!sp?.circle && d <= desiredRange && m.timer > 0.25
-      if (d > desiredRange || circling) {
+      const circling = !m.way && !!sp?.circle && d <= desiredRange && m.timer > 0.25
+      if (d > desiredRange || circling || m.way) {
         m.speed = speed * rate * (circling ? 0.4 : 1)
-        const flank = circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : sp?.sidle ? Math.sin(s.time * 1.7 + m.index * 2.1) * 1.05 : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
-        const to = step(m, (m.boat ? m.yaw : turn) + flank, circling ? dt * m.speed : Math.min(d - 0.75, dt * m.speed))
+        const flank = m.way ? 0 : circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : sp?.sidle ? Math.sin(s.time * 1.7 + m.index * 2.1) * 1.05 : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
+        const to = step(m, (m.boat ? m.yaw : turn) + flank, circling ? dt * m.speed : Math.min(m.way ? dist(m, m.way) : d - 0.75, dt * m.speed))
         for (const a of this.mobs)
           if (m !== a && a.hp > 0) {
             const sep = dist(a, to)
@@ -1851,7 +1936,7 @@ export class Combat {
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
       const canSwing = m.boat || m.boss || winding < tokens
-      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12) {
+      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !(m.way && s.blocked(m, j, false))) {
         m.swings++
         m.heavy = sp?.creature
           ? !!sp.slam || !!sp.heavyEvery && m.swings % sp.heavyEvery === 0

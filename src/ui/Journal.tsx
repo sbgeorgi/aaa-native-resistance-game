@@ -7,6 +7,8 @@ import { islands } from '@/game/world'
 import { UNIQUES } from '@/game/packs'
 import { elders, items, wildlife } from '@/game/catalog'
 import { chiefPoints, header, inscriptions } from '@/game/places'
+import { LORE } from '@/game/delve/lore'
+import { vaultArt } from './delve/Threshold'
 import { GoldDiamond, Sun } from './Ornaments'
 import type { PanelProps } from './Panels'
 
@@ -337,6 +339,10 @@ export function Codex({ j }: PanelProps) {
       ? history
       : tab === 'Glossary'
         ? words
+        : tab === 'Tablets'
+        ? LORE.flatMap((l, s) =>
+            l.tablets.map((text, i) => [header(s) + ' · ' + (i + 1), j?.delve?.lore.includes(s * 3 + i) ? text : 'Not yet read.']),
+          )
         : tab === 'Archaeology'
           ? archives.length
             ? archives
@@ -348,7 +354,9 @@ export function Codex({ j }: PanelProps) {
               ]
           : wildlife.map(([, n, d]) => [n, d])
   const pic =
-    tab === 'Archaeology'
+    tab === 'Tablets'
+      ? vaultArt(Math.floor(idx / 3))
+      : tab === 'Archaeology'
       ? '/scenes/itana.jpg'
       : tab === 'Wildlife'
         ? idx === 2 || idx === 4 || idx === 5
@@ -364,7 +372,7 @@ export function Codex({ j }: PanelProps) {
   return (
     <>
       <div className="subnav">
-        {['Origins', 'Glossary', 'Wildlife', 'Archaeology'].map((n) => (
+        {['Origins', 'Glossary', 'Wildlife', 'Archaeology', 'Tablets'].map((n) => (
           <button
             key={n}
             className={tab === n ? 'selected' : ''}

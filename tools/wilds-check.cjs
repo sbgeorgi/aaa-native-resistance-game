@@ -6,7 +6,7 @@ const { Simulation } = require('../src/game/simulation.ts')
 const { creatureGate, SQUADS } = require('../src/game/bestiary.ts')
 const { expedition, maxHp } = require('../src/game/journey.ts')
 const { defaults } = require('../src/game/catalog.ts')
-const { dist, ground, islands, step, tau } = require('../src/game/world.ts')
+const { dist, ground, islands, place, step, tau } = require('../src/game/world.ts')
 const patrols = require('../src/game/patrols.ts')
 const { wildSites, cooldown } = require('../src/game/wilds.ts')
 const { CHARM_IDS } = require('../src/game/satchel.ts')
@@ -47,16 +47,16 @@ const ok = (cond, msg) => { assert.ok(cond, msg); checks++ }
 creatureGate.check = () => 'ready'
 
 // ---- 1. Placement ----
-const COUNTS = { hamlet: 4, patrol: 6, hunt: 10, grove: 10, cache: 8, camp: 8, stronghold: 3 } // 0.26: four times the ground
-const RADIUS = { hamlet: 15, stronghold: 13, camp: 11, cache: 7, grove: 6, patrol: 0, hunt: 0 }
+const COUNTS = { hamlet: 4, patrol: 6, hunt: 10, grove: 10, cache: 8, camp: 8, stronghold: 3, rift: 1 } // 0.26: four times the ground; 0.28: a rift
+const RADIUS = { hamlet: 15, stronghold: 13, camp: 11, cache: 7, grove: 6, patrol: 0, hunt: 0, rift: 12 }
 const all = wildSites()
-ok(all.length === 392 && all === wildSites(), '392 sites on the eight main islands, memoized')
+ok(all.length === 400 && all === wildSites(), '400 sites on the eight main islands, memoized')
 assert.deepEqual(JSON.parse(JSON.stringify(wildSites(3))), JSON.parse(JSON.stringify(all.filter((w) => w.site === 3)))); checks++
-ok(new Set(all.map((w) => w.id)).size === 392, 'ids are unique')
+ok(new Set(all.map((w) => w.id)).size === 400, 'ids are unique')
 let low = Infinity, tight = 0
 for (let site = 0; site < 8; site++) {
   const list = wildSites(site), a = islands[site], spots = [patrols.inlandSpot(site), patrols.shoreSpot(site)].filter(Boolean)
-  ok(list.length === 49 && list.every((w) => w.site === site), `${a.name}: 49 sites`)
+  ok(list.length === 50 && list.every((w) => w.site === site), `${a.name}: 50 sites`)
   for (const [kind, n] of Object.entries(COUNTS)) {
     const of = list.filter((w) => w.kind === kind)
     ok(of.length === n && of.every((w, i) => w.n === i && w.r === RADIUS[kind]), `${a.name}: ${n} ${kind} sites with a ${RADIUS[kind]} m clearing`)
@@ -117,8 +117,13 @@ for (let site = 0; site < 8; site++) {
 for (let site = 8; site < 26; site++) ok(pickups.filter((o) => o.site === site).length >= 8, `${islands[site].name}: pickups on the islet`)
 
 const kinds = new Set(all.map((w) => w.kind))
-ok(kinds.size === 7, 'all seven kinds exist')
-for (const w of all) { const c = cooldown(w); ok(w.kind === 'hamlet' ? c === 45 : c >= 120 && c <= 300, `${w.id}: cooldown ${c.toFixed(0)} s`) }
+ok(kinds.size === 8, 'all eight kinds exist')
+for (const w of all) { const c = cooldown(w); ok(w.kind === 'hamlet' ? c === 45 : w.kind === 'rift' ? c === 720 : c >= 120 && c <= 300, `${w.id}: cooldown ${c.toFixed(0)} s`) }
+// The rift is met early: by the landing, in sight of its road
+for (const w of all.filter((q) => q.kind === 'rift')) {
+  const a = islands[w.site], from = place(w.site, 0, 40)
+  ok(dist(w, from) < 200 && road(a, w.x - a.x, w.z - a.z) < 80, `${w.id}: ${dist(w, from).toFixed(0)} m from the landing, ${road(a, w.x - a.x, w.z - a.z).toFixed(0)} m off the road`)
+}
 
 // ---- 2. The director ----
 const hamlets = all.filter((w) => w.kind === 'hamlet')
@@ -242,6 +247,26 @@ ok(!s.prompt && s.life.tally.grove === 1, 'a spent grove offers nothing and is r
   ok(s.wilds.state(isle.id) === 'spent' && s.life.tally.camp === 1, "the islet's camp is beaten and reported")
 }
 
+// the storm rift (0.28): torn open by hand, three waves, a champion leading the last; lost or left it closes again
+{
+  const rift = all.find((w) => w.kind === 'rift' && w.site === 1), start = () => { s = roam(1); goTo(s, rift, 3); tick(s, 0.1); ok(s.prompt?.label === 'Tear open the rift', `the rift prompt (${s.prompt?.label})`); press(s) }
+  start()
+  assert.deepEqual(names(s), squad('Dog pack'), 'rift wave one'); checks++
+  ok(s.wilds.state(rift.id) === 'active' && s.wilds.view?.name === rift.name && s.wilds.view.n === 1 && s.wilds.view.of === 3, 'the open rift shows its name and wave')
+  s.combat.mobs.length = 0; tick(s, 0.1)
+  ok(s.wilds.state(rift.id) === 'ready' && !s.wilds.busy && !s.wilds.view, 'a lost rift is ready again at once')
+  start(); kill(s)
+  assert.deepEqual(names(s), squad('Escuadra'), 'rift wave two'); checks++
+  kill(s)
+  assert.deepEqual(names(s), squad('Escuadra mayor'), 'rift wave three'); checks++
+  ok(s.combat.mobs[0].rank === 'champion' && s.combat.mobs.filter((m) => m.rank).length === 1, 'one champion leads the last wave')
+  const before = { gold: s.j.gold, xp: s.j.xp, items: s.groundItems.length + s.j.stash.length }
+  kill(s); tick(s, 0.1)
+  ok(s.wilds.state(rift.id) === 'spent' && s.life.tally.rift === 1 && s.j.gold >= before.gold + 120 && s.j.xp > before.xp && s.groundItems.length + s.j.stash.length >= before.items + 5, 'the closed rift pays best of all the wild places')
+  s.time += 719; ok(s.wilds.state(rift.id) === 'spent', 'still closed at 719 s')
+  s.time += 2; ok(s.wilds.state(rift.id) === 'ready', 'the rift opens again after 720 s')
+}
+
 // gates: one fight at a time, one world for story and roam, events own their fights, a failed model load drops the site
 s = roam(patrol.site); goTo(s, patrol, 8); s.combat.start('Raider', 1, step(patrol, 2, 25), 'optional'); tick(s, 0.5)
 ok(s.combat.mobs.every((m) => m.name === 'Raider') && s.wilds.state(patrol.id) === 'ready', 'never during another fight')
@@ -278,7 +303,7 @@ const { wildProps, wildCuts, LAYOUT } = require('../src/game/wild-scenery.ts')
   }
 }
 const kit = new Set(JSON.parse((() => { const b = fs.readFileSync(require('node:path').join(__dirname, '../public/models/frontier-kit.glb')); return b.slice(20, 20 + b.readUInt32LE(12)).toString('utf8') })()).nodes.map((n) => n.name))
-for (const list of Object.values(LAYOUT)) for (const [name] of list) ok(kit.has(name) || ['bohio', 'fire', 'pots'].includes(name), `the kit holds ${name}`)
+for (const list of Object.values(LAYOUT)) for (const [name] of list) ok(kit.has(name) || ['bohio', 'fire', 'pots', 'RiftStone', 'Brazier'].includes(name), `the kit holds ${name}`) // the last two: rift-view.ts stands them in
 let props = 0
 for (const w of [...all, ...islands.slice(8).flatMap((a) => wildSites(a.id))]) {
   const list = wildProps(w), cuts = wildCuts(w)

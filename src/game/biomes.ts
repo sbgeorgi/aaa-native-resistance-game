@@ -23,8 +23,10 @@ export function watercourses(scene: T.Scene, a: Assets, clock: T.IUniform<number
       fragmentShader: `varying vec2 flow;varying float range;uniform sampler2D swell;uniform float t;uniform float day;uniform float ember;
  void main(){float time=t*(1.-.87*ember);vec3 a=texture2D(swell,vec2(flow.x*.374,flow.y*1.41-time*.32)).rgb;
  vec3 b=texture2D(swell,vec2(flow.x*.81+a.g*.05,flow.y*3.29-time*.64)).rgb;
- float alpha=(.36+a.b*.32+b.b*.38)*(1.-smoothstep(.27,.53,abs(flow.x-.5)));
- vec3 ice=mix(vec3(.28,.67,.72),vec3(1.,.98,.89),a.b*.64+b.r*.57)*(.41+day*.59);
+ float foam=smoothstep(.51,.6,(a.b+b.b)*.5);
+ float alpha=mix(.32+foam*.4,.36+a.b*.32+b.b*.38,ember)*(1.-smoothstep(.2,.5,abs(flow.x-.5)));
+ // the sea map is read as data, its blue sits near .49: foam only above that, or the whole stream turns white
+ vec3 ice=mix(vec3(.035,.2,.23),vec3(.62,.76,.74),foam)*(.41+day*.59);
  vec3 lava=mix(vec3(.31,.09,.025),vec3(1.,.24,.03),b.b+a.b*.65);
  lava=mix(lava,vec3(1.,.71,.06),smoothstep(.88,1.,a.r));
  gl_FragColor=vec4(mix(ice,lava,ember),alpha*smoothstep(.0,.034,flow.y)*(1.-smoothstep(.88,1.,flow.y))*(1.-smoothstep(155.,640.,range)));

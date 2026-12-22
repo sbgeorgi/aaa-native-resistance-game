@@ -10,6 +10,7 @@ import { createLootBeams } from './loot-beam'
 import { PropView } from './prop-view'
 import { DeepView } from './deep-view'
 import { SpellView } from './spell-view'
+import { RiftView } from './rift-view'
 import { buildCourt, type Court } from './sanctum'
 import { buildChamber } from './temple'
 import { creatureGate, modelsOf, SPECIES } from './bestiary'
@@ -215,6 +216,7 @@ export class SlotRuntime {
   private props: PropView | null = null
   private deep: DeepView | null = null
   private spells: SpellView | null = null
+  private rifts: RiftView | null = null
   private courtFx: Court | null = null
   private cave: ReturnType<typeof buildChamber> | null = null
   // Each slot owns its water state (keels, wake trail, impact rings); renderSlot copies it into the one shared ocean shader.
@@ -356,6 +358,7 @@ export class SlotRuntime {
     this.props = new PropView(this.slotGroup, this.world.compact)
     this.deep = new DeepView(this.slotGroup, this.world.compact || this.quality === 'Performance')
     this.spells = new SpellView(this.slotGroup, this.world.compact)
+    this.rifts = new RiftView(this.slotGroup, this.world.assets, this.world.compact)
     this.cast = createCast(this.slotGroup as unknown as T.Scene, this.world.assets, this.world.compact)
     if (this.sim.field?.clearing) {
       const fast = this.world.compact || this.quality === 'Performance'
@@ -465,8 +468,9 @@ export class SlotRuntime {
     this.props?.dispose()
     this.deep?.dispose()
     this.spells?.dispose()
-    this.props = this.deep = this.spells = null
+    this.props = this.deep = this.spells = this.rifts = null
     this.courtFx = null
+    this.cave?.dispose()
     this.cave = null
     this.sim = null
     this.active = false
@@ -518,7 +522,7 @@ export class SlotRuntime {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch))
         const y = this.anchor.y + Math.sin(pitch) * k
-        if (s.below ? Math.abs(p.x) > 7.39 || p.z < -56 || p.z > 7 : ground(p) > y - 0.29) {
+        if (s.below ? s.temple.solid(p, y) || y > s.temple.floor(p) + 7 : ground(p) > y - 0.29) {
           d = Math.max(0.76, k - 0.48)
           break
         }
@@ -554,19 +558,21 @@ export class SlotRuntime {
     this.updateCamera(dt * n)
     if (!this.sim.below) {
       touch.hero.set(this.sim.j.x, this.sim.y, this.sim.j.z, this.sim.sailing || this.sim.swimming ? 0 : 1.2)
-    } else if (!this.cave) {
-      this.cave = buildChamber(this.slotGroup as unknown as T.Scene, this.world.assets, this.world.compact)
+    } else {
+      if (this.cave && this.cave.dungeon !== this.sim.temple) {
+        this.cave.dispose()
+        this.cave = null
+      }
+      this.cave ??= buildChamber(this.slotGroup as unknown as T.Scene, this.world.assets, this.world.compact, this.sim.temple)
     }
-    if (this.cave) {
-      this.cave.hall.visible = this.sim.below
-      if (this.sim.below) this.cave.update(this.sim)
-    }
+    this.cave?.update(this.sim)
     this.cast?.(this.sim, dt * n, this.keels)
     this.courtFx?.update(this.sim.time)
     this.beams?.sync(this.sim.groundItems, this.sim)
     this.props?.sync(this.sim, dt * n, this.eye)
     this.deep?.sync(this.sim, dt * n, this.eye)
     this.spells?.sync(this.sim, dt * n, this.eye)
+    this.rifts?.update(this.sim, dt * n)
     if (doRender) this.render()
     return this.snapshot()
   }

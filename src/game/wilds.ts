@@ -12,7 +12,7 @@ import type { Simulation } from './simulation'
 import { sound } from './sound'
 import { dist, ground, islands, outpost, place, rand, road, step, tau, temple, village, type Point, type Site } from './world'
 
-export type WildKind = 'patrol' | 'hunt' | 'grove' | 'cache' | 'camp' | 'stronghold' | 'hamlet'
+export type WildKind = 'patrol' | 'hunt' | 'grove' | 'cache' | 'camp' | 'stronghold' | 'hamlet' | 'rift'
 // n: the site's index among its kind on its island. r: the forest clearing the renderer cuts, in metres
 export type WildSite = Point & { id: string; site: number; kind: WildKind; name: string; n: number; y: number; r: number }
 export type WildState = 'ready' | 'active' | 'spent'
@@ -26,6 +26,8 @@ const PLAN: readonly [WildKind, number, number, number][] = [
   ['grove', 10, 6, 3.2],
   ['hunt', 10, 0, 3.5],
   ['patrol', 6, 0, 3.5],
+  // 0.28: stays last and draws no random number, so no older site moves
+  ['rift', 1, 12, 2.5],
 ]
 // A wild islet holds one site per 10 000 m2, dealt out in this order: no hamlet or stronghold out there
 const ISLET: readonly WildKind[] = ['grove', 'hunt', 'cache', 'camp', 'patrol']
@@ -62,6 +64,7 @@ const NOUNS: Record<Exclude<WildKind, 'hamlet'>, string[]> = {
   cache: ['stash', 'drowned crate', 'hidden cache', 'strongbox', 'buried keg', 'lost bales', 'smugglers’ hoard', 'wreck salvage'],
   camp: ['raiders’ camp', 'poachers’ camp', 'deserters’ camp', 'loggers’ camp', 'wreckers’ camp', 'smugglers’ camp', 'hunters’ camp', 'press camp'],
   stronghold: ['stronghold', 'stockade', 'redoubt'],
+  rift: ['storm rift'],
 }
 function named(a: Site, kind: WildKind, n: number) {
   if (kind === 'hamlet') return HAMLETS[a.id][n]
@@ -137,6 +140,22 @@ function find(a: Site, map: ReturnType<typeof survey>, r: number, off: number, s
     return { p, h: ground(p, a) }
   }
 }
+// The storm rift is met early: the best spot by the landing and its road that holds the whole ring, level ground first
+function harbour(a: Site, r: number, slope: number, taken: WildSite[], spots: Point[]) {
+  const from = place(a.id, 0, 40), found: [number, Point][] = []
+  for (let u = -140; u <= 140; u += 4) for (let v = -140; v <= 140; v += 4) {
+    const p = { x: from.x + u, z: from.z + v }, d = Math.hypot(u, v)
+    if (d < 140) found.push([d + road(a, p.x - a.x, p.z - a.z) * 2, p])
+  }
+  found.sort((p, q) => p[0] - q[0])
+  for (const level of [r * 0.25, r * 0.45]) for (const [, p] of found) {
+    if (taken.some((q) => dist(p, q) < Math.max(20, r + q.r + 2)) || spots.some((q) => dist(p, q) < 30)) continue
+    const h = ground(p, a)
+    if (h < 2.3 || h > a.peak * 0.84 || rise(a, p, h, 4, 4).some((q) => q[0] > slope)) continue
+    if (rise(a, p, h, r, 8).some((q) => q[0] > level || q[1] < 0.5) || !unbuilt(a, p, r)) continue
+    return { p, h }
+  }
+}
 const sites = new Map<number, WildSite[]>()
 function build(id: number) {
   if (!sites.has(id)) {
@@ -149,7 +168,7 @@ function build(id: number) {
     for (const [kind, count, r, slope] of PLAN)
       for (let n = 0; n < share(a, kind, count); n++) {
         // 28 m apart; 20 m only for a site that cannot be placed otherwise
-        const off = reach(kind, r), at = find(a, map, r, off, slope, 28, out, spots) ?? find(a, map, r, off, slope, 20, out, spots)
+        const off = reach(kind, r), at = kind === 'rift' ? harbour(a, r, slope, out, spots) : find(a, map, r, off, slope, 28, out, spots) ?? find(a, map, r, off, slope, 20, out, spots)
           // a spire of an islet has no gentle ground at all: it takes what there is
           ?? (id >= 8 ? find(a, map, r, off, slope * 2, 20, out, spots) : undefined)
         if (!at) {
@@ -172,6 +191,7 @@ export function wildSites(site?: number): readonly WildSite[] {
 /** Seconds a site stays spent: a hamlet's rest 45, any other site 120 to 300 by its own seed */
 export function cooldown(w: WildSite) {
   if (w.kind === 'hamlet') return 45
+  if (w.kind === 'rift') return 720
   const rng = rand(w.site * 1009 + PLAN.findIndex((q) => q[0] === w.kind) * 101 + w.n * 7 + 5)
   rng()
   return 120 + rng() * 180
@@ -186,6 +206,7 @@ function fights(w: WildSite): [string, number][] {
     case 'camp': return [squad('Escuadra'), squad('Dog pack')] // the hounds come when the first wave falls
     case 'stronghold': return [squad('Escuadra mayor')]
     case 'cache': return [['Feral hog', 2]]
+    case 'rift': return [squad('Dog pack'), squad('Escuadra'), squad('Escuadra mayor')] // a champion leads the last
     default: return []
   }
 }
@@ -196,6 +217,7 @@ const PAY: Partial<Record<WildKind, { xp: number; gold: number; drops: Bonus[]; 
   camp: { xp: 1.5, gold: 30, drops: ['elite', 'foot'], charms: 1 },
   stronghold: { xp: 3, gold: 80, drops: ['boss', 'elite', 'foot', 'foot'], charms: 2 },
   cache: { xp: 1, gold: 45, drops: ['elite', 'elite'], charms: 0 },
+  rift: { xp: 4, gold: 120, drops: ['boss', 'boss', 'elite', 'elite', 'foot'], charms: 2 },
 }
 const ASK: Partial<Record<WildKind, [label: string, range: number]>> = {
   camp: ['Raid the camp', 6],
@@ -203,6 +225,7 @@ const ASK: Partial<Record<WildKind, [label: string, range: number]>> = {
   cache: ['Open the cache', 5],
   grove: ['Forage the grove', 5],
   hamlet: ['Rest', 9],
+  rift: ['Tear open the rift', 6],
 }
 type Run = { site: WildSite; fights: [string, number][]; i: number; mobs: Mob[]; last?: Mob }
 
@@ -225,6 +248,11 @@ export class Wilds {
   get busy() {
     return !!this.run
   }
+  /** The HUD's event line while a rift is open (events.ts holds back meanwhile) */
+  get view() {
+    const r = this.run
+    return r?.site.kind === 'rift' ? { id: r.site.id, name: r.site.name, goal: 'Wave', n: r.i + 1, of: r.fights.length, left: undefined } : undefined
+  }
   state(id: string): WildState {
     if (this.run?.site.id === id) return 'active'
     return (this.until.get(id) ?? 0) > this.sim.time ? 'spent' : 'ready'
@@ -240,7 +268,11 @@ export class Wilds {
     const run = this.run
     // The fight is over: won (next wave or the payout), or left or lost (the site is spent)
     if (run?.mobs.length && !s.combat.mobs.length) {
-      if (!run.mobs.every((m) => m.hp <= 0)) return this.end(run.site)
+      if (!run.mobs.every((m) => m.hp <= 0)) {
+        if (run.site.kind !== 'rift') return this.end(run.site)
+        this.run = null // a rift lost or left closes again, ready for another try
+        return
+      }
       run.last = run.mobs[0] // where the bonus drops land
       run.mobs = []
       if (++run.i >= run.fights.length) return this.pay(run)
@@ -282,6 +314,10 @@ export class Wilds {
   }
   private use(w: WildSite) {
     const s = this.sim, j = s.j
+    if (w.kind === 'rift') {
+      sound.play('bell')
+      s.life.herald(w.name, 'Torn open · three waves come through', 'danger')
+    }
     if (fights(w).length) return this.begin(w)
     if (w.kind === 'hamlet') {
       restore(j)
@@ -329,7 +365,9 @@ export class Wilds {
       if (run.i) this.pay(run) // a later wave whose models failed: the first was won
       else this.drop(run.site)
     } else if (gate === 'ready') {
-      c.start(name, n, run.site, 'optional', `${run.site.id}_${run.i}`, this.level(run.site))
+      const level = this.level(run.site)
+      c.start(name, n, run.site, 'optional', `${run.site.id}_${run.i}`, level)
+      if (run.site.kind === 'rift' && run.i === run.fights.length - 1) c.promote(c.mobs[0], level, 'champion', ['volatile'])
       run.mobs = c.mobs.slice()
     }
   }

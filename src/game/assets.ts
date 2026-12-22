@@ -1,7 +1,9 @@
+import { bakeScan, SCANS, type Scan, type ScanName } from './scan-kit'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { grain } from './materials'
+import { fieldLit } from './depths/light'
 
 const models = [
   'sovereign',
@@ -73,6 +75,8 @@ export type Assets = {
   refit: Partial<Record<(typeof rigs)[number], T.Group>> // empty on phones, which keep the plain hulls
   textures: Textures
   court: { brazier: T.Group; stele: T.Group }
+  /** 0.28 outdoor scans, desktop only */
+  scans?: Record<ScanName, Scan>
   craft: T.Group
   arms: T.Group // FoeBlade, FoeSpear, FoeAxe: weapons for the expedition foes, each origin at the grip
   // 0.18 troop kit (Crossbow, Arquebus, Rodela, Montante, Drum, Quiver, Flask, Leash, Pavise; grip at the origin, tip along -Z).
@@ -206,6 +210,7 @@ export async function loadAssets(
   let kit: T.Group | undefined, frontier: T.Group | undefined
   let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   let courtBrazier!: T.Group, courtStele!: T.Group
+  let scans: Record<ScanName, Scan> | undefined
   await Promise.all([
     gltf.loadAsync(`/models/palm-house${compact ? '-lod' : ''}.glb`).then((f) => {
       house = f.scene
@@ -262,6 +267,10 @@ export async function loadAssets(
       courtStele = f.scene
       done()
     }),
+    // 0.28 outdoor scans: phones keep the blob boulders, and so does a desktop where one fails to load
+    ...(compact ? [] : [Promise.all(SCANS.map(async (n) => [n, bakeScan((await gltf.loadAsync(`/props/scan/${n}.glb`)).scene, n)] as const))
+      .then((all) => { scans = Object.fromEntries(all) as Record<ScanName, Scan> })
+      .catch((e) => console.warn('scans not loaded; boulders stay procedural', e))]),
     ...models.map(async (name) => {
       const detail =
         compact && ['sovereign', 'amana', 'villager', 'expedition', 'bohio', 'bohio-ruin', 'stall', 'fire', 'caravel'].includes(name)
@@ -576,7 +585,12 @@ export async function loadAssets(
   markShared(legacy)
   markShared(house)
   markShared(legacyTexture)
-  return (assets = { models: meshes, refit, textures, court: { brazier: courtBrazier, stele: courtStele }, craft, arms, kit, frontier, legacy, house, compact })
+  // the temple light field: patched once, before the first compile; invisible above ground
+  for (const root of [...Object.values(meshes), ...Object.values(refit), craft, arms, kit, frontier, legacy, house, courtBrazier, courtStele])
+    root?.traverse((o) => {
+      if (o instanceof T.Mesh) for (const m of [o.material].flat()) if (m instanceof T.MeshStandardMaterial) fieldLit(m)
+    })
+  return (assets = { models: meshes, refit, textures, court: { brazier: courtBrazier, stele: courtStele }, scans, craft, arms, kit, frontier, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

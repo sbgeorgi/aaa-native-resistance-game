@@ -63,7 +63,7 @@ export function Streak({ sim }: { sim: Simulation }) {
 const IDLE = 8 // seconds without progress before the contracts fade back
 
 export function Board({ sim }: { sim: Simulation }) {
-  const event = sim.events.view,
+  const event = sim.events.view ?? sim.wilds.view,
     contracts = sim.contracts.view,
     quests = sim.errands.view,
     sig = contracts.map((c) => c.id + ':' + c.n).join()
@@ -139,7 +139,7 @@ export function BossBar({ sim }: { sim: Simulation }) {
   const m = sim.inBattle ? bossOf(sim.combat.mobs, sim.j) : undefined
   if (!m) return null
   const { name, level, tags } = plate(sim, m),
-    kind = [name !== m.name ? m.name : '', tags].filter(Boolean).join(' · '),
+    kind = [m.script ? sim.delve?.warden?.title : name !== m.name ? m.name : '', tags].filter(Boolean).join(' · '),
     sub = [level ? `Level ${level}` : '', kind || (m.boss ? `Phase ${m.phase}` : '')].filter(Boolean).join(' · '),
     share = Math.max(0, m.hp / m.max),
     poise = m.staggered > 0 ? 1 : Math.min(1, m.poise / 100)

@@ -291,6 +291,7 @@ export class Props {
 
   /** A melee sweep, a dodge or a sprint passes here: breakables within r metres of p burst */
   strike(p: Point, r: number) {
+    this.sim.delve?.strike(p, r)
     if (!this.sim.living) return
     let h: number | undefined
     for (const o of this.nearby)
