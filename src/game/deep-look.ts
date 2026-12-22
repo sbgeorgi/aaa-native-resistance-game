@@ -1,6 +1,7 @@
 // 0.26 How the sea floor looks from inside it: fog by the eye's depth, and one patch that drains the colour with depth
 import * as T from 'three'
 import { HOLE, type DeepSite } from './deep-sites'
+import { clearLens } from './materials'
 import { mix, smooth, type Point } from './world'
 
 /** Caustic time for every tinted material; DeepView sets it */
@@ -8,7 +9,7 @@ export const deepClock = { value: 0 }
 
 const TMP = new T.Color()
 /** Writes the water's colour into `color` and returns the FogExp2 density. `near` finds the blue hole, `silt` is Deep.boss.silt */
-export function deepFog(color: T.Color, eye: Point & { y: number }, near?: readonly DeepSite[], silt = 0) {
+export function deepFog(color: T.Color, eye: Point & { y: number }, near?: readonly DeepSite[], silt = 0, light = 1) {
   const thick = 1 + .8 * silt
   if (near && eye.y < -12)
     for (const a of near)
@@ -17,8 +18,8 @@ export function deepFog(color: T.Color, eye: Point & { y: number }, near?: reado
         return .075 * thick
       }
   const mid = smooth(-4, -6, eye.y), low = smooth(-10, -12, eye.y)
-  color.setHex(0x1f8f9a).lerp(TMP.setHex(0x144b5a), mid).lerp(TMP.setHex(0x0b2a3c), low)
-  return mix(mix(.034, .046, mid), .058, low) * thick
+  color.setHex(0x2aa9b4).lerp(TMP.setHex(0x1a6d80), mid).lerp(TMP.setHex(0x0f3a52), low).multiplyScalar(.3 + .7 * light)
+  return mix(mix(.02, .027, mid), .038, low) * thick
 }
 
 /** rgb *= exp(-k * depth), plus caustics that are gone by 10 m. Chains with a patch the material already has */
@@ -35,7 +36,8 @@ export function deepTint(m: T.Material) {
   deepP = instanceMatrix * deepP;
   #endif
   vDeep = (modelMatrix * deepP).xyz;`)
-    s.fragmentShader = 'uniform float deepTime;\nvarying vec3 vDeep;\n' + s.fragmentShader.replace('#include <opaque_fragment>', `float deepY = max(0.0, -vDeep.y);
+    // a coral head between the eye and the diver melts away
+    s.fragmentShader = 'uniform float deepTime;\nvarying vec3 vDeep;\n' + clearLens(s.fragmentShader, 2.4).replace('#include <opaque_fragment>', `float deepY = max(0.0, -vDeep.y);
   vec2 deepQ = vDeep.xz * 1.9 + vDeep.y * 0.6;
   float deepA = sin(deepQ.x + 1.7 * sin(deepQ.y * 0.7 + deepTime * 0.9));
   float deepB = sin(deepQ.y * 1.1 - 1.5 * sin(deepQ.x * 0.6 - deepTime * 0.7));

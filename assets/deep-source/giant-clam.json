@@ -1,0 +1,42 @@
+{
+ "id": "giant-clam",
+ "atlas_fill": 0.43,
+ "full": {
+  "file": "giant-clam.glb",
+  "kb": 442,
+  "rawKb": 545,
+  "tris": 5698,
+  "nodes": {
+   "base": 3404,
+   "lid": 2294
+  },
+  "textures": [
+   "emit 512x512 9KB",
+   "normal 1024x1024 122KB",
+   "orm 512x512 29KB",
+   "base 1024x1024 157KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "lod": {
+  "file": "giant-clam-lod.glb",
+  "kb": 156,
+  "rawKb": 192,
+  "tris": 1597,
+  "nodes": {
+   "base": 954,
+   "lid": 643
+  },
+  "textures": [
+   "emit 256x256 4KB",
+   "normal 512x512 40KB",
+   "orm 256x256 12KB",
+   "base 512x512 47KB"
+  ],
+  "clips": [],
+  "webp": 70
+ },
+ "seconds": 163,
+ "peak_mb": 1300
+}

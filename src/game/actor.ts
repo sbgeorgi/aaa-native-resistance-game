@@ -509,12 +509,12 @@ export class Actor {
         const lift = Math.sin(Math.PI * recover)
         const sweep = Math.sin(swimCycle * 2 - s * 0.4)
         arm.rotation.x = mix(arm.rotation.x, mix(-0.62 + Math.sin(swimCycle + s) * 0.14, mix(freestyle, -1.68 + 0.62 * sweep, deep), propulsion), aquatic)
-        arm.rotation.z = mix(arm.rotation.z, s * (0.48 + propulsion * (0.16 + lift * 0.64)) * (1 - deep * 0.12), aquatic)
+        arm.rotation.z = mix(arm.rotation.z, s * (0.48 + (1 - propulsion) * (0.32 + 0.3 * Math.sin(swimCycle * 2)) + propulsion * (0.16 + lift * 0.64)) * (1 - deep * 0.12), aquatic)
         hand.rotation.x = mix(hand.rotation.x, 0.12 + pull * 0.34, aquatic)
-        leg.rotation.x = mix(leg.rotation.x, s * Math.sin(swimCycle * 3 + 0.49) * 0.24 * propulsion + deep * 0.09, aquatic)
+        leg.rotation.x = mix(leg.rotation.x, s * Math.sin(swimCycle * 3 + 0.49) * (0.24 * propulsion + 0.34 * (1 - propulsion)) + deep * 0.09, aquatic) // still, it treads water
         foot.rotation.x = mix(foot.rotation.x, 0.42 + s * Math.sin(swimCycle * 3) * 0.22 * propulsion, aquatic)
         if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.28 + 0.78 * Math.sin(pull * Math.PI) + 0.68 * lift, aquatic)
-        if (knee) knee.rotation.x = mix(knee.rotation.x, -0.16 - 0.44 * Math.max(0, s * Math.sin(swimCycle * 3 - 0.72)) * propulsion, aquatic)
+        if (knee) knee.rotation.x = mix(knee.rotation.x, -0.16 - 0.44 * Math.max(0, s * Math.sin(swimCycle * 3 - 0.72)) * (1 + 0.5 * (1 - propulsion)), aquatic)
       }
 
       // Seated rowing / sailing

@@ -351,6 +351,8 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
       )
     // DoubleSide already flips back-face normals in three's normal_fragment_begin; a second flip lit leaf undersides backwards
     shader.fragmentShader = (near ? 'uniform float plateNear;\n' : '') + clearLens(shader.fragmentShader, near ? 'plateNear' : 1.58)
+      // a card seen edge-on is all Fresnel: uncapped it mirrors the sky and turns white
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n      material.specularF90 = 0.12;')
       .replace(
         '#include <lights_fragment_end>',
         `
@@ -358,7 +360,11 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
       // Warm tropical backlit leaf subsurface scattering (SSS)
       vec3 viewDir = normalize(vViewPosition);
       float sssRim = pow(1.0 - max(0.0, abs(dot(normalize(normal), viewDir))), 2.2);
-      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.32, 0.48) * (0.12 + 0.28 * sssRim);
+      float leafSun = 1.0;
+      #if NUM_DIR_LIGHTS > 0
+        leafSun = clamp(directionalLights[0].color.g / 2.6, 0.1, 1.0); // the sun behind the leaf: by night there is little to let through
+      #endif
+      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.32, 0.48) * (0.12 + 0.28 * sssRim) * leafSun;
     `,
       )
   }

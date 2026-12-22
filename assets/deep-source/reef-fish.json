@@ -1,0 +1,46 @@
+{
+ "id": "reef-fish",
+ "atlas_fill": 0.72,
+ "full": {
+  "file": "reef-fish.glb",
+  "kb": 278,
+  "rawKb": 302,
+  "tris": 2480,
+  "nodes": {
+   "angel": 496,
+   "parrot": 496,
+   "sergeant": 496,
+   "snapper": 496,
+   "tang": 496
+  },
+  "textures": [
+   "normal 1024x1024 112KB",
+   "orm 512x512 3KB",
+   "base 1024x1024 127KB"
+  ],
+  "clips": [],
+  "webp": 90
+ },
+ "lod": {
+  "file": "reef-fish-lod.glb",
+  "kb": 106,
+  "rawKb": 109,
+  "tris": 530,
+  "nodes": {
+   "angel": 106,
+   "parrot": 106,
+   "sergeant": 106,
+   "snapper": 106,
+   "tang": 106
+  },
+  "textures": [
+   "normal 512x512 36KB",
+   "orm 256x256 2KB",
+   "base 512x512 53KB"
+  ],
+  "clips": [],
+  "webp": 90
+ },
+ "seconds": 25,
+ "peak_mb": 501
+}

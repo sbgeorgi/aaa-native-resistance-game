@@ -1,0 +1,106 @@
+<!doctype html>
+<!-- Prop judging sheet in the game's look, driven by sea_lib.sheet(). Renders the SHIPPED GLB (meshopt, WebP) with three.js.
+     Two sea looks: whiter light with colour lost by distance (the target), and today's engine.ts lights, which are cyan at the source
+     and flatten every hue. Noon: engine.ts day lights, sky IBL, ACES 1.02. Underwater: engine.ts water branch (sun 0x88e9ff, hemi 0x3cd5d1 2.4, FogExp2
+     0x144b5a 0.058, cyan grade) plus per-channel absorption by distance and terrain.ts caustics on up-facing surfaces.
+     Query: id, lod=0|1, open=<radians, rotation.x of node "lid">, spread=1 (lay the nodes out in a row), glow=<emissive intensity> -->
+<html><head><style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script></head><body>
+<script type="text/plain" id="main">
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+const q = new URLSearchParams(location.search), id = q.get('id'), W = 1600, H = 1200
+const fail = e => fetch('/__error', { method: 'POST', body: String(e?.stack || e?.target?.src || e) })
+addEventListener('error', e => fail(e.error ?? e.message)); addEventListener('unhandledrejection', e => fail(e.reason))
+// a software-GL frame can take seconds: every step marks #p<n>, so web.exe's 15 s waits see progress
+let step = 0
+const tick = async () => { document.body.insertAdjacentHTML('beforeend', `<b id=p${step++}></b>`); await new Promise(r => setTimeout(r, 0)) }
+await tick()
+const gl = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+gl.setSize(W, H); gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.02
+gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.setScissorTest(true)
+document.body.append(gl.domElement)
+
+const tl = new T.TextureLoader(), tex = async (n, srgb) => { const t = await tl.loadAsync(`/public/textures/${n}.jpg`); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = T.SRGBColorSpace; return t }
+const caust = await tex('caustics')
+const U = { uWater: { value: 0 }, uCaust: { value: caust } }
+const patch = m => {
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U)
+    s.vertexShader = 'varying vec3 pW; varying vec3 pN;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n pW=(modelMatrix*vec4(position,1.)).xyz; pN=mat3(modelMatrix)*normal;')
+    s.fragmentShader = 'uniform float uWater; uniform sampler2D uCaust; varying vec3 pW; varying vec3 pN;\n' + s.fragmentShader
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float ca = texture2D(uCaust, pW.xz*.32).r*.6 + texture2D(uCaust, pW.xz*.46+.37).g*.55;
+        totalEmissiveRadiance += uWater * diffuseColor.rgb * vec3(.55,1.,.95) * 1.5 * ca * smoothstep(.15,.8,normalize(pN).y);`)
+      .replace('#include <tonemapping_fragment>', 'float pD=length(vViewPosition); gl_FragColor.rgb *= mix(vec3(1.), exp(-vec3(.115,.022,.014)*pD), uWater);\n#include <tonemapping_fragment>')
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb*vec3(.68,.96,1.06), uWater*.55);')
+  }
+  return m
+}
+const sunDir = new T.Vector3(0.52, 0.66, 0.5).normalize()
+const sky = (top, hor, gnd, sun, pow) => new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false,
+  uniforms: { a: { value: new T.Color(top) }, b: { value: new T.Color(hor) }, c: { value: new T.Color(gnd) }, d: { value: sunDir }, e: { value: new T.Color(sun) }, f: { value: pow } },
+  vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform vec3 a,b,c,d,e; uniform float f; varying vec3 vD; void main(){ vec3 n=normalize(vD); vec3 s=n.y>=0.?mix(b,a,pow(n.y,.55)):mix(b*.65,c,pow(-n.y,.45));
+    float k=max(0.,dot(n,d)); s+=e*(pow(k,14.)*.45+pow(k,180.)*f); gl_FragColor=vec4(s,1.); }` })
+const noonSky = sky(0x266dc2, 0xd3eaf4, 0x2c6e6e, 0xffe8c4, 4.8), seaSky = sky(0x4bc8c4, 0x186370, 0x0c343d, 0x98f2ff, 2.2)
+const pm = new T.PMREMGenerator(gl), ibl = m => { const s = new T.Scene(); s.add(new T.Mesh(new T.SphereGeometry(20, 24, 16), m)); return pm.fromScene(s, 0.035).texture }
+gl.setScissorTest(false); const envs = [ibl(noonSky), ibl(seaSky)]; gl.setScissorTest(true)
+
+await tick()
+const scene = new T.Scene(), box = new T.Mesh(new T.SphereGeometry(400, 24, 16), noonSky); scene.add(box)
+const sun = new T.DirectionalLight(0xffeed2, 3.7); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.01; sun.shadow.radius = 3
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 60 }); sun.position.copy(sunDir).multiplyScalar(25)
+const rim = new T.DirectionalLight(0x92dff5, 0.65); rim.position.set(-sunDir.x, 0.4, -sunDir.z).multiplyScalar(50)
+const hemi = new T.HemisphereLight(0xdcecff, 0x4f7872, 1.47); scene.add(sun, rim, hemi)
+const sandMap = await tex('sand', true), sandN = await tex('sand-normal'); for (const t of [sandMap, sandN]) t.repeat.set(60, 60)
+const g = new T.PlaneGeometry(160, 160).rotateX(-Math.PI / 2)
+const floor = new T.Mesh(g, patch(new T.MeshStandardMaterial({ color: 0xcdbfa4, map: sandMap, normalMap: sandN, roughness: 0.95, envMapIntensity: 0.78 }))); floor.receiveShadow = true; scene.add(floor)
+
+await tick()
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), dir = q.get('dir') || '/public/props'
+const load = async f => {
+  const r = (await loader.loadAsync(f)).scene, seen = new Set()
+  r.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; for (const m of [o.material].flat()) if (!seen.has(m)) { seen.add(m); if (m.map) m.map.anisotropy = 8; m.envMapIntensity = 0.82; if (q.get('glow')) m.emissiveIntensity = +q.get('glow'); patch(m) } } })
+  return r
+}
+const full = await load(`${dir}/${id}.glb`), lod = q.get('lod') === '0' ? null : await load(`${dir}/${id}-lod.glb`)
+const spread = r => { const c = r.children.slice(), n = Math.ceil(c.length / 2); for (const row of [0, 1]) { let x = 0; const k = c.slice(row * n, row * n + n); for (const o of k) { const b = new T.Box3().setFromObject(o); o.position.x += x - b.min.x; o.position.z += row ? 0.36 : -0.36; x += b.max.x - b.min.x + 0.14 } k.forEach(o => (o.position.x -= (x - 0.14) / 2)) } }
+if (q.get('spread')) { spread(full); lod && spread(lod) }
+scene.add(full); if (lod) { scene.add(lod); lod.visible = false }
+const man = (await loader.loadAsync('/public/models/expedition.glb')).scene
+man.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = patch(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })) } })
+{ const b = new T.Box3().setFromObject(man); man.scale.setScalar(1.7 / (b.max.y - b.min.y)); man.position.y = -b.min.y * man.scale.y; man.rotation.y = Math.PI } scene.add(man)
+const bb = new T.Box3().setFromObject(full), C = bb.getCenter(new T.Vector3()), S = bb.getSize(new T.Vector3()), R = S.length() / 2
+const manX = S.x / 2 + 0.55; man.position.x = manX
+
+const cam = new T.PerspectiveCamera(38, 1, 0.05, 500), marks = []
+async function shot(x, y, w, h, label, { az = 0, el = 14, d = 0, water = 0, open = 0, useLod = false, human = false, zoom = 1.12, aim = C.y, lens = 38, engine = false } = {}) {
+  U.uWater.value = water; gl.toneMappingExposure = 1.02
+  scene.fog = water ? new T.FogExp2(0x144b5a, 0.058) : null; scene.background = water ? new T.Color(0x144b5a) : null
+  box.visible = !water; scene.environment = envs[water]
+  sun.color.setHex(engine ? 0x88e9ff : water ? 0xcdf6ff : 0xffeed2); hemi.color.setHex(engine ? 0x3cd5d1 : water ? 0x9fe0dc : 0xdcecff); hemi.intensity = engine ? 2.4 : water ? 1.7 : 1.47; sun.castShadow = !water; gl.shadowMap.needsUpdate = true
+  full.visible = !useLod; if (lod) lod.visible = useLod; man.visible = human
+  for (const r of [full, lod]) { const l = r?.getObjectByName('lid'); if (l) l.rotation.x = open }
+  cam.fov = lens; cam.aspect = w / h; const vf = T.MathUtils.degToRad(cam.fov) / 2, fit = R / Math.sin(Math.min(vf, Math.atan(Math.tan(vf) * cam.aspect))) * 0.92 / zoom
+  const a = T.MathUtils.degToRad(az), e = T.MathUtils.degToRad(el), D = d || fit, t = new T.Vector3(human && d ? manX / 2 : C.x, aim, C.z)
+  cam.position.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)).multiplyScalar(D).add(t); cam.position.y = Math.max(cam.position.y, 0.12); cam.lookAt(t); cam.updateProjectionMatrix()
+  gl.setViewport(x, H - y - h, w, h); gl.setScissor(x, H - y - h, w, h); gl.render(scene, cam); gl.getContext().finish(); marks.push([x, y, `${label}  ${D.toFixed(1)} m`]); await tick()
+}
+const lid = full.getObjectByName('lid'), op = +(q.get('open') || -1.85)
+await tick()
+await shot(0, 0, 400, 400, 'front', { zoom: 0.97 }); await shot(400, 0, 400, 400, 'three-quarter', { az: 38, el: 24 }); await shot(800, 0, 400, 400, 'back', { az: 180, zoom: 0.97 }); await shot(1200, 0, 400, 400, 'top', { az: 8, el: 78, zoom: 0.97 })
+await shot(0, 400, 533, 400, 'sea', { az: 32, el: 20, d: Math.max(2, R * 2.2), water: 1 }); await shot(533, 400, 533, 400, 'sea', { az: 28, el: 14, d: 8, water: 1, human: true, aim: 0.8 }); await shot(1066, 400, 534, 400, 'sea, 2.6x lens', { az: 24, el: 12, d: 20, water: 1, human: true, aim: 0.8, lens: 15 })
+if (lid) { await shot(0, 800, 533, 400, 'noon, open', { az: -24, el: 34, open: op, zoom: 0.95 }); await shot(533, 800, 533, 400, 'sea, open, engine.ts lights', { az: 18, el: 30, open: op, water: 1, engine: true, d: 2.2 }) }
+else { await shot(0, 800, 533, 400, 'noon close', { az: -34, el: 18, zoom: 1.7 }); await shot(533, 800, 533, 400, 'sea, engine.ts lights', { az: -30, el: 16, water: 1, engine: true, d: Math.max(3, R * 2.4) }) }
+await shot(1066, 800, 267, 400, 'LOD', { az: 38, el: 22, useLod: !!lod }); await shot(1333, 800, 267, 400, 'scale', { az: 12, el: 8, d: 5.2, human: true, aim: 0.85 })
+
+const c = document.createElement('canvas'); c.width = W; c.height = H
+const x = c.getContext('2d'); x.drawImage(gl.domElement, 0, 0); x.font = '15px sans-serif'
+for (const [a, b, t] of marks) { x.fillStyle = '#000a'; x.fillRect(a, b, x.measureText(t).width + 12, 21); x.fillStyle = '#fff'; x.fillText(t, a + 6, b + 15) }
+c.toBlob(async b => { await fetch('/__sheet', { method: 'POST', body: b }); document.body.insertAdjacentHTML('beforeend', '<b id=p99>done</b>') }, 'image/jpeg', 0.9)
+</script>
+<script>// injected after load: a module with top-level await would hold back DOMContentLoaded, which web.exe waits for
+addEventListener('load', () => { const s = document.createElement('script'); s.type = 'module'; s.textContent = document.getElementById('main').textContent; document.head.append(s) })
+</script></body></html>

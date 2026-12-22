@@ -5,6 +5,7 @@ import type { Simulation } from './simulation'
 import { deepTint } from './deep-look'
 
 // Deterministic reef patches share a few surface meshes and keep the seabed playable.
+const WHITE = new T.Color(0xffffff)
 export function createReef(scene: T.Scene, compact: boolean) {
   const build = (parts: T.BufferGeometry[]) => { const g = mergeGeometries(parts); for (const p of parts) p.dispose(); return g }
   const skeleton = rand(30551), spines: T.BufferGeometry[] = []
@@ -55,9 +56,15 @@ export function createReef(scene: T.Scene, compact: boolean) {
   const colors=[[0xe29179,0xbf665d,0xf1ac6a,0x958bd8,0xdb805a],[0xbfaa87,0x9a8872,0x8fa58a,0xa6937a],[0x84a45e,0x6f8950,0x59815e,0x64875a]]
   const proxy=new T.Object3D(), color=new T.Color()
   let lastX=Infinity,lastZ=Infinity
-  return (sim:Simulation)=>{
+  // the kits' shapes for a kind (0 branches, 1 mounds, 2 grass), several to a kind; the built shape goes
+  const kits:T.InstancedMesh[][]=[[],[],[]]
+  const dress=(kind:number,shapes:{geometry:T.BufferGeometry;material:T.Material|T.Material[]}[])=>{
+    kits[kind]=shapes.map(({geometry:g,material:m})=>{const obj=new T.InstancedMesh(g,m,max);obj.count=0;obj.visible=false;obj.frustumCulled=false;for(let i=0;i<max;i++)obj.setColorAt(i,color.setHex(0xffffff));scene.add(obj);return obj})
+    groups[kind].visible=false;groups[kind].count=0;lastX=Infinity
+  }
+  const sync=(sim:Simulation)=>{
     const show=sim.swimming || sim.diving
-    for(const m of groups)m.visible=show
+    groups.forEach((m,k)=>{m.visible=show&&!kits[k].length;for(const o of kits[k])o.visible=show})
     if(!show)return
     const actor=sim.j, width=21,cx=Math.floor(actor.x/width),cz=Math.floor(actor.z/width)
     if(cx===lastX&&cz===lastZ)return
@@ -77,11 +84,14 @@ export function createReef(scene: T.Scene, compact: boolean) {
     }
     sites.forEach((patch,k)=>{
       patch.sort((a,b)=> (a.x-actor.x)**2+(a.z-actor.z)**2-((b.x-actor.x)**2+(b.z-actor.z)**2))
-      const obj=groups[k],n=Math.min(max,patch.length)
+      const kit=kits[k],n=Math.min(max,patch.length)
       for(let i=0;i<n;i++){
-        const p=patch[i];proxy.rotation.set(0,p.yaw,0);proxy.position.set(p.x,p.y,p.z);proxy.scale.setScalar(p.s);proxy.updateMatrix();obj.setMatrixAt(i,proxy.matrix);obj.setColorAt(i,color.setHex(colors[k][p.hue]))
+        const obj=kit.length?kit[i%kit.length]:groups[k],at=kit.length?Math.floor(i/kit.length):i
+        const p=patch[i];proxy.rotation.set(0,p.yaw,0);proxy.position.set(p.x,p.y,p.z);proxy.scale.setScalar(p.s);proxy.updateMatrix();obj.setMatrixAt(at,proxy.matrix);color.setHex(colors[k][p.hue]);if(kit.length)color.lerp(WHITE,.75);obj.setColorAt(at,color)
+        obj.count=at+1
       }
-      obj.count=n;obj.instanceMatrix.needsUpdate=true;if(obj.instanceColor)obj.instanceColor.needsUpdate=true
+      for(const obj of kit.length?kit:[groups[k]]){if(!n)obj.count=0;obj.instanceMatrix.needsUpdate=true;if(obj.instanceColor)obj.instanceColor.needsUpdate=true}
     })
   }
+  return Object.assign(sync,{dress})
 }

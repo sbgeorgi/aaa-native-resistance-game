@@ -1,0 +1,40 @@
+{
+ "id": "strongbox",
+ "atlas_fill": 0.69,
+ "full": {
+  "file": "strongbox.glb",
+  "kb": 427,
+  "rawKb": 501,
+  "tris": 3912,
+  "nodes": {
+   "base": 2852,
+   "lid": 1060
+  },
+  "textures": [
+   "normal 1024x1024 146KB",
+   "orm 512x512 43KB",
+   "base 1024x1024 173KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "lod": {
+  "file": "strongbox-lod.glb",
+  "kb": 145,
+  "rawKb": 170,
+  "tris": 1299,
+  "nodes": {
+   "base": 947,
+   "lid": 352
+  },
+  "textures": [
+   "normal 512x512 48KB",
+   "orm 256x256 15KB",
+   "base 512x512 49KB"
+  ],
+  "clips": [],
+  "webp": 78
+ },
+ "seconds": 74,
+ "peak_mb": 1310
+}

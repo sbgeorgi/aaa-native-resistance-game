@@ -97,9 +97,7 @@
   mix-blend-mode: screen;
 }
 .hud.underwater:before {
-  background:
-    linear-gradient(160deg, #004f6861, #002835b8), radial-gradient(ellipse, transparent 32%, #021f32);
-  backdrop-filter: blur(1px);
+  background: radial-gradient(ellipse, transparent 55%, #021f3273);
 }
 .hud button {
   pointer-events: all;

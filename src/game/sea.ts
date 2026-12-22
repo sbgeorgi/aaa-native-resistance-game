@@ -3,7 +3,6 @@ import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
 import { ground, rand, tau } from './world'
-import { SEA_MAP } from './terrain'
 
 const skyFragment = `
   uniform sampler2D uSky;
@@ -115,6 +114,7 @@ const skyFragment = `
 
 // Persistent foam and impact rings (0.16 R6). Fixed-size uniform arrays: a slot is (x, z, birth time, strength), strength 0 = empty.
 // The shader loop cost is the slot count and does not grow with what happens on the water.
+export const SEA_MAP = 2240 // texels of 2 m a side: covers LIMIT. Lives here, not in terrain.ts: the shader below reads it while the module loads
 export const RIPPLES = 8
 export function makeWake(compact: boolean) {
   const n = compact ? 8 : 32, every = compact ? 0.5 : 0.25
@@ -197,6 +197,8 @@ const oceanFragment = `
   uniform sampler2D uFlow;
   uniform mat4 uMirrorMatrix;
   uniform float uMirrorOn;
+  uniform vec3 fogColor;
+  uniform float fogDensity;
   uniform vec4 uKeels[4];
   uniform vec4 uTrail[TRAIL];
   uniform vec4 uRipple[${RIPPLES}];
@@ -251,8 +253,9 @@ const oceanFragment = `
       vec3 interior = mix(vec3(0.014, 0.19, 0.24), vec3(0.38, 0.78, 0.76), window) * (0.65 + 0.35 * c.b);
       interior += vec3(0.45, 0.86, 0.80) * (0.14 + 0.28 * window) * caust.r;
       interior += vec3(0.65, 0.92, 0.88) * gleam * 0.45;
-      interior = mix(interior, vec3(0.008, 0.072, 0.105), 1.0 - exp(-distEye * 0.064));
-      gl_FragColor = vec4(interior * (0.30 + 0.70 * skyLight.w), 1.0);
+      // it thins into the same water as the seabed, so no line shows where they meet
+      float veil = distEye * fogDensity;
+      gl_FragColor = vec4(mix(interior * (0.30 + 0.70 * skyLight.w), fogColor, 1.0 - exp(-veil * veil)), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       return;
@@ -453,6 +456,8 @@ export function makeOcean(
         uFlow: { value: textures.flow },
         uMirrorMatrix: { value: new T.Matrix4() },
         uMirrorOn: { value: 0 },
+        fogColor: { value: new T.Color() }, // three fills both from scene.fog
+        fogDensity: { value: 0 },
         skyLight,
         tint,
         wind,
@@ -501,6 +506,7 @@ export function makeOcean(
         gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
       }`,
       side: T.DoubleSide,
+      fog: true,
       fragmentShader: oceanFragment.replaceAll('TRAIL', String(wake.n)).replace('WAKE_SLOT', wakeGlsl(wake.n, compact ? 4 : 5)),
     }),
   )

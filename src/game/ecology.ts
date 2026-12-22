@@ -78,14 +78,8 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     return im
   })
   const writeIdx = [0, 0, 0, 0, 0, 0]
-  const fishGeo=new T.SphereGeometry(1,compact?8:12,7), fishMat=new T.MeshStandardMaterial({color:0x96c9c6,roughness:.32,metalness:.18}), finGeo=new T.ConeGeometry(.07,.19,4).rotateX(-Math.PI/2)
-  const count = compact ? 28 : 80
-  const school = new T.InstancedMesh(fishGeo,fishMat,count), fins = new T.InstancedMesh(finGeo,fishMat,count)
-  for (const m of [school,fins]) { m.frustumCulled=false; m.instanceMatrix.setUsage(T.DynamicDrawUsage); scene.add(m) }
-  const o = new T.Object3D(), tint = new T.Color(), rng=rand(7243)
-  const offsets=Array.from({length:count},(_,n)=>({u:rng()*14-7,v:rng()*5.5-2.75,h:rng()*2.2,phase:rng()*tau, scale:.57+rng()*1.2,color:[0xd8b963,0x83d8da,0xe89b67,0xa7cbb8][n%4]}))
-  offsets.forEach((p,i)=>{tint.setHex(p.color);school.setColorAt(i,tint);fins.setColorAt(i,tint)})
-  let island=-1,last=0, fishAnchor:Point|null=null, seen=0, taken=0
+  const o = new T.Object3D()
+  let island=-1,last=0
   // Where each island's animals were when you left it, so they are there when you return (the anchors are deterministic, so a saved spot stays valid)
   const wandered=new Map<number,Point[]>()
   function reset(site: number) {
@@ -148,20 +142,5 @@ export function createEcology(scene: T.Scene, compact: boolean) {
         im.instanceMatrix.needsUpdate = true
       }
     }
-    // one fish leaves the school per catch, until the school is gone from view and re-forms
-    taken+=Math.max(0,s.marine.catchCount-seen); seen=s.marine.catchCount
-    school.visible=fins.visible=s.diving || s.field?.mode==='fishing'&&s.sailing
-    if (!school.visible) { fishAnchor=null;taken=0;return }
-    if(!fishAnchor||dist(fishAnchor,j)>38)fishAnchor=step(j,s.facing,9)
-    const anchor=fishAnchor, f=t*.33
-    for(let i=0;i<count;i++) {
-      const p=offsets[i],k=i<taken?0:1,a=f+p.phase*.17, fx=anchor.x+Math.cos(a)*8+p.u,fz=anchor.z+Math.sin(a)*6+p.v
-      const y=Math.max(ground({x:fx,z:fz})+.32,-1.35-p.h*1.64+Math.sin(t*.92+p.phase)*.28)
-      o.position.set(fx,Math.min(-.34,y),fz);const yaw=Math.atan2(-Math.sin(a)*8,-Math.cos(a)*6);o.rotation.set(0,-yaw,0)
-      o.scale.set(.08*p.scale*k,.11*p.scale*k,.26*p.scale*k);o.updateMatrix();school.setMatrixAt(i,o.matrix)
-      o.position.x-=Math.sin(yaw)*.22*p.scale;o.position.z+=Math.cos(yaw)*.22*p.scale
-      o.rotation.y += Math.sin(t*8+p.phase)*.31;o.scale.setScalar(.9*p.scale*k);o.updateMatrix();fins.setMatrixAt(i,o.matrix)
-    }
-    school.instanceMatrix.needsUpdate=fins.instanceMatrix.needsUpdate=true
   }
 }

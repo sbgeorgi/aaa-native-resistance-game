@@ -1,0 +1,136 @@
+{
+ "id": "wreck-nao",
+ "atlas_fill": 0.73,
+ "texels_per_m": 227,
+ "puts": 429,
+ "modules": {
+  "plank": [
+   76,
+   79
+  ],
+  "old": [
+   76,
+   18
+  ],
+  "torn": [
+   110,
+   49
+  ],
+  "beam": [
+   108,
+   116
+  ],
+  "deck": [
+   60,
+   24
+  ],
+  "rail": [
+   60,
+   6
+  ],
+  "mast": [
+   62,
+   4
+  ],
+  "stub": [
+   76,
+   1
+  ],
+  "nest": [
+   196,
+   1
+  ],
+  "sail": [
+   432,
+   2
+  ],
+  "cannon": [
+   566,
+   3
+  ],
+  "wheel": [
+   154,
+   5
+  ],
+  "falconet": [
+   351,
+   2
+  ],
+  "anchor": [
+   362,
+   1
+  ],
+  "stone": [
+   64,
+   23
+  ],
+  "stone2": [
+   52,
+   23
+  ],
+  "jar": [
+   264,
+   7
+  ],
+  "lantern": [
+   208,
+   1
+  ],
+  "rope": [
+   44,
+   13
+  ],
+  "sand": [
+   120,
+   16
+  ],
+  "sponge": [
+   558,
+   7
+  ],
+  "coral": [
+   330,
+   12
+  ],
+  "brain": [
+   120,
+   16
+  ]
+ },
+ "full": {
+  "file": "wreck-nao.glb",
+  "kb": 1358,
+  "rawKb": 2181,
+  "tris": 33707,
+  "nodes": {
+   "base": 33707
+  },
+  "textures": [
+   "normal 1024x1024 99KB",
+   "orm 512x512 27KB",
+   "base 2048x2048 516KB"
+  ],
+  "clips": [],
+  "webp": 78,
+  "before_cap": 33707
+ },
+ "lod": {
+  "file": "wreck-nao-lod.glb",
+  "kb": 535,
+  "rawKb": 816,
+  "tris": 9710,
+  "nodes": {
+   "base": 9710
+  },
+  "textures": [
+   "normal 512x512 40KB",
+   "orm 256x256 12KB",
+   "base 1024x1024 194KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 9710
+ },
+ "seconds": 189,
+ "peak_mb": 1282
+}

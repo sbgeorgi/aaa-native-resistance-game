@@ -1,0 +1,42 @@
+{
+ "id": "pearl-oyster",
+ "atlas_fill": 0.52,
+ "full": {
+  "file": "pearl-oyster.glb",
+  "kb": 150,
+  "rawKb": 173,
+  "tris": 1150,
+  "nodes": {
+   "base": 940,
+   "lid": 210
+  },
+  "textures": [
+   "emit 256x256 1KB",
+   "normal 512x512 55KB",
+   "orm 256x256 13KB",
+   "base 512x512 44KB"
+  ],
+  "clips": [],
+  "webp": 70
+ },
+ "lod": {
+  "file": "pearl-oyster-lod.glb",
+  "kb": 78,
+  "rawKb": 85,
+  "tris": 398,
+  "nodes": {
+   "base": 326,
+   "lid": 72
+  },
+  "textures": [
+   "emit 128x128 1KB",
+   "normal 256x256 28KB",
+   "orm 128x128 7KB",
+   "base 256x256 23KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "seconds": 118,
+ "peak_mb": 1162
+}

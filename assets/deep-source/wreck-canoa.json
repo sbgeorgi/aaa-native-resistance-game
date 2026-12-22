@@ -1,0 +1,96 @@
+{
+ "id": "wreck-canoa",
+ "atlas_fill": 0.82,
+ "texels_per_m": 364,
+ "puts": 45,
+ "modules": {
+  "skin": [
+   360,
+   6
+  ],
+  "split": [
+   396,
+   3
+  ],
+  "prow": [
+   1342,
+   1
+  ],
+  "stern": [
+   196,
+   1
+  ],
+  "thwart": [
+   60,
+   3
+  ],
+  "jar": [
+   416,
+   4
+  ],
+  "bowl": [
+   196,
+   3
+  ],
+  "shard": [
+   100,
+   6
+  ],
+  "paddle": [
+   152,
+   2
+  ],
+  "sand": [
+   120,
+   9
+  ],
+  "sponge": [
+   558,
+   2
+  ],
+  "coral": [
+   330,
+   2
+  ],
+  "brain": [
+   120,
+   3
+  ]
+ },
+ "full": {
+  "file": "wreck-canoa.glb",
+  "kb": 726,
+  "rawKb": 909,
+  "tris": 8998,
+  "nodes": {
+   "base": 8998
+  },
+  "textures": [
+   "normal 1024x1024 99KB",
+   "orm 512x512 22KB",
+   "base 2048x2048 440KB"
+  ],
+  "clips": [],
+  "webp": 78,
+  "before_cap": 9907
+ },
+ "lod": {
+  "file": "wreck-canoa-lod.glb",
+  "kb": 281,
+  "rawKb": 337,
+  "tris": 2491,
+  "nodes": {
+   "base": 2491
+  },
+  "textures": [
+   "normal 512x512 41KB",
+   "orm 256x256 10KB",
+   "base 1024x1024 168KB"
+  ],
+  "clips": [],
+  "webp": 86,
+  "before_cap": 2542
+ },
+ "seconds": 142,
+ "peak_mb": 1177
+}

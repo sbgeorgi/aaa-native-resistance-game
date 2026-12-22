@@ -23,6 +23,7 @@ import { SpellView } from './spell-view'
 import { itemName, RARITY_COLORS } from './items'
 import { maskKey } from './scars'
 import { landscape } from './village'
+import { weatheredStone } from './materials'
 import { wildSites } from './wilds'
 import { buildChamber } from './temple'
 import { buildCourt, type Court } from './sanctum'
@@ -379,7 +380,9 @@ export class Engine {
     this.effects = makeFX(this.scene, slow)
     this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
     this.props = new PropView(this.scene, this.data.compact)
-    this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance')
+    const tx = a.textures, stony = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
+    stony.vertexColors = true
+    this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony)
     this.spells = new SpellView(this.scene, this.data.compact)
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
@@ -394,9 +397,9 @@ export class Engine {
     this.channels = watercourses(this.sea, a, this.clock, this.low)
     this.ecology = createEcology(this.sea, this.low)
     this.reef = createReef(this.sea, this.low)
+    this.deep.dress = this.reef.dress
     if (this.sim.field?.clearing) this.buildTrialCourt(this.sim.field.clearing)
     this.cast = createCast(this.scene, a, slow)
-    this.gl.compileAsync(new CritterActor('Giant crab').root, this.eye, this.scene).catch(() => undefined)
     // 0.18: the three-free simulation asks through creatureGate whether a fight's creature models are loaded; 'ready' only once a
     // hidden instance has compiled its shaders (compileAsync), so the first spawn does not hitch
     const warm = new Map<string, 'loading' | 'ready'>()
@@ -411,9 +414,7 @@ export class Engine {
           if (!warm.has(id)) {
             warm.set(id, 'loading')
             const probe = new CreatureActor(m)
-            this.gl
-              .compileAsync(probe.root, this.eye, this.scene)
-              .catch(() => undefined)
+            this.compile(probe.root)
               // The probe is never disposed: its material keeps the compiled program referenced (three r180 destroys a program at 0
               // users), so the first spawn and every fight after an idle dispose reuse it instead of recompiling
               .finally(() => warm.set(id, 'ready'))
@@ -437,6 +438,11 @@ export class Engine {
     this.t = this.sim.time
     this.resize()
     this.updateScene(0)
+    // Everything built so far, seen yet or not, and what the sea and the crabs load later: no first sight may wait for shaders
+    void this.compile(this.scene)
+    void this.compile(new CritterActor('Giant crab').root)
+    for (const g of [a.arms, a.kit]) if (g) void this.compile(g)
+    this.deep.warm((o) => this.compile(o))
     cb.progress(0.93)
     this.renderFrame()
     this.display()
@@ -459,6 +465,15 @@ export class Engine {
       }
     }, opts)
     this.id = requestAnimationFrame(this.tick)
+  }
+
+  /** Builds an object's shaders off the frame, for the target frames draw into: for the canvas three makes a different variant, of no use here */
+  private compile(o: T.Object3D) {
+    const was = this.gl.getRenderTarget()
+    this.gl.setRenderTarget(this.composer?.readBuffer ?? null)
+    const done = this.gl.compileAsync(o, this.eye, this.scene).then(() => {}, () => {})
+    this.gl.setRenderTarget(was)
+    return done
   }
 
   private setupComposer(w: number, h: number, pr: number, usePost: boolean) {
@@ -656,7 +671,7 @@ export class Engine {
               ? 0.0042
               : 0.00265
     if (inside) haze.color.setHex(0x143136)
-    else if (water) haze.density = deepFog(haze.color, this.eye.position, s.deep.near, s.deep.boss?.silt)
+    else if (water) haze.density = deepFog(haze.color, this.eye.position, s.deep.near, s.deep.boss?.silt, light)
     const back = this.scene.background as T.Color
     if (water) back.copy(haze.color)
     else back.setHex(inside ? 0x15272a : 0x98c7cd)
@@ -665,15 +680,15 @@ export class Engine {
     this.terrain.keels.forEach((b) => (b.w = 0))
 
     this.ambient.color
-      .setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : early ? 0xffe6cc : 0xdcecff)
+      .setHex(inside ? 0x93e1e0 : water ? 0xa4ecea : early ? 0xffe6cc : 0xdcecff)
       .lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
-    this.ambient.intensity = inside ? 1.02 : water ? 2.4 : 0.95 * light + 0.52
+    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : 0.27 * light + 1.2
     this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
 
     this.sun.color
-      .setHex(inside ? 0x94fdea : water ? 0x88e9ff : early ? 0xffc678 : 0xffeed2)
+      .setHex(inside ? 0x94fdea : water ? 0xd2f6ff : early ? 0xffc678 : 0xffeed2)
       .lerp(this._tmpCol.setHex(0x82baff), dim)
-    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : storm ? 1.08 : (early ? 3.55 : 3.25) * light + 0.45
+    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : storm ? 1.08 : (early ? 3 : 2.7) * light + 1
 
     // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
     this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
@@ -696,16 +711,20 @@ export class Engine {
       this.gl.shadowMap.needsUpdate = true
     }
     this.lightOrigin.set(s.j.x, s.y, s.j.z)
-    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.22
-    this.sun.castShadow = !inside && !water
+    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.5
+    // Lights keep their kind and only dim: switching castShadow or visible rebuilds every lit material at once (3 s on the first dive)
+    const shaded = !inside && !water
+    this.sun.shadow.intensity = shaded ? 1 : 0
+    this.gl.shadowMap.autoUpdate = shaded && !this.low
+    if (!shaded) this.gl.shadowMap.needsUpdate = false
 
     this.updateIBL(light, early, storm, inside, water)
 
     // Campfire flickering warm point light
     const id = s.location,
       p = id < 8 ? campfire(id) : s.j
-    this.fire.visible = !inside && id < 8 && dist(p, s.j) < 42
-    if (this.fire.visible) {
+    this.fire.intensity = 0
+    if (!inside && id < 8 && dist(p, s.j) < 42) {
       this.fire.position.set(p.x, ground(p) + 1.08, p.z)
       const f = 1 + 0.16 * Math.cos(s.time * 17.3) + 0.09 * Math.sin(s.time * 29.1)
       this.fire.intensity = (6.2 + dim * 8.5) * f

@@ -3,11 +3,12 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { OldTooth } from './deep'
 import { deepClock, deepTint } from './deep-look'
 import { deepThings, HOLE, PLAIN, type DeepSite, type Thing, type ThingKind } from './deep-sites'
 import type { Simulation } from './simulation'
+import { FISH, Shoal, swims } from './shoal'
 import { bare, clamp, rand, step, tau } from './world'
 
 /** Asset ids by place kind and n (canoas are wreck1 wherever they lie) and by thing kind. chest-* live in /props, the rest in /deep */
@@ -18,10 +19,22 @@ const ASSETS: Record<string, string> = {
 }
 /** The asset ids whose files exist (each with its -lod): a name here is loaded and replaces the built shape, so nothing asks for a 404.
  *  A file has its origin on the sea bed and its long side on z; anything with a lid names its nodes 'base' and 'lid' */
-const LISTED: readonly string[] = []
+const LISTED: readonly string[] = [
+  'wreck-nao', 'wreck-canoa', 'giant-clam', 'pearl-oyster', 'bubble-vent', 'conch-stone', 'chest-drift', 'chest-carved', 'chest-sungold', 'strongbox',
+]
+/** What grows, once the kits are in: several shapes to a kind. [file, its nodes, scale against the built shape, sways] */
+const KITS: Record<string, [string, string[], number, boolean]> = {
+  head: ['coral-kit', ['brain', 'table', 'pillar', 'sponge'], 1.15, false],
+  branch: ['coral-kit', ['staghorn', 'elkhorn'], 1, false],
+  fan: ['coral-kit', ['fan', 'tubes'], .85, false],
+  tuft: ['seagrass-kit', ['grass_a', 'grass_b', 'grass_c'], 1.7, true],
+  whip: ['seagrass-kit', ['whip_a', 'whip_b'], .85, true],
+  bits: ['seagrass-kit', ['starfish', 'urchin', 'shells'], 1, false],
+}
 
 const REACH = 90, GLINT = 45
 const M = new T.Matrix4(), N = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), P = new T.Vector3(), S = new T.Vector3(), C = new T.Color()
+const WHITE = new T.Color(0xffffff)
 const UP = new T.Vector3(0, 1, 0), A = new T.Vector3(), B = new T.Vector3(), ONE = new T.Vector3(1, 1, 1)
 
 // ---- Shapes: merged primitives with vertex colours ----
@@ -47,7 +60,18 @@ const merge = (parts: G[]) => {
   return g
 }
 const box = (w: number, h: number, d: number) => new T.BoxGeometry(w, h, d)
-const rock = (r: number) => new T.DodecahedronGeometry(r)
+/** A boulder; a pebble keeps its facets */
+const rock = (r: number) => {
+  if (r < .3) return new T.DodecahedronGeometry(r)
+  const g = mergeVertices(new T.IcosahedronGeometry(1, 2).deleteAttribute('uv').deleteAttribute('normal')), p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    A.fromBufferAttribute(p, i)
+    A.multiplyScalar(r * (1 + .1 * Math.sin(A.x * 5 + r * 40) * Math.sin(A.z * 4 - A.y * 3) + .06 * Math.sin(A.y * 9 + A.x * 7)))
+    p.setXYZ(i, A.x, A.y, A.z)
+  }
+  g.computeVertexNormals()
+  return g
+}
 const ball = (r: number, n = 8) => new T.SphereGeometry(r, n, 5)
 const ring = (r: number, thick: number, arc = tau, n = 12) => new T.TorusGeometry(r, thick, 4, n, arc)
 const lathe = (points: [number, number][], n = 10) => new T.LatheGeometry(points.map(([x, y]) => new T.Vector2(x, y)), n)
@@ -352,20 +376,20 @@ function beam() {
   return g.setAttribute('color', new T.BufferAttribute(colors, 3))
 }
 
-type Slot = { mesh: T.InstancedMesh; lid?: T.InstancedMesh; hinge: T.Vector3; swing: number; dynamic: boolean; built: boolean }
+type Slot = { mesh: T.InstancedMesh; more?: T.InstancedMesh[]; lid?: T.InstancedMesh; hinge: T.Vector3; swing: number; dynamic: boolean; built: boolean }
 type Item = { key: string; x: number; y: number; z: number; yaw: number; s: number; sy: number; color: number }
 const COURT = '4:ruin:0' // its sun-gold hoard is the bell
 const WARM_WOOD: Partial<Record<ThingKind, number>> = { chest: 0xb6a58a, carved: 0x77492a, sungold: 0xe0a21f, strongbox: 0x4a3c33 }
 const COLORS: Record<string, number[]> = {
   stone: [0xb9ae93, 0x9a927c, 0x847f70], head: [0xe29179, 0xbf665d, 0xd9a441, 0x958bd8, 0x8fa58a], fan: [0xd9687a, 0xb05c9c, 0xe08a4a],
-  branch: [0xf1ac6a, 0xdb805a, 0xbfaa87], tuft: [0xffffff, 0xd4e6a8], whip: [0xffffff],
+  branch: [0xf1ac6a, 0xdb805a, 0xbfaa87], tuft: [0xffffff, 0xd4e6a8], whip: [0xffffff], bits: [0xffffff],
 }
-// how many of each a place grows: stone, head, fan, branch, tuft, whip
+// how many of each a place grows: stone, head, fan, branch, tuft, whip, bits (starfish, urchins and shells: only the kit has them)
 const GROWS: Record<DeepSite['kind'], number[]> = {
-  reef: [14, 10, 9, 8, 26, 0], maze: [4, 3, 0, 0, 0, 14], clam: [10, 5, 3, 3, 18, 0], grotto: [8, 5, 6, 3, 14, 0],
-  wreck: [10, 4, 5, 3, 16, 0], ruin: [10, 4, 4, 3, 10, 0], hole: [22, 6, 5, 0, 6, 4], whalefall: [8, 2, 0, 0, 12, 0],
+  reef: [14, 13, 11, 12, 34, 0, 12], maze: [4, 3, 0, 0, 0, 14, 6], clam: [10, 6, 4, 4, 22, 0, 10], grotto: [8, 6, 6, 4, 14, 0, 6],
+  wreck: [10, 5, 5, 4, 18, 0, 6], ruin: [10, 5, 4, 4, 12, 0, 6], hole: [22, 7, 5, 0, 6, 4, 4], whalefall: [8, 2, 0, 0, 12, 0, 8],
 }
-const KIT = ['stone', 'head', 'fan', 'branch', 'tuft', 'whip']
+const KIT = ['stone', 'head', 'fan', 'branch', 'tuft', 'whip', 'bits']
 // cells a light shaft may stand in, nearest first: 7 compact, 14 balanced
 const CELLS = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [0, 2], [-2, 0], [0, -2], [2, 1]]
 const noise = (u: number, v: number, k: number) => ((Math.imul(Math.imul(u, 73856093) ^ Math.imul(v, 19349663) ^ k, 1274126177) >>> 8) % 1000) / 1000
@@ -390,6 +414,10 @@ export class DeepView {
   private readonly hole = { value: new T.Vector3() }
   private readonly sway = { value: 1 }
   private readonly drift = { value: 0 }
+  private readonly swayed: (m: T.Material) => T.Material
+  private readonly files = new Map<string, Promise<T.Object3D>>()
+  private ready: ((o: T.Object3D) => Promise<unknown>) | undefined
+  private shoal: Shoal | undefined
   private readonly layouts = new Map<string, Item[]>()
   private readonly asked = new Set<string>()
   private shown: DeepSite[] = []
@@ -398,11 +426,15 @@ export class DeepView {
   private gone = false
   private still = false
 
-  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean) {
+  /** Hands the reef round the hero (reef.ts) the kit's shapes: 0 branches, 1 mounds, 2 grass */
+  dress: ((kind: number, shapes: T.InstancedMesh[]) => void) | undefined
+
+  constructor(protected readonly scene: T.Object3D, protected readonly low: boolean, stony?: T.Material) {
     const flat = { vertexColors: true, roughness: .85, flatShading: true, side: T.DoubleSide }
     const solid = this.own(new T.MeshStandardMaterial(flat))
     const swaying = this.own(new T.MeshStandardMaterial(flat))
-    swaying.onBeforeCompile = (s) => {
+    this.swayed = (m) => {
+      m.onBeforeCompile = (s) => {
       s.uniforms.deepTime = deepClock
       s.uniforms.swayAmp = this.sway
       s.vertexShader = 'uniform float deepTime;\nuniform float swayAmp;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -413,10 +445,14 @@ export class DeepView {
   transformed.x += sin(deepTime * 1.3 + swayPhase + position.y) * swayH * 0.12;
   transformed.z += cos(deepTime * 0.9 + swayPhase) * swayH * 0.07;
   #endif`)
+      }
+      m.customProgramCacheKey = () => 'sway'
+      return m
     }
-    swaying.customProgramCacheKey = () => 'sway'
+    this.swayed(swaying)
     deepTint(solid)
     deepTint(swaying)
+    if (stony) deepTint(this.own(stony))
     const domed = this.own(new T.MeshBasicMaterial({ color: 0x9fe8ee, transparent: true, opacity: .2, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false }))
 
     const one = (key: string, g: G, n: number, m: T.Material = solid, dynamic = false) =>
@@ -425,11 +461,11 @@ export class DeepView {
     one('wreck1', canoa(low), 8)
     one('ruin0', court(), 4)
     one('ruin1', plaza(), 4)
-    one('grotto', arch(), 6)
+    one('grotto', arch(), 6, stony)
     one('whalefall', whale(low), 3)
-    one('hole', shaft(low), 2)
-    one('den', den(), 8)
-    one('stone', stone(), 320)
+    one('hole', shaft(low), 2, stony)
+    one('den', den(), 8, stony)
+    one('stone', stone(), 320, stony)
     one('head', head(low), 200)
     // compact grows fans for branches and tufts for whips: two draws fewer
     one('fan', fan(low), 200, swaying)
@@ -507,14 +543,67 @@ export class DeepView {
     return mesh
   }
 
+  /** Compiles what is here now and whatever loads later, off the frame, before anything of it is drawn */
+  warm(ready: (o: T.Object3D) => Promise<unknown>) {
+    this.ready = ready
+    void ready(this.group)
+    this.grow()
+  }
+  private async settle(meshes: T.Object3D[]) {
+    const ready = this.ready
+    if (ready) await Promise.all(meshes.map(ready))
+  }
+  private file(url: string) {
+    let f = this.files.get(url)
+    if (!f) this.files.set(url, (f = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(({ scene }) => (scene.updateMatrixWorld(true), scene))))
+    return f
+  }
+  private async stock() {
+    const scene = await this.file(`/deep/reef-fish${this.low ? '-lod' : ''}.glb`), made: T.InstancedMesh[] = []
+    if (this.gone) return
+    let skin: T.Material | undefined
+    for (const name of FISH) {
+      const node = scene.getObjectByName(name), got = node && this.lift(node)
+      if (!got) return
+      const m = new T.InstancedMesh(got[0], (skin ??= swims(got[1])), 32)
+      m.count = 0
+      m.visible = m.frustumCulled = false
+      this.group.add(m)
+      made.push(m)
+    }
+    await this.settle(made)
+    if (!this.gone) this.shoal = new Shoal(made, this.low ? .4 : 1)
+  }
+  /** Swaps what grows for the kits' shapes, a kind at a time */
+  private grow() {
+    this.stock().catch(() => {}) // no fish, then
+    for (const key in KITS) {
+      const [id, nodes, scale, sways] = KITS[key]
+      this.file(`/deep/${id}${this.low ? '-lod' : ''}.glb`).then(async (scene) => {
+        if (this.gone) return
+        const made = nodes.flatMap((name) => {
+          const node = scene.getObjectByName(name), got = node && this.lift(node, undefined, sways)
+          return got ? [this.instances(got[0].scale(scale, scale, scale), got[1], key === 'tuft' ? 400 : 100)] : []
+        })
+        await this.settle(made)
+        if (this.gone || !made.length) return
+        const old = this.slots[key]
+        if (old) old.mesh.count = 0
+        this.slots[key] = { mesh: made[0], more: made, hinge: new T.Vector3(), swing: -1, dynamic: false, built: false }
+        this.dirty = true
+        const kind = ['branch', 'head', 'tuft'].indexOf(key)
+        if (kind >= 0) this.dress?.(kind, made)
+      }).catch(() => {}) // the built shapes stay
+    }
+  }
+
   private load(key: string) {
     const id = ASSETS[key]
     if (!id || !LISTED.includes(id) || this.asked.has(key)) return
     this.asked.add(key)
     const url = `/${id.startsWith('chest-') ? 'props' : 'deep'}/${id}${this.low ? '-lod' : ''}.glb`
-    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then(({ scene }) => {
+    this.file(url).then(async (scene) => {
       if (this.gone) return
-      scene.updateMatrixWorld(true)
       const base = scene.getObjectByName('base') ?? scene, lid = scene.getObjectByName('lid')
       const body = this.lift(base, lid), top = lid && this.lift(lid)
       const old = this.slots[key]
@@ -525,14 +614,17 @@ export class DeepView {
       // which way the lid lies from its hinge decides which way it lifts
       top?.[0].computeBoundingBox()
       const swing = top && top[0].boundingBox!.getCenter(P).z < 0 ? 1 : -1
+      const mesh = this.instances(body[0], body[1], n), cover = top && this.instances(top[0], top[1], n)
+      await this.settle(cover ? [mesh, cover] : [mesh])
+      if (this.gone) return
       old.mesh.count = 0
       if (old.lid) old.lid.count = 0
-      this.slots[key] = { mesh: this.instances(body[0], body[1], n), lid: top ? this.instances(top[0], top[1], n) : undefined, hinge, swing, dynamic: old.dynamic, built: false }
+      this.slots[key] = { mesh, lid: cover, hinge, swing, dynamic: old.dynamic, built: false }
       this.dirty = true
     }).catch(() => {}) // the built shape stays
   }
   /** A loaded node's meshes (less `skip`), relative to the node's own origin, as one geometry and its first material */
-  private lift(node: T.Object3D, skip?: T.Object3D): [G, T.Material] | undefined {
+  private lift(node: T.Object3D, skip?: T.Object3D, sways = false): [G, T.Material] | undefined {
     const inverse = node.matrixWorld.clone().invert(), parts: G[] = []
     let material: T.Material | undefined
     node.traverse((o) => {
@@ -549,6 +641,7 @@ export class DeepView {
     })
     const g = parts.length > 1 ? mergeGeometries(parts) : parts[0]
     if (!g || !material) return
+    if (sways) material = this.swayed(material.clone())
     deepTint(this.own(material))
     return [g, material]
   }
@@ -680,6 +773,7 @@ export class DeepView {
     this.drift.value = this.still ? 0 : sim.time
     this.solid.visible = wet
     this.snow.visible = eye.y < -.2
+    this.shoal?.sync(sim)
     this.sparks.count = this.shafts.count = 0
     for (const key in this.slots) {
       const slot = this.slots[key]
@@ -697,12 +791,16 @@ export class DeepView {
       this.dirty = false
       this.near = this.shown
       this.shown = near
-      for (const key in this.slots) if (!this.slots[key].dynamic) this.slots[key].mesh.count = 0
+      for (const key in this.slots) if (!this.slots[key].dynamic) for (const m of this.slots[key].more ?? [this.slots[key].mesh]) m.count = 0
       this.hole.value.set(0, 0, 0)
       for (const a of near) {
         if (a.kind === 'hole') this.hole.value.set(a.x, a.z, HOLE.r)
         this.load(slotOf(a))
-        for (const o of this.layout(a)) this.put(this.slots[o.key].mesh, o.x, o.y, o.z, o.yaw, o.s, o.sy, o.color)
+        this.layout(a).forEach((o, i) => {
+          const slot = this.slots[o.key]
+          // a kit brings its own colours: the built shape's only tints it
+          if (slot) this.put(slot.more ? slot.more[i % slot.more.length] : slot.mesh, o.x, o.y, o.z, o.yaw, o.s, o.sy, slot.more ? C.set(o.color).lerp(WHITE, .72).getHex() : o.color)
+        })
       }
     }
 
@@ -789,7 +887,7 @@ export class DeepView {
   dispose() {
     this.gone = true
     this.scene.remove(this.group)
-    for (const mesh of this.meshes) mesh.dispose()
+    for (const mesh of [...this.meshes, ...(this.shoal?.meshes ?? [])]) mesh.dispose()
     for (const g of this.geometries) g.dispose()
     for (const m of this.materials) {
       for (const v of Object.values(m)) if (v instanceof T.Texture) v.dispose()

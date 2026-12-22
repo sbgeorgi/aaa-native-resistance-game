@@ -1,0 +1,52 @@
+{
+ "id": "seagrass-kit",
+ "atlas_fill": 0.58,
+ "full": {
+  "file": "seagrass-kit.glb",
+  "kb": 618,
+  "rawKb": 709,
+  "tris": 5042,
+  "nodes": {
+   "grass_a": 536,
+   "grass_b": 440,
+   "grass_c": 356,
+   "shells": 752,
+   "starfish": 656,
+   "urchin": 782,
+   "whip_a": 768,
+   "whip_b": 752
+  },
+  "textures": [
+   "normal 1024x1024 221KB",
+   "orm 512x512 38KB",
+   "base 1024x1024 246KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "lod": {
+  "file": "seagrass-kit-lod.glb",
+  "kb": 214,
+  "rawKb": 242,
+  "tris": 1513,
+  "nodes": {
+   "grass_a": 161,
+   "grass_b": 132,
+   "grass_c": 107,
+   "shells": 226,
+   "starfish": 197,
+   "urchin": 234,
+   "whip_a": 230,
+   "whip_b": 226
+  },
+  "textures": [
+   "normal 512x512 64KB",
+   "orm 256x256 17KB",
+   "base 512x512 75KB"
+  ],
+  "clips": [],
+  "webp": 86
+ },
+ "seconds": 43,
+ "peak_mb": 1111
+}

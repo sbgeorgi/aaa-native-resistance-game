@@ -393,7 +393,7 @@ export class SharedWorld {
     haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x21394e), dim)
     haze.density = inside ? 0.018 : water ? 0.058 : sim.weather === 'Mist' ? 0.0076 : storm ? 0.0052 : sim.night ? 0.0042 : 0.00265
     if (inside) haze.color.setHex(0x143136)
-    else if (water) haze.density = deepFog(haze.color, eye.position, sim.deep.near, sim.deep.boss?.silt)
+    else if (water) haze.density = deepFog(haze.color, eye.position, sim.deep.near, sim.deep.boss?.silt, light)
     const back = this.scene.background as T.Color
     if (water) back.copy(haze.color)
     else back.setHex(inside ? 0x15272a : 0x98c7cd)
@@ -403,13 +403,13 @@ export class SharedWorld {
     this.terrain.wake.trail.forEach((v, i) => v.copy(wake.trail[i]))
     this.terrain.wake.ripples.forEach((v, i) => v.copy(wake.ripples[i]))
 
-    this.ambient.color.setHex(inside ? 0x93e1e0 : water ? 0x3cd5d1 : early ? 0xffe6cc : 0xdcecff).lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
-    this.ambient.intensity = inside ? 1.02 : water ? 2.4 : 0.95 * light + 0.52
+    this.ambient.color.setHex(inside ? 0x93e1e0 : water ? 0xa4ecea : early ? 0xffe6cc : 0xdcecff).lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
+    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : 0.27 * light + 1.2
     this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
 
-    this.sun.color.setHex(inside ? 0x94fdea : water ? 0x88e9ff : early ? 0xffc678 : 0xffeed2).lerp(this._tmpCol.setHex(0x82baff), dim)
-    this.sun.intensity = inside ? 1.18 : storm ? 1.08 : (early ? 3.55 : 3.25) * light + 0.45
-    this.sun.castShadow = !inside && !water && quality !== 'Performance'
+    this.sun.color.setHex(inside ? 0x94fdea : water ? 0xd2f6ff : early ? 0xffc678 : 0xffeed2).lerp(this._tmpCol.setHex(0x82baff), dim)
+    this.sun.intensity = inside ? 1.18 : storm ? 1.08 : (early ? 3 : 2.7) * light + 1
+    this.sun.shadow.intensity = inside || water ? 0 : 1 // never castShadow: that rebuilds every lit material
     this.gl.shadowMap.enabled = quality !== 'Performance'
 
     const wantShadowSize = quality === 'Cinematic' ? 2048 : 1024
@@ -433,13 +433,13 @@ export class SharedWorld {
       this.gl.shadowMap.needsUpdate = true
     }
 
-    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.22
+    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.5
     this.scene.environment = this.getIBL(light, early, storm, inside, water)
 
     const id = sim.location
     const p = id < 8 ? campfire(id) : sim.j
-    this.fire.visible = !inside && id < 8 && dist(p, sim.j) < 42
-    if (this.fire.visible) {
+    this.fire.intensity = 0
+    if (!inside && id < 8 && dist(p, sim.j) < 42) {
       this.fire.position.set(p.x, ground(p) + 1.08, p.z)
       this.fire.intensity = (6.2 + dim * 8.5) * (1 + 0.16 * Math.cos(sim.time * 17.3) + 0.09 * Math.sin(sim.time * 29.1))
     }
