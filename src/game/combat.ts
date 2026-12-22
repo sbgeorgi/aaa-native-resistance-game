@@ -496,6 +496,12 @@ export class Combat {
     m.castT = 3
   }
   /** 0.25: a roaming pack steps into the fight as it stands, or joins a pack fight that has room for it */
+  // --- 0.26 charms, traps and the sea hit through here (satchel.ts, props.ts, deep.ts); the SPELLS track owns this block ---
+  /** Every foe within r of a point takes `power` x the hero's weapon hit; returns how many were touched */
+  blast(_at: Point, _r: number, _power: number, _o: { stun?: number; root?: number; burn?: number; knock?: number; max?: number } = {}): number {
+    return 0
+  }
+  // --- end of the charms block ---
   engage(foes: Mob[], p: Point, name: string) {
     const s = this.sim, live = this.live.length
     if (!foes.length || (this.mobs.length && (!this.pack || live + foes.length > PACK_MAX))) return false

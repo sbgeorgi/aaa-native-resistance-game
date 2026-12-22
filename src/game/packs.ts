@@ -335,6 +335,21 @@ export class Packs {
     }
   }
   /** A named unique fell (combat calls it, and saves right after) */
+  // Groups an event, a chest or the sea calls in. They walk or swim in from `at`, count toward the awake budget and are never saved
+  /** Returns a group id (0 when nothing could be placed) */
+  summon(_at: Point, _names: string[], _o: { level?: number; rank?: Rank; title?: string; goal?: Point; r?: number } = {}): number {
+    return 0
+  }
+  /** How many of a group still live */
+  alive(_group: number): number {
+    return 0
+  }
+  /** The nearest living member, for a marker */
+  whereabouts(_group: number): Point | null {
+    return null
+  }
+  /** The group leaves (an event ended without them) */
+  dismiss(_group: number) {}
   record(q: Unique) {
     const s = this.sim, slain = s.j.slain, first = !slain[q.id]
     slain[q.id] = Math.min(9999, (slain[q.id] ?? 0) + 1)
