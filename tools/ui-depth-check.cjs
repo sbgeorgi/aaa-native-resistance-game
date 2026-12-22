@@ -140,4 +140,6 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   for (const f of fs.readdirSync(__dirname + '/../src/ui', { recursive: true }))
     if (/\.tsx?$/.test(f)) assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
 }
+// review: the stats drawer's placement rules must not reach the forge bench, which shares .fg-scrim as a child of the same screen
+assert(!/\[data-ui-inventory='a'\] > \.fg-scrim\s*[{,]/.test(src('ui/armory/vault-a.css')), 'stats drawer rules exclude [data-ui-forge]')
 console.log('ui-depth-check ok')
