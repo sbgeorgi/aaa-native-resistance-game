@@ -1,7 +1,7 @@
 'use client'
 // The Character tab of the inventory panel (0.19 Armory), mockup B "Navigator's Ledger": the left column is the equipment list
 // (ten slot rows) over a compact stat ledger; the Inventory view puts the item grid in the middle and a pinned detail card on the
-// right, the Character view puts the live hero beside the full stat ledger. One screen, two views, one set of handlers.
+// right, the Hero view puts the live hero beside the full stat ledger. One screen, two views, one set of handlers.
 import './character.css'
 import './character-b.css'
 import './ledger-b.css'
@@ -80,7 +80,7 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
     const el = ref.current,
       r = root.current
     if (!el || !r) return
-    const a = anchor.getBoundingClientRect(),
+    const a = (anchor.closest('.eq-row') ?? anchor).getBoundingClientRect(), // a worn row keeps its name readable
       b = r.getBoundingClientRect(),
       w = el.offsetWidth,
       h = el.offsetHeight,
@@ -266,10 +266,12 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }
 
   // ---- hover and drag plumbing ----
+  // touch has no hover: a tap pins the detail card with its buttons, and a floating preview would only cover them
+  const show = (key: string, el: HTMLElement) => !matchMedia('(hover: none)').matches && setHover({ key, el })
   const hoverProps = (key: string) => ({
-    onMouseEnter: (e: { currentTarget: HTMLElement }) => setHover({ key, el: e.currentTarget }),
+    onMouseEnter: (e: { currentTarget: HTMLElement }) => show(key, e.currentTarget),
     onMouseLeave: () => setHover(null),
-    onFocus: (e: { currentTarget: HTMLElement }) => setHover({ key, el: e.currentTarget }),
+    onFocus: (e: { currentTarget: HTMLElement }) => show(key, e.currentTarget),
     onBlur: () => setHover(null),
   })
   const fitsDrop = (slot: Slot) => !!drag && drag.from === null && !!BASE_BY_ID[drag.item.baseId] && baseFitsSlot(BASE_BY_ID[drag.item.baseId], slot)
@@ -441,7 +443,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     const f = AFFIX_FAMILY_BY_ID[family]
     return f ? (f.stat ? STAT_LABEL[f.stat] : f.label ?? family) : family
   }
-  // slim (the Character view): the name line and the actions only; the Inventory view pins the whole item card above them.
+  // slim (the Hero view): the name line and the actions only; the Bag view pins the whole item card above them.
   const detail = (slim: boolean) => {
     // with nothing picked, the pinned column shows the weapon in hand instead of an empty third of the screen
     const shown = selGear ?? (!slim && wide && !selStack && cat === 'gear' ? j.equipped.weapon : undefined)
@@ -687,8 +689,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         <div className="b-seg chr-views" role="group" aria-label="Screen view">
           {(
             [
-              ['bag', 'Inventory'],
-              ['hero', 'Character'],
+              ['bag', 'Bag'],
+              ['hero', 'Hero'],
             ] as const
           ).map(([id, text]) => (
             <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>

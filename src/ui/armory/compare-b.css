@@ -21,6 +21,7 @@
 
 .campaign-theme[data-ui-compare='b'] .cmp-b {
   --cmp-mono: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+  --b-t-caps: clamp(12px, calc(var(--unit) * 0.625), 18px);
   position: relative;
   width: clamp(480px, calc(var(--unit) * 29.167), 760px); /* 560 at 1920 */
   max-width: 100%;

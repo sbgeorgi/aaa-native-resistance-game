@@ -481,8 +481,9 @@
   color: var(--b-loss);
 }
 .campaign-theme .b-lost {
-  color: var(--b-soft);
+  color: var(--b-muted);
   text-decoration: line-through;
+  text-decoration-color: rgb(224 112 90 / 0.75); /* the strike says "lost", the text stays readable */
 }
 /* roll bar: --v 0..1 */
 .campaign-theme .b-meter {
