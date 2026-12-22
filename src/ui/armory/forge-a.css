@@ -249,6 +249,20 @@
   font-size: var(--a-t-small);
 }
 
+/* the anvil stage behind the bench work: forged iron under an ember glow, the anvil itself low on the right where no control sits */
+@media (min-width: 900px) and (min-height: 501px) {
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabcol {
+    background:
+      url('/armory2/ornaments/anvil.svg') right var(--a-s6) bottom -6px / min(46%, 620px) auto no-repeat,
+      radial-gradient(ellipse 60% 34% at 74% 100%, rgba(214, 118, 52, 0.28), transparent 70%),
+      linear-gradient(180deg, rgb(12, 23, 23) 12%, rgba(12, 23, 23, 0.6)),
+      url('/armory2/materials/anvil-iron.jpg') 0 0 / 1536px 1536px; /* the plate has a seam at its middle: only the top half shows */
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-orbs li {
+    background: rgb(14, 26, 26); /* text never sits on the anvil's outline */
+  }
+}
+
 /* ---------- toast: inside the modal, over the anvil column, never moves the layout ---------- */
 .fg-scrim[data-ui-forge='a'] .fg-card .fg-msg {
   position: absolute;
@@ -794,7 +808,6 @@
    and on a phone wrapped tabs with the workpiece pinned above the work */
 .fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
   padding-right: 40px;
-  scrollbar-width: thin;
   mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
 }
 .fg-scrim[data-ui-forge='a'] .fg-card .fg-tile {
@@ -811,17 +824,15 @@
   font-size: var(--a-t-body);
 }
 @media (max-width: 560px) {
+  /* one row, swiped sideways: two rows of tabs cost the workpiece card a row and a half of affixes */
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    height: auto;
-    grid-auto-rows: var(--a-touch);
-    gap: 0;
-    overflow: visible;
+    height: var(--a-touch);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+    scroll-padding-inline: var(--a-s4) 32px;
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tabs button {
-    min-width: 0;
-    padding: 0;
+    flex: 0 0 auto;
+    padding: 0 var(--a-s3);
     letter-spacing: 0.04em;
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-work .fg-tipcol {
@@ -844,7 +855,7 @@
 @media (max-width: 560px) {
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-work .fg-tipcol {
     padding: var(--a-s1) var(--a-s3);
-    max-height: 34dvh;
+    max-height: 43dvh;
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt :is(.fgt-role, [data-sec='meta'], [data-sec='flavour'], [data-sec='set']) {
     display: none;
@@ -855,6 +866,13 @@
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt .fgt-head {
     padding-block: var(--a-s1);
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt :is([data-sec='big'], [data-sec='inherent'], [data-sec='sockets']) {
+    padding-block: var(--a-s1);
+    line-height: 1.25;
+  }
+  .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt [data-sec='inherent'] > .fgt-sec {
+    display: none; /* each inherent line is already tagged BASE */
   }
   .fg-scrim[data-ui-forge='a'] .fg-card .fg-tipcol .fgt [data-sec='affixes'] {
     padding-block: var(--a-s1);
@@ -893,8 +911,16 @@
     height: 100% !important;
   }
 }
-/* the gear strip scrolls on a quiet bronze bar */
+/* the gear strip scrolls on a hairline bronze rail without the system's arrow buttons; the campaign theme's
+   `* { scrollbar-width; scrollbar-color }` has to be reset or Chrome ignores the ::-webkit rules */
 .fg-scrim[data-ui-forge='a'] .fg-card .fg-list {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--a-bronze) 70%, transparent) transparent;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list::-webkit-scrollbar {
+  height: 4px;
+}
+.fg-scrim[data-ui-forge='a'] .fg-card .fg-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--a-bronze) 70%, transparent);
 }
