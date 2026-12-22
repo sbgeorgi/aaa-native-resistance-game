@@ -76,13 +76,15 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       r = root.current
     if (!el || !r) return
     const a = anchor.getBoundingClientRect(),
+      // a worn piece's card goes beside the whole doll, not beside its slot, so the hero stays in view
+      side = (anchor.closest('.chr-doll') ?? anchor).getBoundingClientRect(),
       b = r.getBoundingClientRect(),
       w = el.offsetWidth,
       h = el.offsetHeight,
       visibleW = r.clientWidth,
       visibleH = r.clientHeight
-    let left = a.right - b.left + r.scrollLeft + 8
-    if (left + w > visibleW + r.scrollLeft - 4) left = a.left - b.left + r.scrollLeft - w - 8
+    let left = side.right - b.left + r.scrollLeft + 8
+    if (left + w > visibleW + r.scrollLeft - 4) left = side.left - b.left + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
     const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
     el.style.left = left + 'px'
@@ -98,11 +100,20 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
 
 // Phone landscape: character.css lays the screen out as two scrolling columns, and the detail card moves to the left one.
 const SHORT = '(max-height: 500px) and (orientation: landscape)'
-const subscribeShort = (cb: () => void) => {
-  const m = matchMedia(SHORT)
-  m.addEventListener('change', cb)
-  return () => m.removeEventListener('change', cb)
-}
+// Phones: a floating card would cover nearly the whole screen, so the picked piece's card opens inside the detail sheet.
+const DOCKED = `(max-width: 899px), ${SHORT}`
+const media = (query: string) =>
+  [
+    (cb: () => void) => {
+      const m = matchMedia(query)
+      m.addEventListener('change', cb)
+      return () => m.removeEventListener('change', cb)
+    },
+    () => matchMedia(query).matches,
+    () => false,
+  ] as const
+const SHORT_STORE = media(SHORT),
+  DOCKED_STORE = media(DOCKED)
 
 // The inspect popup: a modal dialog that takes focus on open and closes on Escape (shared with the forge bench and the stat sheet).
 function InspectPop({ item, height, onClose }: { item: ItemInstance; height: number; onClose: () => void }) {
@@ -138,7 +149,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const closeForge = useCallback(() => setForge(''), []),
     closeSheet = useCallback(() => setSheet(false), []),
     closeInspect = useCallback(() => setInspect(false), [])
-  const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
+  const short = useSyncExternalStore(...SHORT_STORE),
+    docked = useSyncExternalStore(...DOCKED_STORE)
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
   const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
@@ -425,13 +437,15 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         ringTo = !selSlot && isRing(baseSlot(it)) && slotSel && isRing(slotSel) ? slotSel : null
       return (
         <>
-          <div className="chr-d-line">
-            <b style={{ color: c.hex }}>{itemName(it)}</b>
-            <span className="chr-meta">
-              {rarityLabel(it)} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
-              {selSlot ? ' · worn' : ''}
-            </span>
-          </div>
+          {!docked && (
+            <div className="chr-d-line">
+              <b style={{ color: c.hex }}>{itemName(it)}</b>
+              <span className="chr-meta">
+                {rarityLabel(it)} · iLvl {it.ilvl} · Req {base?.reqLevel ?? 1}
+                {selSlot ? ' · worn' : ''}
+              </span>
+            </div>
+          )}
           <div className="chr-d-actions">
             {selSlot ? (
               <button type="button" className="chr-btn" disabled={selSlot === 'weapon'} title={selSlot === 'weapon' ? 'Equip another weapon to swap' : undefined} onClick={() => unequip(selSlot)}>
@@ -529,6 +543,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 ))}
             </div>
           )}
+          {docked && <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} />}
         </>
       )
     }
@@ -735,7 +750,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         </div>
       </div>
 
-      {card && cardGear && (
+      {card && cardGear && !docked && (
         <Floating anchor={card.el} root={root} k={card.key}>
           <ItemTooltipCard item={cardGear} j={j} equipped={!!wornSlotOf(cardGear.uid)} slot={cardSlot} />
         </Floating>

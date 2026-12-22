@@ -685,6 +685,10 @@
 }
 
 /* ---- detail strip, footer ---- */
+.chr-detail > .fgt {
+  flex: none; /* phones: the picked piece's full card, under its actions */
+  max-width: none;
+}
 .chr-detail {
   flex: none;
   display: flex;
