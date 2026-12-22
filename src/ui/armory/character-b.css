@@ -2,7 +2,7 @@
    Rules are scoped .campaign-theme[data-ui-inventory|stash|character='b']; the bag view and the shared left column answer to inventory,
    the hero view to character, the gear vault to stash. Type uses the --b-t-* tokens only (no literal font-size under 12 px).
    Rarity colour is never set here: tiles and rows take --rc / --rb / --rbg inline from RARITY_COLORS.
-   The modal chrome blocks carry a selector for the inventory panel and one for the storage panel (stash surface): edit both. 1640 x 940 is B's deliberate exception to the 70% modal cap (measured in B-armory.md). */
+   The modal chrome blocks carry a selector for the inventory panel and one for the storage panel (stash surface): edit both. 1500 x 893 at 1920 x 1080: under COMMON.md's 70% modal cap, which wins over MOCKUP_B.md's 1640 x 940. */
 
 /* ---- panel chrome ---- */
 .campaign-theme[data-ui-inventory='b'] .panel-scrim:has(> .panel-inventory),
@@ -17,8 +17,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: var(--b-head-h) minmax(0, 1fr);
-  width: min(96vw, calc(var(--unit) * 85.4));
-  height: min(92vh, calc(var(--unit) * 49));
+  width: min(96vw, calc(var(--unit) * 78));
+  height: min(92vh, calc(var(--unit) * 46.5));
   padding: 0;
   border: 1px solid var(--b-border);
   border-radius: var(--b-r);
@@ -532,7 +532,7 @@
 /* ---- the hero view: live doll in a plain frame, the full ledger beside it ---- */
 .campaign-theme[data-ui-inventory='b'] .chr-hero-view {
   display: grid;
-  grid-template-columns: minmax(0, 24fr) minmax(0, 54fr);
+  grid-template-columns: minmax(0, 28fr) minmax(0, 50fr);
   min-height: 0;
   height: 100%;
 }
@@ -595,7 +595,7 @@
 /* ---- the gear vault (stash surface): bag, vault pages, detail ---- */
 .campaign-theme[data-ui-stash='b'] .vlt {
   --gap: var(--b-gap-tile);
-  grid-template-columns: minmax(0, 30fr) minmax(0, 42fr) minmax(0, 28fr);
+  grid-template-columns: minmax(0, 32fr) minmax(0, 46fr) minmax(0, 22fr);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 0;
   padding: 0;
@@ -609,6 +609,7 @@
   border-left: 1px solid var(--b-border);
 }
 .campaign-theme[data-ui-stash='b'] .vlt h3 {
+  white-space: nowrap; /* "Gear vault 0 / 200" stays one line beside the page tabs */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -649,7 +650,7 @@
   box-shadow: none;
 }
 .campaign-theme[data-ui-stash='b'] .vlt-bag .chr-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr)); /* 60 slots in 10 rows: no cut at 1920 x 1080 */
 }
 .campaign-theme[data-ui-stash='b'] .vlt-vault .chr-grid {
   grid-template-columns: repeat(10, minmax(0, 1fr));
@@ -741,7 +742,7 @@
   }
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .chr-hero {
     order: 3;
-    height: 36vh;
+    height: 30vh; /* the attributes start on the first screen */
     min-height: 0;
     margin: 0;
   }
@@ -880,13 +881,19 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
-  /* a fifth of the phone holds the tile only; slot and name stay in the tree for screen readers */
+  /* a fifth of the phone holds the tile and its slot label; the name stays in the tree for screen readers */
   .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row {
     position: relative;
+    flex-direction: column;
     justify-content: center;
+    gap: 2px;
     padding: var(--b-s1) var(--b-s1) var(--b-s1) calc(var(--b-s1) + 3px);
   }
-  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row > :is(.eq-text, .eq-nums) {
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row > .eq-text {
+    flex: none;
+    align-items: center;
+  }
+  .campaign-theme[data-ui-inventory='b'] .chr[data-view='hero'] .eq-row :is(.eq-name, .eq-empty, .eq-nums) {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -9,8 +9,8 @@
 }
 .campaign-theme[data-ui-inventory='b'] .eq-row {
   gap: var(--b-s3);
-  min-height: calc(var(--b-head-h) * 1.05);
-  padding: var(--b-s1) var(--b-s2) var(--b-s1) calc(var(--b-s2) + 3px);
+  min-height: calc(var(--b-head-h) * 0.9);
+  padding: 1px var(--b-s2) 1px calc(var(--b-s2) + 3px); /* ten rows leave the stat rows on screen under the 70% cap */
   cursor: pointer;
 }
 .campaign-theme[data-ui-inventory='b'] .eq-row.on {
@@ -25,7 +25,7 @@
 }
 .campaign-theme[data-ui-inventory='b'] .eq-tile {
   flex: none;
-  width: calc(var(--b-head-h) * 0.9);
+  width: calc(var(--b-head-h) * 0.8);
 }
 .campaign-theme[data-ui-inventory='b'] .eq-tile .chr-tile {
   width: 100%;
@@ -122,7 +122,7 @@
 .campaign-theme[data-ui-inventory='b'] .lg-per {
   flex-basis: 100%;
   font-size: var(--b-t-body);
-  color: var(--b-soft);
+  color: var(--b-muted);
 }
 .campaign-theme[data-ui-inventory='b'] .lg .chr-plus {
   width: calc(var(--b-head-h) * 0.7);
@@ -247,45 +247,59 @@
   margin-left: 0;
 }
 
-/* the full ledger (character view): two sub-columns, headline numbers and attributes left, one tab of rows right */
+/* the full ledger (character view): headline numbers and the four attribute cards left; stat rows, More, tenets,
+   sets and the sheet button stack on the right, so the button never falls under the cards */
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto auto 1fr auto;
-  grid-template-areas:
-    'head tabs'
-    'attrs rows'
-    'attrs sets'
-    'sheet sheet';
-  gap: var(--b-s4) var(--b-s5);
+  grid-template-rows: repeat(6, auto) 1fr;
+  gap: var(--b-s3) var(--b-s5);
   align-content: start;
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > * {
+  grid-column: 2;
 }
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .b-rule {
   display: none;
 }
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-head {
-  grid-area: head;
+  grid-area: 1 / 1;
 }
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-attrs {
-  grid-area: attrs;
+  grid-area: 2 / 1 / -1 / 2;
   flex-direction: column;
   align-items: stretch;
 }
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-tabs {
-  grid-area: tabs;
-}
-.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-rows {
-  grid-area: rows;
-  align-self: start;
-}
-.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-sets {
-  grid-area: sets;
+  grid-row: 1;
 }
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .chr-sheet {
-  grid-area: sheet;
+  grid-row: 3; /* under the stat rows: after the sets it fell below the fold */
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .sx-block :is(h4, li:first-child) {
+  margin-top: 0;
 }
 .campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-head .b-hero-num {
   font-size: var(--b-t-h1);
+}
+/* each attribute is one ledger card: name and total lead, the per-point rule and thresholds sit under them */
+.campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-attr {
+  padding: var(--b-s1) var(--b-s3);
+  border: 1px solid var(--b-border);
+  border-left: 3px solid var(--b-border);
+  border-radius: var(--b-r);
+  background: var(--b-raised);
+}
+.campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-attr.main {
+  border-left-color: var(--b-chrome);
+}
+.campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-attr-name {
+  flex: 1;
+  font: 600 var(--b-t-lead) / 1.3 var(--b-display);
+  color: var(--b-text);
+}
+.campaign-theme[data-ui-character='b'] .lg:not(.compact) .lg-attr .b-num {
+  font-size: var(--b-t-h3);
 }
 /* integration: in a column of fewer than ~300 px the attribute list must not wrap into a second flex column (the points line landed on the rows); the stat tabs drop their glyphs so the four names fit */
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-attrs {
@@ -294,18 +308,16 @@
 .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .chr-points {
   flex-basis: auto;
 }
-@media (max-width: 1599px) {
-  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab {
-    padding: 0 var(--b-s2);
-  }
-  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab svg,
-  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-glyph {
-    display: none;
-  }
-  .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-tabs {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab {
+  padding: 0 var(--b-s2);
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-tab svg,
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) .lg-tabs .b-glyph {
+  display: none; /* the four group names fit; with glyphs "Utility" was cut */
+}
+.campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) > .lg-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 @media (max-width: 899px), (max-height: 500px) {
   .campaign-theme[data-ui-character='b'] .chr-hero-side > .lg:not(.compact) {

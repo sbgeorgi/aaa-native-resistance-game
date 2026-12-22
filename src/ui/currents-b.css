@@ -119,17 +119,17 @@
   border-color: var(--b-teal);
 }
 .campaign-theme[data-ui-skills='b'] .cur .b-row strong {
-  font: 700 var(--b-t-data) / 1.25 var(--b-sans);
+  font: 700 var(--b-t-lead) / 1.25 var(--b-sans);
 }
 .campaign-theme[data-ui-skills='b'] .cur .b-row em {
   grid-column: 1 / -1;
-  font: 500 var(--b-t-body) / 1.35 var(--b-sans);
+  font: 500 var(--b-t-data) / 1.4 var(--b-sans);
   color: var(--b-muted);
 }
 .campaign-theme[data-ui-skills='b'] .cur .b-row small {
   grid-column: 1 / -1;
-  font: 700 var(--b-t-caps) / 1.3 var(--b-sans);
-  color: var(--b-soft);
+  font: 700 var(--b-t-body) / 1.3 var(--b-sans);
+  color: var(--b-muted);
 }
 .campaign-theme[data-ui-skills='b'] .cur .b-row > svg {
   color: var(--pc, var(--b-gold));

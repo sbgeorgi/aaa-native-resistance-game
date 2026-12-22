@@ -1,6 +1,7 @@
 /* Crafting bench, mockup B "Navigator's Ledger" (MOCKUP_B.md Forge). Owner: forge lane. Scope: .campaign-theme[data-ui-forge='b'] only; every rule beats the 023 .fg-* rules by
-   specificity. Layout at 1920: header line (title | five tabs | Guanín | close), satchel strip, then operation (26%) | workpiece card (40%) | craft history (34%), one footer line.
-   Focus element = the workpiece column. Card 76 x 43 units = 1459 x 826 px at 1920 x 1080 (58% of the viewport, under the 70% cap); full screen on a phone (<= 560 px wide).
+   specificity. Layout at 1920: header line (title | tabs | Guanín | close), satchel strip, then operation (30%) | workpiece card (48%) | craft history (22%), one footer line.
+   Focus element = the workpiece column. Card 78 x 46.5 units = 1498 x 893 px at 1920 x 1080 (65% of the viewport, under the 70% cap): the same box as the inventory
+   behind it, so none of it peeks out; full screen on a phone (<= 560 px wide).
    Sizes come from --b-* tokens (theme-b.css); no literal font-size under 12 px. */
 
 /* ---- palette: the same overrides .b-skin makes, so the 023 rules that read --gold/--muted/--fg-* land on the B palette ---- */
@@ -26,13 +27,21 @@
   backdrop-filter: none;
   font-family: var(--b-sans);
 }
+/* the bench is its own window: inside the inventory's clipped scroll box its header was cut off */
+.campaign-theme[data-ui-forge='b'] .fg-scrim:has(.fg-bench) {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fgt {
   --fg-bad: var(--b-loss);
   --fg-good: var(--b-gain);
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card {
-  width: min(94%, max(calc(var(--unit) * 76), 720px)); /* the floor keeps 13 px text usable on a small desktop window; the 94% / 92% cap wins on anything smaller */
-  height: min(92%, max(calc(var(--unit) * 43), 540px));
+  width: min(96vw, max(calc(var(--unit) * 78), 720px)); /* the floor keeps 13 px text usable on a small desktop window; the viewport cap wins on anything smaller */
+  height: min(92vh, max(calc(var(--unit) * 46.5), 540px));
+  max-width: none;
+  max-height: none;
   background: var(--b-noise), var(--b-panel);
   border: 1px solid var(--b-border);
   border-radius: var(--b-r);
@@ -222,7 +231,7 @@
 /* ---- three columns: operation | workpiece | history ---- */
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work {
   display: grid;
-  grid-template-columns: 26fr 40fr 34fr;
+  grid-template-columns: 30fr 48fr 22fr;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
@@ -262,7 +271,8 @@
   margin: var(--b-s3) auto 0;
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
-  max-width: calc(var(--unit) * 23.5);
+  width: 100%;
+  max-width: calc(var(--unit) * 27); /* a wide card is a short card: less of it scrolls */
   margin: 0 auto;
 }
 .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
@@ -787,6 +797,13 @@
   padding: var(--b-s5);
 }
 
+/* the currency list is a table of name, effect and button: it gets the width, the card stays readable */
+@media (min-width: 1001px) {
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work:has(.fg-orbs) {
+    grid-template-columns: 46fr 36fr 18fr;
+  }
+}
+
 /* ---- mid widths: operation and workpiece side by side, history under them ---- */
 @media (max-width: 1000px) {
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-work {
@@ -810,13 +827,8 @@
   }
 }
 
-/* ---- phone (<= 560 px): full screen, one column: the operation (the strip above names the workpiece), then its card, then the history collapsed ---- */
+/* ---- phone (<= 560 px): full screen, one column: the workpiece card (capped, scrolls), then the operation, then the history collapsed ---- */
 @media (max-width: 560px) {
-  .campaign-theme[data-ui-forge='b'] .fg-scrim {
-    position: fixed; /* over the inventory header: one header, one close button */
-    inset: 0;
-    z-index: 60;
-  }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card {
     width: 100%;
     height: 100%;
@@ -839,15 +851,18 @@
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs {
     order: 3;
     flex: 1 0 100%;
-    min-height: 44px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)); /* all eight tabs in view, none cut at an edge */
     margin: 0 calc(var(--b-s3) * -1);
-    padding: 0 var(--b-s5) 0 var(--b-s3);
+    padding: 0;
+    overflow: visible;
     border-top: 1px solid var(--b-border);
-    mask-image: linear-gradient(90deg, #000 calc(100% - var(--b-s5)), transparent);
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabs button {
+    justify-content: center;
     min-width: 44px;
     min-height: 44px;
+    padding: 0;
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-bench {
     display: flex;
@@ -882,19 +897,19 @@
     padding: var(--b-s3);
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tabcol {
-    order: 1;
-  }
-  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
     order: 2;
     border-top: 1px solid var(--b-border);
+  }
+  .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipcol {
+    order: 1;
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-hist {
     order: 3;
     border-top: 1px solid var(--b-border);
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin {
-    max-height: none;
-    overflow: visible;
+    max-height: 32vh; /* the item being worked on stays in view above its operation */
+    overflow-y: auto;
   }
   .campaign-theme[data-ui-forge='b'] .fg-scrim .fg-card .fg-tipin .fgt {
     max-width: none;

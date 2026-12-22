@@ -112,6 +112,12 @@ const subscribeShort = (cb: () => void) => {
   m.addEventListener('change', cb)
   return () => m.removeEventListener('change', cb)
 }
+const WIDE = '(min-width: 900px) and (min-height: 501px)' // the pinned detail column exists (character-b.css one-column breakpoint)
+const subscribeWide = (cb: () => void) => {
+  const m = matchMedia(WIDE)
+  m.addEventListener('change', cb)
+  return () => m.removeEventListener('change', cb)
+}
 
 // The inspect popup: a modal dialog that takes focus on open and closes on Escape (shared with the forge bench and the stat sheet).
 function InspectPop({ item, height, onClose }: { item: ItemInstance; height: number; onClose: () => void }) {
@@ -151,6 +157,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     closeSheet = useCallback(() => setSheet(false), []),
     closeInspect = useCallback(() => setInspect(false), [])
   const short = useSyncExternalStore(subscribeShort, () => matchMedia(SHORT).matches, () => false)
+  const wide = useSyncExternalStore(subscribeWide, () => matchMedia(WIDE).matches, () => false)
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
   const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
@@ -436,8 +443,11 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }
   // slim (the Character view): the name line and the actions only; the Inventory view pins the whole item card above them.
   const detail = (slim: boolean) => {
-    if (selGear) {
-      const it = selGear,
+    // with nothing picked, the pinned column shows the weapon in hand instead of an empty third of the screen
+    const shown = selGear ?? (!slim && wide && !selStack && cat === 'gear' ? j.equipped.weapon : undefined)
+    if (shown) {
+      const it = shown,
+        selSlot = wornSlotOf(it.uid),
         c = RARITY_COLORS[it.rarity],
         base = BASE_BY_ID[it.baseId],
         why = selSlot ? '' : lockOf(it),
@@ -509,7 +519,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               <Hammer />
               Forge
             </button>
-            <button type="button" className="chr-btn b-btn" onClick={(e) => openFrom(e, () => setInspect(true))}>
+            <button type="button" className="chr-btn b-btn" onClick={(e) => { setSel(it.uid); openFrom(e, () => setInspect(true)) }}>
               <Eye />
               Inspect
             </button>
