@@ -81,6 +81,7 @@ export function Trader({ j, done }: { j: Journey; done: (msg?: string) => void }
         <span className="trd-stones" aria-hidden>
           {CACHE_ART.map((src) => (
             <i key={src}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a static matted webp from /public, like ItemIcon */}
               <img src={src} alt="" draggable={false} decoding="async" />
             </i>
           ))}
