@@ -8,6 +8,7 @@ import {
   COND_LABEL,
   FLAT_STATS,
   RARITY_COLORS,
+  rarityLabel,
   SET_BY_ID,
   STAT_LABEL,
   UNIQUE_BY_ID,
@@ -152,7 +153,7 @@ export function CompareCard({ item, worn, j, slot, alt = false }: { item: ItemIn
     >
       <header className="cmp-top">
         <div className="cmp-eye">
-          {unique?.mythic ? 'Mythic' : c.label} {slotName(at)} · Item level {item.ilvl} · <span className={j.level < (base?.reqLevel ?? 1) ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
+          {rarityLabel(item)} {slotName(at)} · Item level {item.ilvl} · <span className={j.level < (base?.reqLevel ?? 1) ? 'fgt-low' : ''}>Requires level {base?.reqLevel ?? 1}</span>
         </div>
         <h3 className="cmp-name">{itemName(item)}</h3>
         <div className="cmp-vs">

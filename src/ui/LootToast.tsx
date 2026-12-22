@@ -2,13 +2,12 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { Engine, Frame } from '@/game/engine'
 import type { Journey } from '@/game/journey'
-import { isMythic, RARITIES_ORDER, RARITY_COLORS, type ItemInstance } from '@/game/items'
+import { rarityLabel, RARITIES_ORDER, RARITY_COLORS, type ItemInstance } from '@/game/items'
 import type { LootFilter } from '@/game/items/types'
 import { ItemIcon } from './armory/ItemIcon'
 import { itemName } from './armory/ItemTooltipCard'
 import './loot-b.css'
 
-const rarityName = (it: ItemInstance) => (isMythic(it) ? 'Mythic' : RARITY_COLORS[it.rarity].label)
 const tint = (it: ItemInstance) => ({ '--rc': RARITY_COLORS[it.rarity].hex }) as CSSProperties
 
 export const setLootFilter = (j: Journey, filter: LootFilter) => {
@@ -85,7 +84,7 @@ export function LootHud({ engine, frame }: { engine: Engine; frame: Frame }) {
     <>
       {tags.map((t, k) => {
         const style = { ...tint(t.item), left: t.x * 100 + '%', top: t.y * 100 + '%', marginTop: -lift[k], translate: `${-100 * slide(t.x)}% -100%` }
-        const label = `${itemName(t.item)} · ${rarityName(t.item)}`
+        const label = `${itemName(t.item)} · ${rarityLabel(t.item)}`
         return t.near && quiet ? (
           <button
             key={t.item.uid}
@@ -135,7 +134,7 @@ export function LootHud({ engine, frame }: { engine: Engine; frame: Frame }) {
             <ItemIcon item={best} size={40} />
             <strong>{itemName(best)}</strong>
             <span>
-              Picked up · {rarityName(best)}
+              Picked up · {rarityLabel(best)}
               {batch.length > 1 ? ` · +${batch.length - 1} more` : ''}
             </span>
           </div>

@@ -7,6 +7,7 @@ import { LEGENDARY_CHANCE, LEGENDARY_MIN_ILVL, bandOf, rarityWeights } from '@/g
 import {
   AFFIX_FAMILY_BY_ID,
   RARITY_COLORS,
+  rarityLabel,
   SALVAGE_TIDESTONES,
   buyCache,
   buyRack,
@@ -178,7 +179,7 @@ function Rack({ j, done, refresh }: { j: Journey; done: Done; refresh: () => voi
                 className={'vd-row vd-item' + (i === sel.i ? ' sel' : '') + (gone ? ' sold' : '')}
                 style={{ '--rc': c.hex, '--rbg': c.bg } as CSSProperties}
                 aria-current={i === sel.i}
-                aria-label={`${name}, ${c.label}, item level ${ilvl}, power ${power}, ${gone ? 'sold' : `${price} guanín`}`}
+                aria-label={`${name}, ${rarityLabel(it)}, item level ${ilvl}, power ${power}, ${gone ? 'sold' : `${price} guanín`}`}
                 onClick={() => {
                   setPick(i)
                   setOpen(true)
@@ -264,7 +265,7 @@ function GearSalvage({ j, done }: { j: Journey; done: Done }) {
               <span className="vd-c-name">
                 {name}
                 <small>
-                  {c.label} · item level {it.ilvl}
+                  {rarityLabel(it)} · item level {it.ilvl}
                 </small>
               </span>
               {kept ? (
@@ -284,7 +285,7 @@ function GearSalvage({ j, done }: { j: Journey; done: Done }) {
                     if (r) done(salvageText(r))
                   }}
                 >
-                  {armed === it.uid ? `Destroy this ${c.label.toLowerCase()}?` : `Salvage · +${SALVAGE_TIDESTONES[it.rarity]} tidestones`}
+                  {armed === it.uid ? `Destroy this ${rarityLabel(it).toLowerCase()}?` : `Salvage · +${SALVAGE_TIDESTONES[it.rarity]} tidestones`}
                 </button>
               )}
             </li>

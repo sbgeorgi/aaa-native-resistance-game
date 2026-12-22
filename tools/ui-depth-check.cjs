@@ -138,6 +138,9 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   assert(attack() > bare, 'fixture: the board node raises Attack')
   assert(html(h(StatSheet, { j, onChange: () => {}, onClose: () => {} })).includes(`<b>${attack()}</b> Attack`), 'the stats drawer shows the Attack of the character header')
   for (const f of fs.readdirSync(__dirname + '/../src/ui', { recursive: true }))
-    if (/\.tsx?$/.test(f)) assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
+    if (/\.tsx?$/.test(f)) {
+      assert(!src('ui/' + f).includes('computeStats('), f + ': screens read aggregateStats(j); a hand-built computeStats call drops inputs')
+      assert(!/(RARITY_COLORS\[[^\]]+\]|\bc)\.label\b/.test(src('ui/' + f)), f + ': name an item rarity with rarityLabel(item); the colour table calls a Mythic Unique')
+    }
 }
 console.log('ui-depth-check ok')

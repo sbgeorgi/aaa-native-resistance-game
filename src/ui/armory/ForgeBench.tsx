@@ -38,6 +38,7 @@ import {
   MW_COST,
   MW_MAX_RANK,
   RARITY_COLORS,
+  rarityLabel,
   RITE_BY_ID,
   SLOTS,
   TEMPER_CHARGES,
@@ -556,7 +557,7 @@ const affixLine = (item: ItemInstance, family: AffixFamilyId, value: number) => 
 }
 // Everything a craft can change, one line each, for the before and after of the last action.
 const craftLines = (it: ItemInstance, at: Slot) => [
-  `Rarity: ${RARITY_COLORS[it.rarity].label}`,
+  `Rarity: ${rarityLabel(it)}`,
   ...it.affixes.map((a) => affixLine(it, a.family, a.value)),
   ...(it.uniqueId ? itemMods(it, at).filter((m) => m.label === UNIQUE_BY_ID[it.uniqueId!]?.name).map(modText) : []),
   ...(it.bq !== undefined ? [`Base quality ${Math.round(it.bq * 100)}%`] : []),

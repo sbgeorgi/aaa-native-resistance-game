@@ -288,7 +288,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
 
   // ---- pieces of the screen ----
   const q = query.trim().toLowerCase(),
-    gearHit = (it: ItemInstance) => !q || `${itemName(it)} ${RARITY_COLORS[it.rarity].label} ${BASE_BY_ID[it.baseId]?.name ?? ''}`.toLowerCase().includes(q),
+    gearHit = (it: ItemInstance) => !q || `${itemName(it)} ${rarityLabel(it)} ${BASE_BY_ID[it.baseId]?.name ?? ''}`.toLowerCase().includes(q),
     mark = (hit: boolean) => (q ? (hit ? 'hit' : 'dim') : undefined)
   const gearTile = (it: ItemInstance, slot: Slot | null) => (
     <ItemTile
