@@ -18,6 +18,7 @@ import { clamp, dist, islands, nearSite, outpost, place, temple, type Point } fr
 import { courtFlags, freeFlags, has, routeTo, target } from '@/game/journey'
 
 import { wildCache, header } from '@/game/places'
+import { landBand } from '@/game/patrols'
 import { CompassRose, GoldDiamond } from './Ornaments'
 import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
@@ -264,6 +265,10 @@ export function Atlas({ j, game, close, refresh, note, explore }: PanelProps) {
                     <span>
                       <Landmark />
                       {header(site)}
+                    </span>
+                    <span>
+                      <Crosshair />
+                      Level {landBand(j?.tide.tier ?? 0, site, j?.tide.depth).join('–')} in free roam
                     </span>
                   </>
                 ) : (

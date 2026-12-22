@@ -74,10 +74,11 @@ export const maxStamina = (j: Journey) => 100 + 25 * Number(j.tidePath.includes(
 export const xpTarget = (j: Journey) => xpToNext(j.level)
 // Every XP source goes through here (SPEC2 §3.5, H17): callers pass raw kill or mission XP; xpGain and the overlevel factor apply once.
 // xpGainPct: the xpGain sampled earlier (a kill pays on what was worn when the foe was first hit); absent reads the gear now
-export const xp = (j: Journey, n: number, xpGainPct?: number) => {
+// al: the level of what paid it (a roaming foe has its own); absent = the journey's area level
+export const xp = (j: Journey, n: number, xpGainPct?: number, al = areaLevel(j)) => {
   const { stats, hooks } = aggregateStats(j)
   const gain = applyHook('xp_gold_split', { activeHooks: hooks, stats }, 1 + (xpGainPct ?? stats.xpGain) / 100)
-  j.xp += Math.round(n * gain * overlevelMult(j.level, areaLevel(j)))
+  j.xp += Math.round(n * gain * overlevelMult(j.level, al))
   while (j.xp >= xpTarget(j) && j.level < LEVEL_CAP) {
     j.xp -= xpTarget(j)
     j.level++
@@ -181,6 +182,7 @@ export function fresh(settings: Settings = defaults) {
     cache: [] as ItemInstance[],
     vendor: { restocks: 0, caches: 0, taken: [] as number[] },
     foundUniques: [] as string[],
+    slain: {} as Record<string, number>, // 0.25: named uniques beaten in free roam, id -> how often
     tide: { unlocked: false, tier: 0 as 0 | 1 | 2 | 3, depth: 0 },
     gearVersion: 0,
     quarantinedItems: [] as Quarantined[],
@@ -234,6 +236,7 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     manuals: from ? [...from.manuals] : j.manuals,
     pity: from ? { ...from.pity } : j.pity,
     foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
+    slain: from ? { ...from.slain } : j.slain,
     currents: from ? [...(from.currents ?? [])] : j.currents,
     seats: from ? structuredClone(from.seats ?? {}) : j.seats,
     firstRun: from ? [...(from.firstRun ?? [])] : j.firstRun,
@@ -282,9 +285,13 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
 // seats. Left at camp, a gem taken out of its place on an expedition would be lost at settle.
 const CARRIED = Object.keys(items).filter((id) => ['Material', 'Gem', 'Glyph'].includes(items[id].kind))
 // After the campaign an expedition is the endgame (SPEC2 §3.4, H7): what it earned comes home to the campaign journey. Story
-// state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox and changes nothing.
+// state, gold and the expedition loadout stay behind. Before campaign_complete an expedition is a free-roam sandbox that brings home
+// one thing: the record of named uniques slain (0.25).
 export function settleExpedition(camp: Journey, run: Journey) {
-  if (!run.roam || camp.roam || !has(camp, 'campaign_complete')) return false
+  if (!run.roam || camp.roam) return false
+  const news = Object.keys(run.slain).some((id) => run.slain[id] !== camp.slain[id])
+  camp.slain = { ...run.slain }
+  if (!has(camp, 'campaign_complete')) return news
   camp.level = run.level
   camp.xp = run.xp
   camp.equipped = structuredClone(run.equipped)
@@ -600,6 +607,7 @@ function upgrade<T extends object>(v: T): T {
   if (o.codex === undefined) o.codex = {}
   if (o.manuals === undefined) o.manuals = []
   if (o.foundUniques === undefined) o.foundUniques = ownedUniqueIds(o)
+  if (o.slain === undefined) o.slain = {} // 0.25
   if (o.schemaVersion === 3) {
     const done = Number(o.mission) >= campaign.length
     Object.assign(o, migrate(o, done))
@@ -637,6 +645,11 @@ export function validJourney(value: unknown): value is Journey {
     !Array.isArray(j.foundUniques) ||
     j.foundUniques.length > 400 ||
     !j.foundUniques.every((u) => typeof u === 'string' && u.length < 64) ||
+    !j.slain ||
+    typeof j.slain !== 'object' ||
+    Array.isArray(j.slain) ||
+    Object.keys(j.slain).length > 100 ||
+    !Object.entries(j.slain).every(([id, n]) => id.length < 64 && integer(n, 9999)) ||
     !tide ||
     typeof tide !== 'object' ||
     typeof tide.unlocked !== 'boolean' ||

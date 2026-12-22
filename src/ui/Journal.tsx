@@ -4,6 +4,7 @@ import { acts, campaign, chapters } from '@/game/missions'
 import { charts, count, current, duration, has, routeTo, unity } from '@/game/journey'
 import { UNITY_GOAL, totals, unityLabel } from '@/game/ui-rules'
 import { islands } from '@/game/world'
+import { UNIQUES } from '@/game/packs'
 import { elders, items, wildlife } from '@/game/catalog'
 import { chiefPoints, header, inscriptions } from '@/game/places'
 import { GoldDiamond, Sun } from './Ornaments'
@@ -225,6 +226,17 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
               <progress max={t} value={n} />
             </section>
           ))}
+          <section>
+            <h3>Named foes</h3>
+            <strong>
+              {UNIQUES.filter((q) => j.slain[q.id]).length} / {UNIQUES.length}
+            </strong>
+            {UNIQUES.map((q) => (
+              <p key={q.id}>
+                {j.slain[q.id] ? `${q.name} · slain ×${j.slain[q.id]}. ${q.lore}` : `Unknown · ${q.lair ? 'keeps a lair on' : 'roams'} ${islands[q.site].name}`}
+              </p>
+            ))}
+          </section>
           <p>Reunite six shores and help their communities. At {UNITY_GOAL} unity, the islands will sing as one.</p>
         </div>
       )}

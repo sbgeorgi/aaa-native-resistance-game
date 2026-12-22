@@ -1,11 +1,12 @@
-export const VERSION = '0.24.0'
-export const BUILD_NAME = 'Deep Currents'
+export const VERSION = '0.25.0'
+export const BUILD_NAME = 'Hunting Grounds'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
   'd22c643 Replace the four iterations with two Tideborn: Sovereign Isles builds',
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.25.0: hunting grounds: free roam is a leveling zone. Each main island holds 16 to 26 roaming packs that idle until they notice you, fight as a pack, give up past a leash and come back 100 to 150 seconds after they fall. Every island spans six levels from its landing to its far end, plates show level, rank and count in five threat colours, and XP and drops follow the level of the foe. Champions share one of nine affixes and leaders carry up to three, from Ironhide to Stormcaller, each with its own counter. Sixteen named uniques, a lair and a rover on every island, have their own look, signature moves and a sure drop, and the Journal keeps the record. Sailing or walking near a small islet in free roam no longer crashes. The story, its camps and watches are unchanged.',
   '0.24.0: armory 2: drops follow level bands with a tier window, roll quality and legendary, set, unique, ancestral and Mythic pity; attributes, a separate capped damage-multiplier layer, tenets and eight new stats; crafting with polish, focus, enchant, seal and Ember Brand; a Currents board of 47 new nodes bought with level points beside the sunstone Tide Path, three variations and two support seats for each of the four skills, 12 new uniques, 6 Mythics and 5 aspects; bosses leave a War Cache, the first half hour hands out its first upgrades, and a trader sells racks and caches. Saves from 0.23 carry over with every item. The board, trader and War Cache have game rules here; their screens are separate interface work.',
   '0.23.0: living water: the sea mirrors hulls, islands and sky in rippling bands; a broadside fires six guns from stern to bow with flash, powder smoke and splash columns, and each gun kicks back as it fires; bow spray follows the hull, and rivals and paddled canoes leave wakes; your own fleet sails refitted models with linen sails that belly, furl at anchor and tear, beside the original hulls the rivals keep. Damage and reload are unchanged; phones keep the plain sea and the original models.',
   '0.22.0: interface sweep: no text under 12 px on any screen, every touch control at least 44 px, a visible focus mark on every control, and every dialog named, modal and returning focus to what opened it; tabs scroll on one row, the purse takes its own line on narrow phones, and the inventory, forge and gear vault fit short and tablet screens without clipped or overlapping pieces. Nothing was removed and the game view keeps its share of the screen.',

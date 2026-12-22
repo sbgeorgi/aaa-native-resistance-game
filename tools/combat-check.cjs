@@ -455,7 +455,7 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   c.rng = () => 0; c.safe = 0
   Object.assign(m, step(j, s.facing, 2)); m.hp = 1
   c.hit(m, 10, 1, 0)
-  assert.equal(j.xp, Math.round(killXp(20, 'foot') * require('../src/game/progression.ts').overlevelMult(20, require('../src/game/journey.ts').areaLevel(j))), 'kill XP is killXp(AL) through xp()')
+  assert.equal(j.xp, Math.round(killXp(20, 'foot') * require('../src/game/progression.ts').overlevelMult(20, 20)), 'kill XP is killXp(AL) through xp(), the overlevel factor by the level of the fight (0.25)')
   assert.equal(s.groundItems.length, 1, 'the kill dropped an item')
   assert.equal(s.groundItems[0].item.ilvl, 20, 'drop ilvl is the fight AL')
   assert.equal(j.inventory.orb_transmute, inv + 1, 'the currency roll paid an orb')

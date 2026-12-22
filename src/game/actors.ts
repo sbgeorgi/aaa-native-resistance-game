@@ -14,6 +14,7 @@ import { rival } from './fleet'
 import { DROP_TIME, gunKick } from './marine'
 import { bodyHold, bodySink, fallOf, type Body, type Mob } from './combat'
 import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
+import type { Rank } from './packs'
 import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
 import { CUES } from './creature-anim'
 import { sound } from './sound'
@@ -201,6 +202,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       kit?: Species['kit']
       aim?: number
       crest?: boolean
+      // Roaming packs: colour and size of a ranked foe, and the easy stance of an idle one
+      tint?: number
+      size?: number
+      calm?: boolean
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -243,7 +248,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     act.root.position.set(p.x, y, p.z)
     act.root.rotation.y = -yaw
     act.root.scale.setScalar(
-      (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1),
+      (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1) * (options.size ?? 1),
     )
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
     const troop = a.kit ? options.kit : undefined,
@@ -296,7 +301,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       : hostile
         ? options.boss
           ? 0xff936a
-          : 0xffffff
+          : (options.tint ?? 0xffffff)
         : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
     act.tint(color, options.shade ? 0x4c0d74 : 0)
     act.pose(dt, t, move, strike, {
@@ -306,8 +311,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       dead: options.death,
       fall: options.fall,
       brace: (options.wind || 0) > 0 || !!options.guarding,
-      attack: hostile,
-      inBattle: hostile,
+      attack: hostile && !options.calm,
+      inBattle: hostile && !options.calm,
       stun: options.stun,
       heavy: options.heavy,
       zone: options.zone,
@@ -351,6 +356,17 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     o.scale.setScalar(scale)
     o.rotation.set(0, -yaw, 0)
     return o
+  }
+  // Turns a flat mark to lie along the slope under it, or half of a warning sinks into a hillside
+  const up = new T.Vector3(), out = new T.Vector3(0, 0, 1)
+  function lay(o: T.Object3D, s: Simulation, p: Point, r: number) {
+    const h = (x: number, z: number) => Math.max(s.floor({ x: p.x + x, z: p.z + z }), -0.72)
+    up.set(h(-r, 0) - h(r, 0), 2 * r, h(0, -r) - h(0, r)).normalize()
+    o.quaternion.setFromUnitVectors(out, up)
+  }
+  // A ring on the ground, one pool a tag
+  function ring(tag: string, color: number, s: Simulation, p: Point, y: number, r: number) {
+    lay(reuse(tag, () => new T.Mesh(new T.RingGeometry(0.93, 1, 44), new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false })), p, y, 0, r), s, p, r)
   }
   function light(p: Point, y: number, size: number, col: number, fade = 0.8) {
     const l = reuse(
@@ -409,7 +425,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     c.root.visible = true
     c.root.position.set(p.x, y, p.z)
     c.root.rotation.y = -yaw
-    c.look(sp.scale ?? 1, sp.tint ?? 1)
+    c.look((sp.scale ?? 1) * (owner.size ?? 1), sp.tint ?? 1, owner.tint, sp.model === 'hog' ? 9 : 1.5)
     c.pose(dt, pose, !fast && pose.dist < 25)
     return true
   }
@@ -771,6 +787,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         boss: b.boss,
         shade: b.name === 'Cage Shade',
         weapon: armOf(b.name, b.index, b.boss, b.name === 'Cage Shade'),
+        tint: b.tint,
+        size: b.size,
         death: clamp(age / 0.66),
         fall,
         hurt: Math.max(0, 0.26 - age),
@@ -1115,7 +1133,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (task.kind === 'board') sail(s, goal, 0.81, 4)
     }
     drumNear = Infinity
-    for (const mob of c.mobs) {
+    for (const mob of s.packs.idle.length ? [...c.mobs, ...s.packs.idle] : c.mobs) {
       if (!mob.hp) continue // a kill moves to c.bodies, which draws it from the same frame
       if (mob.boat) {
         sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
@@ -1161,7 +1179,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           roll,
           dist: dist(mob, j),
           leap: sp.leap ?? 0,
-        }, c.bodyCap)
+        }, Infinity) // a live foe always has a body: the pack budget bounds them, the cap is for corpses
         // Voice: a tell as the wind-up starts, a cry as the lunge lands
         if (drawn && near && mob.wind > 0 && heard.wind <= 0) sound.play(CUES[sp.model!].tell)
         if (drawn && near && d01 < 0 && heard.dash >= 0) sound.play(CUES[sp.model!].impact)
@@ -1186,6 +1204,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           down,
           fall: f.fall,
           boss: mob.boss,
+          tint: mob.tint,
+          size: mob.size,
+          calm: s.packs.idle.includes(mob),
           hurt: mob.hurt,
           wind: mob.wind,
           shade: mob.name === 'Cage Shade',
@@ -1203,6 +1224,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         if (sp?.kit?.aim && near && mob.action > heard.action + 0.5) sound.play(sp.kit.muzzle ? 'report' : 'thunk')
         heard.action = mob.action
       }
+      if (mob.rank)
+        ring('rank-' + mob.rank, RANK_COLOR[mob.rank], s, mob, Math.max(s.floor(mob), -0.72) + 0.06, 0.85 * (mob.size ?? 1) * (sp?.creature ? 1.25 : 1))
       if (mob.wind > 0) {
         light(mob, h + tellY, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
         const danger = reuse(
@@ -1226,6 +1249,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         )
         danger.rotation.x = -Math.PI / 2
       }
+    }
+    // Announced blasts: the rim stands where it will land, the disc fills to it as the time runs out
+    for (const z of c.hazards) {
+      const y = Math.max(s.floor(z), -0.72) + 0.14
+      ring('blast-rim', 0xff5a30, s, z, y, z.r)
+      lay(reuse(
+        'blast-disc',
+        () => new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshBasicMaterial({ color: 0xff6a3a, side: T.DoubleSide, transparent: true, opacity: 0.3, depthWrite: false })),
+        z, y, 0, Math.max(0.05, z.r * clamp(1 - z.left / z.total)),
+      ), s, z, z.r)
     }
     c.bodyCap = fast ? 4 : 8
     lie(s, c, dt, t)
@@ -1269,4 +1302,5 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
   }
 }
+const RANK_COLOR: Record<Rank, number> = { champion: 0x5a9bff, leader: 0xffc94a, unique: 0xd873ff }
 const seaColor = (isSea: boolean) => (isSea ? 0x39eee3 : 0xfac862)

@@ -257,14 +257,16 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       )}
       {frame.labels.map((v, k) => (
         <div
-          className={'actor-label' + (v.warning ? ' hostile' : '')}
+          className={'actor-label' + (v.warning ? ' hostile' : '') + (v.rank ? ' ' + v.rank : '')}
           key={k}
           style={{ left: v.x * 100 + '%', top: v.y * 100 + '%' }}
         >
           <span>
             {v.warning ? '! ' : ''}
+            {v.level !== undefined && <em className={v.threat}>{v.level}</em>}
             {v.name}
           </span>
+          {v.tags && <small>{v.tags}</small>}
           {v.danger && (
             <i>
               <b style={{ width: 100 * (v.health || 0) + '%' }} />
@@ -298,6 +300,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               )}
               {s.wilds.nearby.map((w) => (
                 <b key={w.id} className={w.kind + (s.wilds.state(w.id) === 'spent' ? ' spent' : '')} style={spot(w)} />
+              ))}
+              {s.packs.nearby.map((p) => (
+                <b key={p.spot.id} className={'pack ' + (p.rank ?? '')} style={spot(p.foes[0] ?? p.spot)} />
               ))}
             </>
           )}
