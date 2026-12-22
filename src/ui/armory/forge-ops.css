@@ -95,3 +95,8 @@
 .fg-scrim .fg-card .fg-ops .fg-act:disabled {
   opacity: 0.85;
 }
+
+/* orb text and the reason on its button are sentences: 13 px floor */
+.fg-scrim .fg-card .fg-orbs small {
+  font-size: max(13px, 0.9em);
+}
