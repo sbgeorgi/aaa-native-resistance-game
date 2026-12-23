@@ -28,7 +28,7 @@ from the scans in `source/`. `health` in a check is information, not a failure: 
 | `deep/` seagrass-kit | `grass.py` | run, then eval |
 | `deep/` ballcourt / sunken-plaza | `ballcourt.py` / `plaza.py` | run, then eval |
 | `deep/` grotto-arch, bluehole-rim / wreck-canoa, wreck-nao / reef-fish, whale-fall | `arches.py` / `wrecks.py` / `reef.py` | run, then eval |
-| `creatures/` alano, barracuda, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |
+| `creatures/` alano, barracuda, dolphin, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |
 | `creatures/` hog, jaguar | `NAME.py` | eval only |
 | `creatures/` crocodile | `crocodile.py` | `kiln run lib/crocodile_rig.py`, then eval |
 | `models/` troop-kit / sovereign | `troopkit.py` / `sovereign.py` | run, then eval / run |

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Simulation } from './simulation'
+import { createDolphins } from './dolphins'
 import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, type Point } from './world'
 
 // Small-scale ambient fauna use the same terrain surface as Amana. Animation runs only nearby.
@@ -98,7 +99,9 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     const back=wandered.get(site)
     if(back)critters.forEach((c,i)=>{ if(c.live&&dist(back[i],c.anchor)<20)c.p=back[i] })
   }
+  const dolphins=createDolphins(scene,compact)
   return (s:Simulation)=>{
+    dolphins(s)
     const j=s.j,t=s.time,dt=Math.min(.05,Math.max(0,t-last));last=t
     const now=nearSite(j).id
     if(now!==island)reset(now)
