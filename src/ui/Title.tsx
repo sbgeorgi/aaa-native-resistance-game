@@ -25,6 +25,8 @@ import type { Panel } from '@/game/simulation'
 export type MenuCommand = Panel | 'continue' | 'new'
 // The key art is painted by skin-title.css (so only a mounted one is fetched); the rest are the island paintings.
 const vistas = [
+  { art: 'dawn', name: 'First light', epithet: 'Home waters', image: '' },
+  { art: 'storm', name: 'The storm watch', epithet: 'Fire on the water', image: '' },
   { art: 'staff', name: 'Stormlight', epithet: 'The conch staff', image: '' },
   { art: 'macana', name: 'The fleet', epithet: 'Obsidian edge', image: '' },
   ...[0, 3, 5, 6].map((id) => ({ art: '', name: islands[id].name, epithet: islands[id].epithet, image: islands[id].image })),
@@ -117,7 +119,7 @@ export function Front({
     show((Math.max(0, vista) + dir + vistas.length) % vistas.length)
     sound.play('select')
   }
-  // by day the staff, by night the macana
+  // by day the bay at first light, by night the storm
   useEffect(() => {
     const hour = new Date().getHours()
     show(hour >= 6 && hour < 18 ? 0 : 1)
@@ -173,7 +175,7 @@ export function Front({
             (k === vista || seen.includes(k)) && (
               <div
                 key={k}
-                className={'vista ' + (v.art ? 'vista-art vista-' + v.art : 'vista-' + (k - 2)) + (k === vista ? ' visible-vista' : '')}
+                className={'vista ' + (v.art ? 'vista-art vista-' + v.art : 'vista-' + (k - 4)) + (k === vista ? ' visible-vista' : '')}
                 style={v.art ? undefined : { backgroundImage: `url(${v.image})` }}
               >
                 {v.art && (
@@ -186,7 +188,7 @@ export function Front({
             ),
         )}
       </div>
-      {scene.art && <div className="front-rain" aria-hidden="true" />}
+      {scene.art && scene.art !== 'dawn' && <div className="front-rain" aria-hidden="true" />}
       <div className="front-light" />
       <div className="front-veil" />
       <Fireflies />

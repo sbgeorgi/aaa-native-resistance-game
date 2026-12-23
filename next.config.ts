@@ -6,7 +6,8 @@ export default function nextConfig(phase: string): NextConfig {
   if (phase !== PHASE_DEVELOPMENT_SERVER) return {};
   return {
     // Lets plain `next dev` (Turbopack) start although a webpack key exists.
-    turbopack: {},
+    // A git worktree with a linked node_modules sets TURBOPACK_ROOT to the folder that holds both.
+    turbopack: process.env.TURBOPACK_ROOT ? { root: process.env.TURBOPACK_ROOT } : {},
     webpack(config) {
       // The on-disk cache is held in memory as serialized buffers.
       config.cache = false;

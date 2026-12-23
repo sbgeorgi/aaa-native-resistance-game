@@ -16,7 +16,7 @@ import { clamp, ground, step, type Point } from './world'
 type TextureSet = Record<string, T.Texture>
 type Materials = Record<string, T.Material>
 
-const PAVING = 7.2 // metres covered by one 4x4 slab tile
+const PAVING = 3.3 // metres covered by one 4x4 slab tile
 const RADIUS = 14.4
 const STAGE_LIFT = 0.087 // same clearance as the 0.12 stage: no terrain cut, so the paving rides above the high tile
 

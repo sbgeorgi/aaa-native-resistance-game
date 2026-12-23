@@ -5,10 +5,10 @@ import type { Pulse } from './simulation'
 import { moving } from './look'
 import { ground, rand, tau } from './world'
 import { DOLPHIN_SPRAY } from './dolphin-pod'
+import { SKY_GLSL } from './sky-photo'
 
 const skyFragment = `
-  uniform sampler2D uSky;
-  uniform sampler2D morning;
+  ${SKY_GLSL}
   uniform sampler2D uCloud;
   uniform float clock;
   uniform vec4 skyLight;
@@ -26,71 +26,31 @@ const skyFragment = `
     vec3 d = normalize(dir);
     vec3 sun = normalize(skyLight.xyz);
     float angle = atan(d.x, -d.z);
-    float u = angle / 6.283185 + 0.185 + sin(clock * 0.01) * 0.004;
+    float u = angle / 6.283185 + 0.185;
     float v = 0.5 + asin(clamp(d.y, -1.0, 1.0)) / 3.141593;
     float luminance = skyLight.w;
     float sunset = clamp(1.0 - skyLight.y * 1.65, 0.0, 1.0);
     float storm = clamp((wind - 1.0) * 0.42, 0.0, 1.0);
     float facing = max(0.0, dot(d, sun));
 
-    // Base panoramic sky + physically-inspired Rayleigh zenith gradient
-    vec3 skyTex = texture2D(uSky, vec2(u, v)).rgb;
-    vec3 rayleighZenith = vec3(0.11, 0.34, 0.72);
-    vec3 rayleighHorizon = vec3(0.58, 0.79, 0.92);
-    vec3 rayleigh = mix(rayleighHorizon, rayleighZenith, pow(max(0.0, d.y), 0.55));
-    vec3 noon = mix(skyTex * vec3(0.68, 0.96, 1.22), rayleigh, 0.36);
-
-    float offset = atan(skyLight.x, -skyLight.z) / 6.283185;
-    vec3 dawnTex = texture2D(morning, vec2(angle / 6.283185 + 0.5 - offset, 0.50 + 0.266 * asin(max(0.0, d.y)))).rgb;
-    vec3 golden = mix(vec3(0.98, 0.54, 0.24), vec3(0.24, 0.34, 0.58), pow(max(0.0, d.y), 0.52));
-    vec3 dawn = mix(dawnTex, golden, 0.28);
-    vec3 sky = mix(noon, dawn, clamp(sunset * 1.48, 0.0, 1.0));
-
-    // Volumetric multi-layer procedural cumulus & cirrus clouds
-    if (d.y > 0.015) {
-      float invY = 1.0 / (d.y + 0.16);
-      vec2 windDrift = vec2(clock * 0.0042, clock * 0.0019) * (0.85 + wind * 0.35);
-      vec2 cUV = d.xz * invY * 0.28 + windDrift;
-      vec3 cn1 = texture2D(uCloud, cUV).rgb;
-      vec3 cn2 = texture2D(uCloud, cUV * 2.35 - windDrift * 0.7).rgb;
-      // Offset sample toward sun for cheap volumetric self-shadowing
-      vec2 sunStep = sun.xz * 0.032;
-      float cnSun = texture2D(uCloud, cUV + sunStep).r * 0.65 + texture2D(uCloud, cUV * 2.35 + sunStep * 1.4).g * 0.35;
-
-      float cover = mix(0.46, 0.24, storm);
-      float density = cn1.r * 0.62 + cn1.g * 0.28 + cn2.g * 0.22 - (1.0 - cn2.r) * 0.14;
-      float cloudMask = smoothstep(cover, cover + 0.30, density);
-      float horizonFade = smoothstep(0.018, 0.22, d.y);
-      cloudMask *= horizonFade;
-
-      float selfLight = clamp(1.0 - (cnSun - density + 0.12) * 2.6, 0.18, 1.0);
-      float silverLining = pow(facing, 9.0) * (1.0 - cloudMask * 0.55) * 0.85;
-      vec3 cloudLit = mix(vec3(1.05, 1.02, 0.97), vec3(1.18, 0.68, 0.40), sunset);
-      vec3 cloudDark = mix(vec3(0.44, 0.56, 0.69), vec3(0.32, 0.26, 0.36), sunset);
-      cloudDark = mix(cloudDark, vec3(0.18, 0.22, 0.27), storm);
-      cloudLit = mix(cloudLit, vec3(0.42, 0.46, 0.52), storm * 0.82);
-      vec3 cloudCol = mix(cloudDark, cloudLit, selfLight) + cloudLit * silverLining * (1.0 - storm * 0.7);
-
-      // High wispy cirrus layer
-      vec2 cirUV = d.xz * invY * 0.52 + vec2(clock * 0.0018, -clock * 0.0011);
-      float cirrus = smoothstep(0.58, 0.86, texture2D(uCloud, cirUV).b * texture2D(uCloud, cirUV * vec2(2.6, 0.7)).r);
-      sky = mix(sky, cloudLit * 0.95, cirrus * 0.26 * horizonFade * (1.0 - storm * 0.5));
-      sky = mix(sky, cloudCol, cloudMask * mix(0.84, 0.94, storm));
+    // The photographed sky (0.29), with a thin high veil that drifts over it: the picture's own clouds stand nearly still
+    vec3 sky = skyPhoto(d, sun, sunset, storm, clock);
+    if (d.y > 0.02) {
+      vec2 cirUV = d.xz / (d.y + 0.16) * 0.42 + vec2(clock * 0.0021, -clock * 0.0013);
+      float cirrus = smoothstep(0.5, 0.9, texture2D(uCloud, cirUV).b * texture2D(uCloud, cirUV * vec2(2.6, 0.7)).r) * smoothstep(0.03, 0.3, d.y);
+      sky = mix(sky, sky * 0.8 + mix(vec3(0.30), vec3(0.42, 0.25, 0.16), sunset), cirrus * 0.24 * (1.0 - storm));
     }
 
-    // Storm darkening
-    sky *= 1.0 - storm * 0.62;
+    // Light scattered forward round the sun, and the disc itself (bright enough for the bloom to catch)
+    vec3 sunTint = mix(vec3(1.0, 0.93, 0.80), vec3(1.0, 0.60, 0.27), sunset);
+    float mie = 0.10 * pow(facing, 7.0) + 0.20 * pow(facing, 36.0) + 0.55 * pow(facing, 220.0);
+    float disc = 2.2 * pow(facing, 1400.0) + 24.0 * smoothstep(0.99988, 0.99996, facing);
+    sky += sunTint * (mie + disc * (1.0 - storm * 0.9)) * (1.0 - storm * 0.6);
 
-    // Mie forward scattering atmospheric glow & HDR sun disc (triggers crisp subtle bloom)
-    vec3 sunTint = mix(vec3(1.0, 0.92, 0.76), vec3(1.0, 0.58, 0.24), sunset);
-    float mie = 0.09 * pow(facing, 6.0) + 0.14 * pow(facing, 28.0) + 0.28 * pow(facing, 110.0);
-    float disc = 1.6 * pow(facing, 900.0) + 12.0 * pow(facing, 7200.0);
-    sky += sunTint * (mie + disc * (1.0 - storm * 0.85)) * (1.0 - storm * 0.55);
-
-    // Horizon aerial perspective haze
-    float mist = pow(clamp(1.0 - d.y * 4.4, 0.0, 1.0), 2.35);
-    vec3 horizonCol = mix(tint, tint * vec3(1.12, 0.92, 0.74), sunset * 0.65);
-    sky = mix(sky, horizonCol, mist * 0.68);
+    // Horizon: the sky sinks into the same air the far islands stand in
+    float mist = pow(clamp(1.0 - d.y * 5.6, 0.0, 1.0), 2.6);
+    vec3 horizonCol = mix(tint, tint * vec3(1.12, 0.92, 0.74), sunset * 0.65) * (1.0 - storm * 0.45);
+    sky = mix(sky, horizonCol, mist * 0.6);
 
     // Night sky: deep sapphire, subtle Milky Way band, twinkling stars, glowing moon
     vec3 night = mix(vec3(0.012, 0.032, 0.062), vec3(0.004, 0.011, 0.026), pow(max(0.0, d.y), 0.5));
@@ -180,7 +140,8 @@ const wakeGlsl = (n: number, life: number) => `
       if (dot(rel, rel) > r * r) continue;
       float n = texture2D(uFoam, rel * 0.16 + s.xy * 0.07 + vec2(0.0, t * 0.05)).r;
       float body = 1.0 - smoothstep(0.15, 1.0, length(rel) / r);
-      color = mix(color, foamCol, clamp(body * (1.0 - age) * (1.0 - age) * (n * 1.6 + 0.2) * 0.9, 0.0, 0.85));
+      float left = clamp(body * (1.0 - age) * 1.15, 0.0, 1.0);
+      LAY(foamCol, smoothstep(1.0 - left, 1.35 - left, n + 0.2) * 0.9)
     }
     // Impact rings: a bright front that travels out and thins
     for (int i = 0; i < ${RIPPLES}; i++) {
@@ -190,13 +151,12 @@ const wakeGlsl = (n: number, life: number) => `
       float d = length(uv - s.xy), front = age * 5.5;
       if (abs(d - front) > 3.0) continue;
       float ring = exp(-pow((d - front) / (0.55 + age * 0.35), 2.0)) + 0.55 * exp(-pow((d - front * 0.62) / (0.5 + age * 0.3), 2.0));
-      color = mix(color, foamCol, clamp(ring * s.w * (1.0 - age / 3.2) * 0.55, 0.0, 0.7));
+      LAY(foamCol, clamp(ring * s.w * (1.0 - age / 3.2) * 0.55, 0.0, 0.7))
     }
 `
 
 const oceanFragment = `
-  uniform sampler2D uSky;
-  uniform sampler2D morning;
+  ${SKY_GLSL}
   uniform sampler2D uSea;
   uniform sampler2D uFoam;
   uniform sampler2D uCaustics;
@@ -221,6 +181,8 @@ const oceanFragment = `
   void main() {
     float t = clock;
     vec2 uv = vSurface.xz;
+    float through = 0.0; // how much of what lies under the water shows
+    #define LAY(what, much) { float q_ = clamp(much, 0.0, 1.0); color = mix(color, what, q_); through *= 1.0 - q_; }
     vec3 eye = cameraPosition - vSurface;
     float distEye = length(eye);
     vec3 view = eye / max(0.0001, distEye);
@@ -250,6 +212,15 @@ const oceanFragment = `
     );
     vec2 ripple = (a.rg + b.gr * detailFade + c.rg - (1.0 + 0.5 * detailFade)) * vec2(0.34, 0.54);
     ripple += (m.rg - 0.5) * 0.18 * microFade * (0.7 + 0.4 * wind);
+    #ifdef FLOW
+      // four sizes of real ripples from a wave normal map, from hand-wide to boat-long: crisp close by, quiet far out
+      vec2 w0 = texture2D(uFlow, uv / 1.45 + vec2(t * 0.105, -t * 0.074)).rg - 0.5;
+      vec2 w1 = texture2D(uFlow, uv / 5.6 + vec2(t * 0.042, t * 0.029)).rg + texture2D(uFlow, uv.yx / 3.7 - vec2(t * 0.047, -t * 0.036)).rg - 1.0;
+      vec2 w2 = texture2D(uFlow, uv / 21.0 + vec2(-t * 0.012, t * 0.017)).rg + texture2D(uFlow, uv.yx / 34.0 + vec2(t * 0.009, t * 0.011)).rg - 1.0;
+      ripple = ripple * 0.34 + (w0 * 0.20 * microFade + w1 * 0.19 * detailFade + w2 * mix(0.12, 0.22, detailFade)) * (0.72 + 0.34 * wind);
+    #endif
+    // gusts roughen the water in patches and leave slicks between them
+    ripple *= 0.55 + 0.9 * smoothstep(0.3, 0.7, texture2D(uCloud, uv * 0.0047 + t * 0.0021).g);
     vec2 slope = ripple - 3.6 * swell;
     vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 
@@ -274,38 +245,22 @@ const oceanFragment = `
     float d = (texture2D(uDepth, (uv + vec2(${SEA_MAP}.5) + slope * 0.48) / ${SEA_MAP * 2}.0).r - 0.8) * -10.0;
     float wobble = a.b + b.b - 1.0;
 
-    // Beer-Lambert optical absorption (crystal coral shallows -> turquoise -> deep sapphire)
-    vec3 absorb = exp(-max(0.0, d) * vec3(0.46, 0.14, 0.09));
-    vec3 sandBed = vec3(0.68, 0.64, 0.49);
-    vec3 shallow = vec3(0.035, 0.56, 0.52);
-    vec3 midSea  = vec3(0.006, 0.21, 0.30);
-    vec3 abyss   = vec3(0.003, 0.062, 0.125);
-    vec3 waterBody = mix(shallow, midSea, smoothstep(0.9, 4.8, d + c.b * 0.9));
-    waterBody = mix(waterBody, abyss, smoothstep(3.8, 9.2, d));
-    // Blend visible refracted sandy seabed in crystal shallows
-    vec3 color = mix(waterBody, sandBed * absorb * 1.15, clamp(exp(-max(0.0, d) * 0.62), 0.0, 0.78));
+    // The seabed itself is seen through the water (0.29): light is lost along the bent path down to it, and the water's own
+    // scattered blue-green takes its place. What the bed looks like, caustics and all, is the terrain's business.
+    float sunk = max(0.0, d), bent = sqrt(1.0 - (1.0 - view.y * view.y) / 1.777);
+    float path = sunk / max(0.35, bent);
+    vec3 shallow = vec3(0.050, 0.47, 0.455), midSea = vec3(0.008, 0.185, 0.268), abyss = vec3(0.0025, 0.047, 0.096);
+    vec3 waterBody = mix(shallow, midSea, smoothstep(0.8, 5.2, sunk + c.b * 0.9));
+    waterBody = mix(waterBody, abyss, smoothstep(3.8, 10.5, sunk));
+    waterBody *= mix(1.0, 0.72, sunset) * (0.9 + 0.2 * wobble);
+    through = exp(-path * 0.27) * smoothstep(7.4, 3.6, sunk) * (1.0 - smoothstep(160.0, 380.0, distEye)); // the bed is modelled down to 13 m: gone well before
+    vec3 color = waterBody * (1.0 - through);
 
-    // Dual-layer animated Voronoi caustics projected onto shallow seabed
-    float caustVis = clamp(1.0 - d * 0.24, 0.0, 1.0) * (1.0 - smoothstep(30.0, 120.0, distEye));
-    if (caustVis > 0.005) {
-      vec2 cUV1 = uv * 0.16 + vec2(t * 0.038, -t * 0.029) + slope * 0.11;
-      vec2 cUV2 = uv * 0.23 - vec2(t * 0.031, t * 0.044) - slope * 0.09;
-      float ca1 = texture2D(uCaustics, cUV1).r;
-      float ca2 = texture2D(uCaustics, cUV2).g;
-      // Subtle chromatic dispersion
-      vec3 caRGB = vec3(
-        texture2D(uCaustics, cUV1 + vec2(0.004, 0.0)).r,
-        ca1,
-        texture2D(uCaustics, cUV1 - vec2(0.004, 0.0)).r
-      ) * 0.65 + ca2 * 0.55;
-      color += caRGB * vec3(0.36, 0.78, 0.72) * caustVis * 0.42 * (0.4 + 0.6 * skyLight.w);
-    }
-
-    // Subsurface scattering (SSS): luminous emerald-jade glow through backlit wave crests!
+    // light let through thin, backlit crests
     float backLit = pow(clamp(dot(view, -sun + normal * 0.38), 0.0, 1.0), 3.2);
     float crestHeight = clamp(vCrest * 1.45 + 0.22, 0.0, 1.0);
     float sss = (backLit * 0.75 + 0.18 * pow(max(0.0, 1.0 - normal.y), 1.5)) * crestHeight;
-    vec3 sssCol = mix(vec3(0.04, 0.72, 0.58), vec3(0.18, 0.62, 0.42), sunset * 0.5);
+    vec3 sssCol = mix(vec3(0.04, 0.62, 0.50), vec3(0.22, 0.52, 0.36), sunset * 0.5);
     color += sssCol * sss * (0.55 + 0.45 * clamp(1.0 - d * 0.06, 0.0, 1.0)) * (1.0 - storm * 0.55);
 
     // Drifting cloud shadows across the ocean surface
@@ -320,13 +275,7 @@ const oceanFragment = `
     // Sky & horizon reflection
     vec3 refl = reflect(-view, normal);
     refl.y = max(0.015, refl.y);
-    vec2 rSkyUV = vec2(atan(refl.x, -refl.z) / 6.283185 + 0.185, 0.5 + asin(clamp(refl.y, 0.0, 1.0)) / 3.141593);
-    vec3 reflected = texture2D(uSky, rSkyUV).rgb * vec3(0.76, 0.96, 1.15);
-    vec2 sunRefUV = vec2(atan(refl.x, -refl.z) / 6.283185 + 0.5 - atan(sun.x, -sun.z) / 6.283185, rSkyUV.y);
-    reflected = mix(reflected, texture2D(morning, sunRefUV).rgb, clamp(sunset * 1.45, 0.0, 1.0));
-    // Add reflected clouds softly
-    float rCloud = smoothstep(0.48, 0.78, texture2D(uCloud, refl.xz / (refl.y + 0.2) * 0.28 + vec2(t * 0.0042, t * 0.0019)).r);
-    reflected = mix(reflected, mix(vec3(0.95, 0.96, 0.98), vec3(1.0, 0.68, 0.42), sunset), rCloud * 0.42 * (1.0 - storm * 0.5));
+    vec3 reflected = skyPhoto(refl, sun, sunset, storm, t) * vec3(0.88, 0.97, 1.04);
     float gloss = 0.0;
     if (uMirrorOn > 0.0) {
       // The mirrored world (hulls, islands, the same sky), bent into silky bands by long flowing ripples: four drifting layers
@@ -337,13 +286,20 @@ const oceanFragment = `
       vec4 mc = uMirrorMatrix * vec4(vSurface.x, 0.0, vSurface.z, 1.0);
       // The mirror already holds the night and the storm as drawn; the sea's own night and storm grade at the end would
       // darken it twice, so it is lifted here by exactly that grade. A touch of the water's blue keeps noon from going milky.
-      reflected = texture2D(uMirror, mc.xy / mc.w + (flow * 3.0 + slope * 0.8) * (0.001 + 1.0 / distEye)).rgb * vec3(0.86, 0.97, 1.06)
-        / (mix(vec3(0.045, 0.14, 0.22), vec3(1.0), skyLight.w) * (1.0 - storm * 0.26));
+      // Only things are in the mirror (its sky is left out, alpha 0): the sky comes from the photograph along each ripple's own ray.
+      // A rough sea draws every reflection out towards the eye: five looks down one line instead of one hard-edged one.
+      vec2 muv = mc.xy / mc.w + (flow * 2.4 + slope * 4.2) * (0.0035 + 1.2 / (distEye + 2.0));
+      float smear = mix(0.012, 0.050, clamp(distEye / 60.0, 0.0, 1.0)) * (0.7 + 0.5 * wind);
+      vec4 thing = texture2D(uMirror, muv) * 0.30 + texture2D(uMirror, muv + vec2(0.10, 0.55) * smear) * 0.24 + texture2D(uMirror, muv - vec2(0.08, 0.50) * smear) * 0.22
+        + texture2D(uMirror, muv + vec2(-0.12, 1.25) * smear) * 0.14 + texture2D(uMirror, muv - vec2(-0.14, 1.10) * smear) * 0.10;
+      reflected = mix(reflected, thing.rgb / max(thing.a, 0.001) * vec3(0.86, 0.97, 1.06) / (mix(vec3(0.045, 0.14, 0.22), vec3(1.0), skyLight.w) * (1.0 - storm * 0.26)), clamp(thing.a, 0.0, 1.0));
       // the same ripples tilt how much sky each patch of water returns, so the sheen runs in bands
-      fresnel = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(normalize(normal + vec3(flow.x, 0.0, flow.y) * 1.2), view)), 4.6);
-      gloss = 0.26 * smoothstep(0.6, 4.5, d);
+      fresnel = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(normalize(normal + vec3(flow.x, 0.0, flow.y) * 0.9), view)), 4.2);
+      // far out many small faces share a pixel: they tilt towards the eye and return less than flat water would
+      fresnel *= mix(1.0, 0.72, smoothstep(40.0, 260.0, distEye));
+      gloss = 0.06 * smoothstep(0.6, 4.5, d);
     }
-    color = mix(color, reflected, clamp(0.06 + gloss + 0.72 * fresnel, 0.0, 0.9));
+    LAY(reflected, min(0.92, 0.02 + gloss + 0.86 * fresnel))
 
     // GGX-inspired sun specular + sparkling micro-glint path (HDR for bloom)
     vec3 halfV = normalize(sun + view);
@@ -353,25 +309,28 @@ const oceanFragment = `
     float denom = ndh * ndh * (a2 - 1.0) + 1.0;
     float ggx = a2 / max(0.0001, 3.14159 * denom * denom);
     float rSun = max(0.0, dot(refl, sun));
-    float glint = pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.055;
+    float glint = pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034;
     vec3 specCol = mix(vec3(1.0, 0.92, 0.76), vec3(1.0, 0.64, 0.30), sunset);
-    color += specCol * (glint + 0.16 * pow(rSun, 18.0)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
+    color += specCol * (glint + 0.07 * pow(rSun, 18.0)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
 
-    // Lacy cellular shoreline surf & rolling breaking foam (using foam.jpg)
-    vec3 foamTex1 = texture2D(uFoam, uv * 0.19 + vec2(t * 0.03, -t * 0.02) + slope * 0.06).rgb;
-    vec3 foamTex2 = texture2D(uFoam, uv * 0.43 - vec2(t * 0.04, t * 0.03)).rgb;
-    float lace = foamTex1.r * 0.62 + foamTex2.r * 0.38;
-    float surf = d + wobble * 0.19 + (c.b - 0.5) * 0.24;
-    float swash = sin(surf * 8.6 + t * 2.15 + 0.72 * sin(uv.x * 0.48 + uv.y * 0.37));
-    float shoreLine = (1.0 - smoothstep(-0.08, 0.38, surf + 0.10 * swash)) * (0.65 + 0.45 * lace);
-    float surfBand = (1.0 - smoothstep(0.0, 2.15, surf)) * smoothstep(0.42, 1.05, swash + lace * 1.15 - 0.35);
-    // Secondary retreating lacy sheet
-    float sheet = (1.0 - smoothstep(0.0, 1.35, surf)) * smoothstep(0.56, 0.88, lace) * 0.55;
-    // Open-ocean whitecaps on steep wave crests driven by wind
-    float whitecap = smoothstep(0.28, 0.82, vCrest + (c.b - 0.45) * 0.45) * smoothstep(0.38, 0.82, lace) * clamp((wind - 0.85) * 0.55, 0.0, 1.0);
-    float foam = clamp(shoreLine + surfBand * 0.82 + sheet + whitecap, 0.0, 1.0);
-    vec3 foamCol = mix(vec3(0.92, 0.98, 0.97), vec3(1.0, 0.86, 0.72), sunset * 0.42);
-    color = mix(color, foamCol, foam * 0.92);
+    // Surf: swells steepen over the shallows, break in a white line, and leave a sheet of foam that thins into lace as it drains.
+    // foam.jpg R is a foam sheet with bubbles of every size: lowering its cover opens the holes one by one.
+    vec2 fDrift = vec2(t * 0.021, -t * 0.014) + slope * 0.05;
+    float sheetA = texture2D(uFoam, uv * 0.115 + fDrift).r, sheetB = texture2D(uFoam, uv.yx * 0.31 - fDrift * 1.7).r;
+    float froth = sheetA * 0.62 + sheetB * 0.38 + 0.16;
+    float surf = d + wobble * 0.22 + (c.b - 0.5) * 0.35;
+    float setIn = surf * 4.3 + t * 1.25 + 1.5 * sin(uv.x * 0.083 + uv.y * 0.061) + 0.7 * sin(uv.x * 0.31 - uv.y * 0.27 + 1.3);
+    float roll = fract(setIn / 6.283185);
+    float breaker = smoothstep(0.80, 0.97, roll) * (1.0 - smoothstep(0.97, 1.0, roll)) * smoothstep(3.1, 0.7, surf) * smoothstep(-0.1, 0.35, surf);
+    float drain = pow(roll, 1.6) * smoothstep(2.6, 0.1, surf) * 0.62;
+    float waterline = 1.0 - smoothstep(-0.02, 0.20 + 0.1 * sin(setIn), surf);
+    float whitecap = smoothstep(0.30, 0.95, vCrest + (c.b - 0.45) * 0.7) * clamp((wind - 0.8) * 0.5, 0.0, 0.62) * detailFade;
+    float cover = clamp(max(max(breaker, waterline * 0.78), max(drain, whitecap)), 0.0, 1.0);
+    float foam = smoothstep(1.0 - cover, 1.32 - cover, froth) * smoothstep(0.0, 0.12, cover);
+    vec3 foamCol = mix(vec3(0.88, 0.94, 0.94), vec3(1.0, 0.86, 0.72), sunset * 0.42) * (0.72 + 0.34 * froth) * (1.0 - cloudShadow * 0.3);
+    // foam under the surface: a milky bloom round every breaker
+    LAY(waterBody * 1.5 + vec3(0.10, 0.16, 0.15), max(breaker, drain * 0.5) * 0.35)
+    LAY(foamCol, foam * 0.94)
 
     // Hull shadow occlusion + aerated Kelvin V-wake behind vessels
     for (int i = 0; i < 4; i++) {
@@ -384,28 +343,31 @@ const oceanFragment = `
       float hull = length(along / vec2(4.4, 10.6));
       float wakeNoise = texture2D(uFoam, along * vec2(0.14, 0.09) + vec2(0.0, t * 0.36)).r;
       float shadow = length((along + vec2(cs * 3.0, sn * -3.0)) / vec2(6.4, 13.0));
-      color = mix(color, vec3(0.004, 0.042, 0.062), 0.78 * (1.0 - smoothstep(0.45, 1.55, shadow + wobble * 0.4)));
+      LAY(vec3(0.004, 0.042, 0.062), 0.62 * (1.0 - smoothstep(0.45, 1.55, shadow + wobble * 0.4)))
       float churn = 1.0 - smoothstep(0.04, 0.42, abs(hull - 0.94 + wobble * 0.18));
       float sail = clamp(abs(boat.w) * 0.13, 0.0, 1.0);
       // Kelvin V-arms (~19.5 deg half-angle)
       float spread = abs(along.x) - max(0.0, along.y + 7.5) * 0.31 - 1.75;
       float vArm = 1.0 - smoothstep(0.04, 1.55 + max(0.0, along.y) * 0.055, abs(spread + (wakeNoise - 0.5) * 2.2));
       float sternWash = (1.0 - smoothstep(0.0, 2.2, abs(along.x))) * smoothstep(-4.0, 2.0, along.y) * (1.0 - smoothstep(2.0, 22.0, along.y));
-      float froth = smoothstep(-9.0, 2.0, along.y) * (1.0 - smoothstep(8.0, 42.0, along.y));
-      float bubbles = churn * (0.10 + 0.90 * sail) + (vArm * 0.85 + sternWash * 0.65) * sail * froth;
-      color = mix(color, foamCol, clamp(bubbles * (wakeNoise * 1.85 + 0.15), 0.0, 0.92));
+      float churned = smoothstep(-9.0, 2.0, along.y) * (1.0 - smoothstep(8.0, 42.0, along.y));
+      float bubbles = churn * (0.10 + 0.90 * sail) + (vArm * 0.85 + sternWash * 0.65) * sail * churned;
+      float wet = clamp(bubbles, 0.0, 1.0);
+      LAY(foamCol, smoothstep(1.0 - wet, 1.35 - wet, wakeNoise + 0.2) * 0.94)
     }
 
     WAKE_SLOT
     // Distance atmospheric haze & night grading
     float haze = 1.0 - exp(-distEye * distEye * 0.0000046);
     vec3 hazeCol = mix(tint, tint * vec3(1.10, 0.92, 0.76), sunset * 0.55);
-    color = mix(color, hazeCol, haze * 0.80);
+    hazeCol += specCol * 0.30 * pow(max(0.0, dot(-view, normalize(vec3(sun.x, 0.0, sun.z)))), 5.0) * (1.0 - storm);
+    LAY(hazeCol, haze * 0.80)
     vec3 nightWater = color * vec3(0.045, 0.14, 0.22) + vec3(0.35, 0.58, 0.88) * glint * 0.08;
     color = mix(nightWater, color, skyLight.w);
     color *= 1.0 - storm * 0.26;
 
-    gl_FragColor = vec4(color, 1.0);
+    // premultiplied: the seabed drawn before it shows through what is left
+    gl_FragColor = vec4(color, 1.0 - through);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -426,8 +388,9 @@ export function makeOcean(
     new T.SphereGeometry(1130, 56, 32),
     new T.ShaderMaterial({
       uniforms: {
-        uSky: { value: textures.sky },
-        morning: { value: textures.dawn },
+        skyDay: { value: textures['sky-day'] },
+        skyGold: { value: textures['sky-gold'] },
+        skyStorm: { value: textures['sky-storm'] },
         uCloud: { value: textures['cloud-noise'] },
         skyLight,
         tint,
@@ -459,8 +422,9 @@ export function makeOcean(
         uFoam: { value: textures.foam },
         uCaustics: { value: textures.caustics },
         uCloud: { value: textures['cloud-noise'] },
-        uSky: { value: textures.sky },
-        morning: { value: textures.dawn },
+        skyDay: { value: textures['sky-day'] },
+        skyGold: { value: textures['sky-gold'] },
+        skyStorm: { value: textures['sky-storm'] },
         uMirror: { value: null as T.Texture | null },
         uFlow: { value: textures.flow },
         uMirrorMatrix: { value: new T.Matrix4() },
@@ -516,14 +480,20 @@ export function makeOcean(
       }`,
       side: T.DoubleSide,
       fog: true,
+      defines: textures.flow ? { FLOW: '' } : {},
+      transparent: true,
+      blending: T.CustomBlending,
+      blendSrc: T.OneFactor,
+      blendDst: T.OneMinusSrcAlphaFactor,
+      depthWrite: true,
       fragmentShader: oceanFragment.replaceAll('TRAIL', String(wake.n)).replace('WAKE_SLOT', wakeGlsl(wake.n, compact ? 4 : 5)),
     }),
   )
   surface.frustumCulled = false
-  surface.renderOrder = 5
+  surface.renderOrder = -5 // first of everything see-through: over the seabed, under spray and smoke
   // The world above the water, drawn upside down into a texture before each frame so it lies mirrored on the sea.
   // three's Water does the mirror-camera maths; its own surface is never drawn. Phones skip the extra pass.
-  const mirror = compact ? null : new Water(new T.PlaneGeometry(1, 1), { textureWidth: 512, textureHeight: 512 })
+  const mirror = compact ? null : new Water(new T.PlaneGeometry(1, 1), { textureWidth: 1024, textureHeight: 1024 })
   const u = surface.material.uniforms
   if (mirror) {
     mirror.rotation.x = -Math.PI / 2
@@ -532,6 +502,7 @@ export function makeOcean(
     u.uMirror.value!.type = T.HalfFloatType // the scene is drawn in linear light: 8 bits would band at dusk
     u.uMirrorMatrix.value = mirror.material.uniforms.textureMatrix.value
   }
+  const clear = new T.Color()
   let last: T.Camera | null = null,
     skip = false
   const reflect = (gl: T.WebGLRenderer, scene: T.Scene, eye: T.Camera, on: boolean) => {
@@ -543,7 +514,11 @@ export function makeOcean(
     const due = gl.shadowMap.needsUpdate
     gl.shadowMap.needsUpdate = false // the main pass draws due shadows; here they would be drawn twice
     surface.visible = false // it would sample the texture it is being drawn into
+    const dome = sky.visible, back = scene.background, alpha = gl.getClearAlpha()
+    gl.getClearColor(clear)
+    sky.visible = false; scene.background = null; gl.setClearColor(0x000000, 0)
     mirror.onBeforeRender(gl, scene, eye, mirror.geometry, mirror.material, undefined as never)
+    sky.visible = dome; scene.background = back; gl.setClearColor(clear, alpha)
     surface.visible = true
     gl.shadowMap.needsUpdate = due
   }

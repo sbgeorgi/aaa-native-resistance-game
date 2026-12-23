@@ -38,7 +38,9 @@ const surfaces = [
   'rock-rough',
   'grass',
   'grass-normal',
-  'sky',
+  'sky-day',
+  'sky-gold',
+  'sky-storm',
   'sea',
   'flow',
   'foam',
@@ -52,7 +54,6 @@ const surfaces = [
   'limestone-normal',
   'limestone-rough',
   'canopy',
-  'dawn',
   'court-albedo',
   'court-normal',
   'court-rough',
@@ -178,6 +179,41 @@ export const wetTimber = (shader: { vertexShader: string; fragmentShader: string
   shader.fragmentShader = 'varying float wetY;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.28, roughnessFactor, smoothstep(.08, 1.35, wetY));')
 }
 
+// Cloth without uvs (the shawl): threads from the weave scan along the cloth's own height and turn, with their relief and a soft edge of fibres
+function wovenCloth(mat: T.MeshPhysicalMaterial, weave: T.Texture) {
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.weaveScan = { value: weave }
+    s.vertexShader = 'varying vec3 clothP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nclothP = position;')
+    s.fragmentShader = 'varying vec3 clothP; uniform sampler2D weaveScan;\n' + s.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 clUv = vec2(atan(clothP.x, clothP.z) * .95, clothP.y * 2.9) * 1.55;
+        float clT = texture2D(weaveScan, clUv).g / .4, clF = texture2D(weaveScan, clUv * 2.9 + .3).g / .4;
+        diffuseColor.rgb *= clamp(clT * .72 + clF * .28, .45, 1.6) * mix(vec3(1.), vec3(.94, 1., 1.05), clF - .5);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal - vec3(dFdx(clT), dFdy(clT), 0.) * .34 * smoothstep(7., 1.5, length(vViewPosition)));`)
+  }
+  mat.customProgramCacheKey = () => 'woven-cloth-1'
+}
+// Hair: two highlights along the strand (after Kajiya and Kay), the second one tinted and shifted towards the tip; beads keep their gloss
+function strandHair(mat: T.MeshPhysicalMaterial) {
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader = 'varying vec3 hairT; varying vec3 hairP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nhairT = normalMatrix * vec3(.10, -.97, .20); hairP = position;')
+    s.fragmentShader = 'varying vec3 hairT; varying vec3 hairP;\n' + s.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float bead = smoothstep(.16, .3, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+        roughnessFactor = mix(.74, .26, bead);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+          vec3 hV = normalize(vViewPosition), hH = normalize(hV + directionalLights[0].direction);
+          float jag = fract(sin(dot(floor(hairP.xz * 260.), vec2(12.98, 78.23))) * 43758.5) - .5;
+          vec3 hT = normalize(normalize(hairT) + normal * (.12 + jag * .22)), hT2 = normalize(normalize(hairT) + normal * (-.16 + jag * .22));
+          float a1 = dot(hT, hH), a2 = dot(hT2, hH), wrapL = clamp(dot(normal, directionalLights[0].direction) * .6 + .4, 0., 1.);
+          reflectedLight.directSpecular += (pow(max(0., 1. - a1 * a1), 60.) * vec3(.024) + pow(max(0., 1. - a2 * a2), 18.) * vec3(.022, .013, .008)) * directionalLights[0].color * wrapL * (1. - bead);
+        #endif`)
+  }
+  mat.customProgramCacheKey = () => 'strand-hair-3'
+}
+
 export function markShared(root: T.Object3D | T.BufferGeometry | T.Material | T.Texture) {
   if ('userData' in root && root.userData) {
     root.userData.sharedAsset = true
@@ -294,10 +330,10 @@ export async function loadAssets(
     }),
     ...[...surfaces, ...cutouts].map(async (name) => {
       if (compact && (name === 'flow' || name.startsWith('linen'))) return done() // phones draw no mirror on the sea and no refit sails, so they skip those maps
-      const ext = (cutouts as readonly string[]).includes(name) ? '.webp' : '.jpg'
+      const sky = name.startsWith('sky-'), ext = sky || (cutouts as readonly string[]).includes(name) ? '.webp' : '.jpg'
       const file =
-        name === 'sky'
-          ? 'caribbean-sky'
+        sky
+          ? name.replace('-', '/')
           : name === 'bark'
             ? 'palm-bark'
             : name === 'barkNormal'
@@ -310,6 +346,13 @@ export async function loadAssets(
         tex.wrapS = tex.wrapT = T.RepeatWrapping
       }
       tex.anisotropy = name === 'sea' ? 2 : compact ? 2 : 8
+      if (sky) {
+        // half a panorama: round about it repeats, up it ends. No mips, or a seam shows where the turn starts over
+        tex.wrapT = T.ClampToEdgeWrapping
+        tex.generateMipmaps = false
+        tex.minFilter = T.LinearFilter
+        tex.anisotropy = 1
+      }
       textures[name] = tex
       done()
     }),
@@ -379,6 +422,7 @@ export async function loadAssets(
   const woodMat = makeAtlasPBR({ normalScale: 0.96, env: 0.82 }) // pier, bohio, stall
   const boatMat = makeAtlasPBR({ normalScale: 0.92, env: 0.95, clearcoat: 0.12 }) // damp cedar sheen on canoe/launch/caravel
   const fireMat = makeAtlasPBR({ normalScale: 1.05, env: 0.7, emissiveEmbers: true }) // glowing hearth embers
+  const weave = compact ? null : await images.loadAsync('/textures/weave.jpg').then((t) => { t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t })
   const peopleMat = makeAtlasPBR({
     normalScale: 0.62,
     env: 0.92,
@@ -394,10 +438,26 @@ export async function loadAssets(
         `#include <lights_fragment_end>
         float skinMask = smoothstep(0.05, 0.22, diffuseColor.r - diffuseColor.b) * (1.0 - metalnessFactor);
         float rimN = pow(1.0 - max(0.0, dot(normalize(normal), normalize(vViewPosition))), 2.8);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 0.62, 0.38) * skinMask * (0.14 + 0.28 * rimN);`,
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 0.62, 0.38) * skinMask * (0.10 + 0.24 * rimN);`,
       )
+      // threads and pores (0.29): the weave photo laid eight and thirty times finer over the atlas, as light, dark and relief
+      shader.uniforms.threads = { value: textures.woven }
+      shader.uniforms.threadScan = { value: weave }
+      shader.fragmentShader = ('uniform sampler2D threadScan;\n' + shader.fragmentShader)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 thUv = vMapUv * 46.;
+          float thread = texture2D(threadScan, thUv).g / .4 * .7 + texture2D(threadScan, thUv * 3.7).g / .4 * .3;
+          float bareSkin = smoothstep(.05, .22, diffuseColor.r - diffuseColor.b) * smoothstep(.5, .2, diffuseColor.r);
+          diffuseColor.rgb *= mix(clamp(thread, .55, 1.5), 1., bareSkin * .72);
+          // the atlas paints skin a flat orange: living brown skin is less saturated, with the red kept
+          float orange = smoothstep(.10, .34, diffuseColor.r - diffuseColor.b) * smoothstep(1.15, 1.6, diffuseColor.r / max(diffuseColor.g, .01));
+          float skL = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(skL), diffuseColor.rgb, .74) * vec3(.80, .71, .66), orange);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          vec2 thD = vec2(dFdx(thread), dFdy(thread)) * smoothstep(6., 1.2, length(vViewPosition)) * .22;
+          normal = normalize(normal - vec3(thD, 0.) * mix(1., .35, bareSkin));`)
     }
-    peopleMat.customProgramCacheKey = () => 'people-sss-pbr'
+    peopleMat.customProgramCacheKey = () => 'people-sss-pbr-29c'
   }
 
   // Helper to ensure triplanar-ish box UVs on un-UV'd sovereign stone pieces
@@ -463,6 +523,7 @@ export async function loadAssets(
                 sheenColor: new T.Color(0xffcfa0),
                 envMapIntensity: 0.75,
               })
+          if (weave) wovenCloth(m.material as T.MeshPhysicalMaterial, weave)
         } else if (hair) {
           m.material = compact
             ? new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.48 })
@@ -471,11 +532,12 @@ export async function loadAssets(
                 side: T.DoubleSide,
                 roughness: 0.42,
                 metalness: 0.06,
-                sheen: 0.55,
+                sheen: 0.14, // more turns black locks grey under the noon sun
                 sheenRoughness: 0.35,
-                sheenColor: new T.Color(0x8c6852),
-                envMapIntensity: 1.05,
+                sheenColor: new T.Color(0x6a4632),
+                envMapIntensity: 0.7,
               })
+          if (!compact) strandHair(m.material as T.MeshPhysicalMaterial)
         } else {
           m.material = new T.MeshStandardMaterial({
             vertexColors: true,

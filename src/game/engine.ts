@@ -4,7 +4,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
 import { Simulation, type Barrier, type Overlay, type Panel } from './simulation'
 import { idlePlates, plate, plateY, type Plate } from './packs'
@@ -27,11 +26,14 @@ import { wildSites } from './wilds'
 import { RiftView } from './rift-view'
 import { buildChamber, type Chamber } from './temple'
 import { MistPass } from './depths/mist'
+import { AirPass, CrispShader, FilmShader } from './air-pass'
+import { SKY_GLSL } from './sky-photo'
 import { glow, setFeet, setLamps, bindField, type Foot } from './depths/light'
 import { omenFx } from './delve/rules'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
+import { loadLandScans, type LandScans } from './land-scans'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
 import { createLook, lookOf, moving } from './look'
@@ -40,6 +42,8 @@ import { createFlock } from './flock'
 import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
+import * as PLACES from './places'
+import * as WORLD from './world'
 import { clamp, daylight, digSite, dist, ground, islands, mix, nearSite, step, type Point } from './world'
 import { approachCuts } from './temple-approach'
 import { campfire } from './places'
@@ -155,7 +159,7 @@ const AtmosphereShader = {
           decay *= 0.84;
         }
         float sunProx = 1.0 - smoothstep(0.0, 1.15, length(uv - uSunScreen));
-        col += uSunColor * rays * uSunStrength * sunProx * 0.085;
+        col += uSunColor * rays * uSunStrength * sunProx * 0.05;
       }
 
       // Underwater cyan-teal absorption & shimmering top light rays
@@ -169,7 +173,7 @@ const AtmosphereShader = {
       vec3 shadowTint = vec3(0.96, 0.99, 1.05);
       vec3 hiTint = vec3(1.04, 1.01, 0.96);
       col *= mix(shadowTint, hiTint, smoothstep(0.08, 0.82, luma));
-      col = mix(vec3(luma), col, uDeep > 0.5 ? 1.16 : 1.06); // gentle natural saturation lift, richer below ground
+      col = mix(vec3(luma), col, uDeep > 0.5 ? 0.90 : 1.02); // gentle natural saturation lift, richer below ground
       // below ground: a curve on luminance (hue kept) opens the darks so stone and foes read, and lifts the pools
       if (uDeep > 0.5) col *= luma < 0.16 ? min(1.5, pow(max(luma, 1e-4) / 0.16, -0.17)) : min(1.14, pow(luma / 0.16, 0.11));
 
@@ -198,6 +202,9 @@ function createEnvScene() {
     uSunDir: { value: new T.Vector3(0.4, 0.5, -0.7).normalize() },
     uSunCol: { value: new T.Color(0xffe0b0) },
     uSunPow: { value: 4.5 },
+    // the photographed sky as the light probe (0.29); 0 below ground and under water, which keep the plain gradient
+    uPhoto: { value: 0 }, uSunset: { value: 0 }, uStorm: { value: 0 }, uDay: { value: 1 }, uClock: { value: 0 },
+    skyDay: { value: null as T.Texture | null }, skyGold: { value: null as T.Texture | null }, skyStorm: { value: null as T.Texture | null },
   }
   const dome = new T.Mesh(
     new T.SphereGeometry(20, 24, 16),
@@ -206,14 +213,20 @@ function createEnvScene() {
       uniforms,
       vertexShader: `varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `
+        ${SKY_GLSL}
         uniform vec3 uTop, uHorizon, uGround, uSunDir, uSunCol;
-        uniform float uSunPow;
+        uniform float uSunPow, uPhoto, uSunset, uStorm, uDay, uClock;
         varying vec3 vD;
         void main() {
           vec3 d = normalize(vD);
           vec3 sky = d.y >= 0.0
             ? mix(uHorizon, uTop, pow(d.y, 0.55))
             : mix(uHorizon * 0.65, uGround, pow(-d.y, 0.45));
+          if (uPhoto > 0.5) {
+            vec3 photo = skyPhoto(vec3(d.x, max(0.0, d.y), d.z), uSunDir, uSunset, uStorm, uClock) * mix(0.03, 1.0, uDay) + vec3(0.010, 0.022, 0.046) * (1.0 - uDay);
+            // below the horizon: ground lit by that sky
+            sky = mix(photo, uGround * dot(photo, vec3(0.333)) * 2.6, smoothstep(0.02, -0.16, d.y));
+          }
           float s = max(0.0, dot(d, uSunDir));
           sky += uSunCol * (pow(s, 14.0) * 0.45 + pow(s, 180.0) * uSunPow);
           gl_FragColor = vec4(sky, 1.0);
@@ -259,6 +272,10 @@ export class Engine {
   private shadowAt = 0 // last shadow pass below ground on a phone
   private leftAt = 0 // last frame spent below ground
   private mist: MistPass | null = null
+  private air: AirPass | null = null // above ground (0.29): occlusion, contact shadow and the air's own colour
+  private film: ShaderPass | null = null
+  private crisp: ShaderPass | null = null
+  private frames = 0
   private sanitize: ShaderPass | null = null
   private vaultEnv: T.WebGLRenderTarget | null = null
   private courtFx: Court | null = null
@@ -328,7 +345,9 @@ export class Engine {
     const slow =
       !!info && /swiftshader|llvmpipe|software/i.test(test!.getParameter(info.UNMASKED_RENDERER_WEBGL))
     // Compact = phones/tablets and weak CPUs: no composer, light models, lower pixel budget.
-    const compact = slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px), (pointer:coarse)').matches
+    // ?gfx=full or ?gfx=light overrides the guess (a workstation behind remote desktop, or a check without a GPU)
+    const gfx = new URLSearchParams(location.search).get('gfx')
+    const compact = gfx === 'light' || (gfx !== 'full' && (slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px), (pointer:coarse)').matches))
     test?.getExtension('WEBGL_lose_context')?.loseContext()
     const gl = new T.WebGLRenderer({
       canvas,
@@ -340,23 +359,27 @@ export class Engine {
     })
     fn.progress(0.04)
     try {
+      // the scanned ground loads beside the rest; without it (or on phones) the older ground material stands in
+      const land = compact || j.settings.quality === 'Performance' ? undefined : loadLandScans(gl, j.settings.quality === 'Cinematic').catch((e) => { console.warn('ground scans', e); return undefined })
       const a = await loadAssets(
         (n) => {
-          if (!signal.aborted) fn.progress(0.055 + 0.68 * n)
+          if (!signal.aborted) fn.progress(0.055 + 0.62 * n)
         },
         compact,
       )
+      const scans = await land
       if (signal.aborted) {
         gl.dispose()
         return
       }
       await new Promise<void>((r) => requestAnimationFrame(() => r()))
-      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true)
+      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true, scans)
       if (signal.aborted) {
         engine.dispose()
         return
       }
       fn.progress(1)
+      if (gfx) Object.assign(window, { __eng: engine, __pl: { ...PLACES, ...WORLD } }) // for the film script of the visual checks: ?gfx=full
       return engine
     } catch (e) {
       gl.dispose()
@@ -373,6 +396,7 @@ export class Engine {
     slow: boolean,
     scenario?: ScenarioId,
     autoPause = true,
+    scans?: LandScans,
   ) {
     this._autoPause = autoPause
     this.canvas = canvas
@@ -394,7 +418,7 @@ export class Engine {
     this.sun.shadow.bias = -0.00022
     this.sun.shadow.normalBias = 0.052
     this.sun.shadow.radius = 2.2
-    this.sun.shadow.mapSize.setScalar(slow || j.settings.quality !== 'Cinematic' ? 1024 : 2048)
+    this.sun.shadow.mapSize.setScalar(slow || j.settings.quality === 'Performance' ? 1024 : j.settings.quality === 'Cinematic' ? 4096 : 2048)
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, bottom: -34, top: 34, near: 1, far: 260 })
     this.sun.shadow.camera.updateProjectionMatrix()
     this.gl.shadowMap.type = T.PCFSoftShadowMap
@@ -409,7 +433,11 @@ export class Engine {
     this.sim.time = Math.max(0, j.playtimeMs / 1000)
     this.clock.value = this.sim.time
     cb.progress(0.81)
-    this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow)
+    const probe = this.envRig.uniforms
+    probe.skyDay.value = a.textures['sky-day']
+    probe.skyGold.value = a.textures['sky-gold']
+    probe.skyStorm.value = a.textures['sky-storm']
+    this.terrain = createTerrain(this.sea, a.textures, this.clock, this.sunDir, this.tint, this.wind, slow, scans, slow || j.settings.quality === 'Performance' ? undefined : { rich: j.settings.quality === 'Cinematic', clearing: this.sim.field?.clearing })
     this.effects = makeFX(this.scene, slow)
     this.beams = createLootBeams(this.scene) // rarity beams over kill drops (sim.groundItems, session only)
     const tx = a.textures, stony = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], 0xffffff, 0.5, this.data.compact)
@@ -524,6 +552,8 @@ export class Engine {
       this.bloomPass = null
       this.mist?.dispose()
       this.mist = null
+      this.air?.dispose()
+      this.air = this.film = this.crisp = null
       this.sanitize = null
       this.atmoPass = null
       this.fxaaPass = null
@@ -546,7 +576,10 @@ export class Engine {
       this.composer.addPass(new RenderPass(this.scene, this.eye))
       this.look?.dispose()
       this.look = createLook(this.eye)
-      this.composer.addPass(this.look.grab)
+      this.composer.addPass(this.look.grab) // first: it reads the scene's own depth, which the air pass swaps away
+      this.air?.dispose()
+      this.air = new AirPass(this.eye, this.quality === 'Cinematic')
+      this.composer.addPass(this.air)
       this.mist?.dispose()
       this.mist = new MistPass(this.eye, this.quality === 'Cinematic')
       this.mist.enabled = false
@@ -563,11 +596,14 @@ export class Engine {
       this.atmoPass = new ShaderPass(AtmosphereShader)
       this.composer.addPass(this.atmoPass)
       this.look.wave(this.atmoPass.uniforms as never)
-      this.composer.addPass(new OutputPass())
+      this.film = new ShaderPass(FilmShader)
+      this.composer.addPass(this.film)
       this.composer.addPass(this.look.paint)
       this.fxaaPass = new ShaderPass(FXAAShader)
       this.fxaaPass.enabled = samples === 0
       this.composer.addPass(this.fxaaPass)
+      this.crisp = new ShaderPass(CrispShader)
+      this.composer.addPass(this.crisp)
     }
     this.composer.setPixelRatio(pr)
     this.composer.setSize(w, h)
@@ -578,6 +614,8 @@ export class Engine {
       this.bloomPass.threshold = 0.95
     }
     this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
+    this.crisp!.uniforms.texel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
+    this.crisp!.uniforms.amount.value = this.quality === 'Cinematic' ? 0.25 : 0.34
   }
 
   private renderFrame() {
@@ -587,8 +625,11 @@ export class Engine {
     this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
     this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
-    if (this.composer) this.composer.render()
-    else this.gl.render(this.scene, this.eye)
+    if (this.composer) {
+      this.film!.uniforms.exposure.value = this.gl.toneMappingExposure
+      this.crisp!.uniforms.time.value = this.t
+      this.composer.render()
+    } else this.gl.render(this.scene, this.eye)
     this._lastFrameMs = performance.now() - t0
   }
 
@@ -610,6 +651,11 @@ export class Engine {
     if (bucket === this.lastEnvKey) return
     this.lastEnvKey = bucket
     const u = this.envRig.uniforms
+    u.uPhoto.value = inside || water ? 0 : 1
+    u.uSunset.value = clamp(1 - this.sunDir.value.y * 1.65)
+    u.uStorm.value = storm ? clamp((this.wind.value - 1) * 0.42, 0.5, 1) : 0
+    u.uDay.value = light
+    u.uClock.value = this.clock.value
     if (inside) {
       u.uTop.value.setHex(0x1f5a5c)
       u.uHorizon.value.setHex(0x2e706e)
@@ -632,7 +678,7 @@ export class Engine {
       const dim = 1 - light
       u.uTop.value.setHex(early ? 0x3b5f9e : 0x266dc2).lerp(this._tmpCol.setHex(0x09162b), dim)
       u.uHorizon.value.setHex(early ? 0xf5be88 : 0xd3eaf4).lerp(this._tmpCol.setHex(0x1b324a), dim)
-      u.uGround.value.setHex(early ? 0x3a5c54 : 0x2c6e6e).lerp(this._tmpCol.setHex(0x0c1e26), dim)
+      u.uGround.value.setRGB(0.21, 0.215, 0.15).lerp(this._tmpCol.setHex(0x0c1e26), dim)
       u.uSunCol.value.setHex(early ? 0xffb366 : 0xffe8c4).lerp(this._tmpCol.setHex(0x7eb6ff), dim)
       u.uSunPow.value = mix(1.4, early ? 6.0 : 4.8, light)
     }
@@ -792,8 +838,9 @@ export class Engine {
     )
     const flicker = storm && Math.sin(s.time * 5.21 + Math.sin(s.time * 2.7)) > 0.987
     this.wind.value = s.swell
-    this.tint.value.setHex(early ? 0xfbe0c0 : 0xc0dce9)
-    if (storm) this.tint.value.setHex(0x7a8d98)
+    const rich = !!this.composer // the film curve and the photographed fill light carry a harder, truer sun
+    this.tint.value.setHex(early ? (rich ? 0xf0cfae : 0xfbe0c0) : rich ? 0xaecbe0 : 0xc0dce9)
+    if (storm) this.tint.value.setHex(rich ? 0x55646f : 0x7a8d98)
     const haze = this.scene.fog as T.FogExp2
     haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x21394e), dim)
     haze.density = inside
@@ -803,10 +850,10 @@ export class Engine {
         : s.weather === 'Mist'
           ? 0.0076
           : storm
-            ? 0.0052
+            ? (rich ? 0.0034 : 0.0052)
             : s.night
               ? 0.0042
-              : 0.00265
+              : rich ? 0.0019 : 0.00265
     if (inside) haze.color.setHex(0x143136)
     else if (water) haze.density = deepFog(haze.color, this.eye.position, s.deep.near, s.deep.boss?.silt, light)
     const back = this.scene.background as T.Color
@@ -819,13 +866,13 @@ export class Engine {
     this.ambient.color
       .setHex(inside ? 0x93e1e0 : water ? 0xa4ecea : early ? 0xffe6cc : 0xdcecff)
       .lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
-    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : 0.27 * light + 1.2 + night * 0.35
+    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : rich ? (storm ? 0.75 : 0.42 + 0.12 * light) + night * 0.42 : 0.27 * light + 1.2 + night * 0.35
     this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
 
     this.sun.color
       .setHex(inside ? 0x94fdea : water ? 0xd2f6ff : early ? 0xffc678 : 0xffeed2)
       .lerp(this._tmpCol.setHex(0x82baff), dim)
-    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : (storm ? 1.08 : (early ? 3 : 2.7) * light + 1) + night * 0.3
+    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : (storm ? 1.08 : rich ? (early ? 3.7 : 4.3) * light + 0.9 : (early ? 3 : 2.7) * light + 1) + night * 0.3
 
     // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
     this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
@@ -856,7 +903,7 @@ export class Engine {
     }
     this.lightOrigin.set(s.j.x, s.y, s.j.z)
     glow.uNight.value = night
-    this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.5
+    this.gl.toneMappingExposure = inside ? 1.18 : rich ? (early ? 0.92 : 0.96) + dim * 0.30 : early ? 1.08 : 1.02 + dim * 0.5
     // Lights keep their kind and only dim: switching castShadow or visible rebuilds every lit material at once (3 s on the first dive)
     const shaded = !inside && !water
     this.sun.shadow.intensity = shaded ? 1 : 0
@@ -891,7 +938,7 @@ export class Engine {
       this.impactBlend = mix(this.impactBlend, clamp(s.combat.flash * 2.2 + s.combat.impact * 8.0, 0, 1), clamp(dt * 12, 0, 1))
       u.uUnderwater.value = this.underwaterBlend
       u.uImpact.value = s.settings.motion ? this.impactBlend : 0
-      u.uVignette.value = inside ? 0.4 : s.inBattle ? 0.28 : 0.20
+      u.uVignette.value = inside ? 0.4 : s.inBattle ? 0.3 : 0.24
       u.uDeep.value = inside ? 1 : 0
       u.uNight.value = night
 
@@ -906,6 +953,13 @@ export class Engine {
       const sunVis = inFront && !inside && !water && !storm ? clamp(1 - Math.hypot(sunWorld.x, sunWorld.y) * 0.55, 0, 1) : 0
       u.uSunStrength.value = sunVis * light * (early ? 1.15 : 0.65)
       u.uSunColor.value.setHex(early ? 0xffc278 : 0xffe8c6)
+      if (this.film) this.film.uniforms.warm.value = inside || water ? 0 : storm ? -1 : early ? light : 0.15
+      if (this.air) {
+        this.air.enabled = !inside
+        // the lamp that casts the shadows stands higher than the disc one sees at dusk: contact shadows follow the lamp
+        const lamp = this._tmpV1.copy(this.sun.position).sub(this.sun.target.position).normalize()
+        this.air.feed(dir, lamp, u.uSunColor.value, water || storm ? 0 : light * (early ? 0.95 : 0.42), haze.color, water ? 0 : storm ? 1.6 : 1, water || storm ? 0 : 0.35 + 0.5 * light, this.frames++)
+      }
     }
   }
 
@@ -1190,7 +1244,7 @@ export class Engine {
     this.vaultLight()
     this.rifts.update(s, dt) // after the sky is set: an open rift leans on it
     if (!s.below) {
-      this.terrain.update(j, s.night, this.eye)
+      this.terrain.update(j, s.night, this.eye, s.barriers, !s.diving && !s.sailing && this.adaptive > 0.75) // a machine that struggles drops the blades first
       this.channels(s)
       this.ecology(s)
       this.birds.update(s)

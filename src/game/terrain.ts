@@ -16,6 +16,8 @@ import {
 import { makeOcean, makeWake, SEA_MAP, seabirds } from './sea'
 import { trailAt } from './flora-trails'
 import type { Textures } from './assets'
+import { createGrassField } from './grass-field'
+import { layerId as L, SCAN_GLSL, type LandScans } from './land-scans'
 
 // Coast data shared with shaders. Cached across Engine resets / shared-world slots (avoids re-rasterizing 1.96M pixels).
 let cachedOceanDepth: T.DataTexture | null = null
@@ -38,6 +40,200 @@ export function oceanDepth() {
   texture.userData.sharedAsset = true
   cachedOceanDepth = texture
   return texture
+}
+
+// The scanned ground (0.29, desktop): ten photoscans joined by their relief. Beach, wet strand, turf, leaf litter and trodden soil lie flat;
+// cliff, coral rock, mossy rock and basalt are laid on from the two sides that face the pixel most. Near the camera the relief shifts the
+// picture (parallax) and shades itself (occlusion), so grit, leaves and cracks have depth without one more triangle.
+const GROUND = /* glsl */ `
+   vec3 toEye = normalize(cameraPosition - gWorld);
+   vec2 gUV = gWorld.xz;
+   vec2 dX = dFdx(gUV), dY = dFdy(gUV);
+   float cN = texture2D(cloudMap, gUV * 0.0117).r, cN2 = texture2D(cloudMap, gUV * 0.0043 + 0.31).g, cN3 = texture2D(cloudMap, gUV * 0.071 + 0.7).r;
+   float nearW = 1.0 - smoothstep(46.0, 120.0, vDepth);
+   float up = clamp(gNorm.y, 0.0, 1.0);
+   float gy = gPos.y;
+
+   // the lapping edge: a band that is wet, and a film of water that comes and goes on it
+   float tide = 0.12 * sin(currentClock * 1.15 + gWorld.x * 0.12 + gWorld.z * 0.09);
+   tWet = smoothstep(0.02 + tide, 0.62 + tide + cN3 * 0.25, gy);
+   float film = 1.0 - smoothstep(-0.05, 0.22 + tide, gy);
+
+   // ---- what lies here
+   float turf = smoothstep(0.2, 0.74, biome.x + (cN3 - 0.5) * 0.42);
+   float upland = smoothstep(1.7, 4.4, gy + cN * 1.4);
+   float inland = smoothstep(2.4, 5.4, gy + cN * 2.0) * max(smoothstep(0.10, 0.42, biome.x + (cN3 - 0.5) * 0.3), 0.62 * smoothstep(0.50, 0.70, cN2 * 0.6 + cN3 * 0.4)); // villages and paths are trodden coral sand with earth showing through; soil starts where things grow
+   float litterW = turf * smoothstep(0.44, 0.62, cN2 * 0.55 + cN * 0.45) * smoothstep(2.5, 7.0, gy) * 0.92;
+   float rockW = clamp(biome.y * 1.12 + smoothstep(0.80, 0.62, up) * 0.75, 0.0, 1.0);
+
+   vec4 gc = vec4(0.4, 0.33, 0.24, 0.5), gn = vec4(0.5, 0.5, 0.9, 1.0);
+   vec3 bend = vec3(0.0);
+   float shift = (1.0 - smoothstep(7.0, 18.0, vDepth));
+   vec2 slide = toEye.xz / max(0.28, abs(toEye.y));
+
+   if (rockW < 0.985) {
+     // bare ground: beach below, trodden soil inland
+     vec4 c, n;
+     if (inland < 0.98) {
+       float k = 1.0 / 2.3;
+       vec2 q = gUV * k;
+       if (shift > 0.01) q += slide * (textureGrad(landC, vec3(q, ${L('sand')}), dX * k, dY * k).a - 0.55) * 0.018 * shift;
+       scanLayer(${L('sand')}, q, dX * k, dY * k, cN, gc, gn);
+       float damp = 1.0 - smoothstep(0.35, 1.7, gy + (cN3 - 0.5) * 0.9);
+       if (damp > 0.01) {
+         scanLayer(${L('wetsand')}, gUV / 2.7, dX / 2.7, dY / 2.7, cN2, c, n);
+         gc = mix(gc, c, damp); gn = mix(gn, n, damp);
+       }
+       // shells, weed and driftwood crumbs: the strand line at the reach of the last tide, and the beach from afar
+       vec4 far = textureGrad(landC, vec3(gUV / 13.0, ${L('shore')}), dX / 13.0, dY / 13.0);
+       float wrack = smoothstep(0.55, 0.95, gy + cN3 * 0.7) * (1.0 - smoothstep(1.2, 2.1, gy + cN3 * 0.7));
+       gc.rgb = mix(gc.rgb, far.rgb, mix(0.72, 0.30 + 0.35 * wrack, nearW));
+       gc.rgb *= mix(vec3(1.05, 1.0, 0.90), vec3(0.84, 0.66, 0.47), upland * (0.72 + 0.28 * cN3)) * (0.92 + 0.2 * cN); // feet and hearths brown the sand of a village
+     }
+     if (inland > 0.02) {
+       float k = 1.0 / 1.9;
+       vec2 q = gUV * k;
+       if (shift > 0.01) q += slide * (textureGrad(landC, vec3(q, ${L('soil')}), dX * k, dY * k).a - 0.5) * 0.03 * shift;
+       scanLayer(${L('soil')}, q, dX * k, dY * k, cN, c, n);
+       c.rgb *= vec3(1.06, 1.02, 0.80);
+       c.rgb = mix(c.rgb, c.rgb * vec3(1.62, 1.46, 1.22), smoothstep(0.35, 0.0, biome.x)); // worn paths are dry and pale
+       float w = scanOver(inland, gc.a, c.a);
+       gc = mix(gc, c, w); gn = mix(gn, n, w);
+     }
+     if (turf > 0.01) {
+       float k = 1.0 / 2.2;
+       vec2 q = gUV * k;
+       if (shift > 0.01) q += slide * (textureGrad(landC, vec3(q, ${L('grass')}), dX * k, dY * k).a - 0.5) * 0.03 * shift;
+       scanLayer(${L('grass')}, q, dX * k, dY * k, cN, c, n);
+       vec3 far = textureGrad(landC, vec3(gUV / 17.0, ${L('grass')}), dX / 17.0, dY / 17.0).rgb;
+       c.rgb = mix(c.rgb, far, mix(0.7, 0.28, nearW));
+       // meadows run from deep green in the hollows to straw on the dry shoulders
+       c.rgb *= mix(vec3(0.94, 1.26, 0.84), vec3(1.62, 1.42, 1.04), smoothstep(0.3, 0.72, cN2 * 0.6 + cN * 0.4));
+       if (litterW > 0.01) {
+         vec4 lc, ln;
+         float kl = 1.0 / 2.8;
+         vec2 ql = gUV * kl;
+         if (shift > 0.01) ql += slide * (textureGrad(landC, vec3(ql, ${L('litter')}), dX * kl, dY * kl).a - 0.5) * 0.034 * shift;
+         scanLayer(${L('litter')}, ql, dX * kl, dY * kl, cN2, lc, ln);
+         float w = scanOver(litterW, c.a, lc.a);
+         c = mix(c, lc, w); n = mix(n, ln, w);
+       }
+       float w = scanOver(turf, gc.a, c.a);
+       gc = mix(gc, c, w); gn = mix(gn, n, w);
+     }
+     vec2 b = gn.xy * 2.0 - 1.0;
+     bend = vec3(b.x, 0.0, b.y) * (1.0 - 0.72 * film) * mix(0.62, 1.0, max(turf, inland)); // sand slumps: softer than turf
+   }
+
+   // ---- rock
+   float farCliffs = smoothstep(34.0, 132.0, vDepth) * smoothstep(2.0, 6.5, gy);
+   float stoneW = max(rockW, biome.w);
+   if (stoneW > 0.015) {
+     vec3 an = pow(abs(gNorm), vec3(5.0)); an /= an.x + an.y + an.z;
+     vec3 px = dFdx(gWorld), py = dFdy(gWorld);
+     float coast = 1.0 - smoothstep(3.0, 9.0, gy + cN * 4.0), damp = smoothstep(0.46, 0.66, cN2 * 0.5 + cN * 0.3 + up * 0.28);
+     float id = biome.w > 0.5 ? ${L('basalt')} : coast > 0.5 ? ${L('coral')} : ${L('cliff')};
+     float rs = biome.w > 0.5 ? 0.27 : 0.235;
+     vec4 rc = vec4(0.0), rn = vec4(0.0);
+     vec3 rb = vec3(0.0);
+     for (int a = 0; a < 3; a++) {
+       float w = a == 0 ? an.x : a == 1 ? an.y : an.z;
+       if (w < 0.06) continue;
+       vec2 q = a == 0 ? gWorld.zy : a == 1 ? gWorld.xz : gWorld.xy, qx = a == 0 ? px.zy : a == 1 ? px.xz : px.xy, qy = a == 0 ? py.zy : a == 1 ? py.xz : py.xy;
+       vec4 c, n;
+       scanLayer(id, q * rs, qx * rs, qy * rs, cN, c, n);
+       // the same rock four times larger: ledges and stains the small picture cannot hold
+       vec3 far = textureGrad(landC, vec3(q * rs * 0.23 + 0.37, id), qx * rs * 0.23, qy * rs * 0.23).rgb;
+       c.rgb = mix(c.rgb, far, mix(0.75, 0.36, nearW));
+       float mossy = biome.w > 0.5 ? 0.0 : damp * (0.35 + 0.65 * up);
+       if (mossy > 0.03) {
+         vec4 mc, mn;
+         scanLayer(${L('moss')}, q * 0.3, qx * 0.3, qy * 0.3, cN2, mc, mn);
+         float m = scanOver(mossy, c.a, mc.a);
+         c = mix(c, mc, m); n = mix(n, mn, m);
+       }
+       vec2 b = n.xy * 2.0 - 1.0;
+       rc += c * w; rn += n * w;
+       rb += (a == 0 ? vec3(0.0, b.y, b.x) : a == 1 ? vec3(b.x, 0.0, b.y) : vec3(b.x, b.y, 0.0)) * w;
+     }
+     float sum = (an.x < 0.06 ? 0.0 : an.x) + (an.y < 0.06 ? 0.0 : an.y) + (an.z < 0.06 ? 0.0 : an.z);
+     rc /= sum; rn /= sum; rb /= sum;
+     // bedding: beds of a cliff differ in tone and stand proud by turns
+     float strata = sin(gy * 1.25 + cN * 5.0 + cN3 * 1.4);
+     rc.rgb *= 1.0 + 0.11 * strata * (1.0 - up);
+     float w = scanOver(stoneW, gc.a, rc.a);
+     gc = mix(gc, rc, w); gn = mix(gn, rn, w);
+     bend = mix(bend, rb * 1.25, w);
+     tMixR = w;
+   }
+   tMixG = turf;
+
+   // ---- distant forest
+   if (farCliffs > 0.001 && biome.w < 0.5) {
+     vec3 canopy = texture2D(forest, (gPos.xz + vec2(0.47, -0.06) * gy) * 0.013, -1.0).rgb;
+     vec3 jungle = canopy * vec3(0.92, 1.12, 0.9) + vec3(0.004, 0.011, 0.005);
+     gc.rgb = mix(gc.rgb, jungle, farCliffs * mix(turf, smoothstep(0.32, 0.78, up) * 0.62, tMixR));
+   }
+
+   // ---- water on the ground
+   float soak = 1.0 - tWet;
+   gc.rgb *= mix(vec3(1.0), mix(vec3(0.40, 0.385, 0.36), vec3(0.62), tMixR), soak);
+   landRough = clamp(mix(gn.z, mix(0.34, 0.10, film), soak * (1.0 - 0.45 * tMixR)), 0.07, 1.0);
+   landAO = mix(1.0, gn.w * mix(1.0, smoothstep(-0.05, 0.5, gc.a), 0.45), 0.92) * mix(1.0, biome.z, 0.35);
+   landBend = bend * (1.0 - smoothstep(70.0, 260.0, vDepth));
+
+   vec3 soil = gc.rgb;
+   // drifting cloud shadows
+   float cShadow = smoothstep(0.46, 0.76, texture2D(cloudMap, gWorld.xz * 0.0018 + vec2(currentClock * 0.0042, currentClock * 0.0019)).r);
+   landShade = 1.0 - cShadow * 0.34 * smoothstep(-0.2, 1.5, gy);
+
+   // the sea bed: moving light, and red lost first with depth
+   float t = currentClock;
+   float submerged = (1.0 - smoothstep(-0.75, -0.04, gy)) * smoothstep(-13.5, -0.9, gy);
+   vec3 caustTerm = vec3(0.0);
+   if (submerged > 0.001) {
+     float caFade = 1.0 - smoothstep(26.0, 68.0, vDepth);
+     if (caFade > 0.001) {
+       // light focused by two sets of waves meets only where both are bright: thin moving lines on the bed's own colour
+       float c1 = texture2D(caustMap, gWorld.xz * 0.21 + vec2(t * 0.036, -t * 0.028)).r, c2 = texture2D(caustMap, gWorld.zx * 0.17 - vec2(t * 0.029, t * 0.041)).r;
+       caustTerm = submerged * (soil * vec3(3.9, 4.9, 4.7) * min(c1, c2) + vec3(0.010, 0.031, 0.033)) * caFade;
+     }
+   }
+   diffuseColor.rgb = (soil * mix(1.0, biome.z, 0.6) * (1.0 + submerged * 0.35) + caustTerm) * exp(-vec3(0.14, 0.04, 0.02) * max(0.0, -gWorld.y));`
+
+function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<number>) {
+  const mat = new T.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 1 })
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, {
+      currentClock: clock,
+      forest: { value: textures.canopy },
+      caustMap: { value: textures.caustics },
+      cloudMap: { value: textures['cloud-noise'] },
+      landC: { value: scans.colour },
+      landN: { value: scans.detail },
+    })
+    const vary = 'varying vec3 gPos; varying vec3 gWorld; varying vec3 gNorm; varying vec4 biome; varying float vDepth;\n'
+    s.vertexShader = vary + 'attribute vec4 ecology;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      gPos = position;
+      gWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+      gNorm = normalize(mat3(modelMatrix) * objectNormal);
+      biome = ecology;
+      vDepth = length((modelViewMatrix * vec4(position, 1.0)).xyz);`)
+    s.fragmentShader = vary + `uniform float currentClock; uniform sampler2D forest, caustMap, cloudMap;
+      float tWet = 1.0, tMixG = 0.0, tMixR = 0.0, landRough = 0.9, landAO = 1.0, landShade = 1.0; vec3 landBend = vec3(0.0);
+      ${SCAN_GLSL}
+      ` + s.fragmentShader
+      .replace('#include <map_fragment>', GROUND)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * landBend * 1.12);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= landShade * mix(1.0, landAO, 0.55);
+        reflectedLight.directSpecular *= landShade * landAO;
+        reflectedLight.indirectDiffuse *= landAO;
+        reflectedLight.indirectSpecular *= landAO * mix(1.0, 0.35, tMixG * (1.0 - tMixR));`)
+  }
+  mat.customProgramCacheKey = () => 'island-scans-1'
+  return mat
 }
 
 function landMaterial(textures: Textures, fast: boolean, clock: T.IUniform<number>) {
@@ -422,14 +618,17 @@ export function createTerrain(
   tint: T.IUniform<T.Color>,
   wind: T.IUniform<number>,
   fast: boolean,
+  scans?: LandScans,
+  lawnOf?: { rich: boolean; clearing?: Point },
 ) {
+  const lawn = lawnOf && !fast ? createGrassField(scene, clock, wind, lawnOf.rich) : null
   const keels = Array.from({ length: 4 }, () => new T.Vector4(3600, 3600, 0, 0))
   const wake = makeWake(fast)
   const depth = oceanDepth(),
     [surf, sky, reflect] = makeOcean(textures, depth, clock, keels, sun, tint, wind, wake, fast)
   scene.add(surf, sky)
   const flock = seabirds(scene)
-  const mat = landMaterial(textures, fast, clock)
+  const mat = scans && !fast ? scannedLand(textures, scans, clock) : landMaterial(textures, fast, clock)
   const crown = fast ? new T.PlaneGeometry(1.6, 1.26).translate(0, 0.432, 0) : crossedCrownGeometry()
   const foliage = new T.MeshStandardMaterial({
     map: textures.tree,
@@ -494,8 +693,13 @@ export function createTerrain(
     depth,
     sky,
     reflect,
-    update(p: Point, night: boolean, cam: T.PerspectiveCamera) {
+    update(p: Point, night: boolean, cam: T.PerspectiveCamera, blocks: readonly { x: number; z: number; r: number }[] = [], lush = true) {
       const nearest = nearSite(p)
+      if (lawn) {
+        const under = tiles.find((t) => t.site === nearest)?.high
+        if (under && lawn.site() !== nearest.id) lawn.ground(nearest, under.geometry, lawnOf?.clearing)
+        lawn.update(cam, lush && !!under && lawn.site() === nearest.id, blocks, clock.value)
+      }
       for (const group of tiles) {
         const { site, low } = group,
           d = dist(p, site) - Math.max(site.rx, site.rz)

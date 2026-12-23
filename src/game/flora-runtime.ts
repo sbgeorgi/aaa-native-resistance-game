@@ -34,6 +34,14 @@ function pack(habitat: Habit) {
         geometry.userData.sharedAsset = true
         height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
         const bark = !Array.isArray(m.material) && m.material.name.includes('Bark')
+        // kiln writes the leaf atlas coordinates as _LEAF (0.29): they become the uv of the leaf cards
+        const cell = geometry.getAttribute('_leaf')
+        if (cell) {
+          const uv = new Float32Array(cell.count * 2)
+          for (let i = 0; i < cell.count; i++) { uv[i * 2] = cell.getX(i); uv[i * 2 + 1] = cell.getY(i) }
+          geometry.deleteAttribute('_leaf')
+          geometry.setAttribute('uv', new T.BufferAttribute(uv, 2))
+        }
         // the trunk's footprint (bark within a metre of the ground), so the collision circle can match the model
         if (bark) { for (let v = 0, p = geometry.attributes.position; v < p.count; v++) if (p.getY(v) < 1) trunk = Math.max(trunk, Math.hypot(p.getX(v), p.getZ(v))) }
         else crown = Math.min(crown, geometry.boundingBox?.min.y ?? 0)
@@ -44,9 +52,29 @@ function pack(habitat: Habit) {
   }).catch((error) => { packs.delete(habitat); throw error }))
   return packs.get(habitat)!
 }
+// The leaf atlas: scanned leaves composed into twigs (tools/scans/pack-leaves.py), shared by every island
+let atlas: { map: T.Texture; normal: T.Texture } | undefined
+function leafAtlas() {
+  if (atlas) return atlas
+  const load = new T.TextureLoader(), map = load.load('/flora/leaves.webp'), normal = load.load('/flora/leaves-n.webp')
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 4
+  for (const t of [map, normal]) t.userData.sharedAsset = true
+  return (atlas = { map, normal })
+}
+let trunk: T.Texture | undefined
+function trunkBark() {
+  if (trunk) return trunk
+  trunk = new T.TextureLoader().load('/textures/trunk.jpg')
+  trunk.colorSpace = T.SRGBColorSpace
+  trunk.wrapS = trunk.wrapT = T.RepeatWrapping
+  trunk.anisotropy = 6
+  trunk.userData.sharedAsset = true
+  return trunk
+}
 // wood: the forest you walk under. spots: where its trees stand; plateNear: raised once they do, so the tree plates around the camera give way; bark: their trunk texture
 export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], understory: Scatter[], clock: T.IUniform<number>, wind: T.IUniform<number>, compact: boolean,
-  wood?: { spots: Scatter[]; plateNear: T.IUniform<number>; bark: T.Texture; leaf: T.Texture }) {
+  wood?: { spots: Scatter[]; plateNear: T.IUniform<number>; bark: T.Texture }) {
   let alive = true, loaded = false
   const root = new T.Group(), draw: { far: number; show: ReturnType<typeof grove> }[] = []
   // Every drawn instance with its position, so a felled or cut original can take its twin with it (also before the pack has loaded)
@@ -59,7 +87,9 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
     loaded = true
     pack(habitat).then((models) => {
       if (!alive || !models.length) return
-      const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .52, metalness: 0.0, envMapIntensity: 0.72, color: 0xe8f2c6 })
+      const art = leafAtlas()
+      const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .6, metalness: 0.0, envMapIntensity: 0.55, map: art.map, alphaTest: .42,
+        ...(compact ? {} : { normalMap: art.normal, normalScale: new T.Vector2(.8, .8) }) })
       const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0.0, envMapIntensity: 0.62, color: 0xf4e5cc, side: T.FrontSide })
       const flutter = (material: T.MeshStandardMaterial, gain: number, bend = false, grain?: T.Texture) => {
         material.onBeforeCompile = (shader) => {
@@ -77,23 +107,40 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           ${bend ? touchGlsl('smoothstep(.1,1.2,height)', 'floraclock', false) : ''}`)
           if (gain > 0.18) {
-            // The leaves are flat-coloured cards without UVs: a photo's light and dark, laid on from three sides in the tree's own space,
-            // breaks each card into leaf-sized patches (0.21). Only its brightness against its own average is used, so the leaf keeps its green.
-            if (grain) {
-              shader.uniforms.barkMap = { value: grain }
-              shader.fragmentShader = `${vary}uniform sampler2D barkMap;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `
-                #include <color_fragment>
-                vec3 lw = pow(abs(normalize(barkAxis)), vec3(4.0)); lw /= max(.0001, lw.x + lw.y + lw.z);
-                vec3 lp = barkPoint * 1.8;
-                vec3 lt = texture2D(barkMap, lp.yz).rgb * lw.x + texture2D(barkMap, lp.xz).rgb * lw.y + texture2D(barkMap, lp.yx).rgb * lw.z;
-                diffuseColor.rgb *= mix(1., dot(lt, vec3(.333)) / max(.02, dot(textureLod(barkMap, vec2(.5), 12.).rgb, vec3(.333))), .9);
+            // Scanned leaves (0.29): the atlas gives the picture, the plant's own colour only leans it towards its species. Cards thin out
+            // in the small mips, so their cut-out grows with distance; the light that comes through a leaf is warmer than the light off it.
+            shader.fragmentShader = clearLens(shader.fragmentShader, 5.5)
+              .replace('#include <map_fragment>', `
+                vec4 leafTex = texture2D(map, vMapUv);
+                float mipLeaf = max(0., .5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 4194304.));
+                diffuseColor.a = leafTex.a * (1. + mipLeaf * .22);
               `)
-            }
-            shader.fragmentShader = clearLens(shader.fragmentShader, 5.5).replace('#include <lights_fragment_end>', `
-              #include <lights_fragment_end>
-              float sss = pow(1.0 - max(0.0, abs(dot(normalize(normal), normalize(vViewPosition)))), 2.1);
-              reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 1.30, 0.46) * (0.10 + 0.26 * sss);
-            `)
+              .replace('#include <color_fragment>', `
+                float leafLum = dot(vColor.rgb, vec3(.2126, .7152, .0722));
+                vec3 leafHue = vColor.rgb / max(leafLum, .02);
+                bool petal = vMapUv.x > .9 && vMapUv.y < .5;
+                diffuseColor.rgb = petal ? vColor.rgb : leafTex.rgb * mix(vec3(1.), leafHue, .42) * clamp(leafLum * 5.2, .38, 1.7);
+              `)
+              .replace('#include <normal_fragment_begin>', `
+                float faceDirection = gl_FrontFacing ? 1.0 : -1.0; // the crown's own soft normal holds for both faces of a card
+                vec3 normal = normalize(vNormal);
+                #ifdef USE_NORMALMAP_TANGENTSPACE
+                  mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv);
+                #endif
+                vec3 nonPerturbedNormal = normal;
+              `)
+              .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularF90 = .14; // a card seen edge-on is all Fresnel: uncapped it mirrors the sky')
+              .replace('#include <lights_fragment_end>', `
+                #include <lights_fragment_end>
+                #if NUM_DIR_LIGHTS > 0
+                  float through = pow(clamp(dot(normalize(vViewPosition), -directionalLights[0].direction) * .5 + .5, 0., 1.), 3.) + .22;
+                  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.35, 1.2, .42) * directionalLights[0].color * through * .30 * leafShade;
+                #endif
+              `)
+              .replace('void main() {', 'float leafShade = 1.;\nvoid main() {')
+              .replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace(
+                'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
+                'float leafSh = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0; directLight.color *= leafSh; leafShade = min(leafShade, leafSh);'))
           } else if (grain) {
             // The models carry no UVs: the bark texture is laid on from three sides, in the tree's own space so the wind does not slide it.
             // A trunk between the lens and the hero thins out (the camera boom passes forest trunks).
@@ -109,9 +156,9 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             `)
           }
         }
-        material.customProgramCacheKey = () => `flora-${gain}-${bend}-${grain ? 1 : 0}`
+        material.customProgramCacheKey = () => `flora29-${gain}-${bend}-${grain ? 1 : 0}`
       }
-      flutter(leaf, .195, !compact, compact ? undefined : wood?.leaf); flutter(bark, .16, false, wood?.bark) // understory leaves part for the hero (desktop)
+      flutter(leaf, .195, !compact); flutter(bark, .16, false, wood ? trunkBark() : undefined) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
       const offset = Math.floor(rng() * models.length)
       const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))
