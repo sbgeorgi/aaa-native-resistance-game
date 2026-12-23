@@ -32,6 +32,7 @@ from the scans in `source/`. `health` in a check is information, not a failure: 
 | `creatures/` hog, jaguar | `NAME.py` | eval only |
 | `creatures/` crocodile | `crocodile.py` | `kiln run lib/crocodile_rig.py`, then eval |
 | `models/` troop-kit / sovereign | `troopkit.py` / `sovereign.py` | run, then eval / run |
+| `models/` village-props (14 nodes: the villagers' tools, seats and vessels; `src/game/village-props.ts` reads the node names and pivots, no LOD) | `village_props.py` | run |
 | `flora/` the 4 packs and `specimens/` | `flora.py` | `kiln run flora.py -o ../../out/tideborn/flora` |
 | `items/models/` the 21 long names (toledo-sabre, helm-sun-crown, ..) | `items.py` | run |
 
