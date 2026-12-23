@@ -91,7 +91,7 @@ void main(){
     float g = dot(c, L), top = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
     vec3 p = mix(mix(uInks[0], uInks[1], smoothstep(0.0, 0.45, g)), uInks[2], smoothstep(0.42, 1.0, g));
     p *= mix(1.0, clamp(g / max(dot(p, L), 0.02), 0.0, 1.6), 0.7);   // new colour, same light: night stays night
-    float keep = max(smoothstep(0.05, 0.22, c.r - max(c.g, c.b)), smoothstep(0.45, 0.68, top - low));
+    float keep = max(smoothstep(0.05, 0.22, c.r - max(c.g, c.b)), smoothstep(0.45, 0.68, top - low) * smoothstep(0.75, 0.95, top));   // glow is bright: open water is only blue
     c = mix(c, p, uDye * (1.0 - keep));
   }
   if (uInk > 0.0){
