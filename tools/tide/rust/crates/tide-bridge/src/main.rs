@@ -467,6 +467,10 @@ impl Bridge {
                     Duration::from_secs(45)
                 };
                 let mut want = 1u32 << slot;
+                if other == "release" {
+                    self.host.open.fetch_and(!want, Ordering::Relaxed);
+                    want = 0; // frees a scene, needs no room
+                }
                 if other == "bench" {
                     want |= (1 << req.args["slots"].as_u64().unwrap_or(1).min(self.slots.capacity as u64)) - 1;
                 }
