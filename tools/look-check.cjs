@@ -3,18 +3,24 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), ts = requ
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: 'commonjs', target: 'es2022', esModuleInterop: true } }).outputText, f)
 const find = Module._resolveFilename
 Module._resolveFilename = function (id, ...rest) { return find.call(this, id.startsWith('@/') ? path.join(__dirname, '../src', id.slice(2)) : id, ...rest) }
-const { LOOKS, LOOK_PARAMS, lookOf, wetStep } = require('../src/game/look.ts')
+const { LOOKS, LOOK_PARAMS, lookOf, openLooks, wetStep } = require('../src/game/look.ts')
 const { upgradeSettings, validSettings } = require('../src/game/journey.ts')
 const { defaults } = require('../src/game/catalog.ts')
 
 assert.deepEqual(Object.keys(LOOK_PARAMS).sort(), [...LOOKS].sort())
-assert.equal(lookOf({}), 'Painted')
-assert.equal(lookOf({ look: 'constructor' }), 'Painted')
-for (const l of LOOKS) assert.equal(lookOf({ look: l }), l)
+// each of the first four parts of the story has its own style, the last act and the open sea come home to the first
+assert.deepEqual([0, 1, 2, 3, 4, undefined].map((act) => lookOf({ look: 'Story' }, act)), ['Painted', 'Oil brush', 'Storm print', 'Gilded ink', 'Painted', 'Painted'])
+assert.equal(lookOf({}, 2), 'Storm print')
+assert.equal(lookOf({ look: 'constructor' }, 0), 'Painted')
+for (const l of LOOKS) assert.equal(lookOf({ look: l }, 2), l, 'a chosen style stays, whatever the act')
+assert.deepEqual(openLooks(0), ['Story', 'Painted', 'Natural'])
+assert.deepEqual(openLooks(2), ['Story', 'Painted', 'Oil brush', 'Storm print', 'Natural'])
+assert.deepEqual(openLooks(), ['Story', ...LOOKS])
+assert.deepEqual(openLooks(0, 'Gilded ink'), ['Story', 'Painted', 'Gilded ink', 'Natural'])
 const old = structuredClone(defaults)
 delete old.look
 assert.ok(validSettings(old), 'a save from before the styles loads')
-assert.equal(upgradeSettings(old).look, 'Painted')
+assert.equal(upgradeSettings(old).look, 'Story')
 assert.ok(!validSettings({ ...defaults, look: 3 }))
 
 const w = { level: 0, line: 0 }, go = (sec, depth, swim, storm, dt = 1 / 60) => { for (let t = 0; t < sec; t += dt) wetStep(w, dt, depth, swim, storm) }

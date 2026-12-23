@@ -35,6 +35,7 @@ import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
 import { createLook, lookOf } from './look'
+import { campaign } from './missions'
 import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
@@ -574,8 +575,8 @@ export class Engine {
 
   private renderFrame() {
     const t0 = performance.now()
-    const s = this.sim, look = lookOf(s.settings)
-    this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084)
+    const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
+    this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
     this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
     if (this.composer) this.composer.render()

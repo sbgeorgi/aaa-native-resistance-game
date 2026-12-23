@@ -10,6 +10,7 @@ import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
 import { createLook, lookOf } from './look'
+import { campaign } from './missions'
 import { createReef } from './reef'
 import { landscape } from './village'
 import { wildSites } from './wilds'
@@ -457,7 +458,7 @@ export class SharedWorld {
       if (comp) {
         comp.renderPass.camera = eye
         const u = comp.atmoPass.uniforms
-        const look = lookOf(sim.settings)
+        const look = lookOf(sim.settings, campaign[sim.j.mission]?.act)
         comp.look.set(look, 1, underwaterBlend, sim.settings.motion && sim.combat.impact > 0.084, eye)
         comp.fxaaPass.enabled = comp.samples === 0 || look !== 'Natural'
         u.uTime.value = sim.time

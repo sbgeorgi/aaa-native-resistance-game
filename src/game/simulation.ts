@@ -51,7 +51,8 @@ import {
   populateMap,
   type POI,
 } from './places'
-import { campaign, gate, type Beat, type Choice } from './missions'
+import { campaign, chapters, gate, type Beat, type Choice } from './missions'
+import { storyLook } from './look'
 import type { Input } from './input'
 import { sound } from './sound'
 import { World, blocker, type Kind } from './scars'
@@ -719,6 +720,9 @@ export class Simulation {
     if (prev.id === '3-4' && before.kind === 'talk' && before.label.startsWith('Meet')) this.world.burn(5) // Ibarra: "The village is to burn tonight"
     if (message) {
       this.brief(message, 4, true)
+      const act = campaign[j.mission]?.act ?? 5
+      if (act !== prev.act && act < 4)
+        this.brief(`${chapters[act]} · New art style: ${storyLook(act)}${this.settings.look === 'Story' ? '' : ' (in Settings)'}`, 5, true)
       sound.play('clear')
     } else sound.play('bell')
     const t = this.task

@@ -25,7 +25,7 @@ import {
 import { Atlas } from './Atlas'
 import { Pack } from './Pack'
 import { GLYPH } from './ZoneStar'
-import { LOOKS, lookOf } from '@/game/look'
+import { lookOf, openLooks } from '@/game/look'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
@@ -36,7 +36,7 @@ import { Tally } from './delve/Tally'
 import { header } from '@/game/places'
 import { add, areaLevel, duration, getTitle, has, validJourney, type Journey } from '@/game/journey'
 import { TIDE_TIERS } from '@/game/progression'
-import { dialogueNames, options } from '@/game/missions'
+import { campaign, dialogueNames, options } from '@/game/missions'
 import { place, islands } from '@/game/world'
 import { binds, defaults, keyLabel, vessels, type Action, type Settings } from '@/game/catalog'
 import { COMBOS, ZONES, ZONE_KEYS, type Zone } from '@/game/zones'
@@ -87,7 +87,8 @@ const headings: Record<Panel, [string, string]> = {
   tally: ['', 'Back to the light'],
 }
 
-function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProps) {
+function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelProps) {
+  const act = j ? (campaign[j.mission]?.act ?? 5) : 0, looks = openLooks(act, o.look), story = `Story · ${lookOf({}, act)}`
   const switcher = (label: string, k: 'labels' | 'toggle' | 'motion' | 'sound' | 'largeText' | 'calmSea' | 'numbers') => (
     <div className="setting">
       <span>{label}</span>
@@ -157,7 +158,12 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
           </div>
           <div className="setting">
             <span>Art style{o.quality === 'Performance' ? ' · from Balanced up' : ''}</span>
-            <Stepper name="look" options={[...LOOKS]} value={lookOf(o)} change={(look) => configure({ ...o, look })} />
+            <Stepper
+              name="art style"
+              options={[story, ...looks.slice(1)]}
+              value={looks.includes(o.look) && o.look !== 'Story' ? o.look : story}
+              change={(look) => configure({ ...o, look: look === story ? 'Story' : look })}
+            />
           </div>
           {switcher('Camera motion', 'motion')}
           <div className="setting">

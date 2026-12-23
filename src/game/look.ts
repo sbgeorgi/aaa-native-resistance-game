@@ -3,13 +3,21 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import type { Pass } from 'three/addons/postprocessing/Pass.js'
 
 // The art direction, painted over the finished picture: gold light, indigo shade and a contour that sits on the near side of every silhouette.
-export const LOOKS = ['Painted', 'Gilded ink', 'Oil brush', 'Natural'] as const
+// The first four parts of the story each bring their own; the last act comes home to the first.
+export const LOOKS = ['Painted', 'Oil brush', 'Storm print', 'Gilded ink', 'Natural'] as const
 export type Look = (typeof LOOKS)[number]
-export const lookOf = (s: { look?: string }): Look => ((LOOKS as readonly string[]).includes(s.look ?? '') ? (s.look as Look) : 'Painted')
-export const LOOK_PARAMS: Record<Look, { ink: number; brush: number; band: number; grade: number } | null> = {
-  Painted: { ink: 0.85, brush: 1.3, band: 0.4, grade: 1 },
-  'Gilded ink': { ink: 1, brush: 1.8, band: 0.95, grade: 1.5 },
-  'Oil brush': { ink: 0.35, brush: 2.8, band: 0.45, grade: 1.2 },
+const CHAPTERS = LOOKS.slice(0, 4)
+export const storyLook = (act = 5): Look => CHAPTERS[act] ?? 'Painted'
+/** What Settings offers in this act. A style chosen on an earlier journey (`now`) stays on the list. */
+export const openLooks = (act = 5, now = ''): string[] => ['Story', ...LOOKS.filter((l, i) => i <= act || l === 'Natural' || l === now)]
+export const lookOf = (s: { look?: string }, act?: number): Look => ((LOOKS as readonly string[]).includes(s.look ?? '') ? (s.look as Look) : storyLook(act))
+type Rgb = [number, number, number]
+// `dye` pulls the picture towards three inks (dark, middle, light); reds, skin and anything that glows keep their own colour
+export const LOOK_PARAMS: Record<Look, { ink: number; brush: number; band: number; grade: number; dye: number; inks: [Rgb, Rgb, Rgb] } | null> = {
+  Painted: { ink: 0.85, brush: 1.3, band: 0.4, grade: 1, dye: 0, inks: [[0, 0, 0], [0.5, 0.5, 0.5], [1, 1, 1]] },
+  'Oil brush': { ink: 0.2, brush: 3, band: 0.45, grade: 1, dye: 0.42, inks: [[0.02, 0.14, 0.2], [0.24, 0.6, 0.54], [1, 0.94, 0.8]] }, // lagoon and cream
+  'Storm print': { ink: 0.95, brush: 1.7, band: 0.75, grade: 0.6, dye: 0.8, inks: [[0.035, 0.06, 0.15], [0.3, 0.45, 0.56], [0.96, 0.93, 0.85]] }, // indigo, slate and paper
+  'Gilded ink': { ink: 1, brush: 1.8, band: 0.95, grade: 1.3, dye: 0.72, inks: [[0.13, 0.03, 0.17], [0.62, 0.3, 0.26], [1, 0.85, 0.48]] }, // plum, copper and gold
   Natural: null,
 }
 
@@ -36,10 +44,10 @@ void main(){ float d = texture2D(tDepth, vUv).r; gl_FragColor = vec4(uClip.x * u
 const Paint = {
   uniforms: {
     tDiffuse: { value: null as T.Texture | null }, tShape: { value: null as T.Texture | null }, uPixel: { value: new T.Vector2(1, 1) },
-    uInk: { value: 0 }, uBrush: { value: 0 }, uBand: { value: 0 }, uGrade: { value: 0 }, uScale: { value: 1 }, uHit: { value: 0 },
+    uInk: { value: 0 }, uBrush: { value: 0 }, uBand: { value: 0 }, uGrade: { value: 0 }, uDye: { value: 0 }, uInks: { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, uScale: { value: 1 }, uHit: { value: 0 },
   },
   vertexShader,
-  fragmentShader: `uniform sampler2D tDiffuse, tShape; uniform vec2 uPixel; uniform float uInk, uBrush, uBand, uGrade, uScale, uHit; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse, tShape; uniform vec2 uPixel; uniform float uInk, uBrush, uBand, uGrade, uDye, uScale, uHit; uniform vec3 uInks[3]; varying vec2 vUv;
 const vec3 L = vec3(0.2126, 0.7152, 0.0722);
 float zAt(vec2 uv){ return texture2D(tShape, uv).r; }
 float hash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
@@ -79,6 +87,13 @@ void main(){
   float warm = smoothstep(-0.03, 0.10, c.r - c.b);
   c = mix(c, c * mix(vec3(0.95, 1.01, 1.03), vec3(1.10, 1.01, 0.86), warm), uGrade * smoothstep(0.45, 0.95, l));
   c = mix(vec3(dot(c, L)), c, 1.0 + 0.24 * uGrade);
+  if (uDye > 0.0){
+    float g = dot(c, L), top = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
+    vec3 p = mix(mix(uInks[0], uInks[1], smoothstep(0.0, 0.45, g)), uInks[2], smoothstep(0.42, 1.0, g));
+    p *= mix(1.0, clamp(g / max(dot(p, L), 0.02), 0.0, 1.6), 0.7);   // new colour, same light: night stays night
+    float keep = max(smoothstep(0.05, 0.22, c.r - max(c.g, c.b)), smoothstep(0.45, 0.68, top - low));
+    c = mix(c, p, uDye * (1.0 - keep));
+  }
   if (uInk > 0.0){
     float w = (0.9 + 1.0 * noise(px * 0.012 / uScale)) * uScale * mix(1.0, 1.8, 1.0 - smoothstep(2.0, 14.0, z));
     float near = (1.0 - smoothstep(9.0, 30.0, z)) * smoothstep(0.5, 1.6, z);   // far foliage is all edges: ink there only makes it black
@@ -105,20 +120,29 @@ export function createLook(eye: T.PerspectiveCamera) {
   }
   paint.uniforms.tShape.value = shape.texture
   paint.setSize = (w, h) => paint.uniforms.uPixel.value.set(1 / Math.max(1, w), 1 / Math.max(1, h))
-  let shown = 0, was = false, cool = 0
+  const ink = new T.Vector3()
+  let shown = 0, was = false, cool = 0, mixed: NonNullable<(typeof LOOK_PARAMS)[Look]> | null = null
   return {
     grab: grab as Pass,
     paint: paint as Pass,
-    /** Every frame. Under water the picture wobbles and the lines would not, so they fade. `hit`: a heavy blow is landing. */
-    set(look: Look, pixelRatio: number, underwater: number, hit = false, at?: T.PerspectiveCamera) {
+    /** Every frame. Under water the picture wobbles and the lines would not, so they fade. `hit`: a heavy blow is landing. `slow`: the story turned a page, so the new style comes in over two seconds. */
+    set(look: Look, pixelRatio: number, underwater: number, hit = false, at?: T.PerspectiveCamera, slow = false) {
       if (at) eye = at
       const p = LOOK_PARAMS[look], u = paint.uniforms
       grab.enabled = paint.enabled = !!p
-      if (!p) return
-      u.uInk.value = p.ink * (1 - underwater)
-      u.uBrush.value = p.brush
-      u.uBand.value = p.band * (1 - underwater)
-      u.uGrade.value = p.grade
+      if (!p) {
+        mixed = null
+        return
+      }
+      const k = mixed && slow ? 0.03 : 1
+      mixed ??= { ...p }
+      for (const n of ['ink', 'brush', 'band', 'grade', 'dye'] as const) mixed[n] += (p[n] - mixed[n]) * k
+      p.inks.forEach((c, i) => (u.uInks.value[i] as T.Vector3).lerp(ink.set(...c), k))
+      u.uInk.value = mixed.ink * (1 - underwater)
+      u.uBrush.value = mixed.brush
+      u.uBand.value = mixed.band * (1 - underwater)
+      u.uGrade.value = mixed.grade
+      u.uDye.value = mixed.dye < 0.01 ? 0 : mixed.dye * (1 - 0.5 * underwater)
       u.uScale.value = Math.max(1, pixelRatio)
       // one short two-tone frame, falling: never held, and not again within half a second
       cool--

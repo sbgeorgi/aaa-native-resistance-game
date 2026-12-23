@@ -390,7 +390,7 @@ export const keyLabel = (key: string) =>
   key === ' ' ? 'Space' : key.length > 1 ? key.slice(0, 1).toUpperCase() + key.slice(1) : key.toUpperCase()
 export const defaults = {
   quality: 'Balanced',
-  look: 'Painted' as string, // art style (look.ts); a name it does not know shows as Painted
+  look: 'Story' as string, // art style (look.ts): 'Story' follows the act, a name pins one
   difficulty: 'Normal',
   sensitivity: 50,
   sound: true,
