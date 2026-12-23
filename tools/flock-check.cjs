@@ -1,7 +1,8 @@
 // Birds (0.29): never inside the ground, a roof or a trunk; flush when run at, settle again well away; repeatable; still when paused.
 const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
-const { createBirds, solidAt, roofAt } = require('../src/game/flock.ts')
+const T = require('three')
+const { createBirds, createFlock, solidAt, roofAt } = require('../src/game/flock.ts')
 const { dist, ground, step, village, tau, islands, nearSite, rand } = require('../src/game/world.ts')
 const { berth } = require('../src/game/places.ts')
 
@@ -193,4 +194,11 @@ console.log(`closest two sandpipers ${worst.gap.toFixed(2)} m`)
 // flight is 0.11 m a frame: a push out of a wall or a hill must stay a rare nudge, not a teleport
 ok(worst.jump < 1.3 && worst.snaps < worst.frames * 0.0005, `no teleports (${worst.jump.toFixed(2)} m, ${worst.snaps} of ${worst.frames})`)
 console.log(`largest step ${worst.jump.toFixed(2)} m, ${worst.snaps} steps over 0.3 m in ${worst.frames}`)
+// until the bird models arrive (never, here) the stand-ins are drawn: every part needs a shape, or the first frame ends the game
+for (const compact of [false, true]) {
+  const scene = new T.Scene()
+  createFlock(scene, compact).update(make().s)
+  ok(scene.children.filter((o) => o.isBatchedMesh).length === 2, 'both kinds of bird are drawn before their models arrive')
+}
+
 console.log(`flock-check ok: ${checks} checks, deepest ${worst.ground.toFixed(3)} m in ground, ${worst.wall.toFixed(3)} m in a barrier`)

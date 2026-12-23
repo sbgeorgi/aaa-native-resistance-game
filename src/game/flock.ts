@@ -652,7 +652,7 @@ function standIn(kind: Kind): Parts {
     wingR: part(wing(1), 0.072, hip + 0.12, -0.04),
     tipL: part(tip(-1), -0.342, hip + 0.12, -0.04),
     tipR: part(tip(1), 0.342, hip + 0.12, -0.04),
-    folded: part(m ? merge([-1, 1].map((i) => egg(flight, 0.022, 0.05, 0.19, i * 0.08, 0, 0.05))) : new T.BufferGeometry(), 0, hip + 0.09, 0),
+    folded: part(m ? merge([-1, 1].map((i) => egg(flight, 0.022, 0.05, 0.19, i * 0.08, 0, 0.05))) : egg(flight, 0, 0, 0), 0, hip + 0.09, 0),
     legL: part(shank(), -0.04, hip, 0.01),
     legR: part(shank(), 0.04, hip, 0.01),
   }
