@@ -947,7 +947,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (rig?.down) rig.down.value = down
     if (design === 'canoe') { // her mast comes out of its step while a line is over the side: it stood across the angler's view
       let up = spars.get(obj)
-      if (!up) spars.set(obj, (up = obj.children.filter((q) => /^(Sail_|Mast|Lateen|Standing|Forestay)/.test(q.name))))
+      if (!up) {
+        spars.set(obj, (up = obj.children.filter((q) => /^(Sail_|Mast|Lateen|Standing|Forestay)/.test(q.name))))
+        for (const q of up) q.position.z -= 1.5 // stepped ahead of the seat: amidships the mast hid the paddler from the camera astern
+      }
       for (const q of up) q.visible = !main || s.water.angling.shot.k < 0.35
     }
     const thin = main ? s.water.guns.cam.k : 0
