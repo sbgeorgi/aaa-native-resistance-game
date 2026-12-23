@@ -5,7 +5,6 @@ use serde_json::Value;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\tide-bridge";
 pub const MAX_SLOTS: usize = 16;
-pub const DEFAULT_SLOTS: usize = 8;
 pub const DEFAULT_UPSTREAM_PORT: u16 = 3344;
 pub const DEFAULT_PROXY_PORT: u16 = 3345;
 pub const DEFAULT_WS_PORT: u16 = 3346;

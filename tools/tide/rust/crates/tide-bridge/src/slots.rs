@@ -163,6 +163,17 @@ impl SlotPool {
     }
 }
 
+/// Whether `new` more slots fit now, all in MB. `open` slots are loaded and `used` is what they added since the first one, which also loads what
+/// all slots share. A tenth of the machine stays free for everything else. The first slot always opens: nothing here could free memory for it.
+pub fn fits(new: u64, open: u64, used: u64, free: u64, total: u64) -> bool {
+    open == 0 || free >= total / 10 + new * slot_cost(open, used)
+}
+
+/// Twice the average so far, since scenes differ and grow while they run. Measured 2026-12-23: 0-220 MB a slot, 70 on average.
+pub fn slot_cost(open: u64, used: u64) -> u64 {
+    if open < 2 { 256 } else { (2 * used / (open - 1)).max(128) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +190,15 @@ mod tests {
         assert!(pool.acquire("e", "pack", "Balanced", 1280, 720).is_none());
         assert!(pool.release(a));
         assert_eq!(pool.acquire("e", "pack", "Balanced", 1280, 720), Some(a));
+    }
+
+    #[test]
+    fn slots_ramp_with_free_memory() {
+        assert!(fits(1, 0, 0, 200, 16_000), "the first always opens");
+        assert!(fits(1, 1, 0, 1_900, 16_000) && !fits(1, 1, 0, 1_800, 16_000));
+        assert!(fits(8, 1, 0, 4_000, 16_000) && !fits(8, 1, 0, 3_000, 16_000));
+        // 7 slots added 2,100 MB: the next is taken to need 600
+        assert!(fits(1, 8, 2_100, 2_300, 16_000) && !fits(1, 8, 2_100, 2_100, 16_000));
     }
 
     #[test]

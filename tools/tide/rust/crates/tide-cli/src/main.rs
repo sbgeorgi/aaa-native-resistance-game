@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tide_proto::{
     decode_pipe_response, encode_json_line, parse_viewport, split_chains, PipeRequest,
-    PipeResponse, DEFAULT_CDP_PORT, DEFAULT_PROXY_PORT, DEFAULT_SLOTS, DEFAULT_UPSTREAM_PORT,
+    PipeResponse, DEFAULT_CDP_PORT, DEFAULT_PROXY_PORT, DEFAULT_UPSTREAM_PORT, MAX_SLOTS,
     DEFAULT_WS_PORT, PIPE_NAME,
 };
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_PIPE_BUSY};
@@ -104,7 +104,7 @@ fn cmd_up(args: &[String]) -> ExitCode {
     let repo = find_repo_root();
     let slots = parse_flag_val(args, "--slots")
         .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(DEFAULT_SLOTS);
+        .unwrap_or(MAX_SLOTS);
     let port = parse_flag_val(args, "--port")
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(DEFAULT_UPSTREAM_PORT);

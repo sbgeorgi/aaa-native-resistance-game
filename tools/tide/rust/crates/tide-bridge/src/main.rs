@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tide_proto::{
     decode_pipe_request, encode_json_line, PipeResponse, DEFAULT_CDP_PORT, DEFAULT_PROXY_PORT,
-    DEFAULT_SLOTS, DEFAULT_UPSTREAM_PORT, DEFAULT_WS_PORT, MAX_PIPE_MSG, MAX_SLOTS, PIPE_NAME,
+    DEFAULT_UPSTREAM_PORT, DEFAULT_WS_PORT, MAX_PIPE_MSG, MAX_SLOTS, PIPE_NAME,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
@@ -53,6 +53,8 @@ struct HostLink {
     next_id: AtomicU32,
     connected: Arc<AtomicBool>,
     hello: Mutex<Value>,
+    /// slots with a scene loaded, one bit each
+    open: AtomicU32,
 }
 
 impl HostLink {
@@ -63,6 +65,7 @@ impl HostLink {
             next_id: AtomicU32::new(1),
             connected: Arc::new(AtomicBool::new(false)),
             hello: Mutex::new(Value::Null),
+            open: AtomicU32::new(0),
         })
     }
 
@@ -175,6 +178,7 @@ impl HostLink {
                     };
                     if v["type"] == "HELLO" {
                         *self.hello.lock().unwrap() = v;
+                        self.open.store(0, Ordering::Relaxed); // a page that (re)started has no scenes
                         continue;
                     }
                     if let Some(id) = v["id"].as_u64() {
@@ -208,6 +212,10 @@ struct Bridge {
     #[allow(dead_code)]
     repo: PathBuf,
     slots: SlotPool,
+    /// held while slots open, one caller at a time, so each sees what the last one took
+    ramp: Mutex<()>,
+    /// the browser's MB when one slot was open
+    base_mb: AtomicU64,
     host: Arc<HostLink>,
     cdp: Mutex<Option<Arc<CdpClient>>>,
     dom_shot_lock: Mutex<()>,
@@ -224,8 +232,52 @@ struct Bridge {
 }
 
 impl Bridge {
+    /// (slots open, MB they added since the first, MB free, MB in the machine)
+    fn memory(&self) -> (u64, u64, u64, u64) {
+        let sm = win::sample_sysmem();
+        let mb = self.cdp.lock().unwrap().as_ref().map_or(0, |c| win::sample_process_tree(c.browser_pid).priv_mb);
+        let open = self.host.open.load(Ordering::Relaxed).count_ones() as u64;
+        if open <= 1 {
+            self.base_mb.store(mb, Ordering::Relaxed);
+        }
+        (open, mb.saturating_sub(self.base_mb.load(Ordering::Relaxed)), sm.avail_phys_mb.min(sm.free_commit_mb), sm.total_phys_mb)
+    }
+
+    /// Before a command that loads a scene in the slots of `want`: waits up to 30 s until those not open yet fit in memory. Keep the guard until
+    /// the command is done.
+    fn admit(&self, want: u32) -> Result<Option<std::sync::MutexGuard<'_, ()>>, String> {
+        let missing = || want & !self.host.open.load(Ordering::Relaxed);
+        if missing() == 0 {
+            return Ok(None);
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let guard = self.ramp.lock().unwrap();
+        loop {
+            let new = missing();
+            if new == 0 {
+                return Ok(None); // another caller opened it meanwhile
+            }
+            let (open, used, free, total) = self.memory();
+            if slots::fits(new.count_ones() as u64, open, used, free, total) {
+                self.host.open.fetch_or(new, Ordering::Relaxed);
+                return Ok(Some(guard));
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "not enough free memory for another slot: {free} MB free, {} MB of it kept for the rest of the machine, one more needs about {} MB, {open} open. Reuse an open slot, or free one: tide slot release N",
+                    total / 10,
+                    slots::slot_cost(open, used)
+                ));
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     fn status_json(&self) -> Value {
         let sm = win::sample_sysmem();
+        let (open, used, free, total) = self.memory();
+        let left = (self.slots.capacity as u64).saturating_sub(open);
+        let room = (1..=left).take_while(|&n| slots::fits(n, open.max(1), used, free, total)).count();
         let (browser_pid, browser_kind, browser_alive, tree) = match self.cdp.lock().unwrap().as_ref() {
             Some(c) => (
                 c.browser_pid,
@@ -261,6 +313,8 @@ impl Bridge {
             "vendor": hello["vendor"],
             "assetsLoadMs": hello["assetsLoadMs"],
             "slotCapacity": self.slots.capacity,
+            "slotsOpen": open,
+            "slotsRoom": room,
             "slots": self.slots.snapshots(),
         })
     }
@@ -306,6 +360,13 @@ impl Bridge {
                     return PipeResponse::err("no free slots available");
                 };
                 if self.host.is_connected() {
+                    let _guard = match self.admit(1 << slot) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            self.slots.release(slot);
+                            return PipeResponse::err(e);
+                        }
+                    };
                     let _ = self.host.request(
                         Some(slot),
                         "open",
@@ -318,6 +379,7 @@ impl Bridge {
             "slot_release" => {
                 if req.args["all"].as_bool().unwrap_or(false) {
                     let n = self.slots.release_all();
+                    self.host.open.store(0, Ordering::Relaxed);
                     if self.host.is_connected() {
                         for i in 0..n {
                             let _ = self.host.request(Some(i), "release", json!({}), Duration::from_secs(5));
@@ -327,6 +389,7 @@ impl Bridge {
                 }
                 let slot = req.slot.unwrap_or(0);
                 if self.slots.release(slot) {
+                    self.host.open.fetch_and(!(1 << slot), Ordering::Relaxed);
                     if self.host.is_connected() {
                         let _ = self.host.request(Some(slot), "release", json!({}), Duration::from_secs(5));
                     }
@@ -341,6 +404,7 @@ impl Bridge {
                 let count = count.min(self.slots.capacity);
                 let mut warmed = 0usize;
                 for i in 0..count {
+                    let Ok(_guard) = self.admit(1 << i) else { break };
                     let res = self.host.request(
                         Some(i),
                         "open",
@@ -402,6 +466,14 @@ impl Bridge {
                 } else {
                     Duration::from_secs(45)
                 };
+                let mut want = 1u32 << slot;
+                if other == "bench" {
+                    want |= (1 << req.args["slots"].as_u64().unwrap_or(1).min(self.slots.capacity as u64)) - 1;
+                }
+                let _guard = match self.admit(want) {
+                    Ok(g) => g,
+                    Err(e) => return PipeResponse::err(e),
+                };
                 match self.host.request(Some(slot), other, req.args, timeout) {
                     Ok(HostReply::Json(v)) => {
                         if let Some(ok) = v["ok"].as_bool() {
@@ -432,6 +504,10 @@ impl Bridge {
         if out_path.is_empty() {
             return PipeResponse::err("shot missing output path");
         }
+        let _slot_guard = match self.admit(1 << slot) {
+            Ok(g) => g,
+            Err(e) => return PipeResponse::err(e),
+        };
         let full_page = req.args["fullPage"].as_bool().unwrap_or(false);
         let auto_dom = {
             let st = self.slots.slots[slot].lock().unwrap();
@@ -678,7 +754,7 @@ fn main() {
         .unwrap_or(DEFAULT_CDP_PORT);
     let slot_count: usize = parse_arg(&args, "--slots")
         .and_then(|s| s.parse().ok())
-        .unwrap_or(DEFAULT_SLOTS)
+        .unwrap_or(MAX_SLOTS)
         .clamp(1, MAX_SLOTS);
     let software = args.iter().any(|a| a == "--software");
     let dev_mode = args.iter().any(|a| a == "--dev");
@@ -741,6 +817,8 @@ fn main() {
     let bridge = Arc::new(Bridge {
         repo,
         slots: SlotPool::new(slot_count),
+        ramp: Mutex::new(()),
+        base_mb: AtomicU64::new(0),
         host,
         cdp: Mutex::new(cdp_client),
         dom_shot_lock: Mutex::new(()),
