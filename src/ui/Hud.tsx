@@ -16,6 +16,7 @@ import { DelveMap, roman } from './delve/DelveMap'
 import { BOON_GLYPH } from './delve/Boon'
 import { boonById, omenById } from '@/game/delve/rules'
 import { ZoneStar } from './ZoneStar'
+import { WaterHud } from './water/WaterHud'
 import { noteFind } from './delve/finds'
 import { header } from '@/game/places'
 import { LORE } from '@/game/delve/lore'
@@ -257,7 +258,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         {compassPins(pins, j).map(({ pin, at, d }) => (
           <i key={pin.id} className={pinClass(pin)} style={{ left: `${50 + at}%`, backgroundColor: pin.color }} title={`${pin.label} · ${Math.round(d)} m`} />
         ))}
-        {active && (
+        {active && !s.water.regatta.run && (
           <div className="needle" style={{ left: `${50 + offset}%` }}>
             <GoldDiamond size={17} />
             <em>{Math.round(dist(j, active))} m</em>
@@ -288,7 +289,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <Menu />
         </button>
       </div>
-      {marker && marker.visible && (j.settings.labels || c.vision > 0) && !s.inBattle && marker.d > 2 && (
+      {marker && marker.visible && !s.water.regatta.run && !s.water.angling.active && (j.settings.labels || c.vision > 0) && !s.inBattle && marker.d > 2 && (
         <div
           className={'objective-marker' + (j.pin ? ' pinned' : '')}
           style={{ left: marker.x * 100 + '%', top: marker.y * 100 + '%' }}
@@ -339,7 +340,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <i style={{ scale: 1 + clamp(c.charge) }} />
         </div>
       )}
-      {s.inBattle && <ZoneStar c={c} />}
+      <WaterHud sim={s} />
+      {s.inBattle && !s.sailing && <ZoneStar c={c} />}
       <BossBar sim={s} />
       <Banner
         sim={s}
@@ -560,7 +562,25 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       {tip && <div className="hints tip" role="status">{tip.text}</div>}
       {hints && (
         <div className="hints">
-          {s.inBattle ? (
+          {s.inBattle && s.sailing ? (
+            <>
+              <span>
+                <Key>
+                  {s.key('sunburst')} {s.key('call')}
+                </Key>{' '}
+                {j.aboard < 4 ? 'Gifts' : 'Hold to lay guns'}
+              </span>
+              <span>
+                <Key>{s.key('jump')}</Key> Brace
+              </span>
+              <span>
+                <Key>{j.aboard < 4 ? s.key('tidecall') : s.key('eat')}</Key> {j.aboard < 4 ? 'Wave strike' : 'Patch the hull'}
+              </span>
+              <span>
+                <Key>{s.key('dive')}</Key> Board when she is weak
+              </span>
+            </>
+          ) : s.inBattle ? (
             <>
               <span>
                 <Mouse /> Strike · hold to charge
@@ -593,7 +613,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
                 Steer
               </span>
               <span>
-                <Key>{s.key('sprint')}</Key> Full sail
+                <Key>{s.key('sprint')}</Key> {j.aboard < 4 ? 'Tap on the beat' : 'Full sail'}
               </span>
               <span>
                 <Key>{s.key('atlas')}</Key> Map

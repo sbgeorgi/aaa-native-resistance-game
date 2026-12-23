@@ -1,3 +1,4 @@
+import { HarbourBoard } from './water/Harbour'
 import { useEffect, useRef, useState } from 'react'
 import {
   Anchor,
@@ -85,6 +86,7 @@ const headings: Record<Panel, [string, string]> = {
   delve: ['', 'Temple door'],
   boon: ['', 'Choose a boon'],
   tally: ['', 'Back to the light'],
+  harbour: ['Races, fish, dives and hunts', 'Harbour board'],
 }
 
 function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelProps) {
@@ -1017,7 +1019,9 @@ function PanelFrame(props: PanelProps) {
             <Close onClick={close} />
           </div>
         </Heading>
-        {p === 'atlas' ? (
+        {p === 'harbour' ? (
+          props.game && <HarbourBoard game={props.game} site={panel.value ?? 0} close={close} />
+        ) : p === 'atlas' ? (
           <Atlas {...props} sea={sea} setSea={setSea} />
         ) : p === 'journal' ? (
           <Journal {...props} />

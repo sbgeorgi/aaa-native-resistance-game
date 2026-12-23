@@ -58,6 +58,7 @@ export class Life {
     if (this.waiting.length < 4) this.waiting.push({ id: ++this.id, title, sub, tone, t: 0, hold })
   }
   did(deed: Deed, at: Point, info: DeedInfo = {}) {
+    if (this.sim.diving && (deed === 'pearl' || deed === 'dive' || deed === 'chest' || deed === 'secret')) this.sim.water.gain('dive', deed === 'pearl' ? 16 : 24)
     this.tally[deed] = (this.tally[deed] ?? 0) + 1
     this.sim.contracts.did(deed, at, info)
   }
@@ -92,7 +93,7 @@ export class Life {
   /** Everything worth a marker near the hero (`r` metres), or on a whole island for the Atlas (`site`) */
   pins(r = 120, site?: number): Pin[] {
     const s = this.sim
-    return [...s.props.pins(r, site), ...s.events.pins(r, site), ...s.deep.pins(r, site), ...s.errands.pins(r, site)]
+    return [...s.props.pins(r, site), ...s.events.pins(r, site), ...s.deep.pins(r, site), ...s.errands.pins(r, site), ...s.water.pins(r, site)]
   }
   update() {
     const s = this.sim, t = s.time

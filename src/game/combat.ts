@@ -235,10 +235,6 @@ export class Combat {
   parryFlash = 0
   floats: Float[] = []
   private floatId = 0
-  reload = [0, 0]
-  rounds: { delay: number; target?: Mob; aim: Point; damage: number; at?: number }[] = [] // no target: the ball lands in the sea. at: a show round, and where along the target's hull it strikes
-  // Guns 2-6 of a broadside, each a beat after the last. They are for show: the first gun's round carries all the damage
-  salvo: { delay: number; side: -1 | 1; gun: number; target?: Mob }[] = []
   hazards: Hazard[] = []
   pack = false // the current fight is a roaming pack's: it leaves no record in j.fights, has a leash, and more packs may join
   // Ranged shots in flight: they hurt when they arrive (distance / 22 m/s), and a dodge during the flight still avoids them
@@ -485,12 +481,9 @@ export class Combat {
     this.blockT = 0
     this.hitZone = null
     this.blockFx = 0
-    this.rounds = []
-    this.salvo = []
     this.volleys = []
     this.hazards = []
     this.pack = false
-    this.reload = [0, 0]
     this.impact = 0
     this.safe = 2.2
     this.charge = 0
@@ -541,7 +534,7 @@ export class Combat {
       const m = this.foe(id, k, pos, al, undefined, boss)
       if (!naval) this.seat(m, p)
       if (naval) {
-        m.max = m.hp = mode === 'bounty' ? 340 : (campaign[j.mission]?.act || 1) === 4 ? 290 : 145
+        m.max = m.hp = this.reward.startsWith('hunt_') ? 170 : mode === 'bounty' ? 340 : (campaign[j.mission]?.act || 1) === 4 ? 290 : 145
         Object.assign(m, { boat: true, range: 48, power: 15, interval: 4.7 }) // naval foes keep their live numbers
       }
       this.mobs.push(m)
@@ -558,7 +551,7 @@ export class Combat {
     this.lock = !naval
     s.brief(
       naval
-        ? 'Sea encounter · ' + (j.aboard >= 4 ? s.key('sunburst') + ' Port  /  ' + s.key('call') + ' Starboard' : s.key('tidecall') + '  Wave strike')
+        ? 'Sea encounter · ' + (j.aboard >= 4 ? 'hold ' + s.key('sunburst') + ' port  /  ' + s.key('call') + ' starboard to lay the guns' : s.key('tidecall') + '  Wave strike')
         : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
           ? name // the touch buttons speak for themselves
           : `${name} · Click to strike · ${s.key('dodge')}  Dodge`,
@@ -869,7 +862,8 @@ export class Combat {
   }
   canGrapple() {
     const m = this.nearest
-    return !!m && m.boat && dist(this.sim.j, m) < (this.sim.j.tidePath.includes(15) ? 12 : 7)
+    // you board a ship that cannot stop you: a thinned crew, a sinking hull or struck colours
+    return !!m && m.boat && dist(this.sim.j, m) < (this.sim.j.tidePath.includes(15) ? 17 : 11.5) && this.sim.water.guns.boardable(m)
   }
   grapple() {
     const s = this.sim,
@@ -877,9 +871,12 @@ export class Combat {
       m = this.nearest
     if (!m) return
     const type = has(j, 'ship_caravel') ? 4 : 3
-    if (vessels[type].hull > vessels[j.ship.type].hull) j.ship.type = type
     m.claimed = true
-    s.board(type, m, m.yaw)
+    // from a bigger deck she is a prize for the crew to bring in: you keep the ship you stand on
+    if (!s.sailing || vessels[type].hull > vessels[j.aboard].hull) {
+      if (vessels[type].hull > vessels[j.ship.type].hull) j.ship.type = type
+      s.board(type, m, m.yaw)
+    }
     if (j.tidePath.includes(16)) {
       j.hp = maxHp(j)
       // tide_grapple_pulse (lead H15): the heal also pulses the tide pulse's hit (18, the tidePath 12 parry pulse) at the other foes
@@ -888,6 +885,7 @@ export class Combat {
     }
     this.hit(m, m.max, 0, 0, true)
     s.brief('Vessel claimed · Crew joined you')
+    s.water.gain('gunnery', 30)
     j.ship.crew = Math.min(30, j.ship.crew + 4)
   }
   // A slide goes through the legs of whoever is in the way
@@ -1426,37 +1424,7 @@ export class Combat {
     s.groundItems.push({ item, x: to.x, z: to.z, age: 0, from: { x: at.x, z: at.z } })
   }
   broadside(side: -1 | 1) {
-    const s = this.sim, j = s.j, bank = side === -1 ? 0 : 1, label = bank === 0 ? 'Port' : 'Starboard'
-    if (!s.sailing || j.aboard < 4) return
-    if (this.reload[bank] > 0) { s.brief(`${label} reloading · ${this.reload[bank].toFixed(1)} s`, 1.1); return }
-    const heading = s.boatYaw + side * Math.PI / 2, muzzle = step(j, heading, 4.3)
-    const target = this.live.filter((m) => m.boat && dist(j, m) < 94 && Math.abs(sideOf(j, heading, m)) < .64)
-      .sort((a, b) => dist(j, a) - dist(j, b))[0]
-    const flight = target ? .19 + dist(j, target) * .0061 : .45
-    const aim = target ? step(target, target.yaw, target.speed * flight * .86) : step(muzzle, heading, 63)
-    this.reload[bank] = Math.max(2.9, 5.2 - j.ship.tiers[2] * .4)
-    if (s.field) s.field.shots++
-    sound.play('burst')
-    this.gun(side, 0, target)
-    for (let gun = 1; gun < 6; gun++) this.salvo.push({ delay: gun * .055, side, gun, target })
-    if (target) {
-      this.rounds.push({ delay: flight, target, aim, damage: 82 + 17 * j.ship.tiers[2] })
-      s.brief(`${label} broadside`, 1.1)
-    } else s.brief(`${label} volley · no target in arc`, 1.5)
-  }
-  // One gun of a broadside: flash, smoke, a kick and a ball. Six ripple from stern to bow; together they kick as the one shot did
-  private gun(side: -1 | 1, n: number, target?: Mob) {
-    const s = this.sim, j = s.j, heading = s.boatYaw + side * Math.PI / 2,
-      muzzle = step(step(j, s.boatYaw, n * 1.8 - 5), heading, 4.05), // the hull is 3.4 m to the side
-      flight = target ? .19 + dist(j, target) * .0061 : .45, at = (n - 2.5) * .9,
-      aim = target ? step(step(target, target.yaw, target.speed * flight * .86), target.yaw, at) : step(muzzle, heading, 58 + n * 7 % 11)
-    s.marine.recoil += side * .074 / 6
-    s.marine.fired[(side === -1 ? 0 : 6) + n] = s.time
-    s.shake = n ? Math.max(s.shake, .16) : .30
-    s.emit({ kind: 'gun', p: muzzle, y: s.y + .7, angle: heading, color: 0xffb563, radius: 1 })
-    s.emit({ kind: 'shot', p: muzzle, y: s.y + .7, angle: heading, color: 0xffd19b, radius: 2, dest: aim, span: flight })
-    if (n % 2) sound.play('report')
-    if (n || !target) this.rounds.push({ delay: flight, target, aim, damage: 0, at })
+    this.sim.water.guns.fire(side)
   }
   action(heavy: boolean, wave = false, committed = false, zone: Zone = this.aim) {
     const s = this.sim,
@@ -1795,30 +1763,9 @@ export class Combat {
     if (this.chainT > 0 && (this.chainT -= dt) <= 0) this.zoneHist = []
     for (const k of Object.keys(this.cool) as (keyof typeof this.cool)[])
       this.cool[k] = Math.max(0, this.cool[k] - dt)
-    this.reload = this.reload.map((left) => Math.max(0, left - dt))
     this.delayed = this.delayed.filter((d) => {
       if ((d.left -= dt) > 0) return true
       if (!s.dying) d.run()
-      return false
-    })
-    this.salvo = this.salvo.filter((g) => {
-      if ((g.delay -= dt) > 0) return true
-      if (s.sailing && j.hull > 0) this.gun(g.side, g.gun, g.target && g.target.hp > 0 ? g.target : undefined)
-      return false
-    })
-    this.rounds = this.rounds.filter((round) => {
-      round.delay -= dt
-      if (round.delay > 0) return true
-      if (round.target && round.target.hp > 0 && dist(round.target, round.aim) < 8.5) {
-        if (round.at === undefined) {
-          this.hit(round.target, round.damage, 0, 0, true)
-          s.pulse('burst', 3.4, round.target, 0xffab62)
-        }
-        // at the height of the sea there, not of the sea floor: in a swell the hull rides metres up
-        const at = step(round.target, round.target.yaw, round.at ?? 0)
-        s.emit({ kind: 'strike', p: at, y: s.surface(at), angle: s.facing, color: 0xffab62, radius: round.at === undefined ? 1.6 : 1 })
-      } else if (s.floor(round.aim) < -.4) s.emit({ kind: 'splash', p: round.aim, y: s.surface(round.aim), angle: s.facing, color: 0xdff4f6, radius: 2 })
-      else s.pulse('spray', 2, round.aim)
       return false
     })
     this.volleys = this.volleys.filter((v) => {
@@ -1879,7 +1826,7 @@ export class Combat {
     else if (cast || strike) {
       const heavy = this.charge > .43
       if (s.sailing && (cast || !large)) this.action(heavy, cast)
-      else if (large && strike) s.brief(this.sim.key('sunburst') + ' Port  /  ' + this.sim.key('call') + ' Starboard', 1.45)
+      else if (large && strike) s.brief('Hold ' + this.sim.key('sunburst') + ' port  /  ' + this.sim.key('call') + ' starboard to lay the guns · let go to fire', 1.8)
       else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) {
         const left = heavy ? .24 : .115
         this.pending = { left, total: left, heavy, wave: cast, zone: this.aim }
@@ -1897,9 +1844,9 @@ export class Combat {
       }
     }
     const questGift = s.questPresent && s.task?.kind === 'cast' ? s.task.key : undefined
+    if (large) s.water.guns.control(i, questGift)
     if (i.hit('sunburst')) {
       if (questGift === 'sunburst') this.power('sunburst')
-      else if (large) this.broadside(-1)
       else if (s.sailing) {
         if (this.bolt <= 0) {
           this.bolt = j.tidePath.includes(14) ? 3 : 4
@@ -1909,7 +1856,7 @@ export class Combat {
         }
       } else this.power('sunburst')
     }
-    if (i.hit('call')) { if (large && questGift !== 'call') this.broadside(1); else this.power('call') }
+    if (i.hit('call')) this.power('call')
     if ((!large || questGift === 'storm') && i.hit('storm')) this.power('storm')
     if (i.hit('vision')) this.power('vision')
     if (s.paused) return
@@ -1949,7 +1896,8 @@ export class Combat {
           j.tide.depth = Math.min(9, j.tide.depth + 1)
           s.brief('Tide trial won')
         }
-        if (mode === 'watch' || mode === 'bounty') {
+        if (this.reward.startsWith('hunt_')) s.water.huntWon(this.reward)
+        else if (mode === 'watch' || mode === 'bounty') {
           flag(j, this.reward)
           if (mode === 'watch') s.world.fall(s.islandId, this.at)
           xp(j, 100)
@@ -1999,6 +1947,11 @@ export class Combat {
       m.action = Math.max(0, m.action - dt * 2.8)
       m.dead = Math.max(0, m.dead - dt)
       m.speed = (m as { run?: number }).run ?? 0 // an event walks it (a fleeing runner)
+      if (m.boat) {
+        if (m.hp > 0) s.water.guns.captain(m, dt)
+        if (s.paused) return
+        continue
+      }
       if (m.hp > 0 && (m.kx || m.kz)) this.coast(m, dt) // before the stun skip: a reeling foe still slides
       if (m.hp <= 0 || m.stun > 0) {
         m.dash = m.hop = undefined

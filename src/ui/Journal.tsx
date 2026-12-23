@@ -1,3 +1,4 @@
+import { Seamanship } from './water/Harbour'
 import { useState } from 'react'
 import { Check, Circle, Compass, MapPin } from 'lucide-react'
 import { acts, campaign, chapters } from '@/game/missions'
@@ -48,7 +49,7 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
   return (
     <>
       <div className="subnav">
-        {['Journey', 'Side quests', 'Island stories', 'The Quiet', 'Discoveries'].map((n) => (
+        {['Journey', 'Side quests', 'Seamanship', 'Island stories', 'The Quiet', 'Discoveries'].map((n) => (
           <button key={n} onClick={() => setTab(n)} className={tab === n ? 'selected' : ''}>
             {n}
           </button>
@@ -140,6 +141,8 @@ export function Journal({ j, game, close, refresh }: PanelProps) {
             </section>
           )}
         </div>
+      ) : tab === 'Seamanship' ? (
+        <Seamanship j={j} />
       ) : tab === 'Side quests' ? (
         <div className="story-grid">
           {!log!.open.length && !log!.done.length && <p>People with a gold sign above them have something to ask.</p>}

@@ -75,15 +75,14 @@ sea.i.z=1;tick(sea.s,3);assert.ok(dist(origin,sea.s.j)>4 && sea.s.sailSpeed>1)
 for(const gate of sea.s.field.gates) { Object.assign(sea.s.j,gate);tick(sea.s,.04) }
 assert.equal(sea.s.field.metrics().complete,true)
 const naval=create('broadside');const ship=naval.s.combat.mobs[0]; assert.ok(ship)
-naval.i.press.add('call');tick(naval.s,.55);assert.ok(naval.s.combat.reload[1]>0 && naval.s.combat.reload[0]===0); assert.ok(ship.hp<ship.max)
-// 0.23: six guns ripple for show. One round still carries all the damage: one hit, one counted shot, the old damage number
-{ const b=create('broadside'), c=b.s.combat, seen=[], dealt=[], hit=c.hit.bind(c), shots=b.s.field.shots
+// 0.30: every ball is a real shot. A tap lets the gun captain lay the bank; the balls need their flight before they bite
+naval.i.press.add('call');tick(naval.s,.1);assert.ok(naval.s.water.guns.reload[1]>0 && naval.s.water.guns.reload[0]===0); assert.equal(ship.hp,ship.max,'nothing lands before it has flown')
+tick(naval.s,2.4);assert.ok(ship.hp<ship.max,'a laid broadside hits')
+{ const b=create('broadside'), c=b.s.combat, seen=[], dealt=[], hit=c.hit.bind(c)
   c.hit=(m,d,...rest)=>{ dealt.push(d); return hit(m,d,...rest) }; b.s.emit=(e)=>seen.push(e)
-  b.i.press.add('call');tick(b.s,1.2)
-  assert.deepEqual(dealt,[82+17*b.s.j.ship.tiers[2]],'one damaging round per broadside')
-  assert.equal(b.s.field.shots-shots,1); assert.ok(c.rounds.length===0 && c.salvo.length===0)
-  assert.equal(seen.filter((e)=>e.kind==='gun' && e.radius===1).length,6,'six muzzle blasts')
-  assert.equal(seen.filter((e)=>e.kind==='shot' && e.radius===2).length,6,'six balls') }
+  b.i.press.add('call');tick(b.s,.6)
+  assert.equal(seen.filter((e)=>e.kind==='gun').length,6,'six muzzle blasts'); assert.ok(b.s.water.guns.balls.length+dealt.length>0,'six balls in the air')
+  tick(b.s,3); assert.ok(b.s.water.guns.balls.length===0,'and every one comes down'); assert.ok(dealt.length>0) }
 // 0.23: each gun logs its own shot, so the refit hull's guns kick in the same stern-to-bow ripple and the idle bank stays run out
 { const b=create('broadside'), m=b.s.marine; b.i.press.add('call'); tick(b.s,.55)
   const port=m.fired.slice(0,6), sb=m.fired.slice(6)

@@ -346,6 +346,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       small?: boolean
       rowing?: boolean
       rowPhase?: number
+      /** A swimmer in the regatta */
+      swim?: boolean
       stun?: number
       heavy?: boolean
       zone?: Zone
@@ -570,6 +572,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       drum: twoHands === 'Drum',
       own: options.own ?? (hostile && !options.boss ? own - 0.5 : 0),
       boat: options.rowing,
+      swim: options.swim,
       rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
       dead: options.death,
@@ -1364,7 +1367,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     else hero.root.rotation.x = aboard ? -s.hull(j, s.boatYaw, j.aboard >= 4).pitch : 0
     // A finished line stays on screen for a moment: a landed fish arcs to the rod tip, a lost line goes slack and fades
     const line = hook ?? s.marine.drop, done = !hook && s.marine.drop, landed = done && done.kind === 'landed'
-    rope.visible = !!line && aboard
+    rope.visible = false && !!line // water/view.ts draws the line, the float and the fish
     bobber.visible = rope.visible && !landed
     catchFish.visible = rope.visible && !!landed
     if (line && aboard) {
@@ -1392,6 +1395,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       ropePositions.needsUpdate = true
     }
+    const race = s.water.regatta.run
+    if (race && !s.below)
+      for (const o of race.racers) {
+        if (dist(j, o) > (fast ? 110 : 240)) continue
+        const swims = race.trial.kind === 'swim', ph = t * 3.6 + o.seed
+        if (!swims) drive(sail(s, o, o.yaw, o.type), ph, o.v / 4)
+        if (dist(j, o) < (fast ? 45 : 90)) npc(o, s.surface(o) + (swims ? -0.72 : 0.29), o.yaw, o.v, 0, false, o.index, dt, t, swims ? { swim: true } : { rowing: true, rowPhase: ph })
+      }
     const current = nearSite(j)
     if (!s.below && !s.drowning) {
       if (current.id < 8) {
@@ -1581,7 +1592,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     for (const mob of s.packs.idle.length ? [...c.mobs, ...s.packs.idle] : c.mobs) {
       if (!mob.hp) continue // a kill moves to c.bodies, which draws it from the same frame
       if (mob.boat) {
-        sail(s, mob, mob.yaw, mob.max > 235 ? 5 : 3)
+        const ship = s.water.guns.ship(mob)
+        sail(s, mob, mob.yaw, ship.big ? 5 : 3, false, Math.min(mob.hp / mob.max, 0.35 + ship.sails * 0.65))
         continue
       }
       const h = mob.y ?? Math.max(s.floor(mob), -0.72)

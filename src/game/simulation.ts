@@ -73,6 +73,7 @@ import { Contracts } from './contracts'
 import { Errands } from './errands'
 import { Deep } from './deep'
 import { Satchel } from './satchel'
+import { Waters } from './water/waters'
 import { Life } from './living'
 import { bank, Director } from './delve/director'
 import { discoverLandmarks, readStele, touchShrine } from './temple-lore'
@@ -123,6 +124,7 @@ export type Panel =
   | 'delve' // the temple door: depth and omens; title 'deeper' after a warden falls
   | 'boon'
   | 'tally'
+  | 'harbour' // the harbour board: races, dives, asks and hunts of island `value`
 export type Overlay = {
   type: Panel
   lines?: string[]
@@ -175,6 +177,7 @@ export class Simulation {
   readonly errands = new Errands(this) // side quests
   readonly deep = new Deep(this) // the sea floor
   readonly satchel = new Satchel(this) // keys 1-4
+  readonly water = new Waters(this) // the five crafts, races, fishing, breath and guns
   readonly life: Life // their shared board; the HUD reads it
   glideBank = 0
   open: (panel: Overlay) => void
@@ -402,7 +405,7 @@ export class Simulation {
   }
   /** The open world is awake: packs, wild places, events and loot. Lab trials, chambers and the story's set pieces keep it out */
   get living() {
-    return !this.field && !this.below && !this.flashback && !this.drowning && this.task?.kind !== 'race'
+    return !this.field && !this.below && !this.flashback && !this.drowning && this.task?.kind !== 'race' && !this.water.regatta.run
   }
   /** The level of the land (and the sea floor round it) at a point */
   landLevel(p: Point) {
@@ -413,7 +416,7 @@ export class Simulation {
     return this.combat.live.length > 0
   }
   get maxBreath() {
-    return (has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 45) + this.deep.extra
+    return (has(this.j, 'deep_breath') || has(this.j, 'spirit_reef') ? 90 : 45) + this.deep.extra + 1.4 * (this.water.level('dive') - 1)
   }
   get atSea() {
     return this.swimming || this.sailing
@@ -432,33 +435,19 @@ export class Simulation {
   floor(p: Point) {
     return this.below ? this.temple.floor(p) : this.deep.floorAt(p)
   }
-  get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : 1 }
+  get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : this.water.sea }
   surface(p: Point) {
     return tide(p.x, p.z, this.time, this.swell)
   }
   hull(p: Point, yaw: number, large: boolean) {
     return buoyancy(p, yaw, large ? 9.2 : 2.3, large ? 3.4 : .68, (sample) => this.surface(sample))
   }
+  /** The Tidecall key belongs to the fishing line: from the first cast to the stowed rod, and on any deck lying still */
   get fishingMode() {
-    const depth = this.floor(this.j)
-    return this.sailing && !this.inBattle && this.task?.kind !== 'race' && this.task?.kind !== 'cast' &&
-      (this.field?.mode === 'fishing' || this.marine.hook !== null || (depth < -1.5 && depth > -14.5))
+    return this.water.angling.active || (this.sailing && this.water.angling.ready().ok)
   }
   fish(dt: number) {
     this.marine.tick(dt)
-    if (!this.fishingMode) { this.marine.hook = null; return }
-    const cast = this.input.hit('tidecall')
-    if (cast && !this.marine.hook && Math.abs(this.sailSpeed) > 1.75) this.brief('Ease off the sails before casting', 1.6)
-    const result = this.marine.fish(this.j, this.boatYaw, dt, { cast, reel: this.input.holding('tidecall'), speed: this.sailSpeed })
-    if (!result) return
-    const point = this.marine.hook?.float ?? this.marine.drop?.float ?? this.j
-    this.pulse(result === 'landed' ? 'spark' : 'spray', 1.2, point, 0xb7eedd)
-    if (result === 'landed') {
-      add(this.j.inventory, 'reef_fish'); this.brief('Reef fish landed · added to your pack'); sound.play('clear')
-    } else {
-      sound.play(result === 'bite' ? 'bell' : 'water')
-      this.brief(result === 'cast' ? 'Line cast · wait for a bite' : result === 'bite' ? 'Fish on! Hold ' + this.key('tidecall') + ' to reel · release for slack' : 'The fish broke free · cast again', 2.2)
-    }
   }
   // priority: a quest or reward line. Chatter of 1.5 s or less never overwrites one, and a second priority line waits its turn (3 deep)
   brief(title: string, n = 3, priority = false) {
@@ -668,7 +657,7 @@ export class Simulation {
     this.sailSpeed = 0
     this.dockTimer = 0.4
     // Off the pier the ship stays where you left it (saved), riding the swell until you board it again
-    j.moored = a.id < 8 && d <= 24 ? null : hull
+    j.moored = (a.id < 8 && d <= 24) || this.water.lent ? null : hull // a harbour's ship goes home by herself
     if (a.id < 8 && d <= 24) {
       j.x = dock.x
       j.z = dock.z
@@ -1166,6 +1155,21 @@ export class Simulation {
     this.prompt = null
     this.focus = undefined
     if (this.trigger > 0 || (this.paused && dt > 0)) return
+    const race = this.water.regatta.run
+    if (race) {
+      // only a pilot who has stopped is asked: E in mid race must not end it
+      if (race.t > 5 && this.speed < 1.2 && dt > 0) offer('Leave the course', () => this.water.regatta.quit())
+      return
+    }
+    if (this.water.angling.active) {
+      if (this.water.angling.phase !== 'fight') this.prompt = { label: 'Stow the line', key: this.key('interact'), use: () => this.water.angling.stop() }
+      return
+    }
+    const again = this.water.regatta.result && this.water.prompt()
+    if (again && !this.combat.mobs.length) {
+      offer(again.label, again.use)
+      return
+    }
     // rite parts and kegs stay usable with foes standing
     const hand = this.delve?.prompt()
     if (hand && (hand.fight || !this.combat.mobs.length)) {
@@ -1268,8 +1272,8 @@ export class Simulation {
       }
     }
     if (this.sailing) {
-      if (this.fishingMode && !this.marine.hook && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
-        offer('Cast fishing line', () => {}, 'tidecall', true)
+      if (this.fishingMode && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
+        offer('Take up the fishing line', () => {}, 'tidecall', true)
         return
       }
       if (this.dockTimer <= 0 && t?.kind !== 'race')
@@ -1306,6 +1310,12 @@ export class Simulation {
         best = score
       }
     }
+    const dock = this.water.prompt()
+    if (dock && dock.d < best) {
+      this.focus = undefined
+      offer(dock.label, dock.use)
+      return
+    }
     const quest = this.errands.prompt() // a story spot nearer to you keeps its prompt
     if (quest && quest.d < best) {
       this.focus = undefined
@@ -1336,6 +1346,10 @@ export class Simulation {
     const wild = this.deep.prompt() ?? this.props.prompt() ?? this.events.prompt() ?? this.wilds.prompt()
     if (wild) {
       offer(wild.label, wild.use)
+      return
+    }
+    if (this.water.shore()) {
+      offer('Cast a line', () => this.water.angling.start())
       return
     }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
@@ -1387,26 +1401,28 @@ export class Simulation {
       t = this.time,
       c = this.combat
     const sprint = i.holding('sprint') && j.stamina > 1
-    const norm = Math.hypot(i.x, i.z),
-      dir = j.yaw + Math.atan2(i.x, i.z),
-      forward = i.z
+    // a line in the water or a race not yet begun: the keys work the rod, or nothing
+    const still = this.water.angling.rooted || this.water.regatta.held
+    const norm = still ? 0 : Math.hypot(i.x, i.z),
+      dir = j.yaw + (still ? 0 : Math.atan2(i.x, i.z)),
+      forward = still ? 0 : i.z,
+      rudder = still ? 0 : i.x
     if (norm > 0) this.recentMove = t
     if (i.hit('camera')) this.first = !this.first
     if (this.sailing) {
       const sh = vessels[j.aboard],
-        cap = applyHook('sail_speed_plus', c.gear(), sh.speed + j.ship.tiers[1])
+        cap = applyHook('sail_speed_plus', c.gear(), sh.speed + (this.water.regatta.run ? 0 : j.ship.tiers[1])) * (j.aboard >= 4 ? 1 + 0.01 * this.water.level('helm') : 1) // races are sailed in equal hulls
       const ship = j.aboard >= 4
       const target = this.marine.update(j, dt, t, this.swell > 2, this.boatYaw, this.sailSpeed, ship,
-        forward, i.x, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
-      this.sailSpeed = mix(this.sailSpeed,
-        ship ? target : forward * cap * (sprint ? 1.35 : 1) * (forward < 0 ? .57 : 1),
-        1 - Math.exp(-dt * (ship ? .82 : norm > 0 ? 1.46 : 1.85)))
-      const turn = ship ? this.marine.rudder * (.47 + .33 * clamp(Math.abs(this.sailSpeed) / 5)) : i.x * 1.64 * (Math.abs(this.sailSpeed) < 3 ? 1.18 : 1)
+        forward, rudder, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
+      const helm = 1 + 0.012 * this.water.level('helm')
+      const turn = (ship ? this.marine.rudder * (.47 + .33 * clamp(Math.abs(this.sailSpeed) / 5)) : this.marine.rudder * 1.6 * (Math.abs(this.sailSpeed) < 3 ? 1.18 : 1)) * helm
+      this.sailSpeed = ship ? mix(this.sailSpeed, target, 1 - Math.exp(-dt * .82)) : this.water.paddle(dt, this.sailSpeed, cap, forward, sprint, turn)
       this.boatYaw += turn * dt
       this.facing = this.boatYaw
       if (t - this.lastLook > 0.65) j.yaw += delta(j.yaw, this.facing) * clamp(dt * (ship ? 2 : 4.5))
       const p = step(step(j, this.boatYaw, dt * this.sailSpeed), this.boatYaw + Math.PI / 2, dt * this.marine.leeway)
-      if (this.task?.kind !== 'race' && this.traffic.resolve(p, j.aboard >= 4 ? 3 : 0)) {
+      if (this.task?.kind !== 'race' && !this.water.regatta.run && this.traffic.resolve(p, j.aboard >= 4 ? 3 : 0)) {
         if (Math.abs(this.sailSpeed) > 4) {
           this.pulse('spray', 2)
           sound.play('water')
@@ -1441,6 +1457,7 @@ export class Simulation {
       this.vy = this.air = this.bank = 0
       this.act = null
       this.grounded()
+      if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 14 * dt)
       return
     }
     const spend = (cost: number) => {
@@ -1505,7 +1522,7 @@ export class Simulation {
             : sprint
               ? 8.8
               : 5.05
-    const moved = max * (1 + gear.moveSpeed / 100) * (water ? 1 : this.contracts.haste) // SPEC2 §4 moveSpeed; sailing returned above
+    const moved = max * (1 + gear.moveSpeed / 100) * (water ? this.water.stride(dt, norm > 0, this.diving) : this.contracts.haste) // SPEC2 §4 moveSpeed; sailing returned above
     this.wet = water ? 1 : Math.max(0, this.wet - dt / 26)
     if (this.act && t - this.act.t0 >= this.act.dur) this.act = null
     if (water || this.glide || this.climb) this.act = null
@@ -1592,11 +1609,11 @@ export class Simulation {
         j.z = next.z
       }
     }
-    if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : 12))
+    if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : water ? 10 * this.water.effort : 12))
     const under = this.floor(j)
     if (water) {
       const roof = seaHeight - 1.9
-      if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
+      if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6 * this.water.line.sink) * (1 + (i.holding('jump') ? 0.22 : -0.22) * this.water.buoyancy()) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
       const desired = this.drowning ? -3.5 : this.diving ? Math.min(roof, under + .9 + this.lift) : seaHeight - .74
       const ascent = clamp((desired - this.y) * 2.8, this.diving ? -3.6 : -2.9, this.diving ? 5 : 4.3)
       this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))
@@ -1605,7 +1622,7 @@ export class Simulation {
       if (this.y >= -1.72 || this.drowning) {
         this.breath = this.maxBreath
         this.gasped = false
-      } else if (!this.deep.endless && !this.deep.air) this.breath = Math.max(0, this.breath - dt)
+      } else if (!this.deep.endless && !this.deep.air) this.breath = Math.max(0, this.breath - this.water.breathe(dt, sprint && norm > 0))
       if (!this.breath) {
         this.dove = false
         i.up('dive')
@@ -1657,7 +1674,7 @@ export class Simulation {
         this.air = 0
       } else this.air += dt
     }
-    if (t - this.staminaTime > 1) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt * (1 + gear.staminaRegen / 100))
+    if (t - this.staminaTime > 1 && (!water || this.speed < 1.5 || this.water.perk('second_wind'))) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt * (1 + gear.staminaRegen / 100))
     if (this.speed > 0.8 && this.air < 0.08 && !this.climb && t - this.stepTime > (water ? 0.62 : 1.56 / this.speed)) {
       this.stepTime = t
       if (water) sound.play('water')
@@ -1927,6 +1944,10 @@ export class Simulation {
     )
     for (const [n, slot] of (['slot1', 'slot2', 'slot3', 'slot4'] as const).entries()) if (i.hit(slot)) this.satchel.use(n)
     if (i.hit('swap')) i.wheel ||= 1
+    if (i.wheel && this.sailing && j.aboard >= 4) {
+      this.water.guns.cycle(i.wheel) // on a gun deck the weapon in hand is the shot
+      i.wheel = 0
+    }
     if (i.wheel) {
       let n = j.weapon
       for (let k = 0; k < 7; k++) {
@@ -1936,7 +1957,7 @@ export class Simulation {
       }
       this.setWeapon(n)
     }
-    if (i.hit('eat')) {
+    if (!(this.inBattle && this.sailing && j.aboard >= 4) && i.hit('eat')) {
       const id = FOODS.find((k) => j.inventory[k]),
         hp = j.hp
       if (id && consume(j, id)) {
@@ -1978,6 +1999,7 @@ export class Simulation {
     this.errands.update(dt)
     if (this.paused) return // someone spoke
     this.deep.update(dt)
+    this.water.update(dt)
     this.satchel.update(dt)
     this.life.update()
     if (free && !this.inBattle && !this.combat.mobs.length && !this.wilds.busy)

@@ -19,6 +19,7 @@ import { PropView } from './prop-view'
 import { DeepView } from './deep-view'
 import { deepFog } from './deep-look'
 import { SpellView } from './spell-view'
+import { WaterView } from './water/view'
 import { maskKey } from './scars'
 import { landscape } from './village'
 import { weatheredStone } from './materials'
@@ -287,6 +288,7 @@ export class Engine {
   private props!: PropView
   private deep!: DeepView
   private spells!: SpellView
+  private water!: WaterView
   private rifts!: RiftView
   private biomes = new Map<number, ReturnType<typeof landscape>>()
   private data: Assets
@@ -450,6 +452,7 @@ export class Engine {
     this.props = new PropView(this.scene, this.data.compact, boulder, (o) => this.compile(o))
     this.deep = new DeepView(this.scene, this.data.compact || this.sim.settings.quality === 'Performance', stony, tx.sand)
     this.spells = new SpellView(this.scene, this.data.compact)
+    this.water = new WaterView(this.scene, this.data.compact, (o) => this.compile(o))
     this.rifts = new RiftView(this.scene, this.data, this.data.compact || this.sim.settings.quality === 'Performance', { tint: this.tint.value, sun: this.sun, ambient: this.ambient, rim: this.rim })
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
@@ -1306,13 +1309,14 @@ export class Engine {
       const live = s.combat.live
       for (let i = 0; i < live.length; i++) if (live[i].boat) this._wakeBoats.push(live[i])
       return this._wakeBoats
-    }, s.traffic.vessels)
+    }, s.water.regatta.run && !s.swimming ? s.water.regatta.run.racers : s.traffic.vessels)
     this.courtFx?.update(this.t)
     this.effects.tick(s, dt)
     this.beams.sync(s.groundItems, s)
     this.props.sync(s, dt, this.eye)
     this.deep.sync(s, dt, this.eye)
     this.spells.sync(s, dt, this.eye)
+    this.water.sync(s, dt)
   }
 
   project(p: Point, h: number): ScreenMarker {
@@ -1486,6 +1490,7 @@ export class Engine {
     this.props.dispose()
     this.deep.dispose()
     this.spells.dispose()
+    this.water.dispose()
     this.gl.dispose()
   }
 }

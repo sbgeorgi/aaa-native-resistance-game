@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { WaterHud } from '@/ui/water/WaterHud'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Compass, Flag, Maximize, Pause, Play, RotateCcw, Volume2, VolumeX, Wind } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { bindings, getScenario, getTrial, type LabQuality, type ScenarioId } from '@/lib/trials'
@@ -42,7 +43,7 @@ function read(s: Simulation): Readout {
   return {
     region: s.landName, notice: s.notice.time > 0 ? s.notice.title : '', objective: prospect?.label ?? '', distance: prospect ? Math.round(dist(j, prospect)) : null,
     done: !!field?.done, pace: boat ? Math.abs(s.sailSpeed) : s.speed, sail: boat, hp: clamp(j.hp / maxHp(j)), stamina: clamp(j.stamina / maxStamina(j)), spirit: clamp(j.spirit / maxSpirit(j)), breath: clamp(s.breath / s.maxBreath), water: s.swimming, glide: s.glide,
-    wind: s.marine.wind.strength, relative: s.marine.wind.relative, heading: s.boatYaw, trim: s.marine.trim, desired: s.marine.wind.desired, angle: s.marine.wind.relative, port: s.combat.reload[0], starboard: s.combat.reload[1], hull: boat ? clamp(j.hull / (vessels[j.aboard].hull + 100 * j.ship.tiers[0])) : 0,
+    wind: s.marine.wind.strength, relative: s.marine.wind.relative, heading: s.boatYaw, trim: s.marine.trim, desired: s.marine.wind.desired, angle: s.marine.wind.relative, port: s.water.guns.reload[0], starboard: s.water.guns.reload[1], hull: boat ? clamp(j.hull / (vessels[j.aboard].hull + 100 * j.ship.tiers[0])) : 0,
     hook: line ? { phase: line.phase, tension: line.tension, progress: line.progress } : null,
     elapsed: Math.round(field?.elapsed ?? 0), scenePrompt: s.prompt && s.prompt.key !== 'F' ? `${s.prompt.key} · ${s.prompt.label}` : '',
   }
@@ -158,6 +159,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
     </div>
     {ready && !chart && engine && 'project' in engine && <CombatText engine={engine as Engine} />}
     {ready && !chart && engine?.sim.inBattle && <ZoneStar c={engine.sim.combat} />}
+    {ready && !chart && engine && <WaterHud sim={engine.sim} />}
     {pop && <button className="lab-game-toast" onClick={() => setPop('')}>{pop} · Dismiss</button>}
     {ready && r && <>
       <aside className="lab-objective">

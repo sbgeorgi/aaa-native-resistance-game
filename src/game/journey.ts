@@ -4,6 +4,7 @@ import { BAR } from './satchel'
 import { validDeep, type DeepSave } from './deep-sites'
 import { validErrands, type ErrandSave } from './errand-list'
 import { validDelve } from './delve/rules'
+import { mendSea, validSea, type SeaSave } from './water/skills'
 import { dungeon, dungeonFor } from './dungeon'
 import type { DelveSave } from './delve/view'
 import { campaign, options, type Beat } from './missions'
@@ -216,7 +217,7 @@ export function fresh(settings: Settings = defaults) {
     found: [] as string[], // 0.26: wild places discovered (wilds.ts ids); a found hamlet is a travel point
     // 0.26: side quests (errands) and what was found under the sea (deep). Absent until first used, so a save reads back equal
     // contracts: how many are done. left: the best gear still on the ground. delve: temple depths, tablets and the run in play
-    ...({} as { errands?: ErrandSave; deep?: DeepSave; contracts?: number; left?: ItemInstance[]; delve?: DelveSave }),
+    ...({} as { errands?: ErrandSave; deep?: DeepSave; contracts?: number; left?: ItemInstance[]; delve?: DelveSave; sea?: SeaSave }), // sea: crafts, medals and fish (water/skills.ts)
     vault: { wood: 4, leaf: 2 } as Stock,
     hold: {} as Stock,
     ship: { name: 'Free Tide', type: 0, crew: 1, tiers: [0, 0, 0] },
@@ -259,6 +260,7 @@ export function expedition(settings: Settings, site: number, cave: boolean, from
     foundUniques: from ? [...(from.foundUniques ?? [])] : j.foundUniques,
     lootFilter: from?.lootFilter ?? j.lootFilter,
     deep: structuredClone(from?.deep),
+    sea: structuredClone(from?.sea),
     errands: structuredClone(from?.errands),
     // a new voyage keeps the depths reached and the tablets read, never a run in progress
     delve: from?.delve && { best: [...from.delve.best], lore: [...from.delve.lore], runs: from.delve.runs },
@@ -694,6 +696,7 @@ export function validJourney(value: unknown): value is Journey {
     !(j.left === undefined || (Array.isArray(j.left) && j.left.length <= 40 && j.left.every((it) => itemOk(it)))) ||
     !validErrands(j.errands) ||
     !validDelve(j.delve) ||
+    !validSea(j.sea) ||
     !Array.isArray(j.found) || j.found.length > FOUND_MAX || !j.found.every((id) => typeof id === 'string' && id.length < 40) ||
     !j.slain ||
     typeof j.slain !== 'object' ||
@@ -963,6 +966,7 @@ function quarantine(slotKey: string, raw: string) {
 export function normalizeSlot(parsed: object): Record<string, unknown> {
   const slot = sanitizeGear(upgrade(parsed as Record<string, unknown>))
   clampVitals(slot)
+  if (slot.sea !== undefined) slot.sea = mendSea(slot.sea) ?? undefined
   return slot
 }
 // Greedy field-by-field rebuild of a parseable slot that still fails validation: start from a fresh journey and keep every

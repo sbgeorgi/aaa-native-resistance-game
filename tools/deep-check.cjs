@@ -114,14 +114,14 @@ const hold = (s, seconds) => { s.input.keys.add('interact'); press(s, 'interact'
   Object.assign(s.j, { x: wreck.x + 4, z: wreck.z + 4 })
   press(s, 'dive'); tick(s, 5)
   assert.ok(!s.deep.air, 'no vent here')
-  s.breath = 0.5
+  s.breath = 0.5; s.water.air = 0 // the air banked by resting at the surface goes first (0.30)
   let at = { x: s.j.x, z: s.j.z, y: s.y }, jump = 0
   const hp = s.j.hp
   tick(s, 8, () => { jump = Math.max(jump, Math.abs(s.y - at.y), dist(s.j, at)); at = { x: s.j.x, z: s.j.z, y: s.y } })
   assert.ok(jump < 0.2, `out of breath you swim up, never teleport: ${jump.toFixed(2)} m in one tick`)
   assert.ok(s.y > -1.2 && s.breath === s.maxBreath && !s.dying, 'and breathe again')
   assert.ok(s.j.hp <= hp && s.j.hp >= hp - 9, `hurt once: ${hp} to ${s.j.hp}`)
-  s.j.hp = 3; press(s, 'dive'); tick(s, 4); s.breath = 0.2; tick(s, 3)
+  s.j.hp = 3; press(s, 'dive'); tick(s, 4); s.breath = 0.2; s.water.air = 0; tick(s, 3)
   assert.ok(s.j.hp > 0 && s.dying <= 0, 'running out of breath never kills')
   s.j.settings.calmSea = true
   tick(s, 4); press(s, 'dive'); tick(s, 5)
@@ -176,7 +176,8 @@ const hold = (s, seconds) => { s.input.keys.add('interact'); press(s, 'interact'
   const open = (w, o) => { dive(w, o); let t = 0; while (t++ < 600 && !(find(w, o.id).state === 'ready' && find(w, o.id).open < 0.5)) tick(w, 1 / 60); hold(w, 1) }
   open(s, bed[0])
   assert.equal(s.deep.lungs, 1, 'the first clam holds a Great Pearl')
-  assert.equal(s.maxBreath, base + 15)
+  const lungs = (w) => +(w.maxBreath - 1.4 * (w.water.level('dive') - 1)).toFixed(6) // a pearl teaches freediving too (0.30)
+  assert.equal(lungs(s), base + 15)
   assert.equal(s.deeds.filter((d) => d[0] === 'pearl').length, 2)
   open(s, bed[1])
   assert.equal(s.deep.lungs, 1, 'one a bed')
@@ -185,7 +186,7 @@ const hold = (s, seconds) => { s.input.keys.add('interact'); press(s, 'interact'
   const again = world(0, kept)
   tick(again, 0.2)
   assert.equal(again.deep.lungs, 1, 'and holds the pearl')
-  assert.equal(again.maxBreath, base + 15)
+  assert.equal(lungs(again), base + 15)
   open(again, bed[0])
   assert.equal(again.deep.lungs, 1, 'which cannot be had twice')
   for (const bad of [{ lungs: 99, open: {}, found: [] }, { lungs: 1, open: [], found: [] }, { lungs: 1, open: {}, found: ['a', 'a'] }, 5, null]) assert.ok(!validDeep(bad) && !validJourney({ ...JSON.parse(JSON.stringify(s.j)), deep: bad }), 'a damaged record is refused')

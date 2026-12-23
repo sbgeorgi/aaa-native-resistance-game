@@ -128,7 +128,7 @@ export function makeWake(compact: boolean) {
       }
       // a canoe on its lane leaves a thin line of paddle swirls (its lane gives its speed); a ship at anchor leaves none
       for (const c of paddlers)
-        if (room > 0 && c.type === 0 && c.speed > 2) {
+        if (room > 0 && c.type <= 1 && c.speed > 2) {
           room--
           put(c.x, c.z, 0.45)
         }

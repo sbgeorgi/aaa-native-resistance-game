@@ -7,6 +7,8 @@ type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 
   // 0.26 loot: a drop by rarity, and the pickup
   | 'drop-normal' | 'drop-magic' | 'drop-rare' | 'drop-legend' | 'pickup'
   // 0.28 temples: a gate, a trap's warning, the four echo notes, a seal won, a warden's arrival
+  // 0.29 the water: a line thrown, a blade taking hold, line coming in over the rail
+  | 'swing' | 'oar' | 'reel'
   | 'gate' | 'tell' | 'note0' | 'note1' | 'note2' | 'note3' | 'seal' | 'warden'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
@@ -317,6 +319,17 @@ class Soundscape {
         break
       case 'water':
         this.gust(1663, 273, 0.72, 0.224)
+        break
+      case 'swing':
+        this.gust(2600, 900, 0.34, 0.13)
+        break
+      case 'oar': // the catch: a low gulp, then water running off the blade
+        this.gust(620, 190, 0.26, 0.2)
+        this.tone(148, 82, 0.16, 0.09)
+        this.gust(3400, 1700, 0.3, 0.05)
+        break
+      case 'reel':
+        this.tone(880, 700, 0.045, 0.022)
         break
       case 'gate': // stone dragging on stone, then the sill
         this.gust(520, 70, 0.9, 0.34)
