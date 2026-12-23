@@ -13,6 +13,7 @@ export class Drape {
   private readonly at = new T.Vector3()
   // `top`: where it is held, `length`: how far it hangs, both in the piece's own space; `drag`: how easily air lifts it
   constructor(private readonly piece: T.Object3D, top: number, length: number, private readonly drag = 1) {
+    const held = { value: new T.Vector2(top, length) } // uniforms, not numbers in the source: every garment shares one shader
     piece.traverse((m) => {
       if (!(m instanceof T.Mesh)) return
       const from = m.material as T.MeshStandardMaterial,
@@ -22,13 +23,14 @@ export class Drape {
         from.onBeforeCompile(s, gl)
         s.uniforms.uBend = this.bend
         s.uniforms.uClock = clothClock
-        s.vertexShader = 'uniform vec3 uBend; uniform float uClock;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        float hang = clamp((${top.toFixed(3)} - position.y) / ${length.toFixed(3)}, 0.0, 1.15), far = hang * ${length.toFixed(3)}, behind = mix(0.15, 1.0, smoothstep(-0.1, 0.1, position.z));
+        s.uniforms.uHeld = held
+        s.vertexShader = 'uniform vec3 uBend; uniform float uClock; uniform vec2 uHeld;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float hang = clamp((uHeld.x - position.y) / uHeld.y, 0.0, 1.15), far = hang * uHeld.y, behind = mix(0.15, 1.0, smoothstep(-0.1, 0.1, position.z));
         float wave = (sin(uClock * 7.3 + position.x * 7.0 - hang * 4.2) * 0.12 + sin(uClock * 4.7 - position.x * 4.0 - hang * 2.6) * 0.09) * uBend.z;
         float a = (uBend.x + wave) * hang * behind, b = uBend.y * hang * behind, s1 = abs(a) < 0.01 ? 1.0 : sin(a) / a;
         transformed.y += far * (1.0 - s1 * cos(b * 0.5)); transformed.z += far * (abs(a) < 0.01 ? a * 0.5 : (1.0 - cos(a)) / a); transformed.x += far * sin(b * 0.5);`)
       }
-      mat.customProgramCacheKey = () => key + '|drape' + top.toFixed(2) + length.toFixed(2)
+      mat.customProgramCacheKey = () => key + '|drape'
       m.material = mat
     })
   }

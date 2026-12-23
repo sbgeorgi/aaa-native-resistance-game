@@ -34,7 +34,7 @@ import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
-import { createLook, lookOf } from './look'
+import { createLook, lookOf, moving } from './look'
 import { campaign } from './missions'
 import { createFlock } from './flock'
 import { cutGrass, touch } from './foliage'
@@ -479,6 +479,8 @@ export class Engine {
     void this.compile(this.scene)
     void this.compile(new CritterActor('Giant crab').root)
     for (const g of [a.arms, a.kit]) if (g) void this.compile(g)
+    // boats and the turtle join the scene when a shore comes into view, in the copies made for whatever moves
+    for (const g of [...Object.values(a.refit), a.models.caravel, a.models.canoe, a.models.launch, a.craft.getObjectByName('ReefTurtle')]) if (g) void this.compile(moving(g.clone()))
     this.deep.warm((o) => this.compile(o))
     cb.progress(0.93)
     this.renderFrame()
@@ -982,7 +984,10 @@ export class Engine {
       // forest trunks let the boom pass; the posts and crests of a temple's approach (no trunk grows there) do not
       const way = s.islandId >= 0 ? approachCuts(s.islandId) : [], door = s.islandId >= 0 ? digSite(s.islandId) : undefined,
         // she stands before the temple's mouth: the camera does not go into it
-        mouthed = door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12
+        mouthed = door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12,
+        // the island's trees and walls run to thousands: only those the boom can touch are tested at each step along it
+        span = this.boom + Math.abs(this.side) + 0.5,
+        near = aboard ? [] : s.barriers.filter((w) => Math.abs(j.x - w.x) < w.r + span && Math.abs(j.z - w.z) < w.r + span)
       const clear = (tilt: number) => {
         for (let k = 0.61; k < this.boom; k += 0.31) {
           const p = step(j, rad + Math.PI, k * Math.cos(tilt)),
@@ -996,7 +1001,7 @@ export class Engine {
             ground(p) > y - 0.29 ||
             (!aboard &&
               ((mouthed && Math.abs(p.x - door.x) < 6 && p.z > door.z - (y > ground(door) + 3.2 ? 1.7 : 0.4)) || // and under its lintel
-                s.barriers.some(
+                near.some(
                   (w) =>
                     w.h > y &&
                     Math.abs(p.x - w.x) < w.r + pad &&
