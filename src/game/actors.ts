@@ -66,6 +66,49 @@ function gear(a: Assets, id: number) {
 // at one grip for all three; relaxed, each has its own carry (blended by the actor's fight blend)
 const FOE_ARMS = ['FoeBlade', 'FoeSpear', 'FoeAxe'] as const
 const GRIP = new T.Vector3(0.01, -0.36, -0.07)
+const at = new T.Vector3(), along = new T.Vector3(), aim0 = new T.Vector3(), size = new T.Vector3(), tq = new T.Quaternion(), pq = new T.Quaternion(), dq = new T.Quaternion(), hipAt = new T.Vector3(), headAt = new T.Vector3()
+// Tilts a fallen body's weapon (-Z to the tip) just enough that neither end is under the floor; `drop` follows a sinking corpse.
+// 0.11 m clear: the sparring court's paving is drawn 0.1 m above the floor the game stands on.
+// A dead one (`dead` 0..1) also slides out to lie along the body, where the corpse does not hide it
+function layWeapon(w: T.Object3D, floor: (x: number, z: number) => number, drop: number, body: T.Object3D, dead: number) {
+  const [tip, butt] = (w.userData.ends ??= (() => {
+    const box = new T.Box3(), part = new T.Box3(), inv = new T.Matrix4(), rel = new T.Matrix4()
+    w.updateWorldMatrix(true, true)
+    inv.copy(w.matrixWorld).invert()
+    w.traverse((o) => {
+      const g = (o as T.Mesh).geometry
+      if (!g) return
+      g.computeBoundingBox()
+      box.union(part.copy(g.boundingBox!).applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld)))
+    })
+    return [Math.max(0.05, -box.min.z), Math.max(0.05, box.max.z)]
+  })()) as [number, number]
+  w.updateWorldMatrix(true, false)
+  w.matrixWorld.decompose(at, tq, size)
+  aim0.set(0, 0, -1).applyQuaternion(tq)
+  along.copy(aim0)
+  const hips = dead > 0 && body.getObjectByName('Hips'), skull = dead > 0 && body.getObjectByName('Skull')
+  if (hips && skull) {
+    hips.getWorldPosition(hipAt); skull.getWorldPosition(headAt)
+    const ax = headAt.x - hipAt.x, az = headAt.z - hipAt.z, l = Math.hypot(ax, az)
+    if (l > 0.15) { // still upright: leave it in the hand
+      const px = -az / l, pz = ax / l, gap = (at.x - hipAt.x) * px + (at.z - hipAt.z) * pz, side = gap < 0 ? -1 : 1, push = Math.max(0, 0.48 * dead - gap * side) * side
+      at.x += px * push; at.z += pz * push
+      const to = along.x * ax + along.z * az < 0 ? -1 / l : 1 / l
+      along.set(along.x + (ax * to - along.x) * dead, along.y * (1 - dead), along.z + (az * to - along.z) * dead).normalize()
+    }
+  }
+  const low = floor(at.x, at.z) + 0.11 - drop
+  at.y = Math.max(at.y, low)
+  const far = tip * size.z, back = butt * size.z
+  const y = Math.max((floor(at.x + along.x * far, at.z + along.z * far) + 0.11 - drop - at.y) / far, Math.min(along.y, (at.y - (floor(at.x - along.x * back, at.z - along.z * back) + 0.11 - drop)) / back))
+  const flat = Math.hypot(along.x, along.z), k = flat > 1e-3 ? Math.sqrt(Math.max(0, 1 - Math.min(1, y * y))) / flat : 0
+  along.set(along.x * k, Math.max(-1, Math.min(1, y)), along.z * k).normalize()
+  dq.setFromUnitVectors(aim0, along).multiply(tq)
+  w.parent!.getWorldQuaternion(pq)
+  w.quaternion.copy(pq.invert().multiply(dq))
+  w.position.copy(w.parent!.worldToLocal(at))
+}
 // Where each weapon is gripped when nobody is fighting, and how the wrist lets it hang (sword down, spear upright, axe on the shoulder)
 const CARRY = [new T.Vector3(0.01, -0.36, -0.07), new T.Vector3(-0.005, -0.4, -0.05), new T.Vector3(0.01, -0.36, -0.07)]
 const HANG = [-0.75, 1.42, -0.95]
@@ -221,8 +264,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       Actor,
       { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; still?: boolean }
     >(),
-    feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
+    feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number; hp: number; loss: number; lossAt: number; force: number; lift: number }>(),
     drawAt: Point = { x: 0, z: 0 }
+  let heroHp = 0, heroLoss = 0, heroLossAt = -9
   let floorAt: Floor = (x, z) => ground({ x, z }),
     solids: Solid[] = [],
     boats = 0,
@@ -292,8 +336,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       weapon?: number
       // Seconds of knockdown left, and the resident's fade (0..1)
       down?: number
+      // How a fall throws it, how hard a wound shakes it (actor.ts PoseOptions)
+      force?: number
+      lift?: number
+      flinch?: number
       fade?: number
       talking?: boolean
+      // a foe's hop out of reach (combat.ts footwork)
+      move?: import('./actor').Move
       // 0.18 troops: the species kit, how far a kit.aim weapon is raised (0..1), and the crest of a bestiary elite
       kit?: Species['kit']
       aim?: number
@@ -379,6 +429,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       w.visible = i === pick
       if (i !== pick) return
       w.position.lerpVectors(CARRY[i], GRIP, act.fight)
+      // the long spear is choked up against a close hero, or it runs through them; eased out as the foe dies
+      if (i === 1) w.position.z += clamp(2.5 - away, 0, 0.9) * act.fight * (1 - clamp((options.death ?? 0) * 2))
     })
     // The ground under it: two samples (and its own height) tilt a body standing on a slope; near ones only
     if (!options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) {
@@ -468,6 +520,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       floor: options.rowing ? undefined : floorAt,
       solids,
       act: options.act,
+      move: options.move,
       vy: options.vy,
       jump: options.vy ? 0.5 : 0,
       lookYaw: options.look,
@@ -484,6 +537,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       flash: options.hurt,
       dead: options.death,
       fall: options.fall,
+      force: options.force,
+      lift: options.lift,
+      flinch: options.flinch,
+      id: index,
       brace: (options.wind || 0) > 0 || !!options.guarding,
       attack: hostile && !options.calm,
       inBattle: hostile && !options.calm,
@@ -497,6 +554,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       down: options.down,
       talking: options.talking,
     })
+    const held = pick >= 0 ? extra.arms[pick] : troop?.right ? extra.kit.get(troop.right) : undefined
+    if (held) {
+      if (pick >= 0 && held.userData.lain) held.quaternion.identity() // kit mounts are reset above, foe arms are not
+      held.userData.lain = !!((options.death ?? 0) > 0 || (options.down ?? 0) > 0)
+      if (held.userData.lain) layWeapon(held, floorAt, Math.max(0, (options.sink ?? 0) - 0.03), act.root, options.death ?? 0)
+    }
     if (hostile) {
       // actor.ts writes the hit flash, the parry glow and (as a flat glow, taken back here) the wind-up onto the plain material
       const e = extra.own.emissive,
@@ -1012,7 +1075,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (b.boss && s.delve && age < 0.9) light(b, h + 1.3, 4.5 * (1 - age / 0.9), wardens[s.j.cave]?.accent ?? 0xffc060, 0.7)
       npc(b, h, b.yaw, 0, 0, true, b.index, dt, t, {
         key: 'm' + b.index,
-        sink: 0.8 * out + settle,
+        sink: 0.8 * out + settle * 0.2, // any deeper and it lies inside the paving
         elite: !!sp?.elite,
         crest: !!sp?.elite,
         kit: sp?.kit,
@@ -1024,6 +1087,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         size: b.size,
         death: clamp(age / 0.66),
         fall,
+        force: b.force,
         hurt: Math.max(0, 0.26 - age),
         hitZone: b.hitZone,
       })
@@ -1106,10 +1170,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       gather = clamp((t - s.reachT0) / 0.45)
     herRim.value = s.delve && c.mobs.some((m) => m.boss && m.script) ? 1.1 : 0
     const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && s.act?.id !== 'plunge' && c.charge <= 0 && c.strike <= 0)
+    if (s.j.hp < heroHp) { heroLoss = heroHp - s.j.hp; heroLossAt = t }
+    heroHp = s.j.hp
     hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
       vy: s.vy,
       dead: s.dying > 0 ? clamp((0.9 - s.dying) / 0.66) : 0,
       fall: s.dyingFall,
+      force: s.dying > 0 ? 3.6 : undefined,
+      lift: 0.9,
+      flinch: c.blockFx > 0 ? 0.6 : 0.9 + clamp((t - heroLossAt < 0.3 ? heroLoss : 0) / 45) * 1.3,
       climbRate: s.climb && j.stamina > 0.16 ? 3.8 : 0,
       hang: s.climb && j.stamina <= 0.16,
       reach: gather < 1 && !aboard ? gather : 0,
@@ -1135,12 +1204,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       solids,
       armed: !stowed && j.weapon !== 3,
       bow: !stowed && j.weapon === 3,
+      landed: true, // her damage falls as the strike starts
+      both: j.weapon === 2 && (!!c.pending || c.strike > 0.005), // both hands drive the Azagaya home
       carry: j.weapon === 0 || j.weapon === 2 ? 1.36 : -0.7,
       climb: s.climb,
       sneak: s.crouch && s.act?.id !== 'slide',
-      charge: c.pending ? c.pending.heavy ? .36 : .16 : c.charge,
+      charge: c.pending ? .45 : c.charge,
       combo: c.combo,
-      zone: c.pending?.zone ?? c.strikeZone,
+      zone: c.shownZone,
       guardZone: c.guardZone,
       hitZone: c.hitZone ?? undefined,
       // head leads toward the closest foe within reach; the model's yaw runs opposite to s.facing
@@ -1419,8 +1490,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       const h = mob.y ?? Math.max(s.floor(mob), -0.72)
       // Render-only slide: a knockback moves the logic position at once, the body slides there over about 0.18 s
       let f = feel.get(mob)
-      if (!f) feel.set(mob, (f = { x: mob.x, z: mob.z, sx: 0, sz: 0, until: 0, fall: 0 }))
-      if (Math.hypot(mob.x - f.x, mob.z - f.z) > 0.15 + 2 * mob.speed * dt) {
+      if (!f) feel.set(mob, (f = { x: mob.x, z: mob.z, sx: 0, sz: 0, until: 0, fall: 0, hp: mob.hp, loss: 0, lossAt: -9, force: 3, lift: 1.1 }))
+      // what the last blow took, kept until the next one: a far body is not posed every frame
+      if (mob.hp < f.hp) { f.loss = f.hp - mob.hp; f.lossAt = t }
+      f.hp = mob.hp
+      if (Math.hypot(mob.x - f.x, mob.z - f.z) > 0.3 + 2 * mob.speed * dt) {
         f.sx += f.x - mob.x
         f.sz += f.z - mob.z
       }
@@ -1468,9 +1542,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         tellY = sp?.tellY ?? 0.7
       } else {
         // Knockdown (a kd hit or a poise break): it topples, lies for the stun and gets up as the stun ends
-        const rem = Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
+        const rem = s.time < (mob.slam ?? 0) && Math.max(mob.staggered, mob.stun) <= 0.9 ? 0 : Math.max(mob.staggered, mob.stun > 0.9 ? mob.stun : 0)
         if (rem > 0.05) {
-          if (f.until <= t) f.fall = fallOf({ yaw: mob.yaw, knockDir: angle(j, mob), hitZone: mob.hitZone } as Body)
+          if (f.until <= t) {
+            f.fall = fallOf({ yaw: mob.yaw, knockDir: angle(j, mob), hitZone: mob.hitZone } as Body)
+            const hurt = t - f.lossAt < 0.25 // felled by a wound, not by a parry or a broken stance
+            f.force = (hurt ? 3 : 2.2) * (mob.boss ? 0.7 : 1)
+            f.lift = hurt ? 1.1 : 0.8
+          }
           f.until = Math.max(f.until, t + rem)
         }
         const down = Math.max(0, f.until - t)
@@ -1483,6 +1562,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           aim: sp?.kit?.aim ? (mob.wind > 0 ? clamp(1 - mob.wind / (mob.windMax || 1)) : clamp(mob.action)) : 0,
           down,
           fall: f.fall,
+          force: f.force,
+          lift: f.lift,
+          flinch: 0.9 + clamp((t - f.lossAt < 0.3 ? f.loss : 0) / 45) * 1.3,
           boss: mob.boss,
           tint: mob.tint,
           size: mob.size,
@@ -1499,6 +1581,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           guarding: !!mob.guard && mob.hp > 0 && mob.wind <= 0 && mob.stun <= 0 && mob.staggered <= 0 && dist(mob, s.j) < 4.5,
           hitZone: mob.hitZone,
           blockFx: mob.blockFx,
+          move: mob.hop ? { id: mob.hop.id, k: clamp((s.time - mob.hop.t0) / mob.hop.dur), side: mob.hop.side }
+            : s.time < (mob.slam ?? 0) && down <= 0 ? { id: 'pinned', k: clamp(1 - (mob.slam! - s.time) / 0.9) } : undefined, // the wall slam
         })
         body.root.rotation.z = 0
         // A missile weapon loosing: the crossbow's thunk or the matchlock's report

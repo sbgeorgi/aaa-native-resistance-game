@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { Zone } from './zones'
 
 // Shared body physics: springs, limb IK, hanging chains (hair, braids, capes, tails) and a position-based ragdoll.
 export const G = 9.81
@@ -7,6 +8,8 @@ export const mix = (a: number, b: number, t: number) => a + (b - a) * t
 export const ease = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t) }
 export const span = (a: number, b: number, x: number) => ease((x - a) / (b - a))
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+// A repeatable number in 0..1 for variety: the same id and count always give the same motion, two blows never look alike
+export const noise = (n: number) => { const v = Math.sin(n * 12.9898 + 4.1414) * 43758.5453; return v - Math.floor(v) }
 // Frame-rate independent approach: covers half the distance every `half` seconds
 export const damp = (x: number, to: number, half: number, dt: number) => mix(to, x, Math.pow(0.5, dt / Math.max(1e-5, half)))
 
@@ -130,42 +133,95 @@ const LINKS: [number, number, number][] = [
   [0, 1, 1], [0, 3, 1], [0, 6, 1], [1, 3, 1], [1, 6, 1], [3, 6, 1], [9, 12, 1], [0, 9, 1], [0, 12, 1], [1, 9, 1], [1, 12, 1], [3, 9, 0.7], [6, 12, 0.7], [3, 12, 0.7], [6, 9, 0.7],
   [1, 2, 1], [2, 3, 0.35], [2, 6, 0.35], [3, 4, 1], [4, 5, 1], [6, 7, 1], [7, 8, 1], [9, 10, 1], [10, 11, 1], [12, 13, 1], [13, 14, 1],
 ]
-const RADIUS = [0.12, 0.13, 0.115, 0.075, 0.055, 0.05, 0.075, 0.055, 0.05, 0.095, 0.07, 0.055, 0.095, 0.07, 0.055]
+// hands and feet ride a little high, so fingers and toes past the joint do not dip into the ground
+const RADIUS = [0.12, 0.13, 0.12, 0.08, 0.06, 0.065, 0.08, 0.06, 0.065, 0.095, 0.075, 0.07, 0.095, 0.075, 0.07]
 const MASS = [16, 14, 5, 3, 2, 1.2, 3, 2, 1.2, 7, 4, 2, 7, 4, 2]
+// The share of a felling blow each joint takes (RAG order). The difference between joints is what turns the body over; one speed for
+// all only slides it. A sweep sends the legs back toward the striker, so the body lands on its back
+const SHARE = {
+  mid: [0.7, 0.9, 1.05, 1.1, 0.7, 0.5, 1.1, 0.7, 0.5, 0.55, 0.2, 0.05, 0.55, 0.2, 0.05],
+  top: [0.35, 0.9, 1.3, 0.8, 0.4, 0.2, 0.8, 0.4, 0.2, 0.25, 0.1, 0, 0.25, 0.1, 0],
+  low: [0.1, 0.55, 0.8, 0.45, 0.3, 0.2, 0.45, 0.3, 0.2, -0.35, -0.9, -1.25, -0.35, -0.9, -1.25],
+}
+// wx,wz: unit direction the body is sent; inherit: its own velocity (capped); seed: 0 for the plain fall, anything else varies it
+export function fallVelocity(wx: number, wz: number, zone: Zone | undefined, speed: number, lift: number, inherit: T.Vector3, seed = 0) {
+  const share = zone === 'top' ? SHARE.top : zone === 'low' ? SHARE.low : SHARE.mid, side = zone === 'left' ? 1 : zone === 'right' ? -1 : 0
+  const vary = (k: number) => (seed ? noise(seed * 7.13 + k) - 0.5 : 0)
+  const turn = vary(1) * 0.45, c = Math.cos(turn), s = Math.sin(turn), x = wx * c + wz * s, z = wz * c - wx * s
+  const v = speed * (1 + vary(2) * 0.16), slow = Math.min(1, 1.5 / Math.max(1e-6, Math.hypot(inherit.x, inherit.z)))
+  const sweep = zone === 'low' && seed ? (vary(3) < 0 ? -0.35 : 0.35) : 0 // a sweep comes across as well
+  const tip = zone === 'top' ? (vary(3) < 0 ? -0.5 : 0.5) * v : 0 // a crushed body rolls off its knees, or it stays bowed
+  const up = zone === 'low' ? 0 : zone === 'thrust' ? 0.35 : 1
+  return share.map((k, i) => {
+    const arm = i < 3 || i > 8 ? 0 : i < 6 ? 1 : -1, leg = i < 9 ? 0 : i < 12 ? 1 : -1
+    const along = k * v + side * arm * v * 0.35 + (leg ? vary(4) * leg * Math.abs(k) * v * 0.45 : 0)
+    // across the blow: the hit side carries it round, each arm and leg goes its own way
+    const across = side * Math.abs(k) * v * 0.3 + (i === 1 || i === 2 ? tip : 0) + (leg ? sweep * v * Math.abs(k) + vary(8 + leg) * 0.5 : 0) + (arm ? vary(5 + arm) * 1.6 * (i % 3) : 0)
+    return new T.Vector3(
+      inherit.x * slow + x * along + z * across,
+      // feet are never thrown up and the seat goes down, so the hips land first
+      leg ? 0 : i === 0 ? -0.8 : up * (lift * 0.5 * (0.7 + 0.3 * Math.abs(k)) + (zone === 'top' ? -0.6 : 0.35) * v * 0.2 + (arm ? Math.max(0, vary(11 + arm)) * (i % 3) : 0)),
+      inherit.z * slow + z * along - x * across,
+    )
+  })
+}
 export class Ragdoll {
   readonly p = Array.from({ length: 15 }, () => new T.Vector3())
   private readonly q = Array.from({ length: 15 }, () => new T.Vector3())
   private rest: number[] = []
   private legs: [number, number] = [1, 1]
+  private hold: [number, number] = [0.1, 0.001] // seconds each leg still pushes
   age = 0
   still = 0
   size = 1
-  begin(points: T.Vector3[], velocity: T.Vector3[], size: number) {
+  begin(points: T.Vector3[], velocity: T.Vector3[], size: number, seed = 0, slack = false) {
     this.age = this.still = 0
     this.size = size
+    // one leg stands a moment, the other has already gone: two braced legs tip the body over like a plank
+    this.hold = slack ? [0.001, 0.001] : noise(seed * 3.7) < 0.5 ? [0.001, 0.07] : [0.07, 0.001] // swept or crushed: no leg holds
     points.forEach((v, i) => { this.p[i].copy(v); this.q[i].copy(v).addScaledVector(velocity[i], -1 / 120) })
     this.rest = LINKS.map(([a, b]) => points[a].distanceTo(points[b]))
     this.legs = [points[0].distanceTo(points[11]), points[0].distanceTo(points[14])]
+    // the knees give way forward and the seat drops, so it folds before it tips
+    this.facing(B)
+    this.q[10].addScaledVector(B, -1.4 / 120); this.q[13].addScaledVector(B, -1.4 / 120); this.q[0].y += 1 / 120
   }
   // An impulse at a point (kg m/s): near masses take most of it, so a head blow snaps the head and a leg sweep takes the legs
   punch(at: T.Vector3, j: T.Vector3) {
+    this.still = 0
     for (let i = 0; i < 15; i++) {
       const w = Math.exp(-this.p[i].distanceToSquared(at) / (0.16 * this.size * this.size))
       this.q[i].addScaledVector(j, -(w * 0.8 + 0.2) / (MASS[i] + 9) / 120)
     }
   }
   get speed() { return this.p[0].distanceTo(this.q[0]) * 120 }
+  // Keep the body by its place in the game: move all of it, speed unchanged, when the hips stray further than max
+  tether(x: number, z: number, max: number) {
+    const dx = this.p[0].x - x, dz = this.p[0].z - z, d = Math.hypot(dx, dz)
+    if (d <= max) return
+    const ax = dx * (max / d - 1), az = dz * (max / d - 1)
+    for (let i = 0; i < 15; i++) { this.p[i].x += ax; this.p[i].z += az; this.q[i].x += ax; this.q[i].z += az }
+    if (Math.hypot(ax, az) > 0.004) this.still = 0 // dragged along: let it find the ground again
+  }
   step(dt: number, floor: (x: number, z: number) => number, solids: { x: number; z: number; r: number; h: number }[]) {
     this.age += dt
-    if (this.still > 0.7) return
+    if (this.still > 0.4) return
     const n = Math.min(10, Math.max(1, Math.round(dt * 120))), h = 1 / 120
+    const drag = this.age > 1.3 ? 0.97 : 0.9965 // what still twitches after the fall dies away
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < 15; i++) {
-        const p = this.p[i], q = this.q[i], vx = (p.x - q.x) * 0.9965, vy = (p.y - q.y) * 0.9965, vz = (p.z - q.z) * 0.9965
+        const p = this.p[i], q = this.q[i]
+        let vx = (p.x - q.x) * drag, vy = (p.y - q.y) * drag - G * h * h, vz = (p.z - q.z) * drag
+        // a leg left standing in the air is dead weight: pull it down and off the vertical, where it would hang for a second
+        if (this.age > 0.2 && i > 9 && i !== 12 && p.y > this.p[0].y + 0.15 * this.size) {
+          const dx = p.x - this.p[0].x, dz = p.z - this.p[0].z, f = (G * h * h) / (Math.hypot(dx, dz) || 1)
+          vx += dx * f; vz += dz * f; vy -= 2 * G * h * h
+        }
+        const k = Math.min(1, 0.08 / Math.max(1e-6, Math.hypot(vx, vy, vz))) // no blast throws a limb across the room
         q.copy(p)
-        p.x += vx; p.y += vy - G * h * h; p.z += vz
+        p.x += vx * k; p.y += vy * k; p.z += vz * k
       }
-      const tone = clamp(1 - this.age / 0.34) * 0.3 // the legs still push for a third of a second
+      const toneL = clamp(1 - this.age / this.hold[0]) * 0.15, toneR = clamp(1 - this.age / this.hold[1]) * 0.15 // the legs still push a moment
       for (let pass = 0; pass < 7; pass++) {
         LINKS.forEach(([a, b, k], l) => this.link(a, b, this.rest[l], k, false))
         // joints that cannot fold flat, and a head that stays off the shoulders
@@ -174,7 +230,8 @@ export class Ragdoll {
         this.link(2, 0, 0.5 * this.size, 0.5, true); this.link(10, 13, 0.13 * this.size, 0.5, true); this.link(11, 14, 0.12 * this.size, 0.4, true)
         this.link(5, 0, 0.17 * this.size, 0.4, true); this.link(8, 0, 0.17 * this.size, 0.4, true)
         this.link(10, 1, 0.34 * this.size, 0.5, true); this.link(13, 1, 0.34 * this.size, 0.5, true)
-        if (tone > 0) { this.link(0, 11, this.legs[0], tone, true); this.link(0, 14, this.legs[1], tone, true) }
+        if (toneL > 0) this.link(0, 11, this.legs[0], toneL, true)
+        if (toneR > 0) this.link(0, 14, this.legs[1], toneR, true)
         this.hinge(9, 10, 11, 1); this.hinge(12, 13, 14, 1); this.hinge(3, 4, 5, -1); this.hinge(6, 7, 8, -1)
         for (let i = 0; i < 15; i++) {
           const p = this.p[i], r = RADIUS[i] * this.size, y = floor(p.x, p.z) + r
@@ -183,13 +240,17 @@ export class Ragdoll {
             p.y = y
             const grip = clamp(0.34 + deep * 9, 0, 0.8) / 2.2 // Coulomb-like: the harder it presses, the less it slides
             q.x = mix(q.x, p.x, grip); q.z = mix(q.z, p.z, grip)
+            if (Math.abs(p.x - q.x) + Math.abs(p.z - q.z) < 0.0018) { q.x = p.x; q.z = p.z } // friction holds what barely creeps
             if (q.y < p.y) q.y = mix(q.y, p.y, 0.82)
           }
           for (const w of solids) if (p.y < w.h) { const dx = p.x - w.x, dz = p.z - w.z, d = Math.hypot(dx, dz), m = w.r + r; if (d < m && d > 1e-4) { p.x = w.x + (dx * m) / d; p.z = w.z + (dz * m) / d } }
         }
       }
     }
-    this.still = this.speed < 0.09 && this.age > 0.7 ? this.still + dt : 0
+    // at rest only when the last hand has stopped too, so limbs settle one after another
+    let fast = 0
+    for (let i = 0; i < 15; i++) fast = Math.max(fast, this.p[i].distanceToSquared(this.q[i]))
+    this.still = this.age > 0.7 && (fast < (0.3 / 120) ** 2 || this.age > 3) ? this.still + dt : 0
   }
   private link(a: number, b: number, rest: number, k: number, min: boolean) {
     const p = this.p[a], q = this.p[b]

@@ -10,6 +10,7 @@ export class Drape {
   private readonly bend = { value: new T.Vector3() } // pitch away from the back, roll to the right, wave strength
   private readonly pitch = new Spring()
   private readonly side = new Spring()
+  private readonly at = new T.Vector3()
   // `top`: where it is held, `length`: how far it hangs, both in the piece's own space; `drag`: how easily air lifts it
   constructor(private readonly piece: T.Object3D, top: number, length: number, private readonly drag = 1) {
     piece.traverse((m) => {
@@ -34,11 +35,15 @@ export class Drape {
   // vel: how fast the body moves through the air (m/s); wind: 0 calm .. 2 storm; slack: 1 in air, under 1 in water where cloth floats
   step(dt: number, vel: T.Vector3, wind = 1, weight = 1) {
     this.piece.parent!.getWorldQuaternion(Q).invert()
+    // carried elsewhere in one step (a respawn, a voyage): the cloth starts at rest there, not in the fallen body's bend
+    const jumped = this.piece.getWorldPosition(V).distanceToSquared(this.at) > 9
+    this.at.copy(V)
     const speed = vel.length(), push = (0.05 + speed * 0.011) * this.drag
     V.set(-vel.x * push, -weight - vel.y * push, -vel.z * push).applyQuaternion(Q)
     const up = Math.hypot(V.y, V.z) < 0.02 ? 0 : Math.atan2(V.z, -V.y)
     // twice the lean of the pull: the arc's chord points along the pull, its tip further on. A pull straight up may flip sign, so stay on the side it is on.
     const pitch = clamp((up < -2 ? up + Math.PI * 2 : up) * 2, -0.35, 3), roll = clamp(Math.atan2(V.x, Math.hypot(V.y, V.z)) * 2, -1.2, 1.2)
+    if (jumped) { this.pitch.set(pitch); this.side.set(roll) }
     this.bend.value.set(this.pitch.step(pitch, 1.9, 0.5, dt), this.side.step(roll, 1.7, 0.5, dt), (0.25 + speed * 0.12) * wind)
   }
 }

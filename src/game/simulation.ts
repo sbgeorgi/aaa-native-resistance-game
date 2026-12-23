@@ -1495,7 +1495,7 @@ export class Simulation {
     if (this.traverse(i, water, norm, dir, sprint)) return
     const sliding = this.act?.id === 'slide', plunging = this.act?.id === 'plunge', ground = !water && !this.glide && this.air <= 0.27,
       hill = !ground || norm < 0.05 ? 0 : clamp((this.floor(step(j, dir, 0.6)) - floor) / 0.6, -0.9, 0.9), vx0 = this.vx, vz0 = this.vz
-    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1) * (ground ? (1 - (hill > 0 ? 0.34 : 0.1) * hill) * (t < this.flow.until ? 1 + Math.min(0.16, this.flow.n * 0.025) : 1) : 1)
+    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1) * (this.act?.id === 'boot' ? .25 : 1) * (ground ? (1 - (hill > 0 ? 0.34 : 0.1) * hill) * (t < this.flow.until ? 1 + Math.min(0.16, this.flow.n * 0.025) : 1) : 1)
     if (sliding) { // momentum, gravity along the slope and friction; steering only bends it
       const v = Math.hypot(this.vx, this.vz) || 1e-3, head = Math.atan2(this.vx, -this.vz), a = head + clamp(norm ? delta(head, dir) : 0, -1, 1) * dt * 1.5, fall = (floor - this.floor(step(j, a, 0.5))) / 0.5
       const v1 = Math.min(15, Math.max(0, v + (9.81 * clamp(fall, -0.9, 0.9) * 0.9 - 4.6) * dt))
