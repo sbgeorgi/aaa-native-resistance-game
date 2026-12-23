@@ -3,9 +3,8 @@ import { Pool } from "pg";
 
 const databaseUrl = process.env.DATABASE_URL;
 
-if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required");
-}
+// Not an error: the game builds and plays without a database, only cloud saves and /api/health need it.
+if (!databaseUrl) console.warn("DATABASE_URL is not set: cloud saves and /api/health will fail");
 
 const globalForDb = globalThis as typeof globalThis & {
   __arenaNextJsPostgresqlPool?: Pool;

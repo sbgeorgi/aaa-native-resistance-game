@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tide_proto::{
     decode_pipe_response, encode_json_line, parse_viewport, split_chains, PipeRequest,
     PipeResponse, DEFAULT_CDP_PORT, DEFAULT_PROXY_PORT, DEFAULT_UPSTREAM_PORT, MAX_SLOTS,
-    DEFAULT_WS_PORT, PIPE_NAME,
+    DEFAULT_WS_PORT, pipe_name,
 };
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_PIPE_BUSY};
 use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
@@ -29,12 +29,13 @@ const DETACHED_PROCESS: u32 = 0x00000008;
 
 fn open_pipe() -> Option<File> {
     const ERROR_FILE_NOT_FOUND: u32 = 2;
-    let wide: Vec<u16> = OsStr::new(PIPE_NAME)
+    let name = pipe_name();
+    let wide: Vec<u16> = OsStr::new(&name)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
     for attempt in 0..8 {
-        match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+        match OpenOptions::new().read(true).write(true).open(&name) {
             Ok(f) => return Some(f),
             Err(_) => unsafe {
                 let err = GetLastError();
@@ -100,6 +101,19 @@ fn parse_flag_val<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1].as_str())
 }
 
+/// What a fresh checkout still needs before the game can be served, as the command to run.
+fn not_ready(repo: &std::path::Path, dev: bool, external: bool) -> Option<&'static str> {
+    if external {
+        None
+    } else if !repo.join("node_modules").is_dir() {
+        Some("the game's packages are missing. Run: npm install")
+    } else if !dev && !repo.join(".next/BUILD_ID").is_file() {
+        Some("the game is not built. Run (PowerShell): $env:NEXT_PUBLIC_TIDE_HOST='1'; npm run build    or start with: tide.exe up --dev")
+    } else {
+        None
+    }
+}
+
 fn cmd_up(args: &[String]) -> ExitCode {
     let repo = find_repo_root();
     let slots = parse_flag_val(args, "--slots")
@@ -136,6 +150,11 @@ fn cmd_up(args: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
         }
+    }
+
+    if let Some(todo) = not_ready(&repo, dev, url.is_some() || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()) {
+        eprintln!("{todo}");
+        return ExitCode::from(1);
     }
 
     let Some(bridge_exe) = find_bridge_exe() else {
@@ -660,6 +679,20 @@ mod tests {
 
     fn toks(xs: &[&str]) -> Vec<String> {
         xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn fresh_checkout_says_what_is_missing() {
+        let dir = env::temp_dir().join(format!("tide-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(not_ready(&dir, false, false).unwrap().contains("npm install"));
+        std::fs::create_dir_all(dir.join("node_modules")).unwrap();
+        assert!(not_ready(&dir, false, false).unwrap().contains("npm run build"));
+        assert!(not_ready(&dir, true, false).is_none() && not_ready(&dir, false, true).is_none());
+        std::fs::create_dir_all(dir.join(".next")).unwrap();
+        std::fs::write(dir.join(".next/BUILD_ID"), "x").unwrap();
+        assert!(not_ready(&dir, false, false).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

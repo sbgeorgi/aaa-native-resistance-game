@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tide_proto::{
     decode_pipe_request, encode_json_line, PipeResponse, DEFAULT_CDP_PORT, DEFAULT_PROXY_PORT,
-    DEFAULT_UPSTREAM_PORT, DEFAULT_WS_PORT, MAX_PIPE_MSG, MAX_SLOTS, PIPE_NAME,
+    DEFAULT_UPSTREAM_PORT, DEFAULT_WS_PORT, MAX_PIPE_MSG, MAX_SLOTS, pipe_name,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX};
@@ -910,7 +910,7 @@ fn wait_port(port: u16, timeout: Duration) -> bool {
 }
 
 fn run_pipe_server(bridge: Arc<Bridge>) {
-    let wide: Vec<u16> = OsStr::new(PIPE_NAME)
+    let wide: Vec<u16> = OsStr::new(&pipe_name())
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
@@ -1040,6 +1040,9 @@ fn main() {
 
     let host_url = if let Some(u) = external_url {
         format!("{}/tide-host?ws=ws://127.0.0.1:{ws_port}/host&slots={slot_count}", u.trim_end_matches('/'))
+    } else if dev_mode {
+        // `next dev` refuses its live-reload socket from any host but localhost, and the page waits for it
+        format!("http://localhost:{upstream_port}/tide-host?ws=ws://127.0.0.1:{ws_port}/host&slots={slot_count}")
     } else {
         format!("http://127.0.0.1:{proxy_port}/tide-host?ws=ws://127.0.0.1:{ws_port}/host&slots={slot_count}")
     };

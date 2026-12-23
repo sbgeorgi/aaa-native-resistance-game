@@ -26,13 +26,27 @@ One game: **Campaign**. One hero and one save walk one open world; the story is 
 `tools/kiln` is our own asset builder, one file without dependencies, and it replaces Blender for new and changed models. On a new computer:
 
 ```
-git clone -b brain/tideborn-028-depths https://github.com/sbgeorgi/aaa-native-resistance-game.git
+git clone https://github.com/sbgeorgi/aaa-native-resistance-game.git
 cd aaa-native-resistance-game/tools/kiln/examples/tideborn
 export PATH="$(cd ../.. && pwd)/bin:$PATH"        # Git Bash on Windows x64
 kiln run chests.py corals.py shark.py --sheet     # finished files in tools/kiln/out/tideborn, pictures in its reports folder
 ```
 
 Which script makes which file, and how to install it in the game: `tools/kiln/examples/tideborn/README.md`. The tool itself, other games and other systems: `tools/kiln/README.md`.
+
+## Test in parallel on a new computer
+
+Windows x64, Node 22 and Chrome; no database. In PowerShell:
+
+```
+git clone https://github.com/sbgeorgi/aaa-native-resistance-game.git
+cd aaa-native-resistance-game
+npm install
+$env:NEXT_PUBLIC_TIDE_HOST='1'; npm run build     # again after code changes; or skip it: tide.exe down, then tide.exe up --dev
+.\tools\tide\tide.exe up
+```
+
+Then every agent opens its own slot, all at the same time: `AGENTS.md`, "Parallel Testing". Slots and browsers follow free memory, kiln builds run alongside.
 
 ## Run locally
 

@@ -3,7 +3,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const PIPE_NAME: &str = r"\\.\pipe\tide-bridge";
+/// One runner per name. With another `TIDE_PIPE` (and other ports) a second checkout runs its own beside it.
+pub fn pipe_name() -> String {
+    format!(r"\\.\pipe\{}", std::env::var("TIDE_PIPE").unwrap_or_else(|_| "tide-bridge".into()))
+}
 pub const MAX_SLOTS: usize = 16;
 pub const DEFAULT_UPSTREAM_PORT: u16 = 3344;
 pub const DEFAULT_PROXY_PORT: u16 = 3345;

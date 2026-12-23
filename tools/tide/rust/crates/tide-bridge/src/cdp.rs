@@ -22,19 +22,19 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 pub fn find_browser_exe() -> Option<(PathBuf, &'static str)> {
-    let shell = PathBuf::from(r"C:\Users\georg\.claude\chrome-shell\headless_shell.exe");
-    if shell.is_file() {
-        return Some((shell, "headless_shell"));
+    if let Some(exe) = std::env::var_os("TIDE_BROWSER").map(PathBuf::from) {
+        let kind = if exe.file_stem().is_some_and(|n| n.to_string_lossy().contains("headless")) { "headless_shell" } else { "chrome" };
+        return exe.is_file().then_some((exe, kind));
     }
-    let chrome = PathBuf::from(r"C:\Program Files\Google\Chrome\Application\chrome.exe");
-    if chrome.is_file() {
-        return Some((chrome, "chrome"));
-    }
-    let edge = PathBuf::from(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe");
-    if edge.is_file() {
-        return Some((edge, "edge"));
-    }
-    None
+    let dirs = ["USERPROFILE", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+    [
+        (r".claude\chrome-shell\headless_shell.exe", "headless_shell"),
+        (r"Google\Chrome\Application\chrome.exe", "chrome"),
+        (r"Microsoft\Edge\Application\msedge.exe", "edge"),
+    ]
+    .into_iter()
+    .flat_map(|(path, kind)| dirs.iter().filter_map(move |d| Some((PathBuf::from(std::env::var_os(d)?).join(path), kind))))
+    .find(|(exe, _)| exe.is_file())
 }
 
 fn http_get_json(port: u16, path: &str) -> io::Result<Value> {
@@ -163,6 +163,7 @@ impl CdpClient {
                 "--enable-webgl",
                 "--ignore-gpu-blocklist",
                 "--disable-gpu-vsync",
+                "--force_high_performance_gpu", // installed Chrome picks the weaker GPU of a laptop
             ]);
         }
         cmd.arg(target_url)
