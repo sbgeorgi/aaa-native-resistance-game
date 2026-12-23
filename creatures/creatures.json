@@ -268,5 +268,30 @@
       5000
     ],
     "source": "Modelled, painted, rigged and animated in code for Tideborn (tools/forge/oldtooth.py)"
+  },
+  "dolphin": {
+    "file": "dolphin.glb",
+    "lod": "dolphin-lod.glb",
+    "height": 0.714,
+    "stride": {
+      "walk": 3.0,
+      "run": 8.0
+    },
+    "attack": null,
+    "bones": {
+      "root": "Root",
+      "head": "Head",
+      "neck": "Chest",
+      "spine": [
+        "Root",
+        "Chest"
+      ],
+      "jaw": null
+    },
+    "source": "Modelled, painted, rigged and animated in code for Tideborn (examples/tideborn/dolphin.py)",
+    "tris": [
+      5250,
+      1999
+    ]
   }
 }
