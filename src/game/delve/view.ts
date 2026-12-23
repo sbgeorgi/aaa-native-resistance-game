@@ -11,12 +11,13 @@ export type Run = {
   omens: string[] // <= 5 ids of OMENS
   boons: string[] // <= 12 ids of BOONS, repeats stack
   offer?: string[] // the open boon choice, stored so a reload cannot reroll
-  done: string[] // <= 40 finished things of this floor: 'r3' room, 'g2' gate, 'c1' chest, 'rite', 'warden', 't1' tablet, 'f' font
+  done: string[] // <= 40 finished things of this floor: 'r3' room, 'g2' gate, 'c1' chest, 'rite', 'warden', 't1' tablet, 'f' font, 'u7' paid pot, 'boon0' card dealt
   seals: number // 0..2
   gold: number // the unpaid hoard
   shares: number
   slain: number
   secs: number
+  paid?: number // guanín the floors have paid as they went; shown on the tally, never paid twice
 }
 export type DelveSave = { best: number[]; lore: number[]; runs: number; run?: Run }
 
@@ -47,7 +48,7 @@ export type TrapKind = 'spikes' | 'flame' | 'pendulum' | 'boulder' | 'jet'
 export type TrapState = Point & { tell: number; live: boolean; k: number }
 export type Keg = Point & { id: number; y: number; fuse: number; gone: boolean }
 export type RoomState = 'unseen' | 'seen' | 'live' | 'clear'
-export type Tally = { site: number; depth: number; secs: number; slain: number; gold: number; caches: number; best: string; fell: boolean }
+export type Tally = { site: number; depth: number; secs: number; slain: number; gold: number; caches: number; fell: boolean }
 
 export interface DelveView {
   readonly dungeon: Dungeon

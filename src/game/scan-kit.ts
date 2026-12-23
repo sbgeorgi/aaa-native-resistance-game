@@ -1,5 +1,6 @@
 // 0.28 Scanned rock and dead wood (public/props/scan, CC0): each scan is baked into one geometry in a unit frame
 // (long half-width 1) so it instances through grove() with the same positions and seeds as the blob boulders.
+import { MeshoptSimplifier } from 'meshoptimizer/meshopt_simplifier.module.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Scatter } from './foliage'
@@ -15,6 +16,22 @@ export type ScanSpots = Record<ScanName, Scatter[]>
 export const scanSpots = () => Object.fromEntries(SCANS.map((n) => [n, [] as Scatter[]])) as ScanSpots
 
 const wood = (n: ScanName) => !n.includes('rock') && !n.includes('boulder')
+
+/** Keeps about `keep` of the triangles (silhouette and UV seams stay, fine relief lives in the normal map).
+ *  A rock is drawn three times a frame: camera, shadow and sea mirror. */
+export function lighten(geometry: T.BufferGeometry, keep: number) {
+  const cut = () => {
+    const index = new Uint32Array(geometry.index!.array)
+    const [out] = MeshoptSimplifier.simplify(index, geometry.getAttribute('position').array as Float32Array,
+      geometry.getAttribute('position').itemSize, Math.floor((index.length * keep) / 3) * 3, 0.05)
+    geometry.setIndex(new T.BufferAttribute(out, 1))
+  }
+  // at once when the simplifier is up (island builds batch the geometry right after), else as soon as it is
+  if (ready) cut()
+  else void MeshoptSimplifier.ready.then(cut)
+}
+let ready = false
+void MeshoptSimplifier.ready.then(() => (ready = true))
 
 export function bakeScan(source: T.Object3D, name: ScanName): Scan {
   source.updateMatrixWorld(true)
@@ -51,6 +68,8 @@ export function bakeScan(source: T.Object3D, name: ScanName): Scan {
   if (name === 'root_cluster_01') material.color.setRGB(0.6, 0.68, 0.62) // the scan's red earth shouts on jungle grass
   geometry.computeBoundingSphere()
   geometry.userData.sharedAsset = true
+  // the scree set is 10 000 triangles of pebbles
+  lighten(geometry, name === 'rock_moss_set_01' ? 0.25 : wood(name) ? 0.5 : 0.24)
   material.side = T.DoubleSide // photoscans are open shells
   return { geometry, material }
 }

@@ -2,6 +2,16 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## Depths (0.28)
+
+The eight temples are dungeons now, each built from a seed: twelve to fourteen rooms, bends, stairs, chasm bridges, gates, secret rooms and a warden hall, with its own stone, light, traps, rite and guardian.
+
+- **A descent**: the temple door opens the Threshold card. Choose a depth (one past your best, at most 9) and omens, which add danger for a richer hoard. Win two seals (a champion in the sealed hall, the temple's rite), beat the warden, open the chest, then go deeper or surface with the hoard. Falling costs part of it. Story visits skip the card and keep the gates open.
+- **Rites**: mirrors, a sluice, a loom, echoing stones, a star floor, chain arcs, hearths and anchors. Each one has its state in the room, not in a menu.
+- **Code**: `src/game/dungeon-plan.ts` and `dungeon.ts` (plan, walls, sight, paths), `src/game/delve/` (rules, director, traps, rites, wardens; `view.ts` is all that the renderer and the interface may read), `src/game/depths/` (materials, baked light, props, effects), `src/ui/delve/` (Threshold, tracker, chart, summary).
+- **Outdoors**: scanned rock and dead wood, storm rifts, and a built approach with a place name before every temple.
+- **Assets**: `public/depths/` and `public/props/scan/`, packed by `tools/pack-depths.py`; sources and licences are in the `CREDITS` file of each folder.
+
 ## The open world (0.26)
 
 One game: **Campaign**. One hero and one save walk one open world; the story is quests inside it, and nothing has to be picked from a list of modes.
@@ -123,6 +133,7 @@ Level-banded drops with pity, a capped multiplier layer, crafting orbs and Ember
 
 ## Checks
 
+- `node tools/dungeon-check.cjs`, `node tools/delve-check.cjs`, `node tools/delve-run-check.cjs`, `node tools/rites-check.cjs` and `node tools/seams-check.cjs` (0.28): every temple over many seeds (rooms connected, spawns clear, story points in place), run rules and saves, whole runs on the real simulation, each rite solved and failed, and the joins between story, dungeon and world.
 - `node tools/packs-check.cjs` and `node tools/leveling-sim.cjs` (0.25): placement, live budget, notice, leash, respawn, every affix and unique, XP and drops by level, and old saves on the real simulation; minutes to each level, deaths and time between fights.
 - `node tools/field-check.cjs`: field setups, sail polar, hull sampling, fishing, cannon timing, swim and glide, parry and attack timing.
 - `node tools/campaign.cjs`, `node tools/storage.cjs`, `node tools/prologue.cjs`, and `node tools/route.cjs`: campaign data, save isolation, prologue, and both accelerated story routes.

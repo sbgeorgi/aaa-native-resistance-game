@@ -353,10 +353,10 @@ export function makeFX(scene: T.Scene, low: boolean) {
     if (kind === 'gun') {
       const fx = Math.sin(angle), fz = -Math.cos(angle), my = y + 0.95
       const flash = new T.Sprite(new T.SpriteMaterial({ map, color, blending: T.AdditiveBlending, transparent: true, depthWrite: false }))
-      flash.material.color.multiplyScalar(2) // past white: the bloom picks it up
+      flash.material.color.multiplyScalar(1.2) // just past white for the bloom; a broadside's six must not add up to a white wall
       flash.position.set(p.x + fx * 1.4, my, p.z + fz * 1.4)
       scene.add(flash)
-      trails.push({ mesh: flash, age: 0, span: 0.18, start: flash.position.clone(), radius: 10 * radius, style: 'ring', angle, tilt: 0 })
+      trails.push({ mesh: flash, age: 0, span: 0.18, start: flash.position.clone(), radius: Math.min(5, 10 * radius), style: 'ring', angle, tilt: 0 })
       // the smoke jets out along the barrel, stops within a few metres, then hangs, swells and drifts
       for (let i = 0; i < (low ? 2 : 5) * Math.min(1, radius); i++) {
         const v = (5 + random() * 15) * radius, along = (random() - 0.5) * 1.4
@@ -458,15 +458,12 @@ export function makeFX(scene: T.Scene, low: boolean) {
             bigPuff(p.x + Math.cos(angle) * side * 1.4, y + 0.3, p.z + Math.sin(angle) * side * 1.4, Math.cos(angle) * out + Math.sin(angle) * fwd, 4.5 + random() * 3.5, Math.sin(angle) * out - Math.cos(angle) * fwd, 1.3, mistCol, 0.55, 0.7 * radius + random() * 0.6, 0.9, 13, 0.4)
           }
     } else if (kind === 'spark' && e.span !== 0) { // span 0: specks only (a struck rock, no hoop in the air)
-      // Crisp parry / critical hit shockwave ring!
-      const ring = new T.Mesh(
-        circle,
-        new T.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }),
-      )
-      ring.position.set(p.x, y + 1.05, p.z)
-      ring.rotation.set(random() * 0.5, random() * tau, 0)
-      scene.add(ring)
-      trails.push({ mesh: ring, age: 0, span: 0.32, start: ring.position.clone(), radius: radius * 1.1, style: 'ring', angle, tilt: 0 })
+      // one short soft flash at the point of the hit; the specks do the rest (a hoop round each foe read as a gizmo)
+      const flash = new T.Sprite(new T.SpriteMaterial({ map, color, opacity: 0, blending: T.AdditiveBlending, transparent: true, depthWrite: false }))
+      flash.material.color.multiplyScalar(0.6) // several land on one pack: they must not add up to white
+      flash.position.set(p.x, y + 1.05, p.z)
+      scene.add(flash)
+      trails.push({ mesh: flash, age: 0, span: 0.16, start: flash.position.clone(), radius: Math.min(1.3, radius * 0.7), style: 'spark', angle, tilt: 0 })
     }
 
     const n = kind === 'step' ? 5 : arc ? 26 : ranged ? 20 : rain ? 420 : kind === 'burst' ? 190 : kind === 'spark' ? 42 : 48

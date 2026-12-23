@@ -1,6 +1,6 @@
 {
   "name": "nextjs-postgresql-template",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -17,6 +17,7 @@
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
     "lucide-react": "^1.91.0",
+    "meshoptimizer": "~0.22.0",
     "next": "16.4.6",
     "pg": "8.20.0",
     "react": "19.2.6",

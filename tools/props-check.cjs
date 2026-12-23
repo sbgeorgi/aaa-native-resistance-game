@@ -201,5 +201,12 @@ assert.deepEqual(later.j.chests, {}, 'a damaged record counts as none')
     v.dispose()
   }
   assert.equal(asked.filter((u) => u.endsWith('-lod.glb')).length, 4)
+  // 0.28 outdoor scans and steles are thinned at load: fewer triangles, same size
+  const { lighten } = require('../src/game/scan-kit.ts'), { MeshoptSimplifier } = require('meshoptimizer/meshopt_simplifier.module.js')
+  await MeshoptSimplifier.ready
+  const ball = new T.SphereGeometry(1, 48, 32), whole = ball.index.count
+  lighten(ball, 0.3)
+  ball.computeBoundingBox()
+  assert.ok(ball.index.count < whole * 0.4 && ball.boundingBox.max.y > 0.95, `lighten kept ${ball.index.count} of ${whole} indices`)
   console.log('props check ok')
 })()

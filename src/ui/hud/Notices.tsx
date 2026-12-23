@@ -6,8 +6,9 @@ import type { Simulation } from '@/game/simulation'
 import { islands } from '@/game/world'
 import { hasStackArt, ItemIcon, StackIcon } from '@/ui/armory/ItemIcon'
 import { plate } from '@/game/packs'
+import { header } from '@/game/places'
 import { Art } from './ActionBar'
-import { bossOf, buffsOf, feedLines, phaseTicks } from './view'
+import { bannerSub, bossOf, buffsOf, feedLines, phaseTicks } from './view'
 
 /** A gear drop's own render, a stack's painting, else the sun of the coin purse */
 function Picture({ art }: { art?: FeedArt }) {
@@ -33,14 +34,15 @@ export function Feed({ sim }: { sim: Simulation }) {
   )
 }
 
-export function Banner({ sim }: { sim: Simulation }) {
-  const b = sim.life.banner
+export function Banner({ sim, hide }: { sim: Simulation; hide?: (b: { title: string; sub: string }) => boolean }) {
+  const b = sim.life.banner,
+    line = b && bannerSub(b.sub, sim.below ? header(sim.j.cave) : '')
   return (
     <div className="herald-live" role="status" aria-live="polite">
-      {b && (
+      {b && line !== undefined && !hide?.(b) && (
         <div key={b.id} className={`herald ${b.tone}` + (sim.time - b.t > b.hold - 0.2 ? ' out' : '')}>
           <b>{b.title}</b>
-          {b.sub && <span>{b.sub}</span>}
+          {line && <span>{line}</span>}
         </div>
       )}
     </div>
@@ -105,12 +107,14 @@ export function Board({ sim }: { sim: Simulation }) {
   )
 }
 
-const DROP_HOLD = 3.5 // seconds
+const DROP_HOLD = 3.5, // seconds
+  DROP_WAIT = 1.5 // the death that dropped it plays first
 
 /** A legendary, unique or set piece has fallen: said once, at the side */
 export function DropBanner({ sim }: { sim: Simulation }) {
   const d = sim.life.drop
-  if (!d || sim.time - d.t > DROP_HOLD) return null
+  const age = d ? sim.time - d.t : 0
+  if (!d || age < DROP_WAIT || age > DROP_WAIT + DROP_HOLD) return null
   return (
     <div key={d.item.uid} className={`drop-banner ${d.item.rarity}`} style={{ color: RARITY_COLORS[d.item.rarity].hex }} role="status">
       <ItemIcon item={d.item} size={58} />

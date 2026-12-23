@@ -332,4 +332,19 @@ ok(props > 1000, 'scenery on every island')
   ok(/\.hud-map > b \{[^}]*position: absolute/.test(read('../src/app/campaign/play.css')), 'the site marks are placed on the round map')
 }
 
+// A 0.27 save keys on these: pickups' ids are their coordinates, found sites are travelled to. Fingerprints taken on 702f2eb;
+// change them only together with a save migration. Then the temple paving bends to the road, not the road to the paving.
+{
+  const fp = (l) => require('node:crypto').createHash('sha1').update([...l].sort().join('|')).digest('hex').slice(0, 12)
+  const { islands, road, digSite } = require('../src/game/world.ts'), { pavingBend } = require('../src/game/temple-approach.ts')
+  populateMap()
+  assert.equal(fp(markers.filter((m) => m.kind === 'loot').map((m) => m.id)), 'de898bf50848', 'pickups moved since 0.27: collected ones would come back'); checks++
+  assert.equal(fp(islands.flatMap((a) => wildSites(a.id)).filter((w) => !w.id.includes('_rift_')).map((w) => `${w.id}:${Math.round(w.x)},${Math.round(w.z)}`)), '6639fb444a8d', 'wild sites moved since 0.27'); checks++
+  for (const a of islands.slice(1, 8)) {
+    const d = digSite(a.id), x = d.x + pavingBend(a.id, -27)
+    assert.ok(road(a, x - a.x, d.z - 27 - a.z) < 0.1, `temple ${a.id}: the paving ends beside the worn road`); checks++
+    assert.equal(Math.abs(pavingBend(a.id, -6)), 0, `temple ${a.id}: the paving leaves the door straight`); checks++
+  }
+}
+
 console.log(`wilds-check: ${checks} checks passed (${all.length} sites, ${isles} on islets, ${pickups.length} pickups, ${(Math.min(...cover) * 100).toFixed(1)}%+ of land within 75 m, ${props} props, ${Object.keys(COUNTS).length} kinds, closest pair ${low.toFixed(1)} m, ${tight} pairs under 28 m).`)

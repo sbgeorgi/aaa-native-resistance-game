@@ -28,7 +28,8 @@ import { GLYPH } from './ZoneStar'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
-import { Threshold } from './delve/Threshold'
+import { Threshold, goods } from './delve/Threshold'
+import { hoardCaches } from '@/game/delve/rules'
 import { BoonChoice } from './delve/Boon'
 import { Tally } from './delve/Tally'
 import { header } from '@/game/places'
@@ -497,6 +498,18 @@ function Credits() {
         including SRTM and GMTED2010, USGS / NASA. Horizontal and vertical scales are compressed. Shorelines,
         settlements, and subterranean ruins are fictional.
       </p>
+      <p>
+        Temple surfaces, props and rocks from{' '}
+        <a href="https://polyhaven.com" target="_blank" rel="noreferrer">
+          Poly Haven ↗
+        </a>{' '}
+        (CC0 1.0). The coral, slate and basalt walls use{' '}
+        <a href="https://www.pexels.com/license/" target="_blank" rel="noreferrer">
+          Pexels ↗
+        </a>{' '}
+        photographs by Francesco Paggiaro, Alfo Medeiros, Eva Bronzini, Tim Mossholder, Detlef Hansmann, Karola G,
+        Kris Møklebust and Jordan Coleman. The temple paintings, mural and several stone textures are AI-generated.
+      </p>
     </div>
   )
 }
@@ -890,7 +903,11 @@ function PromptPanel(props: PanelProps) {
           <>
             <Sun />
             <h2>The resistance endures</h2>
-            <p>You wake beside a familiar fire. Your story and belongings are safe.</p>
+            <p>
+              {game?.sim.delve?.run
+                ? `You wake at the temple door. A fall halves your hoard: ${goods(game.sim.delve.run.gold, hoardCaches(game.sim.delve.run))} left.`
+                : 'You wake beside a familiar fire. Your story and belongings are safe.'}
+            </p>
             {game?.sim.defeat && (
               <ul className="defeat-notes">
                 {game.sim.defeat.source && <li>Struck down by {game.sim.defeat.source}</li>}
@@ -956,7 +973,9 @@ export function Panels(props: PanelProps) {
 function PanelFrame(props: PanelProps) {
   const { panel, j, close } = props,
     p = panel.type,
-    floor = p === 'atlas' ? props.game?.sim.delve : null, // underground the map key shows the floor
+    [sea, setSea] = useState(false),
+    below = p === 'atlas' ? props.game?.sim.delve : null,
+    floor = sea ? null : below, // underground the map key shows the floor until the sea chart is asked for
     [tag, title] = floor ? ['Floor chart', header(floor.dungeon.site)] : headings[p],
     box = useRef<HTMLElement>(null)
   useModalFocus(box)
@@ -982,12 +1001,12 @@ function PanelFrame(props: PanelProps) {
                 <Compass /> {j ? j.discovered.length + ` / ${NAMED_ISLES} discovered` : `${NAMED_ISLES} islands · 4 seas`}
               </span>
             )}
-            {p === 'atlas' && !floor && j && <TideTier j={j} game={props.game} refresh={props.refresh} close={close} note={props.note} />}
+            {p === 'atlas' && !below && j && <TideTier j={j} game={props.game} refresh={props.refresh} close={close} note={props.note} />}
             <Close onClick={close} />
           </div>
         </Heading>
         {p === 'atlas' ? (
-          <Atlas {...props} />
+          <Atlas {...props} sea={sea} setSea={setSea} />
         ) : p === 'journal' ? (
           <Journal {...props} />
         ) : p === 'inventory' || p === 'storage' || p === 'market' ? (

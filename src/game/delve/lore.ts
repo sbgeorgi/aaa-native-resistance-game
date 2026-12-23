@@ -137,7 +137,7 @@ export const LORE: readonly Lore[] = [
     tablets: [
       'Leave the first fish. Leave the first fruit. Leave the first word of the morning. The mountain is owed, and it counts.',
       'The regent sent three hundred of our people down to dig iron for the fleet’s chains. The mountain sealed the shaft behind them. They are still digging.',
-      'A layer of ash crosses the painted wall, and over the ash the same scene is painted again. Someone came back.',
+      'The regent’s tax book, half burned: fish, fruit and morning words, each struck through. The last line says iron, and no price is written beside it.',
     ],
     rooms: rooms(
       'The Cinder Stair', 'The Tribute Hall', 'The Vent Run', 'The Diggers’ Yard', 'The Ember Bridge', 'The Cool Spring', 'The Throat of the Mountain',
@@ -155,7 +155,7 @@ export const LORE: readonly Lore[] = [
     tablets: [
       'The stolen zemís came here in iron chests, one from every island. No single voice sleeps the storm, so they caged them all together.',
       'Nine hundred links, each quenched in seawater, each hammered on the name of someone who refused.',
-      'A new mark, cut beside a broken link: the same sun as the one on your wrist. She was here. She was counting too.',
+      'Scratched low on the anvil, by the smith himself: four anchors hold every cage, and I cannot forge an iron that powder will not crack.',
     ],
     rooms: rooms(
       'The Iron Stair', 'Hall of Empty Plinths', 'The Chain Walk', 'The Forge Court', 'The Link Bridge', 'The Quenching Font', 'The Cathedral Cage',

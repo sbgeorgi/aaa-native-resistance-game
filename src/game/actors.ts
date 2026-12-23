@@ -17,8 +17,8 @@ import { telegraphs, type Telegraphs } from './depths/fx-telegraph'
 import type { Shape } from './delve/hazards'
 import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
 import type { Rank } from './packs'
-import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
-import { CUES, isCritter } from './creature-anim'
+import { CreatureActor, requestCreature, type CreaturePose, dressBoa, foeSkin, regalia, shadeParts, shieldParts, type FoeSkin, type Regalia } from './creatures'
+import { CUES, isCritter, flash } from './creature-anim'
 import { CritterActor } from './critters'
 import { bindFigure } from './rig'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -101,6 +101,8 @@ const BACK = new T.Matrix4(),
   SLOTQ = new T.Quaternion(),
   SLOTS = new T.Vector3()
 
+const RIM = new T.Color(),
+  TINT = new T.Color()
 export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const kit = (key: string) => a.models.sovereign.getObjectByName(key)!.clone(),
     shortcut = (s: string) => a.craft.getObjectByName(s)!.clone(),
@@ -123,6 +125,45 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       o.receiveShadow = true
     }
   })
+  // Where something stands between the camera and her, a faint cool outline of her shows through (underground only): the edges of
+  // her shape, hardly any fill, so it never reads as a missing texture. Drawn after the world and the foes but before her own meshes
+  // (render order 2), so her hair, mantle and weapon never set it off; only what is 10% nearer than she is counts, not a post or
+  // the floor she touches (custom blending keeps it in the opaque pass, before her, and still lets what covers her read through it)
+  const veil = new T.MeshBasicMaterial({ color: 0x8fe0f0, depthFunc: T.GreaterDepth, depthWrite: false, fog: false, opacity: 0.5, blending: T.CustomBlending })
+  veil.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying float vEdge;\n' +
+      shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tvEdge = 1.0 - abs(dot(normalize(transformedNormal), normalize(mvPosition.xyz)));\n\tgl_Position = projectionMatrix * vec4(mvPosition.xyz * 0.9, 1.0);')
+    shader.fragmentShader = 'varying float vEdge;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\tdiffuseColor.a *= 0.06 + 0.94 * smoothstep(0.5, 0.92, vEdge);')
+  }
+  const veils: T.SkinnedMesh[] = [],
+    skins: T.SkinnedMesh[] = []
+  hero.figure.traverse((o) => o instanceof T.SkinnedMesh && skins.push(o))
+  for (const o of skins) {
+    const v = new T.SkinnedMesh(o.geometry, veil)
+    v.bind(o.skeleton, o.bindMatrix)
+    v.position.copy(o.position)
+    v.quaternion.copy(o.quaternion)
+    v.scale.copy(o.scale)
+    v.renderOrder = 1
+    v.frustumCulled = false
+    v.userData.of = o
+    o.parent!.add(v)
+    veils.push(v)
+  }
+  // In a warden's fight a warm edge lights her outline, or she is lost against its body and its rings
+  const herRim = { value: 0 }
+  for (const m of new Set(skins.map((o) => o.material as T.Material))) {
+    const prior = m.onBeforeCompile,
+      key = m.customProgramCacheKey()
+    m.onBeforeCompile = (s, gl) => {
+      prior.call(m, s, gl)
+      s.uniforms.uHerRim = herRim
+      s.fragmentShader = 'uniform float uHerRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vec3(1.0, 0.72, 0.36) * uHerRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.2);\n#include <opaque_fragment>')
+    }
+    m.customProgramCacheKey = () => key + '|herRim'
+    m.needsUpdate = true
+  }
   const elderHair = kit('Hairfall')
   elderHair.traverse((o) => {
     if (o instanceof T.Mesh) {
@@ -154,6 +195,21 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   let capeK = 1 // the cape scales out over 0.2 s in water
   let clock = 0 // runs while the sim is paused, for a speaker's gestures
   let me: Point = { x: 0, z: 0 }
+  // one dark twin per gear material, shared by every corpse (same program, so no recompile)
+  const DEAD = 0.2,
+    twins = new Map<T.MeshStandardMaterial, T.MeshStandardMaterial>(),
+    gloom = (lit: T.MeshStandardMaterial) => {
+      let m = twins.get(lit)
+      if (!m) {
+        twins.set(lit, (m = lit.clone()))
+        m.color.multiplyScalar(DEAD)
+        m.emissive.multiplyScalar(DEAD)
+        m.userData.gloom = true
+        m.onBeforeCompile = lit.onBeforeCompile // clone() drops a dressing hook
+        m.customProgramCacheKey = lit.customProgramCacheKey
+      }
+      return m
+    }
   const allies: Actor[] = [],
     opponents: Actor[] = [],
     // One pool per hull design (the player's caravel and the far, simpler caravels apart), so a slot never changes design
@@ -163,7 +219,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     used = new Map<string, number>(),
     attachments = new WeakMap<
       Actor,
-      { crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[]; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean }
+      { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[]; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; still?: boolean }
     >(),
     feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
     drawAt: Point = { x: 0, z: 0 }
@@ -187,6 +243,24 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       () => (liteAsked = false),
     )
   }
+  // 0.28: a foe's look beyond its texture. Underground a standing rim keeps it off a dark wall; a wind-up heats that edge
+  let below = false,
+    stamp = 0
+  const foeLook = (u: FoeSkin, hot: number, floor: number, rim = 0xf0c690, strength = 1.25) => {
+    const c = RIM.setHex(rim)
+    u.uHot.value = hot
+    u.uRim.value.set(c.r, c.g, c.b, below ? strength : 0)
+    u.uKey.value = below && strength !== 0 ? 0.55 : 0 // strength 0 is a corpse
+    u.uFloor.value = floor
+    u.uTime.value = shades.time.value = stamp
+  }
+  // One regalia per temple, built the first time its warden is drawn; it moves to whichever pooled actor is that warden
+  const wardens: (Regalia | undefined)[] = []
+  const guardian = (site: number) =>
+    (wardens[site] ??= regalia(site, (name) => a.models.sovereign.getObjectByName(name) ?? a.craft.getObjectByName(name), blob, fast))
+  const shades = shadeParts(blob),
+    shield = shieldParts()
+  const hides = new WeakMap<object, { mesh: T.MeshStandardMaterial }>()
   const npc = (
     p: Point,
     y: number,
@@ -228,6 +302,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       tint?: number
       size?: number
       calm?: boolean
+      // 0.28: the temple whose warden this is
+      warden?: number
     } = {},
   ) => {
     const pool = hostile ? opponents : allies,
@@ -245,15 +321,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (hostile) cap.position.set(0, 0.165, 0)
       const guard = new T.Group()
       if (hostile) {
-        const cover = new T.Mesh(
-          new T.CylinderGeometry(0.275, 0.306, 0.054, 18).rotateX(Math.PI / 2),
-          new T.MeshStandardMaterial({ color: 0x873826, roughness: 0.62, metalness: 0.28 }),
-        )
-        const rim = new T.Mesh(
-          new T.TorusGeometry(0.292, 0.024, 6, 21),
-          new T.MeshStandardMaterial({ color: 0xe7bc75, roughness: 0.49, metalness: 0.71 }),
-        )
-        const ornament = new T.Mesh(new T.OctahedronGeometry(0.104), rim.material)
+        const cover = new T.Mesh(shield.disc, shield.face)
+        const rim = new T.Mesh(shield.rim, shield.brass)
+        const ornament = new T.Mesh(shield.boss, shield.brass)
         guard.add(cover, rim, ornament)
         guard.position.set(-0.051, -0.19, -0.155)
         guard.rotation.set(-0.66, 0.55, 0.26)
@@ -263,7 +333,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       for (const w of arms) act.figure.getObjectByName('HandR')?.add(w)
       const limbs = ['ArmL', 'ElbowL', 'ArmR', 'ElbowR'].map((n) => act.figure.getObjectByName(n))
       const skin = act.figure.getObjectByName('GuardianSurface') as T.SkinnedMesh
-      attachments.set(act, { crest: cap, cape, guard, arms, kit: new Map(), limbs, skin, full: skin.geometry, lag: 0, posed: false })
+      // the shade's own material, so a pooled actor turns ghost and back without a recompile (cloned before the dressing hooks in)
+      const own = skin.material as T.MeshStandardMaterial,
+        ghost = own.clone()
+      ghost.onBeforeCompile = own.onBeforeCompile
+      ghost.customProgramCacheKey = own.customProgramCacheKey
+      ghost.transparent = true
+      ghost.forceSinglePass = true // the body is DoubleSide: two passes would draw its 80k triangles twice
+      attachments.set(act, { own, ghost, crest: cap, cape, guard, arms, kit: new Map(), limbs, skin, full: skin.geometry, lag: 0, posed: false })
       if (hostile && !liteAsked) askLite()
     }
     const act = pool[idx],
@@ -279,9 +356,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1) * (options.size ?? 1),
     )
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
-    const troop = a.kit ? options.kit : undefined,
+    const worn = options.warden === undefined ? undefined : guardian(options.warden)
+    const troop: { right?: KitPiece; left?: KitPiece; worn?: KitPiece[]; aim?: boolean } | undefined = a.kit ? (worn ? worn.kit : options.kit) : undefined,
       // a kit soldier without a kit weapon (Rodelero, Perrero, Atambor) carries the FoeBlade (SPEC 2), whatever armOf's index says
-      pick = troop?.right ? -1 : options.kit ? 0 : (options.weapon ?? (hostile ? 0 : -1))
+      pick = troop?.right ? -1 : worn ? (worn.weapon ?? 0) : options.kit ? 0 : (options.weapon ?? (hostile ? 0 : -1))
     extra.arms.forEach((w, i) => {
       w.visible = i === pick
       if (i !== pick) return
@@ -318,27 +396,61 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           o.quaternion.slerpQuaternions(KIT_Q[name], SLOTQ.identity(), act.fight).slerp(FIGHT, act.slash)
         }
       }
-    extra.crest.visible = !!options.boss || (!!options.elite && (index % 3 === 0 || !!options.crest))
-    extra.cape.visible = !!options.elite || !!options.boss
-    extra.guard.visible = !!hostile && !options.shade && (!!options.boss || index % 2 === 0) && !twoHands && !troop?.left
+    extra.crest.visible = !worn && !!options.boss || (!!options.elite && (index % 3 === 0 || !!options.crest))
+    extra.cape.visible = worn ? worn.cape !== undefined : !options.shade && (!!options.elite || !!options.boss)
+    extra.guard.visible = !!hostile && !worn && !options.shade && (!!options.boss || index % 2 === 0) && !twoHands && !troop?.left
     extra.guard.scale.setScalar(options.boss ? 1.24 : 1)
     extra.cape.scale.set(0.84, 0.93, 0.94)
     extra.cape.position.y = 0.04
-    const color = options.shade
-      ? 0x231846
-      : hostile
-        ? options.boss
-          ? 0xff936a
-          : (options.tint ?? 0xffffff)
-        : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
-    act.tint(color, options.shade ? 0x4c0d74 : 0)
+    // a warden's colour only leans toward its temple's accent: the texture stays
+    const color = worn
+      ? TINT.setHex(0xffffff).lerp(RIM.setHex(worn.accent), 0.12).getHex()
+      : options.shade
+        ? 0x3c3c58
+        : hostile
+          ? options.boss
+            ? 0xff936a
+            : (options.tint ?? 0xffffff)
+          : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
+    act.tint(color, 0)
+    // the dead go dim, so they never read as bright as the living
+    if (hostile && options.death !== undefined) extra.own.color.multiplyScalar(1 - (1 - DEAD) * options.death)
+    // Regalia: put on the actor that is the warden now, taken off one that no longer is
+    if (extra.worn !== worn) {
+      if (extra.worn && extra.worn.chest.parent === act.figure.getObjectByName('Torso'))
+        for (const o of [extra.worn.chest, extra.worn.head, extra.worn.ground]) o.removeFromParent()
+      extra.worn = worn
+    }
+    if (worn && worn.ground.parent !== act.root) {
+      act.figure.getObjectByName('Torso')!.add(worn.chest)
+      act.figure.getObjectByName('Head')!.add(worn.head)
+      act.root.add(worn.ground)
+    }
+    worn?.tick(stamp, options.death)
+    if (worn?.cape !== undefined || extra.cape.userData.dyed) {
+      extra.cape.traverse((o) => {
+        if (!(o instanceof T.Mesh)) return
+        o.userData.cloth ??= o.material
+        o.material = worn?.cape !== undefined ? (o.userData.dye ??= o.userData.cloth.clone()) : o.userData.cloth
+        if (worn?.cape !== undefined) (o.material as T.MeshStandardMaterial).color.setHex(worn.cape)
+      })
+      extra.cape.userData.dyed = worn?.cape !== undefined
+    }
+    const ghosted = !!options.shade || !!worn?.ghost
+    // A shade's eyes and smoke, put on the pooled actor the first time it plays one; gone as it falls
+    if (options.shade) extra.rags ??= shades.dress(act.figure)
+    if (extra.rags) extra.rags.eyes.visible = extra.rags.smoke.visible = !!options.shade && !((options.death ?? 0) > 0.3)
+    extra.skin.material = ghosted ? extra.ghost : extra.own
+    if (worn) extra.cape.scale.set(1.15, 1.2, 1.1)
     // Far foes move their limbs every other frame (the body still moves every frame); the skipped time is handed to the next pose
     extra.lag += dt
     if (!fresh && away > 27 && (frame + idx) & 1) return act
     const elapsed = extra.lag
     extra.lag = 0
     extra.posed = true
-    act.pose(elapsed, t, move, strike, {
+    // each foe on its own clock and at its own speed, or four Officers raise their arms as one
+    const own = hostile && !options.rowing ? (index * 0.618) % 1 : 0.5
+    act.pose(elapsed * (0.55 + own * 0.9), t + (hostile ? own * 7 : 0), move, strike, {
       boat: options.rowing,
       rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
@@ -357,10 +469,58 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       down: options.down,
       talking: options.talking,
     })
+    if (hostile) {
+      // actor.ts writes the hit flash, the parry glow and (as a flat glow, taken back here) the wind-up onto the plain material
+      const e = extra.own.emissive,
+        winding = (options.wind || 0) > 0 && !options.calm && !options.guarding && options.death === undefined,
+        warn = (options.wind || 0) > 0 && !options.calm && !options.guarding ? (options.heavy ? 0.58 : 0.3) : 0
+      e.r -= warn
+      e.g -= warn && options.heavy ? 0.08 : warn * 0.68
+      const m = ghosted ? extra.ghost : extra.own,
+        u = foeSkin(m)
+      foeLook(u, winding ? (options.heavy ? 1.35 : 1) : 0, y, worn?.rim?.[0] ?? worn?.accent ?? (options.shade ? 0x8aa0d8 : undefined), options.death !== undefined ? 0 : (worn?.rim?.[1] ?? (worn ? 0.6 : options.shade ? 0.35 : undefined)))
+      u.uGhost.value = worn?.ghost ?? (options.shade ? 1 : 0)
+      u.uShade.value = !worn && options.shade ? 1 : 0
+      u.uStone.value.set(0, 0, 0, 0)
+      u.uEmber.value.set(0, 0, 0, 0)
+      if (worn) {
+        const c = RIM.setHex(worn.stone[0])
+        u.uStone.value.set(c.r, c.g, c.b, worn.stone[1] * (worn.ghost ? 1 : 0.55)) // the skin, cloth and metal of the texture stay the body
+        if (worn.ember) c.setHex(worn.accent), u.uEmber.value.set(c.r, c.g, c.b, worn.ember)
+      }
+      // the body's own finish is kept, to give back to the next foe this actor plays
+      const finish = (m.userData.finish ??= [m.metalness, m.roughness]) as [number, number]
+      m.metalness = worn?.metal ?? finish[0]
+      m.roughness = worn?.rough ?? finish[1]
+      if (ghosted) {
+        m.color.copy(extra.own.color)
+        m.emissive.copy(extra.own.emissive)
+      }
+      extra.skin.castShadow = !fast && !options.shade && options.death === undefined // the flat dead cast none
+    }
+    // a corpse lies flat and dark: weapons, shield, cape and helmet go dim with the body and cast nothing (a draw call each),
+    // restored when the pooled actor lives again
+    const still = !!hostile && options.death !== undefined
+    if (still || extra.still)
+      for (const piece of [...extra.arms, ...extra.kit.values(), extra.crest, extra.cape, extra.guard])
+        piece.traverse((o) => {
+          if (!(o instanceof T.Mesh)) return
+          o.castShadow = (o.userData.cast ??= o.castShadow) && !still
+          const m = o.material as T.MeshStandardMaterial
+          if (still) o.material = gloom((o.userData.lit = m.userData.gloom ? o.userData.lit : m))
+          else if (m.userData.gloom) o.material = o.userData.lit
+        })
+    extra.still = still
     // The left hand comes over onto a two-handed piece (render only, after the procedural pose; not while falling or down)
     const [armL, elbowL, armR, elbowR] = extra.limbs,
       // a missile weapon is held two-handed as it comes up to aim; the drum and the Montante always
       reach = !twoHands || options.death || options.down ? 0 : twoHands === troop?.right && troop.aim ? (options.aim ?? 0) : 1
+    // each foe stands a little turned and holds its off hand its own way, or a pack winding up together reads as clones
+    if (hostile && !options.boss && options.death === undefined) {
+      act.root.rotation.y += (own - 0.5) * 0.5
+      if (armL) (armL.rotation.x += (own - 0.5) * 1.1), (armL.rotation.z += (own - 0.5) * 0.5)
+      if (elbowL) elbowL.rotation.x += (own - 0.5) * 0.7
+    }
     if (reach > 0 && armL && twoHands) {
       const g = FORE_GRIP[twoHands]
       armL.rotation.set(
@@ -461,8 +621,26 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     c.root.visible = true
     c.root.position.set(p.x, y, p.z)
     c.root.rotation.y = -yaw
-    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint, sp?.model === 'hog' ? 9 : 1.5)
-    c.pose(dt, pose, !fast && pose.dist < 25)
+    // a critter's colours are its own, not a dark texture: lifting them turned a ranked crab porcelain white
+    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint, sp?.model === 'hog' ? 9 : isCritter(name) ? 1 : 1.5)
+    c.pose(dt, pose, !fast && pose.dist < 25 && pose.dead01 < 0)
+    let hide = hides.get(c)
+    if (!hide) {
+      let found: T.MeshStandardMaterial | undefined
+      c.root.traverse((o) => {
+        if (o instanceof T.SkinnedMesh && o.name !== 'bell') found = o.material as T.MeshStandardMaterial
+      })
+      if (found) hides.set(c, (hide = { mesh: found }))
+      if (name === 'Boa') c.root.traverse((o) => o instanceof T.SkinnedMesh && dressBoa(o.geometry))
+    }
+    if (hide) {
+      const dead = pose.dead01 >= 0
+      hide.mesh.emissive.setRGB(...flash(pose.hurt, -1, pose.heavy, dead))
+      const gone = dead ? clamp(pose.deadAge / 1.2) : 0
+      hide.mesh.color.multiplyScalar((name === 'Giant crab' ? 0.7 : 1) * (1 - 0.7 * gone)) // its pale reef shell outshone the hero
+      if (name === 'Boa') c.root.scale.y *= 1 - 0.55 * gone // lies flat, not a ring of rubber
+      foeLook(foeSkin(hide.mesh), pose.wind01 >= 0 && !dead ? (pose.heavy ? 1.35 : 1) : 0, y, undefined, dead ? 0 : name === 'Boa' ? 0.08 : isCritter(name) ? 0.45 : undefined) // (a flat boa is all grazing edge: a rim washes it cream)
+    }
     return true
   }
   // Ground slope along the heading and across it, near ones only (the npc() rule)
@@ -777,7 +955,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       const b = i < c.bodies.length ? c.bodies[i] : s.wrecks[i - c.bodies.length]
       if (b.keep && dist(b, s.j) > 350) continue
       const age = t - b.t0,
-        out = clamp((age - bodyHold(b)) / bodySink(b))
+        // underground the floor is the arena: the dead go under after a few seconds (drawing only; combat keeps its list)
+        out = clamp((age - (s.delve && !b.keep && !b.boat ? Math.min(8, bodyHold(b)) : bodyHold(b))) / bodySink(b)),
+        settle = 0.12 * clamp((age - 1.2) / 2)
       if (b.boat) {
         const ship = sail(s, b, b.yaw, b.type ?? (b.max > 235 ? 5 : 3)),
           go = clamp(age / (b.keep ? 3 : 4)),
@@ -809,7 +989,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         const y = sp?.swim ? s.floor(b) : Math.max(s.floor(b), -0.72),
           [pitch, roll] = lean(b, y, b.yaw),
           d = dist(b, s.j)
-        if (beast(b, sp, b, y - 0.8 * out, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
+        if (out >= 1 && s.delve) continue
+        if (beast(b, sp, b, y - 0.8 * out - settle, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
           voice.set(b, { wind: 0, dash: -1, action: 0 })
           if (age < 0.5 && d < 45) sound.play(CUES[isCritter(b.name) ? b.name : sp!.model!].death)
         }
@@ -817,12 +998,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       const fall = fallOf(b),
         h = lieHeight(s, b, fall)
-      npc(b, h - 0.8 * out, b.yaw, 0, 0, true, b.index, dt, t, {
+      if (out >= 1 && s.delve) continue
+      // a warden goes down in a burst of its temple's light as its regalia draws in
+      if (b.boss && s.delve && age < 0.9) light(b, h + 1.3, 4.5 * (1 - age / 0.9), wardens[s.j.cave]?.accent ?? 0xffc060, 0.7)
+      npc(b, h - 0.8 * out - settle, b.yaw, 0, 0, true, b.index, dt, t, {
         elite: !!sp?.elite,
         crest: !!sp?.elite,
         kit: sp?.kit,
         boss: b.boss,
-        shade: b.name === 'Cage Shade',
+        shade: b.name === 'Cage Shade' && !(b.boss && s.delve),
+        warden: b.boss && s.delve ? s.j.cave : undefined,
         weapon: armOf(b.name, b.index, b.boss, b.name === 'Cage Shade'),
         tint: b.tint,
         size: b.size,
@@ -860,6 +1045,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       water = s.swimming,
       aboard = s.sailing
     citizens = foes = boats = troops.length = 0
+    below = !!s.delve
+    stamp += dt
     frame++
     me = j
     // Re-mount the body gear only when the gear changed (gear-visual.ts attachGear is idempotent per slot). Gear mutators replace
@@ -879,6 +1066,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const goal = s.goal,
       task = s.task
     hero.root.visible = !s.first
+    for (const v of veils) {
+      const of = v.userData.of as T.SkinnedMesh
+      v.visible = !!s.delve && of.visible
+      v.geometry = of.geometry // worn gear swaps her geometry
+    }
+    if (s.delve) hero.root.traverse((o) => o.renderOrder || (o.renderOrder = 2)) // each frame: forged gear arrives late
+    // her own ring in a fight underground, so the eye finds her feet in a crowd
+    if (s.delve && s.inBattle && !s.first) ring('hero', 0x6fe0ff, s, j, s.y + 0.06, 0.66)
     // The body glides to the logic position (a lunge, boarding); the logic and the camera are already there
     const gk = clamp((t - s.slideT0) / s.slideDur),
       gl = s.slideFrom && gk < 1 ? 1 - (1 - gk) * (1 - gk) : 1
@@ -902,6 +1097,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const deck = aboard && j.aboard >= 4,
       hook = s.marine.hook,
       gather = clamp((t - s.reachT0) / 0.45)
+    herRim.value = s.delve && c.mobs.some((m) => m.boss && m.script) ? 1.1 : 0
     hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
       vy: s.vy,
       dead: s.dying > 0 ? clamp((0.9 - s.dying) / 0.66) : 0,
@@ -923,7 +1119,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       rowing: Math.sin(t * 3.22) * clamp(s.speed / 4),
       flash: c.flash,
       brace: c.guard,
-      shield: c.shield > 0,
+      shield: false, // the ward is a ring at her feet (below): a lit-up body read as a missing texture
       roll: c.dodge,
       climb: s.climb,
       sneak: s.crouch,
@@ -1285,7 +1481,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           calm: s.packs.idle.includes(mob),
           hurt: mob.hurt,
           wind: mob.wind,
-          shade: mob.name === 'Cage Shade',
+          shade: mob.name === 'Cage Shade' && !(mob.boss && mob.script),
+          warden: mob.boss && mob.script ? s.j.cave : undefined,
           stun: mob.staggered,
           heavy: mob.heavy,
           zone: sp?.kit?.aim ? 'thrust' : mob.zone, // a missile weapon comes up level on the thrust arc (render only)
@@ -1303,7 +1500,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (mob.rank)
         ring('rank-' + mob.rank, RANK_COLOR[mob.rank], s, mob, h + 0.06, 0.85 * (mob.size ?? 1) * (sp?.creature || isCritter(mob.name) ? 1.25 : 1))
       if (mob.wind > 0) {
-        light(mob, h + tellY, mob.heavy ? 2.8 : 2.0, mob.heavy ? 0xff2218 : 0xffbe42)
+        light(mob, h + tellY, mob.heavy ? 2.1 : 1.25, mob.heavy ? 0xff2218 : 0xffbe42, 0.45)
         const danger = reuse(
           'warning',
           () =>
@@ -1365,6 +1562,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     }
     if (c.shield > 0) {
       light(j, s.y + 1.2, 4, 0xffb537, 0.27)
+      ring('ward', 0x8fe6ff, s, j, s.y + 0.07, 0.8 + 0.05 * Math.sin(t * 5))
     }
     if (c.vision > 0) {
       const dest = target(j)
@@ -1385,7 +1583,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     for (let i = citizens; i < allies.length; i++) allies[i].root.visible = false
     for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
     if (lite) {
-      fullBuilds(troops)
+      fullBuilds(troops, below ? 2 : FULL_SOLDIERS) // a sealed hall's wave must stay inside the triangle budget
       for (const o of troops) o.skin.geometry = o.on ? o.full : lite
     }
   }
@@ -1394,10 +1592,10 @@ type Dressed = { away: number; boss: boolean; dead: boolean; on: boolean }
 export const FULL_SOLDIERS = 4
 /** Sets `on` for who wears the full build: bosses and the nearest FULL_SOLDIERS, within 27 m (25 to come back). The living come first,
  *  and one already in it counts a metre nearer, or two near equals would swap builds every frame */
-export function fullBuilds(list: Dressed[]) {
+export function fullBuilds(list: Dressed[], most = FULL_SOLDIERS) {
   const score = (o: Dressed) => o.away - (o.on ? 1 : 0) + (o.dead ? 100 : 0)
   let worn = 0
-  for (const o of [...list].sort((a, b) => score(a) - score(b))) o.on = o.away <= (o.on ? 27 : 25) && (o.boss || worn++ < FULL_SOLDIERS)
+  for (const o of [...list].sort((a, b) => score(a) - score(b))) o.on = o.away <= (o.on ? 27 : 25) && (o.boss || worn++ < most)
 }
 const RANK_COLOR: Record<Rank, number> = { champion: 0x5a9bff, leader: 0xffc94a, unique: 0xd873ff }
 const seaColor = (isSea: boolean) => (isSea ? 0x39eee3 : 0xfac862)

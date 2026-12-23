@@ -12,6 +12,7 @@ export type Temple = {
   traps: TrapKind[]
   roster: string[]
   waves: Wave[] // the sealed hall: next wave when <= NEXT_WAVE_AT stand
+  last: Wave // a duel after the hall is empty, from the third temple on and on every floor below depth 1
   guardian: { foe: string; hp: number; scale: number; tint: number } // hp before level scaling
   moves: Move[] // the cycle
   late?: Move[] // the cycle from 66% health down
@@ -26,7 +27,7 @@ export const PHASES = [0.66, 0.33] // health shares where phases 2 and 3 begin
 export const phaseOf = (health: number) => (health > PHASES[0] ? 1 : health > PHASES[1] ? 2 : 3)
 export const INTERVAL = [4.6, 3.7, 2.9] // seconds between moves, by phase
 
-type Row = Omit<Temple, 'waves'> & { champion: [string, AffixId] }
+type Row = Omit<Temple, 'waves' | 'last'> & { champion: [string, AffixId] }
 const rows: Row[] = [
   { // Chamber of Dawn
     rite: 'mirrors', traps: ['spikes'], roster: ['Raider', 'Corsair', 'Land crab'], champion: ['Corsair', 'swift'],
@@ -64,15 +65,17 @@ const rows: Row[] = [
     moves: ['pools', 'slam', 'rain', 'charge', 'ring'],
   },
   { // Captive Zemí Vault: every earlier trap, one per bay
-    rite: 'link', traps: ['spikes', 'jet', 'pendulum', 'flame', 'boulder'], roster: ['Ironclad', 'Officer', 'Corsair', 'Alano'], champion: ['Ironclad', 'volatile'],
+    rite: 'link', traps: ['spikes', 'jet', 'pendulum', 'flame', 'boulder'], roster: ['Ironclad', 'Officer', 'Corsair', 'Alano'], champion: ['Corsair', 'volatile'], // the last duel is already an Ironclad
     guardian: { foe: 'Officer', hp: 1000, scale: 2.1, tint: 0xff5238 },
     moves: ['charge', 'slam', 'fan', 'beam', 'summon'], summon: 'Alano', kegs: 4,
   },
 ]
 
+// who leads the last wave: a second named affix, so its counter differs from the champion before it
+const LAST: AffixId[] = ['ironhide', 'swift', 'thorns', 'volatile', 'ironhide', 'firebrand', 'draining', 'leech']
 export const TEMPLES: Temple[] = rows.map(({ champion: [foe, affix], ...row }, site) => {
   const foes = Array.from({ length: 4 + Math.floor(site / 3) }, (_, i) => row.roster[i % row.roster.length])
-  return { ...row, waves: [{ foes }, { foes: [...foes], champion: { foe, affix } }] }
+  return { ...row, waves: [{ foes }, { foes: [...foes], champion: { foe, affix } }], last: { foes: [], champion: { foe: row.roster[0], affix: LAST[site] } } }
 })
 
 export const warded = (site: number, t: number) => {
@@ -128,8 +131,8 @@ export function steps(site: number, phase: number, k: number, boss: Point, hero:
     if (!flood) shapes.push(pool(hero))
     for (let i = 0; i < n; i++) shapes.push(pool(step(boss, aim + ((i + 0.5) / n) * Math.PI * 2, flood ? 6.5 : 5.5)))
   } else if (move === 'beam') shapes.push(beam())
-  // Star Temple, last phase: the turning beam stays on through the other moves
-  if (site === 5 && phase >= 3 && move !== 'beam') shapes.push(beam())
+  // Star Temple, last phase: the turning beam stays on over the starfall (with rings or a charge as well it left no way out)
+  if (site === 5 && phase >= 3 && move === 'rain') shapes.push(beam())
   const recover = move === 'charge' || move === 'summon' ? 1.6 : 0.6,
     // pools are left behind, not waited out
     busy = Math.max(0, ...shapes.map((s) => s.arm + (s.kind === 'pool' ? 0 : lasts(s))))

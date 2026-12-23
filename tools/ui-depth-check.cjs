@@ -211,6 +211,17 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
     assert.equal(V.newGear(j), 1)
     V.sawGear(j)
     assert.equal(V.newGear(j), 0)
+    {
+      const { header } = require('../src/game/places.ts')
+      assert.equal(V.bannerSub(header(3), header(3)), '', 'the map label already names the temple')
+      assert.equal(V.bannerSub(header(2), header(3)), undefined, 'a line queued in the last temple is not shown')
+      assert.equal(V.bannerSub(header(2), ''), undefined, 'nor one after the climb')
+      assert.equal(V.bannerSub('Vitality restored', header(3)), 'Vitality restored')
+      const foe = (x, y, name = 'Cave Marksman', color) => ({ x, y, name, level: 7, danger: true, color })
+      const up = V.liftPlates([foe(0.5, 0.4), foe(0.51, 0.41), foe(0.52, 0.405), foe(0.9, 0.4), foe(0.5, 0.4, 'Chest', '#fff')], 1280, 720)
+      assert(up[1] === 0 && up[3] === 0 && up[4] === 0, 'the lowest, the far one and a coloured plate keep their place')
+      assert(up[2] > 0 && up[0] > up[2], 'a pile steps up one over another')
+    }
     assert(V.xpShare({ xp: 60, level: 1 }) === 0.5 && V.xpShare({ xp: 0, level: 999 }) === 1, 'the xp line')
     assert(!/className=[^\n]*gauge/.test(src('ui/Hud.tsx')), 'life and spirit live in the orbs alone')
   }
@@ -222,5 +233,15 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
   assert.deepEqual([R.tradeMax(20, 9), R.tradeMax(3, 2), R.tradeMax(1, 2), R.tradeMax(5000, 5), R.tradeMax(0, 1)], [2, 1, 0, 99, 0], 'a press never moves more than the purse or pile allows')
   for (const n of 'surge vortex eddy ward wave run sun claws aegis flare fork bolt clash eye prow anchor call'.split(' '))
     assert(fs.existsSync(__dirname + '/../public/ui/skills/' + n + '.webp'), 'Tide Path art ' + n)
+}
+{
+  // the temple door locks what the depth binds: newRun with no picks is that set, and picking one of them changes nothing
+  const { newRun, OMENS } = require('../src/game/delve/rules.ts')
+  const j = { delve: { runs: 0, best: Array(8).fill(9) } }
+  for (let d = 1; d <= 9; d++) {
+    const forced = newRun(j, 0, d, []).omens
+    for (const id of forced) assert.deepEqual(newRun(j, 0, d, [id]).omens, forced, 'a bound omen never takes a chosen place')
+    for (const o of OMENS) assert(newRun(j, 0, d, [o.id]).omens.includes(o.id))
+  }
 }
 console.log('ui-depth-check ok')

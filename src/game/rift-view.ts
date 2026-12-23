@@ -13,7 +13,7 @@ import { dist, ground, tau } from './world'
 const TEAL = new T.Color(0x2fe0c8), RED = new T.Color(0xff2a22), GLOOM = new T.Color(0x2a1a2c)
 const STONES = 9, TALL = 3.4, WIDE = 1.6, DEEP = 1.15
 // Shards: place, half-width, half-height, lean
-const SHARDS = [[0, 3.6, 0, 0.62, 2.1, 0], [0.9, 2.7, 0.3, 0.34, 1.1, -0.3], [-0.85, 2.5, -0.4, 0.3, 1, 0.34], [0.15, 2.1, -1, 0.26, 0.8, 0.26]] as const
+const SHARDS = [[0, 3.2, 0, 0.5, 1.4, 0], [0.9, 2.7, 0.3, 0.34, 1.1, -0.3], [-0.85, 2.5, -0.4, 0.3, 1, 0.34], [0.15, 2.1, -1, 0.26, 0.8, 0.26]] as const
 
 /** The engine's own sky and lights, dimmed while a rift is open. It sets them afresh every frame, so this only leans on them */
 export type Sky = { tint: T.Color; sun: T.Light; ambient: T.Light; rim: T.Light }
@@ -28,6 +28,8 @@ export class RiftView {
   private readonly dark: T.MeshStandardMaterial
   private readonly stones: T.InstancedMesh
   private readonly orbit: T.InstancedMesh
+  private scan: T.InstancedMesh | null = null // the 3427-triangle boulder, only up close
+  private readonly braziers: T.InstancedMesh[]
   private readonly fires: { g: T.Object3D; glow: T.Sprite }[] = []
   private readonly base = new T.Matrix4()
   private readonly dummy = new T.Object3D()
@@ -68,7 +70,7 @@ export class RiftView {
       sh.vertexShader = 'varying vec3 vRock;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRock = position * vec3(1.6, 4.2, 1.6);')
       sh.fragmentShader = 'varying vec3 vRock;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float vein = abs(sin(vRock.x * 2.7 + sin(vRock.y * 1.9) * 1.6) * sin(vRock.y * 1.7 + sin(vRock.z * 3.1 + vRock.x) * 1.4));
-        totalEmissiveRadiance *= smoothstep(.11, .0, vein) * 5. + .06;`)
+        totalEmissiveRadiance *= smoothstep(.11, .0, vein) * 1.6 + .04;`)
     }
     const shard = new T.OctahedronGeometry(1, 0)
     for (const [x, y, z, w, h, lean] of SHARDS) {
@@ -89,15 +91,27 @@ export class RiftView {
     }
     rough.computeVertexNormals()
     this.stones = new T.InstancedMesh(rough, rock, STONES)
-    this.orbit = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), rock, low ? 4 : 7)
+    this.orbit = new T.InstancedMesh(new T.IcosahedronGeometry(0.6, 0), rock, low ? 4 : 7)
     for (const m of [this.stones, this.orbit]) {
       m.frustumCulled = false
       m.castShadow = m.receiveShadow = !low
     }
     const brazier = dressCourtProp(assets.court.brazier, assets.textures)
+    // both braziers in one draw call a material, and only the stone body casts. No solid flame: next to the camera its
+    // cones filled the frame, the sprite below is the fire
+    this.braziers = (brazier.children as T.Mesh[]).filter((m) => m.name !== 'CourtFlame').map((m) => {
+      if (m.name === 'CourtStone') (m.material as T.MeshStandardMaterial).color.multiplyScalar(0.62)
+      const pair = new T.InstancedMesh(m.geometry, m.material, 2)
+      pair.castShadow = !low && m.name === 'CourtStone'
+      pair.receiveShadow = true
+      pair.renderOrder = m.renderOrder
+      pair.frustumCulled = false
+      this.group.add(pair)
+      return pair
+    })
     for (let k = 0; k < 2; k++) {
-      const g = k ? brazier.clone() : brazier, flame = sprite(0xff8a2c, 2.2)
-      flame.position.y = 2
+      const g = new T.Group(), flame = sprite(0xff8a2c, 1.6)
+      flame.position.y = 1.45
       g.add(flame)
       this.fires.push({ g, glow: flame })
     }
@@ -114,10 +128,11 @@ export class RiftView {
         // the scan squeezed into a unit box on its base, so a standing stone is only a scale
         this.base.makeScale(1 / size.x, 1 / size.y, 1 / size.z)
           .multiply(new T.Matrix4().makeTranslation(-mid.x, -box.min.y, -mid.z)).multiply(mesh.matrixWorld)
-        this.stones.geometry.dispose()
-        this.orbit.geometry.dispose()
-        this.stones.geometry = this.orbit.geometry = mesh.geometry
-        this.stones.material = this.orbit.material = mesh.material
+        this.scan = new T.InstancedMesh(mesh.geometry, mesh.material, STONES)
+        this.scan.frustumCulled = false
+        this.scan.castShadow = this.scan.receiveShadow = true
+        this.scan.visible = false
+        this.group.add(this.scan)
         ;(mesh.material as T.MeshStandardMaterial).color.setHex(0xb4c4cc) // the scan is brown: cooler, it reads as cut stone
         if (this.at) this.raise(this.at)
       },
@@ -142,10 +157,16 @@ export class RiftView {
       d.rotation.set((k % 2 ? 1 : -1) * 0.09, o.yaw, (k % 3 - 1) * 0.07)
       d.scale.set(WIDE * o.size, TALL * o.size + (k % 3) * 0.25, DEEP * o.size)
       d.updateMatrix()
-      this.stones.setMatrixAt(k, d.matrix.multiply(this.base))
+      this.stones.setMatrixAt(k, d.matrix)
+      this.scan?.setMatrixAt(k, d.matrix.multiply(this.base))
     })
     this.stones.instanceMatrix.needsUpdate = true
-    props.filter((o) => o.name === 'Brazier').forEach((o, k) => this.fires[k].g.position.set(o.x - w.x, floor(o.x - w.x, o.z - w.z), o.z - w.z))
+    if (this.scan) this.scan.instanceMatrix.needsUpdate = true
+    props.filter((o) => o.name === 'Brazier').forEach((o, k) => {
+      const p = this.fires[k].g.position.set(o.x - w.x, floor(o.x - w.x, o.z - w.z), o.z - w.z)
+      for (const m of this.braziers) m.setMatrixAt(k, new T.Matrix4().makeScale(0.7, 0.7, 0.7).setPosition(p))
+    })
+    for (const m of this.braziers) m.instanceMatrix.needsUpdate = true
   }
 
   update(s: Simulation, dt: number) {
@@ -156,32 +177,41 @@ export class RiftView {
     const state = show ? s.wilds.state(w.id) : 'spent', open = state === 'active', t = s.time
     this.heat += ((open ? 1 : 0) - this.heat) * Math.min(1, dt * 1.6)
     if (!open && this.heat < 0.002) this.heat = 0
-    const heat = this.heat, env = s.below ? 1 : 1 - 0.4 * heat
+    const heat = this.heat, env = s.below ? 1 : 1 - 0.15 * heat
     // only on a change: below ground the engine's other views own it
     if (this.sky && env !== this.env) (this.scene as T.Scene).environmentIntensity = this.env = env
     if (this.sky && heat && !s.below) {
       const scene = this.scene as T.Scene, fog = scene.fog as T.FogExp2, back = scene.background as T.Color
-      this.sky.tint.lerp(GLOOM, heat * 0.8)
-      fog.color.lerp(GLOOM, heat * 0.75)
-      back.lerp(GLOOM, heat * 0.8)
-      this.sky.sun.color.lerp(RED, heat * 0.3)
-      this.sky.sun.intensity *= 1 - 0.55 * heat
-      this.sky.ambient.intensity *= 1 - 0.35 * heat
-      this.sky.rim.color.lerp(RED, heat * 0.7)
+      // a mood, not a filter: foes, the hero and the red warning rings must stay readable
+      this.sky.tint.lerp(GLOOM, heat * 0.35)
+      fog.color.lerp(GLOOM, heat * 0.35)
+      back.lerp(GLOOM, heat * 0.35)
+      this.sky.sun.color.lerp(RED, heat * 0.1)
+      this.sky.sun.intensity *= 1 - 0.2 * heat
+      this.sky.ambient.intensity *= 1 - 0.1 * heat
+      this.sky.rim.color.lerp(RED, heat * 0.35)
     }
     if (!show) return
+    // from afar a bowl is a few pixels, yet the rig is never frustum culled: its draws and shadows ran from 160 m off
+    const near = dist(s.j, w) < 100
+    for (const m of this.braziers) m.visible = near
+    this.stones.castShadow = !this.low && near
+    if (this.scan) this.scan.castShadow = near
+    this.stones.visible = !(this.scan && dist(s.j, w) < 45)
+    if (this.scan) this.scan.visible = !this.stones.visible
     this.pall.visible = heat > 0
-    this.pall.material.opacity = 0.66 * heat
+    this.pall.material.opacity = 0.3 * heat
     // idle: the teal swirl alone; open: red, the crystal up, stones in the air and the beam; spent: all of it still and dark
     const u = this.pool.material.uniforms
     u.t.value = t
     u.c.value.copy(TEAL).lerp(RED, heat)
-    u.k.value = state === 'spent' ? 0.07 : 0.75 + 0.75 * heat
+    u.k.value = state === 'spent' ? 0.07 : 0.75 - 0.45 * heat // open: faint, so the foes' ground rings read over it
     this.halo.visible = state !== 'spent'
     this.halo.material.color.copy(u.c.value)
+    this.halo.material.opacity = 0.28 // the camera walks into this glow: any more washes the whole screen
     this.halo.position.y = 0.6 + 2.4 * heat
     this.beam.visible = open
-    this.beam.material.opacity = 0.36 + 0.08 * Math.sin(t * 5.2)
+    this.beam.material.opacity = 0.14 + 0.04 * Math.sin(t * 5.2)
     this.shards.visible = heat > 0.02
     this.shards.position.y = Math.sin(t * 0.8) * 0.16 - (1 - heat) * 5
     this.shards.rotation.y = t * 0.4
@@ -193,9 +223,9 @@ export class RiftView {
       d.rotation.set(a * heat, k, a * 0.7 * heat)
       d.scale.setScalar(0.22 + (k % 3) * 0.12)
       d.updateMatrix()
-      this.orbit.setMatrixAt(k, d.matrix.multiply(this.base))
+      this.orbit.setMatrixAt(k, d.matrix)
     }
     this.orbit.instanceMatrix.needsUpdate = true
-    this.fires.forEach((f, k) => f.glow.scale.setScalar(2.2 + Math.sin(t * 9 + k * 2) * 0.18 + (this.low ? 0 : Math.sin(t * 23 + k) * 0.08)))
+    this.fires.forEach((f, k) => f.glow.scale.setScalar(1.6 + Math.sin(t * 9 + k * 2) * 0.18 + (this.low ? 0 : Math.sin(t * 23 + k) * 0.08)))
   }
 }

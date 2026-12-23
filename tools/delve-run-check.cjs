@@ -11,6 +11,10 @@ const { defaults, weapons } = require('../src/game/catalog.ts')
 const { dist, angle, step } = require('../src/game/world.ts')
 const { openCache, itemPower, BASE_BY_ID } = require('../src/game/items/index.ts')
 const { bandOf, missionAl } = require('../src/game/progression.ts')
+const { STASH_MAX } = require('../src/game/items/migrate.ts')
+const { newDelve } = require('../src/game/delve/rules.ts')
+const { dungeonFor } = require('../src/game/dungeon.ts')
+const { hash32 } = require('../src/game/items/craft.ts')
 const { inHazard } = require('../src/game/delve/hazards.ts')
 const { trapBites } = require('../src/game/delve/traps.ts')
 
@@ -161,6 +165,15 @@ function bot(j) {
       if (!sealed && (d.rite.solved || seal.path <= plan.riteRoom.path)) return go(seal, 1.5)
       if (!d.rite.solved) return dist(j, plan.riteRoom) > Math.min(plan.riteRoom.w, plan.riteRoom.d) / 2 ? go(plan.riteRoom, 2) : rite(d)
     }
+    // ALL=1: a thorough player sees every side room before the warden (walls first: a secret chest lies behind one)
+    if (process.env.ALL) {
+      const side = [
+        ...plan.gates.filter((g) => g.kind === 'cracked').map((g) => [g, 'g' + g.id, 2.5]),
+        ...plan.chests.filter((c) => c.tier < 3 && !c.cursed).map((c) => [c, 'c' + c.id, 2.1]),
+        ...(plan.shrineRoom ? [[plan.shrineRoom, 'sh', 2.5]] : []), [plan.font, 'f', 2.5],
+      ].find(([, key]) => !run.done.includes(key))
+      if (side) return press(side[0], side[2])
+    }
     go(plan.boss, 2)
   }
   b.frame = () => {
@@ -168,7 +181,7 @@ function bot(j) {
     b.panel = null
     if (p) {
       s.paused = false
-      if (p.type === 'defeat') { b.deaths++; if (b.wardenAt && !b.wardenSecs) { b.wardenDeaths++; b.wardenAt = 0 } } // warden secs = the winning attempt
+      if (p.type === 'defeat') { b.deaths++; if (TRACE) console.error('DEATH', b.wardenAt ? 'warden ' + (b.t - b.wardenAt).toFixed(0) + 's boss ' + (b.boss?.hp / b.boss?.max).toFixed(2) : 'floor', 'fish', j.fish, 'hp', Math.round(maxHp(j))); if (b.wardenAt && !b.wardenSecs) { b.wardenDeaths++; b.wardenAt = 0 } } // warden secs = the winning attempt
       else if (p.type === 'dialogue') p.finish?.('')
       else if (p.type === 'puzzle') p.finish?.()
       else if (p.type === 'boon') s.takeBoon(s.delve.run.offer[0])
@@ -193,6 +206,7 @@ function bot(j) {
       if (b.stuck > 0.8) { b.stuck = 0; b.detour = (rnd() < 0.5 ? -1 : 1) * (1.1 + rnd()); b.until = b.t + 0.7; input.press.add('jump') }
     }
     const now = s.delve
+    if (now?.boss) b.boss = now.boss
     if (now?.boss && !b.wardenAt) b.wardenAt = b.t
     if (b.wardenAt && !b.wardenSecs && now?.warden && !now.warden.alive) b.wardenSecs = b.t - b.wardenAt
     if (now && Math.round(b.t / DT) % 150 === 0) wear(j)
@@ -215,8 +229,12 @@ function valid(j, what) {
   assert.fail(`${what}: save no longer valid, broken by ${bad} ${JSON.stringify(bad.map((k) => j[k])).slice(0, 600)}`)
 }
 
-function play(site, depth, omens) {
+function play(site, depth, omens, runs) {
+  if (runs === undefined) seed = 7 // each floor draws its own luck, so a change in one cannot fail another
   const j = hero(site), al = j.level, gold = j.gold
+  // a depth the hero has not opened would be clamped to 1
+  j.delve = { ...newDelve(), runs: runs ?? 0 }
+  j.delve.best[site] = depth - 1
   const b = bot(j), s = b.s
   s.descend(site, depth, omens)
   let items = 0, last = 0
@@ -228,9 +246,40 @@ function play(site, depth, omens) {
   }, 18)
   const run = j.delve.run
   const where = ok ? '' : `STUCK seals=${run?.seals} "${s.delve?.objective.text}" rite=${s.delve?.rite.progress} done=${run?.done.join(',')} by ${JSON.stringify(b.by)}`
+  if (runs !== undefined) return { site, depth, k: runs, ok: !!ok, min: b.t / 60, deaths: b.deaths, wd: b.wardenDeaths, bars: b.taken / maxHp(j), warden: b.wardenSecs, slain: b.tally?.slain ?? run?.slain, at: ok ? '' : s.delve?.objective.text, by: b.by }
   valid(j, `site ${site}`)
   console.log(`site ${site} d${depth} al${al}  ${(b.t / 60).toFixed(1)} min  warden ${b.wardenSecs.toFixed(0)}s  taken ${Math.round(b.taken)} (${(b.taken / maxHp(j)).toFixed(1)} bars)  deaths ${b.deaths} (${b.wardenDeaths} at warden)  foes ${b.tally?.slain ?? run?.slain}  gold ${j.gold - gold}  items ${items}  ${where}`)
   return ok
+}
+
+// Sentries hold their ground: they let you go, sleep once you are well away, and only the survivors wake again
+function sentries(site) {
+  const j = hero(site), b = bot(j), s = b.s
+  s.descend(site, 1, [])
+  const plan = s.delve.dungeon.plan, room = plan.rooms.find((r) => r.kind === 'gauntlet'), step_ = (n) => { for (let i = 0; i < n; i++) { s.combat.safe = 9; s.update(DT) } }
+  const at = (p) => Object.assign(j, { x: p.x, z: p.z })
+  at(room)
+  for (let i = 0; i < 300 && !s.combat.live.length; i++) step_(1)
+  const foes = s.combat.live.slice()
+  assert.ok(foes.length > 1 && foes.every((m) => m.post), 'sentries: the gallery patrol has no post')
+  const r = foes[0].post.r
+  // real floor only (a point in a wall pushes her back among them): just off their ground but clear of the sealed hall, whose fight
+  // takes over from any other, then the entry, far behind and with no foes of its own
+  const h = plan.sealRoom, clear = (p) => dist(plan.nearest(p), p) < 0.1 && (Math.abs(p.x - h.x) > h.w / 2 + 3 || Math.abs(p.z - h.z) > h.d / 2 + 3)
+  const off = Array.from({ length: 32 }, (_, i) => step(room, (i * Math.PI) / 16, r + 4)).find(clear)
+  const entry = plan.rooms.find((q) => q.kind === 'entry')
+  assert.ok(off && dist(entry, room) > r + 8, 'sentries: no floor to step off to')
+  foes[0].hp = 0
+  at(off)
+  step_(150)
+  assert.ok(dist(j, room) > r && s.combat.live.every((m) => dist(m, room) <= r), 'sentries: they left their ground')
+  at(entry)
+  step_(3)
+  assert.equal(s.combat.live.length, 0, 'sentries: not asleep behind you')
+  at(room)
+  for (let i = 0; i < 300 && !s.combat.live.length; i++) step_(1)
+  assert.equal(s.combat.live.length, foes.length - 1, 'sentries: only the survivors wake')
+  console.log('sentries: hold, sleep, wake as they were')
 }
 
 function death(site) {
@@ -283,14 +332,191 @@ function furniture() {
   console.log('furniture: urn breaks, gallery beam turns')
 }
 
+// Nothing follows or appears outside the shut gates, a second seal still pays its card, and a pot pays once
+function sealed(site) {
+  const j = hero(site), b = bot(j), s = b.s
+  s.descend(site, 1, ['crowded'])
+  const d = s.delve, plan = d.dungeon.plan, room = plan.sealRoom, hall = plan.rooms.find((r) => ['hall', 'crossing'].includes(r.kind) && r !== plan.riteRoom)
+  const step_ = (n) => { for (let i = 0; i < n; i++) { s.combat.safe = 9; s.paused = false; s.update(DT) } }
+  const at = (p) => Object.assign(j, { x: p.x, z: p.z })
+  at(hall)
+  for (let i = 0; i < 300 && !s.combat.live.length; i++) step_(1)
+  assert.ok(s.combat.live.length, 'sealed: no pack to drag along')
+  at(room)
+  for (let i = 0; i < 300 && d.rooms[room.id] !== 'live'; i++) step_(1)
+  const outside = () => s.combat.live.filter((m) => Math.abs(m.x - room.x) > room.w / 2 || Math.abs(m.z - room.z) > room.d / 2).map((m) => m.name)
+  assert.deepEqual(outside(), [], 'sealed: foes left outside the gates')
+  const count = s.combat.mobs.length
+  d.apply([{ spawn: 'Sailor', n: 2 }])
+  assert.equal(s.combat.mobs.length, count, 'sealed: the rite reached into the sealed hall')
+  d.apply(['solved']) // its card is still pending when the seal is won
+  assert.ok(j.delve.run.offer, 'boon: no first card')
+  let most = 0
+  for (let i = 0; i < 900 && d.rooms[room.id] !== 'clear'; i++) {
+    most = Math.max(most, s.combat.live.length)
+    for (const m of s.combat.live) m.hp = 0
+    step_(2)
+  }
+  assert.equal(d.rooms[room.id], 'clear', 'sealed: the hall never clears')
+  s.takeBoon(j.delve.run.offer[0])
+  b.panel = null
+  step_(3)
+  assert.ok(j.delve.run.offer, 'boon: the second seal paid no card')
+  const urn = plan.urns.find((u) => hash32(`${j.delve.run.seed}:u${u.id}`) % 5 === 0), gold = j.gold
+  s.props.strike(urn, 0.1)
+  const paid = j.gold
+  assert.ok(paid > gold, 'urn: a paying pot paid nothing')
+  const j2 = JSON.parse(JSON.stringify(j))
+  assert.ok(validJourney(j2), 'sealed: save invalid')
+  const s2 = new Simulation(j2, makeInput(), () => {})
+  s2.props.strike(urn, 0.1)
+  assert.equal(j2.gold, paid, 'urn: paid again after a reload')
+  console.log(`sealed hall at site ${site}: nothing outside, clears (most ${most} foes), second card owed, pot pays once`)
+}
+
 const only = process.argv.slice(2).map(Number)
+// SEEDS=8 [DEPTH=3] [FRESH=1]: one JSON line per floor and seed, for the difficulty table (shard by site with &)
+if (process.env.SEEDS) {
+  const log = console.log
+  console.log = () => {}
+  for (const site of only) for (let k = 0; k < Number(process.env.SEEDS); k++) {
+    seed = 7 + k * 101
+    const r = play(site, Number(process.env.DEPTH || 1), [], k)
+    log(JSON.stringify(r))
+  }
+  process.exit(0)
+}
+// The shrine gives one boon beyond the seals', whenever it is visited
+function shrine() {
+  let seen = 0
+  for (let site = 0; site < 8; site++) for (const first of [0, 2]) {
+    const j = hero(site), b = bot(j), s = b.s
+    s.descend(site, 1, [])
+    const d = s.delve, run = d.run, room = d.dungeon.plan.shrineRoom
+    if (!room) continue
+    const settle = () => { for (let i = 0; i < 90; i++) { s.paused = false; s.combat.safe = 9; s.update(DT); if (run.offer?.length) s.takeBoon(run.offer[0]) } }
+    run.seals = first
+    settle()
+    assert.equal(run.boons.length, first, `site ${site}: a boon per seal`)
+    Object.assign(j, { x: room.x, z: room.z })
+    s.combat.mobs = []
+    assert.equal(d.prompt()?.label, 'Kneel at the shrine', `site ${site}: no shrine prompt`)
+    d.prompt().use()
+    settle()
+    assert.equal(run.boons.length, first + 1, `site ${site}: the shrine gave nothing after ${first} seals`)
+    run.seals = 2
+    settle()
+    assert.equal(run.boons.length, 3, `site ${site}: two seals and the shrine are three boons`)
+    valid(j, `shrine ${site}`)
+    seen++
+  }
+  assert.ok(seen, 'no temple has a shrine')
+  console.log(`shrine: ${seen} visits, each gives its boon`)
+}
+
+// The door of an open run asks: resume it, or surface with the hoard and choose again
+function door() {
+  const j = hero(0), b = bot(j), s = b.s, at = require('../src/game/places.ts').markers.find((o) => o.site === 0 && o.kind === 'door')
+  const knock = () => { b.panel = null; s.paused = false; s.use(at); assert.equal(b.panel?.type, 'dialogue', 'door: no card for an open run'); assert.equal(b.panel.choice.length, 4); return b.panel }
+  s.descend(0, 1, [])
+  s.exit()
+  knock().finish('')
+  assert.ok(j.delve.run && !s.delve, 'door: closing the card must change nothing')
+  knock().finish('resume')
+  assert.ok(s.delve?.run, 'door: resume did not go in')
+  s.exit()
+  j.delve.run.gold = 50
+  knock().finish('surface')
+  assert.ok(!j.delve.run, 'door: surface left the run open')
+  b.panel = null
+  s.use(at)
+  assert.equal(b.panel?.type, 'delve', 'door: depth cannot be chosen again')
+  console.log('door: an open run can be resumed or surfaced')
+}
+
+// Out of a temple there are some seconds of peace at the mouth; through a story door you face the way in
+function surfacing(site) {
+  const j = hero(site), b = bot(j), s = b.s
+  s.descend(site, 1, [])
+  s.update(DT)
+  s.events.wait = 0 // an event is due the moment you come up
+  s.ascend()
+  const at = { x: j.x, z: j.z }
+  for (let t = 0; t < 19; t += DT) {
+    b.panel = null
+    s.paused = false
+    s.update(DT)
+    assert.ok(!s.combat.mobs.length && !s.events.run && s.packs.idle.every((m) => dist(m, at) > 25), `surfacing: company at the mouth after ${t.toFixed(0)} s`)
+  }
+  assert.ok(s.hushed, 'surfacing: the peace ended early')
+  s.time += 2
+  assert.ok(!s.hushed, 'surfacing: the peace never ends')
+  let doors = 0
+  campaign.forEach((m, mission) =>
+    m.steps.forEach((beat, k) => {
+      if (beat.kind !== 'door') return
+      const v = bot(Object.assign(hero(m.site), { mission, beat: k })).s
+      v.progress()
+      assert.equal(v.j.yaw, dungeonFor({ cave: m.site, delve: v.j.delve }).spawnYaw, `door ${m.id}: turned away from the way in`)
+      doors++
+    }),
+  )
+  assert.ok(doors, 'no door beat found')
+  console.log(`surfacing: 20 s of peace at the mouth, ${doors} story doors keep the way in ahead`)
+}
+
+// A warden's charge into the keg in your arms bursts it: your hands must be empty after, or it never leaves them
+// A full pack cannot take a legendary: Go deeper and Surface must bring it along, on open floor
+function fullPack(site) {
+  const j = hero(site), s = bot(j).s
+  s.descend(site, 1, [])
+  const [card] = openCache('boss', 10, bandOf(10), 0, j.weapon, rnd)
+  while (j.stash.length < STASH_MAX) j.stash.push({ ...card, uid: 'f' + j.stash.length })
+  const g = { item: { ...card, uid: 'keeper', rarity: 'legendary' }, x: j.x, z: j.z + 200, age: 0 }
+  s.groundItems.push(g)
+  s.delve.run.done.push('warden')
+  for (const [how, go] of [['deeper', () => s.deeper([])], ['ascend', () => s.ascend()]]) {
+    g.x = j.x
+    g.z = j.z + 200
+    go()
+    assert.ok(s.groundItems.includes(g) && dist(j, g) < 4.3, `full pack, ${how}: the legendary was left behind`)
+    const p = { x: g.x, z: g.z }
+    if (s.below) s.temple.confine(p)
+    assert.ok(dist(p, g) < 1e-6, `full pack, ${how}: the legendary lies in stone`)
+  }
+  console.log('full pack: a legendary follows to the next floor and to the surface')
+}
+
+function keg(site) {
+  const j = hero(site), b = bot(j), s = b.s
+  s.descend(site, 1, [])
+  s.update(DT)
+  const d = s.delve, k = d.kegs[0]
+  Object.assign(j, { x: k.x, z: k.z })
+  d.prompt().use()
+  assert.equal(d.carried, k, 'keg: not lifted')
+  Object.assign(d, { boss: { x: j.x, z: j.z }, rush: { in: 0, yaw: 0, left: 0.1 } })
+  d.charge(DT)
+  assert.ok(k.gone && !d.carried, 'keg: burst in your arms but still carried')
+  assert.notEqual(d.prompt()?.label, 'Set down and light the keg', 'keg: prompt still offers a burst keg')
+  console.log('keg: a charge bursts it out of your arms')
+}
+
 let failed = 0
-if (only.length) for (const site of only) failed += !play(site, Number(process.env.DEPTH || 1), [])
+if (process.env.ONLY) ({ sealed, sentries, shrine, door, keg, surfacing, fullPack })[process.env.ONLY](only[0])
+else if (only.length) for (const site of only) failed += !play(site, Number(process.env.DEPTH || 1), [])
 else {
   for (let site = 0; site < 8; site++) failed += !play(site, Number(process.env.DEPTH || 1), [])
   // depth 3 outlevels this hero: it must run clean, not necessarily win
   for (let site = 0; site < 8; site++) play(site, 3, [['thinlight', 'crowded'], ['vigil', 'redtide'], ['throes', 'wake'], ['spite', 'gourds']][site % 4])
   furniture()
+  keg(7)
+  shrine()
+  door()
+  surfacing(1)
+  fullPack(3)
+  sealed(2)
+  sentries(2)
   death(0)
   reload(1)
 }

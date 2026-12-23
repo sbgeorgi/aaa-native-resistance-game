@@ -45,6 +45,8 @@ export type Trap = Point & { y: number; period: number; phase: number } & (
     | { type: 'boulder'; x2: number; z2: number; r: number }
   )
 export type Mark = Point & { y: number; n: number }
+/** A place round the warden's floor where depths/stage.ts builds the temple's signature set; main is behind the altar. yaw faces the middle. */
+export type Station = Point & { y: number; yaw: number; main: boolean }
 
 // Each spine holds one rite room ('rite', 'sluice' or the first 'cells'), one champion 'arena' and one 'gauntlet'
 const S = (spine: string, sides: string) => ({
@@ -82,6 +84,7 @@ export class Plan {
   urns: Urn[] = []
   props: Prop[] = []
   chests: Chest[] = []
+  stations: Station[] = []
   traps: Trap[] = []
   pillars: (Point & { y: number; s: number; broken: boolean })[] = []
   steles: Mark[] = [] // 0 and 1 are the inscriptions on the main path, 2 is hidden
@@ -335,7 +338,7 @@ export class Plan {
         const len = 5 + Math.floor(rng() * 4) + (path >= 0 ? 1 : 0),
           sx = dir === 1 ? 1 : dir === 2 ? -1 : 0,
           sz = dir === 0 ? -1 : 0,
-          slide = Math.round((rng() - 0.5) * 5)
+          slide = Math.round((rng() - 0.5) * 5) * (from.kind === 'entry' ? 0 : 1) // the hero walks straight through his first door
         const x = Math.round(from.x + sx * (from.w / 2 + len + w / 2) + (dir === 0 ? slide : 0)),
           z = Math.round(from.z + sz * (from.d / 2 + len + d / 2) + (dir === 0 ? 0 : slide))
         const x0 = x - Math.floor(w / 2),
@@ -524,7 +527,7 @@ export class Plan {
 
     const urn = (p: Point, model: string) => {
       const big = model.startsWith('inv-')
-      this.urns.push({ id: this.urns.length, ...p, y: y(p), model, yaw: rng() * 6.28, s: model === 'inv-barrel' ? 1.1 : model === 'inv-crate' ? 0.9 : 0.65 + rng() * 0.3 })
+      this.urns.push({ id: this.urns.length, ...p, y: y(p), model, yaw: rng() * 6.28, s: model === 'inv-barrel' ? 1.1 : model === 'inv-crate' ? 0.9 : model === 'pot-clay' ? 0.48 + rng() * 0.2 : 0.65 + rng() * 0.3 })
       this.solids.push({ x: p.x, z: p.z, r: big ? 0.45 : 0.28, h: 1 })
       keep(p, 0.5)
     }
@@ -559,7 +562,7 @@ export class Plan {
     }
     const offering = (p: Point) => {
       const q = this.nearest(p)
-      const model = invaded ? pick(['loot-goblets', 'loot-candelabra', 'loot-bust']) : pick(['offering-gold-vase', 'offering-copper-urn', 'offering-conch'])
+      const model = invaded ? pick(['loot-goblets', 'loot-candelabra']) : pick(['offering-gold-vase', 'offering-copper-urn', 'offering-conch'])
       this.props.push({ ...q, y: y(q), model, yaw: rng() * 6.28, s: model === 'offering-conch' ? 0.35 : model === 'loot-candelabra' ? 1.2 : 0.55 })
     }
     const candles = (p: Point) => {
@@ -595,6 +598,43 @@ export class Plan {
       if (invaded && type === 'flame') this.props.push({ ...p, y: y(p) + 0.6, model: 'flame-lion', yaw, s: 0.9 })
     }
 
+    // small stories instead of even scatter; `face` is where the group looks
+    const IDOLS = invaded ? ['loot-saint-statue'] : ['idol-manta', 'idol-whale', 'idol-shark']
+    const guardian = () => (rng() < 0.5 ? IDOL[site] : pick(IDOLS))
+    const toward = (p: Point, face: Point, d: number, turn: number) => {
+      const a = Math.atan2(face.x - p.x, face.z - p.z) + turn
+      return { x: p.x + Math.sin(a) * d, z: p.z + Math.cos(a) * d }
+    }
+    const loose = (p: Point, model: string, s: number, r: number) => {
+      if (!clear(p, r)) return
+      this.props.push({ ...p, y: y(p) - 0.04, model, yaw: rng() * 6.28, s, node: Math.floor(rng() * 6) })
+      solid(p, r, 1)
+    }
+    const story = (kind: number, p: Point, face: Point) => {
+      if (kind === 0) {
+        // an idol and what was left before it
+        statue(p, face, guardian(), 2.4)
+        for (const turn of [-0.7, 0, 0.7]) offering(toward(p, face, 1.35, turn))
+        for (const turn of [-1.3, 1.3]) candles(toward(p, face, 1.3, turn))
+      } else if (kind === 1) {
+        // a looted camp: cargo pulled open, a candle left burning
+        const goods = ['inv-crate', 'inv-barrel', 'inv-crate-long', 'pot-lidded', 'pot-clay']
+        goods.forEach((model, i) => {
+          const q = i ? toward(p, face, 0.95 + (i % 2) * 0.3, i * 1.45) : p
+          if (clear(q, 0.45)) urn(q, model)
+        })
+        candles(toward(p, face, 1.5, 0.25))
+      } else if (kind === 2) {
+        // a collapsed bay: the stump of a pillar in its own rubble
+        pillar(p, y(p), 0.9, 0.7, true)
+        for (let i = 0; i < 4; i++) loose(toward(p, face, 1.25 + rng() * 0.7, i * 1.6 + rng()), pick(RUBBLE[site]), 0.45 + rng() * 0.9, 0.35)
+      } else {
+        // a sentinel raised high on its own column
+        statue(p, face, guardian(), 1.7, 0.75, 2.3)
+        for (const turn of [-0.9, 0.9]) candles(toward(p, face, 1.2, turn))
+      }
+    }
+
     // the two inscriptions first, so nothing takes their wall
     const entry = this.rooms[0],
       before = this.rooms.find((r) => r.path === this.riteRoom.path - 1)!
@@ -608,21 +648,24 @@ export class Plan {
         wide = r.dir === 0 ? r.w : r.d
       const at = (across: number, deep: number) => this.rel(r, across, deep)
       switch (r.kind) {
-        case 'entry':
-          for (const s of [-1, 1]) {
-            statue({ x: r.x + s * 4.4, z: r.z - 5 }, { x: 0, z: 3 }, IDOL[site], 2.4)
-            brazier({ x: r.x + s * 4.6, z: r.z + 1.4 })
-          }
-          candles({ x: r.x - 3.4, z: r.z + 5.6 })
-          cluster(r, 1)
+        case 'entry': {
+          // which two stories greet her differs by temple and by seed, and so does the side
+          const scene = (site * 3 + this.seed) % 4,
+            flip = (this.seed + site) % 2 ? -1 : 1
+          story([0, 3, 0, 3][scene], { x: r.x - flip * 4.4, z: r.z - 5 }, { x: 0, z: 3 })
+          story([1, 3, 2, 1][scene], { x: r.x + flip * 4.4, z: r.z - 5 }, { x: 0, z: 3 })
+          for (const s of [-1, 1]) for (const deep of [1.4, -2.4]) brazier({ x: r.x + s * 4.6, z: r.z + deep }) // an avenue of fire to the door
+          candles({ x: r.x - flip * 3.4, z: r.z + 5.6 })
           break
+        }
         case 'hall':
           // Root Sanctuary and Salt Archive: beds heave up between the pillar rows
-          if (site === 2 || site === 4) for (const s of [-1, 1]) spikes(at(s * 1.7, s * along * 0.18), 3, 3, s > 0 ? 0.5 : 0)
+          // both beds past the middle: the pack wakes at the centre and fights toward the way in
+          if (site === 2 || site === 4) for (const s of [-1, 1]) spikes(at(s * 1.7, along * (s < 0 ? 0.24 : 0.36)), 3, 3, s > 0 ? 0.5 : 0)
           for (const sx of [-1, 1]) for (const sz of [-1.5, -0.5, 0.5, 1.5]) pillar({ x: r.x + sx * r.w * 0.26, z: r.z + (sz * r.d) / 4.6 }, r.h, 1, 0.72, rng() < 0.24)
-          rubble(r, 3)
-          cluster(r, 4)
-          for (const s of [-1, 1]) statue({ x: r.x + s * (r.w / 2 - 1.6), z: r.z }, c, IDOL[site], 2.2, 0.8)
+          rubble(r, 1)
+          cluster(r, 2)
+          for (const s of [-1, 1]) story((site + this.seed + r.id + (s > 0 ? 2 : 0)) % 4, { x: r.x + s * (r.w / 2 - 2.2), z: r.z }, c)
           break
         case 'gauntlet': {
           const mix = MIX[site],
@@ -718,7 +761,7 @@ export class Plan {
           chest(c, 1, door, r === this.curseRoom)
           for (const s of [-1, 1]) {
             candles({ x: r.x + s * 1.9, z: r.z - 1.2 })
-            statue({ x: r.x + s * 3.4, z: r.z - 3.4 }, c, invaded ? 'loot-bust' : IDOL[site], 1.3, 0.5, 0.9)
+            statue({ x: r.x + s * 3.4, z: r.z - 3.4 }, c, invaded ? 'loot-candelabra' : IDOL[site], 1.3, 0.5, 0.9)
             offering({ x: r.x + s * 1.4, z: r.z + 1 })
           }
           cluster(r, 3)
@@ -744,22 +787,33 @@ export class Plan {
           for (let i = 0; i < 3; i++) candles({ x: r.x + Math.cos(i * 2.1) * 2.4, z: r.z + Math.sin(i * 2.1) * 2.4 })
           break
         case 'boss': {
-          for (let i = 0; i < 10; i++) {
-            const a = (i / 10) * Math.PI * 2 + 0.31,
-              p = { x: r.x + Math.cos(a) * 13.3, z: r.z + Math.sin(a) * 13.3 }
-            if (i % 2) brazier(p)
-            else pillar(p, r.h, 1.25, 0.88, i === 4)
+          // the temple's own set stands outside the fighting ring: a great piece behind the altar, eight round the edge
+          const ring = (deg: number, radius: number) => this.rel(r, Math.sin((deg * Math.PI) / 180) * radius, Math.cos((deg * Math.PI) / 180) * radius)
+          const station = (deg: number, radius: number, size: number) => {
+            const p = ring(deg, radius)
+            this.stations.push({ ...p, y: y(p), yaw: Math.atan2(r.x - p.x, r.z - p.z), main: deg === 0 })
+            solid(p, size, 6)
           }
+          for (const deg of [38, 70, 104, 138]) for (const s of [-1, 1]) station(s * deg, 14.3, 1.15)
+          for (const s of [-1, 1]) for (const deg of [54, 121]) brazier(ring(s * deg, 13))
           // the middle stays bare for the fight; low candles light it
           for (let i = 0; i < 4; i++) candles({ x: r.x + Math.cos(i * 1.57) * 6, z: r.z + Math.sin(i * 1.57) * 6 })
           const behind = (d: number, across: number) => this.rel(r, across, r.d / 2 - 4.6 + d)
-          statue(behind(2.4, 0), c, invaded ? 'loot-saint-statue' : site === 3 || site === 0 ? 'idol-whale' : IDOL[site], 3.6, 0.9, 1.1)
+          const great = invaded ? 'loot-saint-statue' : site === 3 || site === 0 ? 'idol-whale' : IDOL[site]
+          // placed outright: the altar's own clearance used to refuse him, and the warden stood before a bare wall
+          const throne = behind(2.4, 0),
+            facing = Math.atan2(r.x - throne.x, r.z - throne.z),
+            broadside = great === 'idol-whale' || great === 'idol-shark' // the long beasts stand side on
+          this.props.push({ ...throne, y: y(throne) + 2.2, model: great, yaw: facing + (broadside ? Math.PI / 2 : 0), s: invaded ? 5 : broadside ? 3.5 : 4.2 })
+          solid(throne, 1.7, 6)
+          for (const s of [-1, 1]) solid(behind(2.6, s * 2.4), 1, 1)
+          this.stations.push({ ...behind(2.4, 0), y: r.h, yaw: Math.atan2(r.x - behind(2.4, 0).x, r.z - behind(2.4, 0).z), main: true })
+          for (const s of [-1, 1]) brazier(behind(1.6, s * 3.4))
           for (const s of [-1, 1]) {
             candles(behind(0.2, s * 2.6))
             offering(behind(1.2, s * 2))
           }
-          chest(behind(0.8, 4.2), 3, c)
-          rubble(r, 3)
+          chest(behind(0.2, 4.4), 3, c)
           break
         }
       }

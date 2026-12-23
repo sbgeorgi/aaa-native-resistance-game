@@ -13,7 +13,7 @@ const TEXT: Record<RiteKind, [prompt: string, hint: string]> = {
   sluice: ['Turn all three wheels before the water takes the room.', 'Stay at a wheel until it stops, and each one you finish slows the flood.'],
   loom: ['Raise every thread of the loom.', 'A lever moves its neighbours too, so pull each knotted lever once.'],
   echo: ['Answer the stones in the order they sing.', 'Watch which stone glows with each note, then touch them in that order.'],
-  stars: ['Walk the seven stars in the order carved on the wall.', 'The wall counts the stars from one to seven, and the floor forgives nothing after the first.'],
+  stars: ['Walk the seven stars in the order of their marks.', 'Each star is studded from one to seven, and the floor forgives nothing after the first.'],
   arcs: ['Hold each star circle in turn until it burns.', 'A circle will not fill while something else stands in it.'],
   hearths: ['Light both hearths of a pair before the first one dies.', 'Matching marks are mother and daughter, and lit pairs do not burn forever.'],
   link: ['Break the four chain anchors with powder.', 'Only a keg that bursts right beside an anchor will crack it.'],
@@ -130,7 +130,15 @@ export class Rite implements RiteView {
       this.goal = 5
     } else if (kind === 'echo') {
       const marks = shuffle([0, 1, 2, 3])
-      ;[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], i) => put('stone', u * room.w * 0.22, v * room.d * 0.22, { mark: marks[i] }))
+      // an arc beyond the middle, seen from the way in: all four fit on screen for whoever listens there
+      const [fx, fz] = [[0, -1], [1, 0], [-1, 0]][room.dir] ?? [0, -1],
+        far = clamp(this.size * 0.27, 3.6, 4.8)
+      ;[-66, -22, 22, 66].forEach((deg, i) => {
+        const a = (deg * Math.PI) / 180,
+          ahead = Math.cos(a) * far,
+          side = Math.sin(a) * far
+        put('stone', fx * ahead - fz * side, fz * ahead + fx * side, { mark: marks[i] })
+      })
       // never the same stone twice running, so every note reads as its own flash
       for (let i = 0; i < 4; i++) this.song.push(i ? (this.song[i - 1] + 1 + Math.floor(this.rng() * 3)) % 4 : Math.floor(this.rng() * 4))
       this.goal = 7
@@ -150,6 +158,24 @@ export class Rite implements RiteView {
       this.goal = 4
     }
     this.glow()
+  }
+
+  /** echo: what the stones ask of the player now; '' when nothing */
+  get cue() {
+    if (this.kind !== 'echo' || this.solved || this.voice === 'quiet') return ''
+    return this.voice === 'singing' ? 'Listen to the stones' : `Your turn · note ${this.n + 1} of ${this.len}`
+  }
+
+  canReplay(hero: Point) {
+    // offered after a few seconds, clear of the 'Your turn' line
+    return !this.solved && this.voice === 'listening' && this.clock > 3 && dist(hero, this.centre) < 3.5
+  }
+
+  /** echo: the song again for whoever waits at the middle; no penalty, the answer starts over */
+  replay(): RiteEvent[] {
+    if (this.solved || this.voice !== 'listening') return []
+    this.sing(-0.4)
+    return [{ brief: 'Listen.' }]
   }
 
   /** A save that already solved it */
@@ -289,13 +315,19 @@ export class Rite implements RiteView {
       case 'echo': {
         for (const p of this.parts) p.glow = Math.max(0, p.glow - dt * 2.5)
         // sung to whoever reaches the middle, after a breath so the first note is not missed
-        if (this.voice === 'quiet' && dist(hero, this.centre) < 3.5) this.sing(-0.8)
+        if (this.voice === 'quiet' && dist(hero, this.centre) < 3.5) {
+          this.sing(-0.8)
+          out.push({ brief: 'Listen.' })
+        }
+        if (this.voice === 'listening') this.clock += dt
         if (this.voice !== 'singing') break
         this.clock += dt
         if (this.clock < 0) break
         const i = Math.floor(this.clock / 0.62)
         if (i >= this.len) {
           this.voice = 'listening'
+          this.clock = 0
+          out.push({ brief: `Your turn · ${this.len} notes` })
           break
         }
         const stone = this.parts.find((p) => p.mark === this.song[i])!

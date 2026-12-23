@@ -2,6 +2,7 @@
 import { items } from '@/game/catalog'
 import type { Mob } from '@/game/combat'
 import type { Journey } from '@/game/journey'
+import { header } from '@/game/places'
 import { xpToNext } from '@/game/progression'
 import type { Pin, PinKind } from '@/game/living'
 import type { SlotView } from '@/game/satchel'
@@ -28,6 +29,29 @@ export function barView(sim: Simulation): SlotView[] {
     const id = sim.j.bar[k] ?? '', n = id ? (sim.j.inventory[id] ?? 0) : 0
     return { id, name: items[id]?.name ?? '', n, left: 0, of: 0, usable: n > 0 }
   })
+}
+
+const temples = new Set(Array.from({ length: 8 }, (_, k) => header(k)))
+/** A banner's second line. A temple's name is already on the map label, so it is dropped (''); a line still queued from another
+ * temple is stale and not shown at all (undefined). `here` is the temple the hero is in, '' above ground */
+export const bannerSub = (sub: string, here: string) => (!temples.has(sub) ? sub : sub === here ? '' : undefined)
+
+/** Foe and folk plates that would print over one another step up, the lowest on screen first. Returns the px to lift each by.
+ * Drop and event plates (coloured) keep their place. shortcut: widths are estimated from the text, measure the nodes if names still touch */
+export function liftPlates(labels: { x: number; y: number; name: string; tags?: string; level?: number; danger?: boolean; color?: string }[], W: number, H: number) {
+  const lift = labels.map(() => 0), held: { l: number; r: number; t: number; b: number }[] = []
+  for (const k of labels.map((_, k) => k).sort((a, b) => labels[b].y - labels[a].y)) {
+    const v = labels[k]
+    if (v.color) continue
+    const w = Math.max((v.name.length + (v.level === undefined ? 0 : 3)) * 7, (v.tags?.length ?? 0) * 6.5, v.danger ? 70 : 0),
+      h = 16 + (v.tags ? 16 : 0) + (v.danger ? 9 : 0),
+      l = v.x * W - w / 2, r = l + w
+    let b = v.y * H
+    for (let hit; (hit = held.find((o) => l < o.r && r > o.l && b - h < o.b && b > o.t)); ) b = hit.t - 2
+    held.push({ l, r, t: b - h, b })
+    lift[k] = v.y * H - b
+  }
+  return lift
 }
 
 export const feedLines = (sim: Simulation) => sim.life.feed.filter((l) => sim.time - l.t < 6).slice(-4)

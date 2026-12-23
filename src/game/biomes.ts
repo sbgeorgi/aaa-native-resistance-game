@@ -42,11 +42,11 @@ export function watercourses(scene: T.Scene, a: Assets, clock: T.IUniform<number
       depthWrite: false,
     })
   const channels: [number, number, number][] = [
-    [1, 0.28, 4],
-    [1, 0.36, 3],
+    [1, 0.1, 4], // both pass beside the temple's approach, not across it
+    [1, 0.62, 3],
     [2, -0.86, 3],
     [3, 0.75, 3],
-    [5, -0.06, 3],
+    [5, 0.1, 3], // clear of the rift's ring
     [6, 1.4, 5],
     [6, 2.14, 4],
     [6, -1.11, 6],

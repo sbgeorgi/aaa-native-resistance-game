@@ -1,5 +1,7 @@
 // Immediate-mode instancing for the temple's moving parts: every frame each thing puts itself again, nothing allocates.
+// Also the few shapes they are carved and forged from.
 import * as T from 'three'
+import { glow } from './light'
 
 const o = new T.Object3D()
 o.rotation.order = 'YXZ' // yaw, then tilt, then roll about its own facing
@@ -47,22 +49,118 @@ export class Pool {
   }
 }
 
-/** Soft camera-facing puffs: `put(x, y, z, 0, size, alpha, 1, color)`. Additive for fire and light, normal for dust and spray. */
+/** A solid turned from (radius, height) pairs, bottom to top, faceted like cut stone; texture tiles of `tile` metres */
+export function turned(profile: readonly (readonly [number, number])[], seg: number, tile = 2) {
+  const lathe = new T.LatheGeometry(profile.map(([r, y]) => new T.Vector2(r, y)), seg),
+    g = lathe.toNonIndexed()
+  lathe.dispose()
+  g.computeVertexNormals()
+  const p = g.getAttribute('position'),
+    n = g.getAttribute('normal'),
+    uv = g.getAttribute('uv'),
+    round = (Math.PI * 2 * Math.max(...profile.map(([r]) => r))) / tile
+  for (let i = 0; i < p.count; i++)
+    if (Math.abs(n.getY(i)) > 0.7) uv.setXY(i, p.getX(i) / tile, p.getZ(i) / tile)
+    else uv.setXY(i, uv.getX(i) * round, p.getY(i) / tile)
+  return g
+}
+
+/** A unit block with every edge cut, standing on the origin */
+export const block = (tile = 2) => turned([[0, 0], [0.66, 0], [0.707, 0.07], [0.707, 0.9], [0.63, 1], [0, 1]], 4, tile).rotateY(Math.PI / 4)
+
+/** For instanced blocks of any size: the stone keeps its scale (a texture tile is `tile` metres), however the block is stretched */
+export function metric<M extends T.Material>(mat: M, tile = 2): M {
+  const prior = mat.onBeforeCompile, key = mat.customProgramCacheKey()
+  mat.onBeforeCompile = (shader, gl) => {
+    prior.call(mat, shader, gl)
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+#ifdef USE_INSTANCING
+  vec3 mq = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), mn = abs(normal);
+  vec2 mv = (mn.y > .7 ? mq.xz : mn.x > mn.z ? mq.zy : mq.xy) / ${tile.toFixed(1)} + fract(instanceMatrix[3].xz * .37);
+  #ifdef USE_MAP
+    vMapUv = mv;
+  #endif
+  #ifdef USE_NORMALMAP
+    vNormalMapUv = mv;
+  #endif
+  #ifdef USE_ROUGHNESSMAP
+    vRoughnessMapUv = mv;
+  #endif
+#endif`)
+  }
+  mat.customProgramCacheKey = () => key + '|metric' + tile
+  return mat
+}
+
+/** A unit disc (radius 1, height 1) with a cut rim; the whole texture lies flat on its face */
+export function puck(seg: number) {
+  const g = turned([[0, 0], [1, 0], [1, 0.6], [0.93, 1], [0, 1]], seg)
+  const p = g.getAttribute('position'),
+    uv = g.getAttribute('uv')
+  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.48 + 0.5, 0.5 - p.getZ(i) * 0.48)
+  return g
+}
+
+/** A bevelled tablet (1 x 1, depth 1, face toward +z) showing one glyph of the four-by-four frieze sheet */
+export function plaque(col: number, row: number) {
+  const s = new T.Shape([new T.Vector2(-0.45, -0.45), new T.Vector2(0.45, -0.45), new T.Vector2(0.45, 0.45), new T.Vector2(-0.45, 0.45)])
+  const g = new T.ExtrudeGeometry(s, { depth: 0.5, bevelThickness: 0.25, bevelSize: 0.05, bevelSegments: 1 }).translate(0, 0, 0.25)
+  const p = g.getAttribute('position'),
+    uv = g.getAttribute('uv')
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (col + p.getX(i) + 0.5) / 4, (3 - row + p.getY(i) + 0.5) / 4)
+  return g
+}
+
+/** Soft camera-facing puffs: `put(x, y, z, 0, size, alpha, stretch, color)`; a stretch over 1 draws a tongue of flame.
+ *  Additive for fire and light, normal for dust and spray. They shrink and thin out close to the lens. */
 export function puffMaterial(additive: boolean) {
   return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: additive ? T.AdditiveBlending : T.NormalBlending,
-    vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vColor; varying float vA;
+    vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vColor; varying float vA, vSeed, vTall;
       void main() {
         vec4 mv = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.);
-        mv.xy += position.xy * length(instanceMatrix[0].xyz);
-        vA = length(instanceMatrix[1].xyz); vUv = uv; vColor = instanceColor;
+        float near = smoothstep(1., 7., -mv.z);
+        vTall = length(instanceMatrix[2].xyz);
+        mv.xy += position.xy * length(instanceMatrix[0].xyz) * vec2(1., vTall) * mix(.5, 1., near);
+        vA = length(instanceMatrix[1].xyz) * mix(.55, 1., near); vUv = uv; vColor = instanceColor;
+        vSeed = fract(instanceMatrix[3].x * 7.31 + instanceMatrix[3].z * 3.77) * 6.28 + instanceMatrix[3].y * 5.;
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: /* glsl */ `varying vec2 vUv; varying vec3 vColor; varying float vA;
+    fragmentShader: /* glsl */ `varying vec2 vUv; varying vec3 vColor; varying float vA, vSeed, vTall;
       void main() {
-        gl_FragColor = vec4(vColor, smoothstep(1., .1, length(vUv - .5) * 2.) * vA);
+        vec2 p = (vUv - .5) * 2.;
+        p += .16 * vec2(sin(p.y * 4.3 + vSeed), sin(p.x * 5.1 + vSeed * 1.7)) * (1. - abs(p));
+        p.x *= 1. + max(p.y, 0.) * clamp(vTall - 1., 0., 1.) * 1.8;
+        gl_FragColor = vec4(vColor, smoothstep(1., .1, length(p)) * vA);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
+/** The soft body of a light ray: an open tube, brightest seen through its middle, with motes drifting along it */
+export function rayMaterial() {
+  return new T.ShaderMaterial({
+    uniforms: { time: glow.uNow },
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    vertexShader: /* glsl */ `varying vec3 vColor, vN, vE, vW; varying float vAlong;
+      void main() {
+        vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.), mv = viewMatrix * w;
+        vN = mat3(viewMatrix) * mat3(instanceMatrix) * normal; vE = -mv.xyz; vW = w.xyz; vColor = instanceColor; vAlong = position.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `uniform float time; varying vec3 vColor, vN, vE, vW; varying float vAlong;
+      void main() {
+        float face = pow(abs(dot(normalize(vN), normalize(vE))), 2.5);
+        float motes = .72 + .28 * sin(vW.x * 4.1 + vW.y * 3. - time * 4.) * sin(vW.z * 3.3 + time * 2.3);
+        // a ray between the lens and the hero would wash out half the screen: it thins as it nears
+        float near = mix(.12, 1., smoothstep(3., 10., length(vE)));
+        gl_FragColor = vec4(vColor, face * motes * near * smoothstep(.5, .42, abs(vAlong)));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

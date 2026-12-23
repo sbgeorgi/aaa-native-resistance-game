@@ -1,4 +1,4 @@
-export const VERSION = '0.27.0'
+export const VERSION = '0.28.0'
 export const BUILD_NAME = 'Relics of the Isles'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [

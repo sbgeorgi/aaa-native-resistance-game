@@ -1,7 +1,8 @@
 import { angle, dist, step, type Point } from '../world'
 import type { Simulation } from '../simulation'
 import type { Mob } from '../combat'
-import type { AffixId } from '../packs'
+import { AFFIXES, type AffixId } from '../packs'
+import { STORY_AL } from '../progression'
 import type { Room } from '../dungeon-plan'
 import { dungeonFor, type Dungeon } from '../dungeon'
 import { creatureGate } from '../bestiary'
@@ -27,12 +28,18 @@ const STAR = { name: 'Starlight', power: 0 }
 const LIMIT = MAX_ALIVE - 1 // j.fights records hold 8 foes (validJourney)
 // Temple foes are tougher than the land's: a floor is meant to last 6-9 minutes and a warden 45-90 s (tools/delve-run-check.cjs)
 const FOE_HP = 1.5
-const WARDEN_HP = [3.5, 4, 5.2, 4.2, 5.2, 4.6, 4.8, 6]
+const WARDEN_HP = [3.5, 4, 5.2, 4.2, 4, 4.6, 4.8, 6]
 const WARDEN_POWER = 0.62 // wardens hit softer than their guardian's numbers: a longer fight must not be a deadlier one
 const PACK_ROOMS = ['hall', 'crossing', 'flood', 'vault']
+// A new hero's two temples go easy at depth 1; below it foes hit harder by the floor rather than by their life
+const EASE = [0.65, 0.6]
+const DEPTH_POWER = 0.06
+const OVER_STORY = 0.07 // per level past the story's last: the endgame tables would triple a warden between one floor and the next
+const NAMED = new WeakMap<Simulation, Map<string, number>>() // when each room was last named
 const VERB: Partial<Record<RitePart['kind'], string>> = {
   mirror: 'Turn the mirror', wheel: 'Turn the wheel', lever: 'Pull the lever', stone: 'Touch the stone', brazier: 'Light the hearth', anchor: 'Study the anchor',
 }
+const TEMPLE_SUBS = () => new Set(Array.from({ length: 8 }, (_, i) => header(i)))
 type Fight = { kind: 'pack' | 'seal' | 'curse'; room: Room; foes: Mob[]; wave: number; chest?: number }
 export type DelvePrompt = { label: string; use: () => void; fight?: boolean } // fight: stays usable with foes standing
 
@@ -49,7 +56,8 @@ export function bank(s: Simulation): Tally | null {
   for (let i = 0; i < caches; i++) j.cache = [...(j.cache ?? []), ...openCache('boss', al + 1, bandOf(al), 0, j.weapon, s.combat.rng)].slice(0, CACHE_MAX)
   delete j.delve!.run
   s.persist()
-  return { site: run.site, depth: run.depth, secs: run.secs, slain: run.slain, gold: run.gold, caches, best: '', fell: false }
+  // the card counts what the floor paid as it went (chests, pots, coin from foes) together with the hoard
+  return { site: run.site, depth: run.depth, secs: run.secs, slain: run.slain, gold: run.gold + (run.paid ?? 0), caches, fell: false }
 }
 
 export class Director implements DelveView {
@@ -70,6 +78,7 @@ export class Director implements DelveView {
   private boss: Mob | null = null
   private spawned = new Set<Mob>()
   private met = new Set<number>() // rooms whose pack has come
+  private slept = new Map<number, { names: string[]; champion: boolean }>() // who is left of a pack you walked away from
   private carried: Keg | null = null
   private bitten = new WeakMap<object, number>()
   private warned: boolean[] = []
@@ -83,8 +92,11 @@ export class Director implements DelveView {
   private act = 0
   private rush: { in: number; yaw: number; left: number } | null = null
 
+  private purse = 0 // guanín in hand at the last tick, to count what the run pays
+
   constructor(private sim: Simulation) {
     const j = sim.j
+    this.purse = j.gold
     this.site = j.cave
     this.dungeon = dungeonFor(j)
     this.mine = j.delve?.run?.site === j.cave
@@ -106,6 +118,10 @@ export class Director implements DelveView {
     this.kegs = spots.map((p, id) => ({ id, x: p.x, z: p.z, y: plan.floor(p), fuse: 0, gone: false, home: { x: p.x, z: p.z }, back: 0 }))
     this.warden = run ? { name: LORE[this.site].warden.name, title: LORE[this.site].warden.title, phase: 1, alive: !this.done('warden') } : null
     this.objective = this.guide()
+    // a banner still waiting from another temple is dropped
+    const life = sim.life
+    life['waiting'] = life['waiting'].filter((b) => !TEMPLE_SUBS().has(b.sub))
+    if (TEMPLE_SUBS().has(life.banner?.sub ?? '')) life.banner = null
   }
 
   get run(): Run | null {
@@ -158,7 +174,11 @@ export class Director implements DelveView {
     }
     const plan = this.dungeon.plan,
       run = this.run
-    if (run) run.secs += dt
+    if (run) {
+      run.secs += dt
+      if (j.gold > this.purse) run.paid = (run.paid ?? 0) + j.gold - this.purse
+    }
+    this.purse = j.gold
     for (const m of this.spawned)
       if (m.hp <= 0) {
         this.spawned.delete(m)
@@ -168,7 +188,7 @@ export class Director implements DelveView {
       if (!inside(j, r)) continue
       if (this.rooms[r.id] === 'unseen') {
         this.rooms[r.id] = 'seen'
-        s.life.herald(LORE[this.site].rooms[r.kind], header(this.site), 'contract')
+        this.name(r.kind)
       }
     }
     this.fights()
@@ -194,6 +214,7 @@ export class Director implements DelveView {
     }
     for (const chest of plan.chests) if (this.done('c' + chest.id)) this.chests[chest.id] = Math.min(1, this.chests[chest.id] + dt * 1.6)
     this.objective = this.guide()
+    this.boon()
     if (run?.offer?.length && !c.mobs.length && s.time >= this.boonAt && !s.paused) s.menu({ type: 'boon' })
     else if (this.ask && s.time >= this.ask && !s.paused) {
       this.ask = 0
@@ -201,12 +222,38 @@ export class Director implements DelveView {
     }
   }
 
+  // names the room just entered, not one still waiting its turn, and not the same name twice in a minute
+  private name(kind: Room['kind']) {
+    const s = this.sim,
+      life = s.life,
+      sub = header(this.site),
+      title = LORE[this.site].rooms[kind],
+      named = NAMED.get(s) ?? new Map<string, number>()
+    NAMED.set(s, named)
+    if (s.time - (named.get(sub + title) ?? -99) < 60) return
+    named.set(sub + title, s.time)
+    life['waiting'] = life['waiting'].filter((b) => !TEMPLE_SUBS().has(b.sub))
+    if (TEMPLE_SUBS().has(life.banner?.sub ?? '')) life.banner = null
+    life.herald(title, sub, 'contract')
+  }
+
   // ---------------------------------------------------------------- foes
+  private get ease() {
+    const d = this.run?.depth ?? 1
+    // the Salt Archive's sentinels and its ranged pair hit hardest at any depth
+    return (this.site === 4 ? 0.82 : 1) * (d === 1 ? (EASE[this.site] ?? 1) : 1 + DEPTH_POWER * (d - 1))
+  }
+  /** The level foes are built at, and what the levels past it multiply */
+  private get grade() {
+    const al = this.al,
+      level = storyLevel(this.sim.j) <= STORY_AL ? Math.min(al, STORY_AL) : al
+    return { level, over: 1 + OVER_STORY * (al - level) }
+  }
   /** Foes of this floor take the field, or join the fight standing on it */
   private field(names: string[], at: Point, key: string, champion?: Wave['champion']): Mob[] {
     const s = this.sim,
       c = s.combat,
-      al = this.al,
+      { level: al, over } = this.grade,
       fx = this.fx
     delete s.j.fights?.[key]
     if (!c.mobs.length) {
@@ -220,7 +267,8 @@ export class Director implements DelveView {
       if (c.mobs.length >= LIMIT) break
       const m = c.foe(name, i, step(at, (i / list.length) * Math.PI * 2, i ? 2.8 : 0), al)
       c.seat(m, at)
-      m.max = m.hp = Math.round(m.max * FOE_HP)
+      m.max = m.hp = Math.round(m.max * FOE_HP * over)
+      m.power = Math.round(m.power * this.ease * over)
       const affix: AffixId | undefined = i ? undefined : (champion?.affix ?? (fx?.champions ? 'swift' : undefined))
       if (affix) c.promote(m, al, 'champion', [affix])
       if (fx?.volatile) m.traits = [...(m.traits ?? []), 'volatile']
@@ -245,15 +293,17 @@ export class Director implements DelveView {
       run = this.run
     if (f) {
       const alive = f.foes.filter((m) => m.hp > 0)
-      const waves = f.kind === 'pack' ? 1 : TEMPLES[this.site].waves.length
-      if (alive.length && !alive.some((m) => s.combat.mobs.includes(m))) {
-        // it gave up the chase: the room waits again
-        this.met.delete(f.room.id)
-        this.rooms[f.room.id] = 'seen'
-        this.fight = null
-      } else if (f.wave + 1 < waves && alive.length <= NEXT_WAVE_AT) {
-        const w = TEMPLES[this.site].waves[++f.wave]
-        f.foes.push(...this.field(w.foes, f.room, `tomb_${this.site}_${f.room.id}`, w.champion))
+      const all = this.waves,
+        waves = f.kind === 'pack' ? 1 : all.length
+      // sentries left well behind go back to sleep, so the next room is free to wake
+      const left = alive.length > 0 && alive.every((m) => m.post && dist(j, m.post) > m.post.r + 8)
+      if (left || (alive.length && !alive.some((m) => s.combat.mobs.includes(m)))) {
+        this.sleep() // left behind, or it gave up the chase: the room waits again
+      } else if (f.wave + 1 < waves && alive.length <= (f.wave ? 0 : NEXT_WAVE_AT)) {
+        const w = all[++f.wave],
+          foes = this.field(this.pack(w.foes.length), f.room, `tomb_${this.site}_${f.room.id}`, w.champion)
+        f.foes.push(...foes)
+        if (w.champion && foes[0]) s.brief(`${foes[0].title ?? foes[0].name} · ${AFFIXES[w.champion.affix].text}`, 4, true)
         sound.play('gate')
       } else if (!alive.length) {
         this.fight = null
@@ -262,30 +312,73 @@ export class Director implements DelveView {
       return
     }
     if (!run || s.combat.mobs.length) return
-    for (const r of this.dungeon.plan.rooms) {
-      if (!PACK_ROOMS.includes(r.kind) || r === this.dungeon.plan.curseRoom || r === this.dungeon.plan.riteRoom || this.met.has(r.id) || this.done('r' + r.id)) continue
-      if (!(inside(j, r, 0.5) || (dist(j, r) < Math.max(r.w, r.d) / 2 + 4 && !s.blocked(j, r, false)))) continue
-      const names = this.pack(r.kind === 'vault' ? 2 + Math.floor(this.site / 4) : 3 + Math.floor(this.site / 3))
-      if (!this.ready(names)) return
-      const foes = this.field(names, r, `tomb_${this.site}_${r.id}`)
+    const plan = this.dungeon.plan
+    for (const r of plan.rooms) {
+      // guards stand at the rite until it is solved and a patrol walks the trap gallery: both are met only from inside
+      const guard = r === plan.riteRoom,
+        inner = guard || r.kind === 'gauntlet'
+      if (!(inner || PACK_ROOMS.includes(r.kind)) || (guard && this.rite.solved) || r === plan.curseRoom || this.met.has(r.id) || this.done('r' + r.id)) continue
+      if (!(inside(j, r, 0.5) || (!inner && dist(j, r) < Math.max(r.w, r.d) / 2 + 4 && !s.blocked(j, r, false)))) continue
+      const was = this.slept.get(r.id),
+        names = was?.names ?? this.pack(inner ? 2 : r.kind === 'vault' ? 2 + Math.floor(this.site / 4) : 3 + Math.floor(this.site / 3))
+      const champion = r.kind === 'vault' && was?.champion !== false ? TEMPLES[this.site].waves[1].champion : undefined // a vault is worth a champion
+      if (!this.ready(champion ? [...names, champion.foe] : names)) return
+      const foes = this.field(names, r, `tomb_${this.site}_${r.id}`, champion)
       if (!foes.length) return
       this.met.add(r.id)
       this.rooms[r.id] = 'live'
       this.fight = { kind: 'pack', room: r, foes, wave: 0 }
+      // the gallery patrol and a vault's keepers hold their ground: you may step out and breathe
+      if (!guard && (inner || r.kind === 'vault')) {
+        for (const m of foes) m.post = { x: r.x, z: r.z, r: Math.max(r.w, r.d) / 2 + 1 }
+        s.brief('They will not leave this room · step out to breathe', 3.5)
+      }
       return
     }
+  }
+  /** The live fight ends unwon: its foes go and the room waits again, for the survivors only */
+  private sleep() {
+    const s = this.sim,
+      f = this.fight
+    if (!f) return
+    if (f.kind === 'pack') {
+      // a half-cleared vault must not hand out its champion twice
+      const champion = f.room.kind === 'vault' && f.foes[0].hp > 0
+      this.slept.set(f.room.id, { names: f.foes.filter((m, i) => m.hp > 0 && !(champion && !i)).map((m) => m.name), champion })
+    }
+    s.combat.mobs = s.combat.mobs.filter((m) => !f.foes.includes(m))
+    delete s.j.fights?.[`tomb_${this.site}_${f.kind === 'curse' ? 'curse' : f.room.id}`]
+    this.met.delete(f.room.id)
+    if (this.rooms[f.room.id] === 'live') this.rooms[f.room.id] = 'seen'
+    this.fight = null
+  }
+  private get waves() {
+    const t = TEMPLES[this.site]
+    return this.site < 2 && (this.run?.depth ?? 1) === 1 ? t.waves : [...t.waves, t.last]
   }
   private seal() {
     const s = this.sim,
       r = this.dungeon.plan.sealRoom
     if (this.done('r' + r.id) || this.fight?.kind === 'seal' || !inside(s.j, r, 2.2)) return
     const t = TEMPLES[this.site]
-    if (!this.ready([...t.roster, ...t.waves.flatMap((w) => (w.champion ? [w.champion.foe] : []))])) return
+    if (!this.ready([...t.roster, ...this.waves.flatMap((w) => (w.champion ? [w.champion.foe] : []))])) return
+    this.sleep()
+    s.combat.mobs = [] // nothing is left outside the gates: the hall could never be cleared
     const foes = this.field(this.pack(t.waves[0].foes.length), r, `tomb_${this.site}_${r.id}`)
     if (!foes.length) return
     this.rooms[r.id] = 'live'
-    this.fight = { kind: 'seal', room: r, foes: [...(this.fight?.foes ?? []), ...foes], wave: 0 }
+    this.fight = { kind: 'seal', room: r, foes, wave: 0 }
     s.brief('The gates fall', 2.6, true)
+  }
+  // what was walled in with the hoard comes out when the wall goes
+  private ambush(room: Room) {
+    const names = this.pack(3)
+    if (this.fight || !this.ready(names)) return
+    const foes = this.field(names, room, `tomb_${this.site}_${room.id}`)
+    if (!foes.length) return
+    this.met.add(room.id)
+    this.fight = { kind: 'pack', room, foes, wave: 0 }
+    this.sim.brief('Something stirs behind the stone', 2.6, true)
   }
   private won(f: Fight) {
     const s = this.sim,
@@ -305,10 +398,14 @@ export class Director implements DelveView {
   }
   private boon() {
     const run = this.run
-    if (!run || run.offer?.length) return
+    if (!run || run.offer?.length) return // tick asks again once the pending card is taken
+    const given = run.done.filter((k) => /^boon\d$/.test(k)).length
+    // one per seal, and one more for the shrine (marked before it asks)
+    if (given >= run.seals + (run.done.includes('sh') ? 1 : 0)) return
+    run.done.push(`boon${given}`)
     const pick = offer(run, mulberry32(hash32(`${run.seed}:${run.done.length}`)))
     if (pick.length) run.offer = pick
-    this.boonAt = this.sim.time + 1.4
+    this.boonAt = Math.max(this.boonAt, this.sim.time + 1.4)
     this.sim.persist()
   }
   // Without a run (story visit, old save) light patrols walk the halls no story beat stands in
@@ -357,6 +454,7 @@ export class Director implements DelveView {
         sound.play(singing ? (`note${singing.mark as 0 | 1 | 2 | 3}` as const) : 'clink')
       } else if (e === 'fail') sound.play('crash')
       else if ('spawn' in e) {
+        if (this.fight?.kind === 'seal' || this.boss) continue // nothing gets in behind shut gates
         const names = Array<string>(e.n).fill(e.spawn)
         if (this.ready(names)) {
           const foes = this.field(names, this.dungeon.plan.riteRoom, `tomb_${this.site}_rite`)
@@ -425,7 +523,11 @@ export class Director implements DelveView {
       plan.dropSolid(u)
       sound.play('crash')
       s.pulse('burst', 0.8, u, 0xcbb894)
-      if (run && hash32(`${run.seed}:u${u.id}`) % 5 === 0) s.life.spill(u, { al: this.al, gold: 4 * (1 + this.al / 12) })
+      // the floor is rebuilt on a reload, so a paying pot is remembered
+      if (run && hash32(`${run.seed}:u${u.id}`) % 5 === 0 && !this.done(`u${u.id}`)) {
+        this.mark(`u${u.id}`)
+        s.life.spill(u, { al: this.al, gold: 4 * (1 + this.al / 12) })
+      }
     }
   }
   private powder(dt: number) {
@@ -444,6 +546,7 @@ export class Director implements DelveView {
       c = s.combat,
       plan = this.dungeon.plan
     Object.assign(keg, { gone: true, fuse: 0, back: 7 })
+    if (this.carried === keg) this.carried = null // a charge can burst it in your arms
     s.pulse('burst', KEG.foeR, keg, 0xffab62)
     sound.play('burst')
     for (const m of [...c.live]) {
@@ -475,6 +578,7 @@ export class Director implements DelveView {
       this.rush = null
       if (m.hp > 0) return
       this.mark('warden')
+      this.boonAt = s.time + 3.5 // a card still owed does not cover the death
       this.rooms[plan.boss.id] = 'clear'
       this.warden = { name: lore.name, title: lore.title, phase: 3, alive: false }
       hoardWarden(run, this.al)
@@ -488,14 +592,17 @@ export class Director implements DelveView {
     const g = TEMPLES[this.site].guardian,
       names = [g.foe, TEMPLES[this.site].summon ?? g.foe]
     if (!this.ready(names)) return
-    if (c.mobs.length) c.mobs = [] // stragglers do not follow into the warden's hall
-    this.fight = null
+    this.sleep()
+    c.mobs = [] // stragglers do not follow into the warden's hall
     delete s.j.fights?.[`warden_${this.site}`]
+    const { level, over } = this.grade
     const boss = c.startBoss(g.foe, plan.boss, {
-      hp: g.hp * WARDEN_HP[this.site] * (TEMPLES[this.site].ward ? 0.65 : 1), scale: g.scale, tint: g.tint, title: lore.name, level: this.al, reward: `warden_${this.site}`, script: this.script,
+      hp: g.hp * WARDEN_HP[this.site] * (TEMPLES[this.site].ward ? 0.65 : 1), scale: g.scale, tint: g.tint, title: lore.name, level, reward: `warden_${this.site}`, script: this.script,
     })
     if (!boss) return
-    boss.power *= WARDEN_POWER
+    boss.power *= WARDEN_POWER * this.ease * over
+    boss.max = Math.round(boss.max * over)
+    boss.hp = Math.round(boss.hp * over)
     this.boss = boss
     this.spawned.add(boss)
     this.k = this.act = 0
@@ -520,7 +627,7 @@ export class Director implements DelveView {
     }
     if ((this.next -= dt) > 0 || dist(m, s.j) > 24) return false
     const move = steps(this.site, stage, this.k++, m, s.j)
-    for (const shape of move.shapes) c.mark(shape, shape.r, shape.arm, m, DANGER, shape.share * WARDEN_POWER * (this.fx?.power ?? 1), shape)
+    for (const shape of move.shapes) c.mark(shape, shape.r, shape.arm, m, DANGER, shape.share * WARDEN_POWER * this.ease * (this.fx?.power ?? 1), shape)
     this.next = move.next
     this.act = Math.max(0.6, ...move.shapes.filter((h) => h.kind !== 'pool').map((h) => h.arm))
     m.yaw = angle(m, s.j)
@@ -580,6 +687,7 @@ export class Director implements DelveView {
       }
     const part = this.rite.solved ? undefined : near(this.rite.parts, 2.4, (p) => VERB[p.kind] && !(p.kind === 'brazier' && p.on) && !(p.kind === 'wheel' && p.on))
     if (part) return { label: VERB[part.kind]!, use: () => this.apply(this.rite.act(part)), fight: true }
+    if (this.rite.canReplay(j)) return { label: 'Hear the song again', use: () => this.apply(this.rite.replay()), fight: true }
     if (s.combat.mobs.length) return null
     const chest = run ? near(plan.chests, 2.4, (o) => o.tier < 3 || this.done('warden')) : undefined
     if (chest && !this.done('c' + chest.id))
@@ -593,6 +701,7 @@ export class Director implements DelveView {
           this.mark('g' + wall.id)
           s.pulse('burst', 3, wall, 0xcbb894)
           sound.play('crash')
+          if (run) this.ambush(plan.rooms[wall.room])
         },
       }
     if (plan.steles[2] && dist(j, plan.steles[2]) < 2.4 && !this.tablets[2])
@@ -669,7 +778,14 @@ export class Director implements DelveView {
       if (run.depth >= 3) give.tidestone = 1
       s.life.spill(chest, { al, rolls: [...(forced ? [] : ['boss' as const]), 'elite', ...(run.depth >= 3 ? ['elite' as const] : [])], gold: chestGold(run, al), xp: killXp(al, 'boss'), give })
       this.ask = s.time + 2.5
-    } else s.life.spill(chest, { al, rolls: chest.tier ? ['elite'] : ['foot', 'foot'], gold: 8 + al * 2 })
+    } else {
+      s.life.spill(chest, { al, rolls: chest.tier ? ['elite'] : ['foot', 'foot'], gold: 8 + al * 2 })
+      // a side room also swells the hoard: paid on surfacing, halved by a fall
+      if (chest.tier) {
+        run.gold += 10 + al * run.depth
+        s.brief(`+${10 + al * run.depth} guanín to the hoard`, 2.4)
+      }
+    }
     sound.play('pickup')
   }
   private choose() {
@@ -681,7 +797,7 @@ export class Director implements DelveView {
       rite = this.rite,
       here = inside(this.sim.j, plan.riteRoom),
       read = has(this.sim.j, `inscription_${this.site * 2}`) && has(this.sim.j, `inscription_${this.site * 2 + 1}`),
-      riteLine = read ? `${rite.prompt} ${rite.hint}` : rite.prompt
+      riteLine = rite.cue || (read ? `${rite.prompt} ${rite.hint}` : rite.prompt)
     if (!run) return { text: here && !rite.solved ? riteLine : '', at: null }
     const name = LORE[this.site].warden.name
     if (this.done('warden')) {
@@ -689,12 +805,12 @@ export class Director implements DelveView {
       return { text: chest && !this.done('c' + chest.id) ? 'Open the warden’s chest' : 'Go deeper, or surface with your hoard', at: chest ?? plan.boss }
     }
     if (this.boss) return { text: `Defeat ${name}`, at: this.boss }
-    if (this.fight?.kind === 'seal') return { text: `Hold the sealed hall · wave ${this.fight.wave + 1}/2`, at: null }
+    if (this.fight?.kind === 'seal') return { text: `Hold the sealed hall · wave ${this.fight.wave + 1}/${this.waves.length}`, at: null }
     if (this.fight?.kind === 'curse') return { text: 'Survive the reliquary’s curse', at: null }
     const left = [
       { r: plan.sealRoom, open: !this.done('r' + plan.sealRoom.id), text: 'Break the sealed hall' },
       { r: plan.riteRoom, open: !rite.solved, text: here ? riteLine : 'Find the rite chamber' },
-    ].filter((o) => o.open).sort((a, b) => a.r.path - b.r.path)
+    ].filter((o) => o.open).sort((a, b) => (here ? +(b.r === plan.riteRoom) - +(a.r === plan.riteRoom) : a.r.path - b.r.path))
     if (run.seals < 2 && left[0]) return { text: `Tide Seals ${run.seals}/2 · ${left[0].text}`, at: left[0].r }
     return { text: `Face ${name}`, at: plan.boss }
   }

@@ -57,7 +57,8 @@ export const boonById = (id: string) => BOONS.find((b) => b.id === id)
 export const newDelve = (): DelveSave => ({ best: Array<number>(8).fill(0), lore: [], runs: 0 })
 export const maxDepth = (j: Journey, site: number) => Math.min(MAX_DEPTH, (j.delve?.best[site] ?? 0) + 1)
 /** Foe and drop level of a floor. Pass it to combat.start and life.spill: underground landLevel reads island 0 */
-export const delveAl = (j: Journey, depth: number) => Math.min(MAX_AL, storyLevel(j) + 2 * (depth - 1))
+// site: the temple asked about. A roaming level hangs on the island, and outdoors j says home, not the door you stand at
+export const delveAl = (j: Journey, depth: number, site = j.cave >= 0 ? j.cave : (j.delve?.run?.site ?? -1)) => Math.min(MAX_AL, storyLevel({ ...j, cave: site }) + 2 * (depth - 1))
 
 export const omenBonus = (run: { omens: readonly string[] }) => run.omens.reduce((n, id) => n + (omenById(id)?.B ?? 0), 0)
 export const omenFx = (run: { omens: readonly string[] }): OmenFx =>
@@ -101,17 +102,19 @@ export function offer(run: Run, rng: () => number): string[] {
 export function newRun(j: Journey, site: number, depth: number, omens: readonly string[], from?: Run): Run {
   const d = Math.max(1, Math.min(maxDepth(j, site), Math.floor(depth) || 1))
   const seed = hash32(`delve:${site}:${d}:${j.delve?.runs ?? 0}`) || 1 // 0 is the story floor
-  const picked = [...new Set(omens)].filter(omenById).slice(0, MAX_CHOSEN_OMENS)
-  // the depth binds omens of its own, which pay like chosen ones
-  const rng = mulberry32(seed)
+  // the depth binds omens of its own, which pay like chosen ones; drawn from the seed alone, so they hold still while the player toggles
+  const rng = mulberry32(seed),
+    bound: string[] = []
   for (let n = d >= 7 ? 2 : d >= 4 ? 1 : 0; n > 0; n--) {
-    const rest = OMENS.filter((o) => !picked.includes(o.id))
-    picked.push(rest[Math.floor(rng() * rest.length)].id)
+    const rest = OMENS.filter((o) => !bound.includes(o.id))
+    bound.push(rest[Math.floor(rng() * rest.length)].id)
   }
+  const picked = [...new Set(omens)].filter((id) => omenById(id) && !bound.includes(id)).slice(0, MAX_CHOSEN_OMENS)
+  picked.push(...bound)
   return {
     site, depth: d, seed, omens: picked,
     boons: [...(from?.boons ?? [])], offer: from?.offer, done: [], seals: 0,
-    gold: from?.gold ?? 0, shares: from?.shares ?? 0, slain: from?.slain ?? 0, secs: from?.secs ?? 0,
+    gold: from?.gold ?? 0, shares: from?.shares ?? 0, slain: from?.slain ?? 0, secs: from?.secs ?? 0, paid: from?.paid,
   }
 }
 
@@ -127,8 +130,8 @@ export function hoardFall(run: Run) {
   run.gold = Math.floor(run.gold / 2)
   run.shares /= 2
 }
-/** War Caches the hoard pays on surfacing */
-export const hoardCaches = (run: Run) => Math.min(3, Math.floor(run.shares / 2))
+/** War Caches the hoard pays on surfacing: one for a whole share (any warden kill), then one per two, 3 at most */
+export const hoardCaches = (run: Run) => (run.shares < 1 ? 0 : Math.min(3, Math.max(1, Math.floor(run.shares / 2))))
 export const chestGold = (run: Run, al: number) => Math.round((60 + 4 * al) * (1 + omenBonus(run) / 100))
 /** Added to the sampled magic find of drops and chests, past the gear cap on purpose */
 export const mfBonus = (run: Run) => omenBonus(run) + 10 * (run.depth - 1)
@@ -146,7 +149,7 @@ function validRun(v: Run) {
     list<string>(v.boons, MAX_BOONS, boonById) && v.boons.every((id) => holds(v.boons, boonById(id)!) <= stackCap(boonById(id)!)) &&
     (v.offer === undefined || (list<string>(v.offer, 3, boonById) && distinct(v.offer))) &&
     list<string>(v.done, 40, (k) => typeof k === 'string' && /^[a-z]{1,6}\d{0,3}$/.test(k)) &&
-    [v.gold, v.shares, v.slain, v.secs].every(amount)
+    [v.gold, v.shares, v.slain, v.secs, v.paid ?? 0].every(amount)
   )
 }
 /** lore: tablets read, as site * 3 + index */

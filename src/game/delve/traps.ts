@@ -8,11 +8,11 @@ import type { TrapKind, TrapState } from './view'
 /** Hero damage per bite, before the run's scaling */
 export const TRAP_HIT: Record<TrapKind, number> = { spikes: 16, flame: 14, jet: 14, pendulum: 22, boulder: 30 }
 export const TRAP_NAME: Record<TrapKind, string> = {
-  spikes: 'The builders’ spikes',
-  flame: 'The lion’s breath',
-  jet: 'The cistern jets',
-  pendulum: 'The pendulum',
-  boulder: 'The rolling stone',
+  spikes: 'the builders’ spikes',
+  flame: 'the fire vents',
+  jet: 'the cistern jets',
+  pendulum: 'the pendulum',
+  boulder: 'the rolling stone',
 }
 /** Traps do not care who walks: lockouts are per body, stun and foe damage are for foes (a boss is not stunned) */
 export const TRAP = { lockout: 0.95, foe: 46, boss: 30, foeLockout: 0.9, stun: 0.5 }

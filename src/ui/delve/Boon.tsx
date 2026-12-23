@@ -1,13 +1,45 @@
 import { useEffect } from 'react'
 import { Skull, Sprout, Sun, Waves, Zap } from 'lucide-react'
 import type { PanelProps } from '../Panels'
-import { boonById, delveAl, type Boon } from '@/game/delve/rules'
+import { boonById, delveAl, omenById, type Boon } from '@/game/delve/rules'
+import type { Run } from '@/game/delve/view'
 import './delve.css'
 
 export const BOON_GLYPH = { Tide: Waves, Sun, Storm: Zap, Root: Sprout, Pact: Skull }
 // a boon that grows with the foe level shows today's number, not the formula
 const boonText = (b: Boon, al: number) =>
   b.perAl && b.mods ? b.text.replace(/\d+ damage, \+\d+ per foe level/, `${b.mods[0].value + b.perAl * al} damage`) : b.text
+
+/** What the run holds, in words: the HUD's icons and chips have no hover on touch or keyboard */
+export function Held({ run, al }: { run: Run; al: number }) {
+  if (!run.boons.length && !run.omens.length) return null
+  return (
+    <ul className="delve-held" aria-label="Held boons and omens" tabIndex={0}>
+      {[...new Set(run.boons)].map((id) => {
+        const b = boonById(id),
+          n = run.boons.filter((x) => x === id).length
+        if (!b) return null
+        const Glyph = BOON_GLYPH[b.school]
+        return (
+          <li key={id} data-school={b.school}>
+            <Glyph aria-hidden />
+            <b>
+              {b.name}
+              {n > 1 && ` ×${n}`}
+            </b>{' '}
+            {boonText(b, al)}
+          </li>
+        )
+      })}
+      {run.omens.map((id) => (
+        <li key={id}>
+          <Skull aria-hidden />
+          <b>{omenById(id)?.name}</b> {omenById(id)?.text}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** One of three, after a seal or at the floor shrine. It cannot be dismissed: the offer is part of the run */
 export function BoonChoice({ game, j, close }: PanelProps) {

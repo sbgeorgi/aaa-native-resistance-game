@@ -16,11 +16,15 @@ import { DelveMap, roman } from './delve/DelveMap'
 import { BOON_GLYPH } from './delve/Boon'
 import { boonById, omenById } from '@/game/delve/rules'
 import { ZoneStar } from './ZoneStar'
+import { noteFind } from './delve/finds'
+import { header } from '@/game/places'
+import { LORE } from '@/game/delve/lore'
+import './hud/fight.css'
 import { ActionBar, Art, Cool } from './hud/ActionBar'
 import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Streak } from './hud/Notices'
 import { Orb } from './hud/Orb'
 import { CombatText } from './hud/CombatText'
-import { barView, bossOf, compassPins, newGear, pinClass, sawGear, SCHOOL_ART, xpShare } from './hud/view'
+import { barView, bossOf, compassPins, liftPlates, newGear, pinClass, sawGear, SCHOOL_ART, xpShare } from './hud/view'
 
 function Pad({ input }: { input: Input }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -111,7 +115,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     j = s.j,
     c = s.combat,
     input = s.input,
-    active = target(j),
+    // a run has its own goal; the story waypoint would point the needle back at an old spot
+    active = s.delve?.run ? s.goal : target(j),
     t = s.task,
     objectiveText = objective(j),
     m = campaign[j.mission],
@@ -128,7 +133,23 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     run = floor?.run // a story visit keeps the mission's own card
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
-  const { marker } = frame
+  const marker = !s.delve?.run ? frame.marker : active && engine.project(active, Math.max(0.01, s.floor(active)) + 2.06)
+  // in a crowded hall plain foes keep their life bar and level but drop the name, so elites stay readable
+  const crowd = frame.labels.filter((v) => v.danger).length > 3,
+    nameless = (v: (typeof frame.labels)[number]) => crowd && !!v.danger && !v.rank && !v.warning
+  const lift =
+    typeof window === 'undefined'
+      ? []
+      : liftPlates(frame.labels.map((v) => (nameless(v) ? { ...v, name: '', tags: undefined } : v)), window.innerWidth, window.innerHeight)
+  if (run) noteFind(run, s.life.drop, s.time)
+  const note = s.notice.time > 0 ? s.notice.title : '',
+    // the boss bar already names the warden
+    echo = !!boss && (note === (boss.title ?? boss.name) || note.startsWith(`${boss.title ?? boss.name} · Level`)),
+    leash = note.startsWith('They will not leave this room')
+  // the gauntlet's warning is said once a run
+  const [warned, setWarned] = useState<{ run: unknown; id: number } | null>(null)
+  if (leash && run && warned?.run !== run) setWarned({ run, id: s.notice.id })
+  const repeat = leash && !!warned && warned.run === run && warned.id !== s.notice.id
   const food = FOODS.find((k) => j.inventory[k]),
     bar = barView(s),
     bag = j.stash.length,
@@ -196,7 +217,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </span>
         {!run && <h2>{m?.name ?? 'Open Waters'}</h2>}
         <p>
-          {run ? floor.objective.text : objectiveText}
+          {run ? floor.objective.text.replace(/^Tide Seals \d\/2 · /, '') : objectiveText}
           {!run && !j.pin && t && t.count > 1 && (
             <b>
               {j.done + c.mobs.filter((e) => e.hp <= 0).length} / {t.count}
@@ -272,19 +293,20 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
       )}
       {frame.labels.map((v, k) => {
+        const up = lift[k]
         // the top bar carries this foe's name and life; its plate keeps only the attack warning
         const barred = !!boss && v.danger && v.health === boss.hp / boss.max && v.name === (boss.title ?? boss.name)
         if (barred && !v.warning) return null
         return (
         <div
-          className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '') + (v.rank ? ' ' + v.rank : '')}
+          className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '') + (v.rank ? ' ' + v.rank : '') + (nameless(v) ? ' nameless' : '')}
           key={k}
           style={{
             left: v.x * 100 + '%',
             top: v.y * 100 + '%',
             color: v.color,
             // A drop's plate shifts with its position, so a long name never leaves the screen.
-            translate: v.color ? `${-v.x * 100}% -100%` : undefined,
+            translate: v.color ? `${-v.x * 100}% -100%` : up ? `-50% calc(-100% - ${up}px)` : undefined,
           }}
         >
           {barred ? (
@@ -294,7 +316,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
               <span>
                 {v.warning ? '! ' : ''}
                 {v.level !== undefined && <em className={v.threat}>{v.level}</em>}
-                {v.name}
+                {!nameless(v) && v.name}
               </span>
               {v.tags && <small>{v.tags}</small>}
               {v.danger && (
@@ -314,7 +336,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       )}
       {s.inBattle && <ZoneStar c={c} />}
       <BossBar sim={s} />
-      <Banner sim={s} />
+      <Banner
+        sim={s}
+        // a room's title never crosses a boss fight, and the warden's room is not announced again over its body
+        hide={(b) => !!floor && b.sub === header(j.cave) && (!!boss || (floor.warden?.alive === false && b.title === LORE[j.cave]?.rooms.boss))}
+      />
       <Streak sim={s} />
       <div className="chart-corner">
         <button
@@ -519,9 +545,10 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <b>{(s.time - s.raceTime).toFixed(1)} s</b>
         </div>
       )}
-      {s.notice.time > 0 && s.notice.title && (
-        <div className="game-toast" key={s.notice.id} role="status" aria-live="polite">
-          {s.notice.title}
+      {note && !echo && !repeat && (
+        // a temple's own name on arrival is already under the floor chart
+        <div className={'game-toast' + (floor && note === s.landName ? ' arrival' : '') + (leash ? ' coach-line' : '') + (s.notice.title.startsWith('“') ? ' spoken' : '')} key={s.notice.id} role="status" aria-live="polite">
+          {note}
         </div>
       )}
       {tip && <div className="hints tip" role="status">{tip.text}</div>}

@@ -108,6 +108,9 @@ check('newRun: depth clamp, seed per run, bound omens, deeper keeps boons and ho
   assert.deepEqual(a.omens.slice(0, 3), ['wake', 'vigil', 'spite'])
   assert.equal(R.newRun(j, 2, 4, []).omens.length, 1); assert.equal(R.newRun(j, 2, 3, []).omens.length, 0)
   assert.deepEqual(R.newRun(j, 2, 9, ['wake', 'vigil', 'spite']), a)
+  // the depth's own omens hold still whatever the player toggles
+  const bound = R.newRun(j, 2, 9, []).omens
+  for (const o of R.OMENS) assert.deepEqual(R.newRun(j, 2, 9, [o.id]).omens.slice(-bound.length), bound, o.id)
   j.delve.runs++
   assert.notEqual(R.newRun(j, 2, 9, []).seed, a.seed)
   const next = R.newRun(j, 2, 3, [], run({ boons: ['eye'], gold: 90, shares: 2, slain: 5, secs: 60, seals: 2, done: ['warden'] }))
@@ -117,14 +120,24 @@ check('newRun: depth clamp, seed per run, bound omens, deeper keeps boons and ho
 check('al is the story level plus two a depth, capped at 70', () => {
   const j = journey()
   assert.equal(R.delveAl(j, 3) - R.delveAl(j, 1), 4)
-  j.roam = true; j.mission = 99; j.level = 70; j.tide = { ...j.tide, tier: 3 }
+  j.roam = true; j.mission = 99; j.level = 70; j.tide = { ...j.tide, tier: 1 }; j.home = 0; j.cave = -1
+  // the card is read outdoors: it must quote the level of the temple it asks about, not of home
+  assert.equal(R.delveAl(j, 1, 5), R.delveAl({ ...j, cave: 5 }, 1))
+  assert.notEqual(R.delveAl(j, 1, 5), R.delveAl(j, 1))
+  // a run held elsewhere: the Atlas reads that temple's level, and a caller that names a temple in j.cave is heard
+  const held = { ...j, delve: { ...R.newDelve(), run: run({ site: 2 }) } }
+  assert.equal(R.delveAl(held, 1), R.delveAl(j, 1, 2))
+  assert.equal(R.delveAl({ ...held, cave: 5 }, 1), R.delveAl(j, 1, 5))
+  j.tide = { ...j.tide, tier: 3 }
   assert.equal(R.delveAl(j, 9), 70)
 })
 
-check('hoard: depth 1 without omens pays no cache; death halves; caches cap at 3', () => {
+check('hoard: a warden kill pays at least one cache; death halves; caches cap at 3', () => {
   const r = run()
   R.hoardWarden(r, 10)
-  assert.deepEqual([r.gold, r.shares, R.hoardCaches(r)], [60, 1, 0])
+  assert.deepEqual([r.gold, r.shares, R.hoardCaches(r)], [60, 1, 1])
+  R.hoardFall(r); assert.equal(R.hoardCaches(r), 0)
+  r.gold = 60; r.shares = 1
   R.hoardReliquary(r); assert.equal(r.shares, 1)
   const deep = run({ depth: 9, omens: ['wake', 'vigil', 'redtide'] })
   R.hoardWarden(deep, 40); R.hoardReliquary(deep)
@@ -189,4 +202,15 @@ check('lore: eight temples, every text and room name present', () => {
 })
 
 console.log(failed ? `${failed} FAILED` : 'all delve checks pass')
+check('a Cage Shade takes full blows underground at night, and a point each under the night sky', () => {
+  const dealt = (below) => {
+    const c = fight(), m = { name: 'Cage Shade', x: 0, z: 1, yaw: 0, hp: 500, max: 500, stun: 0, poise: 0, hurt: 0 }
+    Object.assign(c.sim, { night: true, below, floor: () => 0, shove: () => false })
+    c.hit(m, 100, 0, 0)
+    return 500 - m.hp
+  }
+  assert.equal(dealt(false), 1)
+  assert.ok(dealt(true) >= 50, `below: ${dealt(true)}`)
+})
+
 process.exit(failed ? 1 : 0)

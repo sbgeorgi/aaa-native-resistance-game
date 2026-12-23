@@ -1,5 +1,8 @@
 import type { PanelProps } from '../Panels'
 import { header } from '@/game/places'
+import { itemName, RARITY_COLORS } from '@/game/items'
+import { ItemIcon } from '@/ui/armory/ItemIcon'
+import { bestFinds } from './finds'
 import { roman } from './DelveMap'
 import { vaultArt } from './Threshold'
 import './delve.css'
@@ -28,17 +31,22 @@ export function Tally({ game, close }: PanelProps) {
             ['Guanín', t.gold],
             ['War Caches', t.caches],
           ] as const
-        ).map(([k, v]) => (
+        ).filter(([k, v]) => k !== 'War Caches' || !!v).map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
           </div>
         ))}
       </dl>
-      {t.best && (
-        <p className="best">
-          Best find: <b>{t.best}</b>
-        </p>
+      {bestFinds().length > 0 && (
+        <ul className="finds" aria-label="Best finds">
+          {bestFinds().map((item) => (
+            <li key={item.uid} style={{ color: RARITY_COLORS[item.rarity].hex }}>
+              <ItemIcon item={item} size={30} />
+              {itemName(item)}
+            </li>
+          ))}
+        </ul>
       )}
       <div className="threshold-actions">
         <button

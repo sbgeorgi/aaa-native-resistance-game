@@ -53,7 +53,7 @@ export class MistPass extends Pass {
     base: { value: 0 },
     lamp: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) },
     lampColor: { value: Array.from({ length: LAMPS }, () => new T.Color(0)) },
-    halo: { value: 0.015 },
+    halo: { value: 0.007 },
   }
   private quad: FullScreenQuad
   private material: T.ShaderMaterial
@@ -109,9 +109,10 @@ export class MistPass extends Pass {
     })
     this.quad = new FullScreenQuad(this.material)
   }
-  theme(t: DepthTheme) {
+  theme(t: DepthTheme, thick = 1, flame = 1) {
+    this.u.halo.value = 0.0055 * flame
     this.u.fogColor.value.setHex(t.mist)
-    this.u.density.value = t.haze
+    this.u.density.value = t.haze * thick * 0.6
   }
   /** Picks the flames nearest the hero; the ground mist lies at the hero's feet. */
   feed(lamps: readonly Lamp[], hero: { x: number; y: number; z: number }, time: number) {

@@ -27,7 +27,8 @@ import { wildSites } from './wilds'
 import { RiftView } from './rift-view'
 import { buildChamber, type Chamber } from './temple'
 import { MistPass } from './depths/mist'
-import { useField } from './depths/light'
+import { glow, setFeet, setLamps, bindField, type Foot } from './depths/light'
+import { omenFx } from './delve/rules'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
@@ -36,7 +37,8 @@ import { createEcology } from './ecology'
 import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
-import { clamp, daylight, dist, ground, islands, mix, nearSite, step, type Point } from './world'
+import { clamp, daylight, digSite, dist, ground, islands, mix, nearSite, step, type Point } from './world'
+import { approachCuts } from './temple-approach'
 import { campfire } from './places'
 import type { ScenarioId } from '@/lib/trials'
 
@@ -88,6 +90,8 @@ const AtmosphereShader = {
     uImpact: { value: 0.0 },
     uTime: { value: 0.0 },
     uVignette: { value: 0.24 },
+    uDeep: { value: 0 },
+    uNight: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -104,6 +108,8 @@ const AtmosphereShader = {
     uniform float uImpact;
     uniform float uTime;
     uniform float uVignette;
+    uniform float uDeep;
+    uniform float uNight;
     varying vec2 vUv;
 
     float hash(vec2 p) {
@@ -160,7 +166,12 @@ const AtmosphereShader = {
       vec3 shadowTint = vec3(0.96, 0.99, 1.05);
       vec3 hiTint = vec3(1.04, 1.01, 0.96);
       col *= mix(shadowTint, hiTint, smoothstep(0.08, 0.82, luma));
-      col = mix(vec3(luma), col, 1.06); // gentle natural saturation lift
+      col = mix(vec3(luma), col, uDeep > 0.5 ? 1.16 : 1.06); // gentle natural saturation lift, richer below ground
+      // below ground: a curve on luminance (hue kept) opens the darks so stone and foes read, and lifts the pools
+      if (uDeep > 0.5) col *= luma < 0.16 ? min(1.5, pow(max(luma, 1e-4) / 0.16, -0.17)) : min(1.14, pow(luma / 0.16, 0.11));
+
+      // open air after dusk: lift only the darks, toward a moonlit blue
+      if (uNight > 0.001 && luma < 0.2) col *= mix(vec3(1.0), vec3(0.94, 1.0, 1.12) * min(1.5, pow(max(luma, 1e-4) / 0.2, -0.18)), uNight);
 
       // Soft optical vignette
       float vig = 1.0 - smoothstep(0.42, 1.08, length(centered) * 1.38) * uVignette;
@@ -241,6 +252,8 @@ export class Engine {
   private cast: ReturnType<typeof createCast>
   private cave: Chamber | null = null
   private vaultLit = false
+  private shadowAt = 0 // last shadow pass below ground on a phone
+  private leftAt = 0 // last frame spent below ground
   private mist: MistPass | null = null
   private sanitize: ShaderPass | null = null
   private vaultEnv: T.WebGLRenderTarget | null = null
@@ -262,7 +275,12 @@ export class Engine {
   private anchor = new T.Vector3()
   private lookAhead = new T.Vector3()
   private boom = 4.05 // the camera's distance and its shoulder, eased, so a fight's start does not jump the picture
+  private reach = 1 // below ground: the share of that distance the stone leaves, how narrow it is
+  private tight = 0
   private side = 0.34
+  private duel?: Point & { size: number; t: number } // the warden last framed: held 3 s past its death, not dropped into the body
+  private hoard?: Point & { t: number } // a chest being opened: the shot stays up and aside while the loot comes out
+  private climb = 0 // above ground: pitch added to look over what stands behind her
   private camRoll = 0
   private camTrauma = 0
   private locked = false
@@ -540,8 +558,7 @@ export class Engine {
     // Keep bloom render targets at half resolution (75% less GPU fillrate & VRAM bandwidth)
     if (this.bloomPass) {
       this.bloomPass.setSize(Math.max(1, Math.floor(w * pr * 0.5)), Math.max(1, Math.floor(h * pr * 0.5)))
-      this.bloomPass.strength = this.quality === 'Cinematic' ? 0.28 : 0.20
-      this.bloomPass.radius = this.quality === 'Cinematic' ? 0.56 : 0.45
+      this.islandBloom()
       this.bloomPass.threshold = 0.95
     }
     this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
@@ -657,11 +674,18 @@ export class Engine {
     this.courtFx = buildCourt(this.sea, center, this.data.textures as unknown as Record<string, T.Texture>, this.data.court, fast)
   }
 
+  private islandBloom() {
+    if (!this.bloomPass) return
+    this.bloomPass.strength = this.quality === 'Cinematic' ? 0.28 : 0.20
+    this.bloomPass.radius = this.quality === 'Cinematic' ? 0.56 : 0.45
+  }
+
   /** Below ground the temple's own theme replaces the sky's light, under the settings themes.ts was tuned with. */
   private vaultLight() {
     const s = this.sim,
       cave = s.below && this.cave?.ready ? this.cave : null,
-      mist = this.mist
+      mist = this.mist,
+      bare = !this.composer // Performance and software GL: no bloom, mist or uDeep pass
     if (mist) mist.enabled = !!cave
     if (this.sanitize) this.sanitize.enabled = !cave || !mist
     if (!cave) {
@@ -670,26 +694,46 @@ export class Engine {
       this.scene.environmentIntensity = 1
       this.lastEnvKey = ''
       this.lastLight = -99
+      this.islandBloom()
       return
     }
     const theme = cave.theme,
       haze = this.scene.fog as T.FogExp2
     this.vaultLit = true
     haze.color.setHex(theme.fog)
-    haze.density = theme.density
+    // the run's omens (Thin Light): the torches burn low and the dark closes in; her own lantern stays
+    const run = s.delve ? s.j.delve?.run : undefined,
+      omen = run ? omenFx(run) : { light: 1, fog: 1 }
+    haze.density = theme.density * 0.85 * omen.fog
+    glow.uGain.value = 1.7 * omen.light
+    glow.uBody.value.set(bare ? 0.4 : 1, bare ? 0.8 : 1, bare ? 0.5 : 1)
     ;(this.scene.background as T.Color).setHex(theme.fog)
     this.ambient.color.setHex(theme.hemi[0])
     this.ambient.groundColor.setHex(theme.hemi[1])
-    this.ambient.intensity = theme.hemi[2]
+    this.ambient.intensity = theme.hemi[2] * 2.1 * (0.4 + 0.6 * omen.light)
     // the sun stands in as the moon: high over the hero, so shadows fall under people and props
-    this.sun.color.setHex(theme.moon)
-    this.sun.intensity = 0.55
+    this.sun.color.setHex(theme.hemi[0]).lerp(this._tmpCol.setHex(0xffffff), 0.35) // cool fill from above against the warm flames
+    this.sun.intensity = 0.5
     this.sun.shadow.intensity = 1
     this.gl.shadowMap.autoUpdate = !this.low
+    // phones redraw the shadow map about 15 times a second, not every frame
+    if (this.low && Math.abs(s.time - this.shadowAt) >= 0.066) {
+      this.shadowAt = s.time
+      this.gl.shadowMap.needsUpdate = true
+    }
     this.sun.target.position.set(s.j.x, s.y, s.j.z)
     this.sun.position.set(s.j.x + 5, s.y + 22, s.j.z + 8)
     this.rim.intensity = 0
-    this.gl.toneMappingExposure = theme.exposure * (this.low ? 1.35 : 1) // no bloom or mist on a phone, and a small screen
+    this.gl.toneMappingExposure = theme.exposure * (bare ? 1.2 : 1.1) * (0.65 + 0.35 * omen.light)
+    if (bare) this.ambient.intensity *= 1.65
+    // what stands on the floor touches it
+    const floor = (p: { x: number; z: number }) => s.temple.floor(p), plan = s.temple.plan
+    const feet: Foot[] = [{ x: s.j.x, y: floor(s.j), z: s.j.z, r: 0.75 }]
+    for (const m of s.combat.mobs) feet.push({ x: m.x, y: floor(m), z: m.z, r: 0.95 })
+    for (const u of plan.urns) feet.push({ x: u.x, y: u.y, z: u.z, r: u.s * 0.7 })
+    for (const p of plan.props) feet.push({ x: p.x, y: p.y, z: p.z, r: Math.min(1.7, Math.max(0.35, p.s * 0.65)) })
+    for (const c of plan.chests) feet.push({ x: c.x, y: floor(c), z: c.z, r: 1 })
+    setFeet(feet, s.j.x, s.j.z)
     if (!this.vaultEnv) {
       const room = new RoomEnvironment()
       this.vaultEnv = this.pmrem.fromScene(room, 0.04)
@@ -701,8 +745,9 @@ export class Engine {
       this.bloomPass.strength = 0.2
       this.bloomPass.radius = 0.28
     }
+    if (cave.field) setLamps(cave.field.lamps, this.anchor.x, this.anchor.z)
     if (mist && cave.field) {
-      mist.theme(theme)
+      mist.theme(theme, omen.fog, omen.light)
       mist.feed(cave.field.lamps, this.anchor, s.time)
     }
   }
@@ -715,7 +760,8 @@ export class Engine {
       light = daylight(h),
       storm = s.storm,
       dim = 1 - light,
-      early = h < 10 || h > 16.54
+      early = h < 10 || h > 16.54,
+      night = inside || water ? 0 : dim // open air after dusk: a brighter moon, a back light and a lantern fill
     const sunHeight = clamp(Math.sin(((h - 6.2) * Math.PI) / 13.87), 0.21, 1),
       azimuth = h > 12 ? -1 : 1
     const dir = this.sunDir.value.set(
@@ -753,18 +799,25 @@ export class Engine {
     this.ambient.color
       .setHex(inside ? 0x93e1e0 : water ? 0xa4ecea : early ? 0xffe6cc : 0xdcecff)
       .lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
-    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : 0.27 * light + 1.2
+    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : 0.27 * light + 1.2 + night * 0.35
     this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
 
     this.sun.color
       .setHex(inside ? 0x94fdea : water ? 0xd2f6ff : early ? 0xffc678 : 0xffeed2)
       .lerp(this._tmpCol.setHex(0x82baff), dim)
-    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : storm ? 1.08 : (early ? 3 : 2.7) * light + 1
+    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : (storm ? 1.08 : (early ? 3 : 2.7) * light + 1) + night * 0.3
 
     // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
     this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
     this.rim.color.setHex(inside ? 0x38b6b0 : early ? 0x7ecae8 : 0x92dff5).lerp(this._tmpCol.setHex(0x3b6ea5), dim)
     this.rim.intensity = inside ? 0.45 : storm ? 0.25 : 0.62 * light + 0.18
+    // at night the rim comes from beyond her toward the camera, so hero and foes keep a moonlit edge
+    const ahead = this.eye.getWorldDirection(this._tmpV2).setY(0).normalize()
+    if (night > 0) {
+      this.rim.position.lerp(this._tmpV1.set(ahead.x * 55, 42, ahead.z * 55), night)
+      this.rim.color.lerp(this._tmpCol.setHex(0x8fc4ff), night)
+      this.rim.intensity += night * 0.55
+    }
 
     // Texel-snapped shadow frustum eliminates shimmering jagged shadow edges while walking!
     if (
@@ -782,6 +835,7 @@ export class Engine {
       this.gl.shadowMap.needsUpdate = true
     }
     this.lightOrigin.set(s.j.x, s.y, s.j.z)
+    glow.uNight.value = night
     this.gl.toneMappingExposure = inside ? 1.18 : early ? 1.08 : 1.02 + dim * 0.5
     // Lights keep their kind and only dim: switching castShadow or visible rebuilds every lit material at once (3 s on the first dive)
     const shaded = !inside && !water
@@ -795,7 +849,15 @@ export class Engine {
     const id = s.location,
       p = id < 8 ? campfire(id) : s.j
     this.fire.intensity = 0
-    if (!inside && id < 8 && dist(p, s.j) < 42) {
+    this.fire.color.setHex(0xff7228)
+    this.fire.distance = 14
+    // away from a campfire the same light is her moon lantern after dusk (the light count stays constant)
+    if (night > 0 && !(id < 8 && dist(p, s.j) < 9)) {
+      this.fire.position.set(s.j.x - ahead.x * 2, s.y + 3.4, s.j.z - ahead.z * 2)
+      this.fire.color.setHex(0xb4d0ff)
+      this.fire.distance = 20
+      this.fire.intensity = 7 * night
+    } else if (!inside && id < 8 && dist(p, s.j) < 42) {
       this.fire.position.set(p.x, ground(p) + 1.08, p.z)
       const f = 1 + 0.16 * Math.cos(s.time * 17.3) + 0.09 * Math.sin(s.time * 29.1)
       this.fire.intensity = (6.2 + dim * 8.5) * f
@@ -809,7 +871,9 @@ export class Engine {
       this.impactBlend = mix(this.impactBlend, clamp(s.combat.flash * 2.2 + s.combat.impact * 8.0, 0, 1), clamp(dt * 12, 0, 1))
       u.uUnderwater.value = this.underwaterBlend
       u.uImpact.value = s.settings.motion ? this.impactBlend : 0
-      u.uVignette.value = inside ? 0.34 : s.inBattle ? 0.28 : 0.20
+      u.uVignette.value = inside ? 0.4 : s.inBattle ? 0.28 : 0.20
+      u.uDeep.value = inside ? 1 : 0
+      u.uNight.value = night
 
       // Project sun into screen space for subtle volumetric crepuscular rays
       const sunWorld = this.ray.set(
@@ -847,6 +911,25 @@ export class Engine {
         targetAhead.z += (foe.z - j.z) * 0.14
       }
     }
+    // a warden she can see: back and up, aimed between them, so all of it stands under the boss bar
+    const boss = s.below && !person && s.delve?.warden?.alive
+      ? s.combat.live.find((m) => m.boss && dist(j, m) < 24 && s.temple.plan.sees(j, m))
+      : undefined
+    if (boss) this.duel = { x: boss.x, z: boss.z, size: boss.size ?? 1.8, t: 3 }
+    else if (this.duel && ((this.duel.t -= dt) <= 0 || !s.below || person)) this.duel = undefined
+    const warden = boss ?? (this.duel && !s.delve?.warden?.alive && dist(j, this.duel) < 24 ? this.duel : undefined)
+    // a chest she can open, or one opening: between her and the lid
+    const chest = s.below && !person && !warden && s.delve ? s.temple.plan.chests.find((c) => s.delve!.chests[c.id] < 1 && dist(j, c) < 2.8) : undefined
+    if (chest) this.hoard = { x: chest.x, z: chest.z, t: 1.6 }
+    else if (this.hoard && ((this.hoard.t -= dt) <= 0 || !s.below || dist(j, this.hoard) > 3.5)) this.hoard = undefined
+    const hoard = !person && !warden ? this.hoard : undefined
+    // the loom stands 3 m tall behind each lever: never inside the boom, and seen from over it while one is in reach
+    const levers = s.below && s.delve?.rite?.kind === 'loom' ? s.delve.rite.parts.filter((p) => p.kind === 'lever') : [],
+      atLever = levers.some((p) => dist(j, p) < 2.2)
+    if (warden) {
+      const part = Math.min(0.42, 3.6 / Math.max(0.1, dist(j, warden)))
+      targetAhead.set((warden.x - j.x) * part, 0, (warden.z - j.z) * part)
+    }
     this.lookAhead.lerp(targetAhead, clamp(1 - Math.exp(-dt * 5.5)))
 
     // Subtle organic breathing & stride camera micro-bob (when motion enabled)
@@ -855,43 +938,112 @@ export class Engine {
         + Math.sin(this.t * 1.8) * 0.006
       : 0
 
-    const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + viewHeight + bob, j.z + this.lookAhead.z)
+    // a phone on its side: aim lower and stand back, so the warden's head clears his own health bar
+    const short = this.h < 500 && this.w > this.h
+    const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + (warden ? (short ? 0.7 : 1.1) * (warden.size ?? 1.8) : viewHeight) + bob, j.z + this.lookAhead.z)
     // Under water the body stretches out behind the head: further back and more to the side in a fight, or it hides the foe
     const dive = s.diving && s.inBattle,
       den = s.diving && s.deep.near.some((q) => q.kind === 'grotto' && dist(q, j) < 6.5), // under its roof, or the rock hides you both
-      far = person ? 0.036 : big ? 43 : aboard ? 8.6 : den ? 2.7 : dive ? 5.4 : swim ? (s.diving ? 3.72 : 4.65) : s.inBattle ? 5.35 : 4.05,
+      far = person ? 0.036 : big ? 43 : aboard ? 8.6 : den ? 2.7 : dive ? 5.4 : swim ? (s.diving ? 3.72 : 4.65) : warden ? (short ? 11.5 : 10) : s.inBattle ? 5.35 : 4.05,
       pan = person ? 0 : big ? 2.1 : aboard ? 0 : den ? 0.6 : dive ? 1.25 : s.inBattle && !swim ? 0.78 : 0.34
     const cut = person || this.boom < 0.1 || !this.locked || this.anchor.distanceTo(aim) > 7 ? 1 : clamp(1 - Math.exp(-dt * 6))
     this.boom += (far - this.boom) * cut
-    this.side += (pan - this.side) * cut
+    this.side += ((hoard ? 1.25 * Math.min(1, eye.aspect * 0.7) : pan) - this.side) * cut // a narrow screen: less, or she leaves it
     if (!this.locked || this.anchor.distanceTo(aim) > 7) {
       this.anchor.copy(aim)
       this.locked = true
     }
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
 
-    let d = this.boom
-    if (!person) {
-      for (let k = 0.61; k < d; k += 0.31) {
-        const p = step(j, rad + Math.PI, k * Math.cos(pitch)),
-          y = this.anchor.y + Math.sin(pitch) * k
-        if (
-          (s.below ? s.temple.solid(p, y) || y > s.temple.floor(p) + 7 : ground(p) > y - 0.29) ||
-          (!s.below &&
-            !aboard &&
-            s.barriers.some(
-              (w) =>
-                w.h > y &&
-                !w.tree &&
-                Math.abs(p.x - w.x) < w.r + 0.07 &&
-                Math.abs(p.z - w.z) < w.r + 0.07 &&
-                dist(p, w) < w.r + 0.07,
-            ))
-        ) {
-          d = Math.max(0.76, k - 0.48)
-          break
+    let d = this.boom,
+      climb = 0
+    if (!person && !s.below) {
+      // forest trunks let the boom pass; the posts and crests of a temple's approach (no trunk grows there) do not
+      const way = s.islandId >= 0 ? approachCuts(s.islandId) : [], door = s.islandId >= 0 ? digSite(s.islandId) : undefined,
+        // she stands before the temple's mouth: the camera does not go into it
+        mouthed = door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12
+      const clear = (tilt: number) => {
+        for (let k = 0.61; k < this.boom; k += 0.31) {
+          const p = step(j, rad + Math.PI, k * Math.cos(tilt)),
+            y = this.anchor.y + Math.sin(tilt) * k,
+            pad = mouthed ? 0.45 : 0.07 // the mouth's columns are broader than their barriers: no lens inside them
+          // the lens stands over her shoulder: test where it goes, not the line through her back
+          const out = Math.min(1, k / 1.5) * this.side
+          p.x += Math.cos(rad) * out
+          p.z += Math.sin(rad) * out
+          if (
+            ground(p) > y - 0.29 ||
+            (!aboard &&
+              ((mouthed && Math.abs(p.x - door.x) < 6 && p.z > door.z - (y > ground(door) + 3.2 ? 1.7 : 0.4)) || // and under its lintel
+                s.barriers.some(
+                  (w) =>
+                    w.h > y &&
+                    Math.abs(p.x - w.x) < w.r + pad &&
+                    Math.abs(p.z - w.z) < w.r + pad &&
+                    dist(p, w) < w.r + pad &&
+                    (!w.tree || way.some((c) => dist(w, c) < c.r)),
+                )))
+          ) return Math.max(0.76, k - 0.48)
+        }
+        return this.boom
+      }
+      // rather than come into her back it climbs: the lowest pitch that leaves room, else the roomiest
+      if (!aboard && !s.diving) {
+        const want = Math.min(this.boom, mouthed ? 1.9 : 3) // by the lintel: rather close and level than overhead
+        let best = clear(pitch)
+        for (let t = pitch + 0.15; t < 1.25 && best < want; t += 0.15) {
+          const free = clear(t)
+          if (free > best + 0.1) { best = free; climb = t - pitch }
         }
       }
+      this.climb += (climb - this.climb) * (cut === 1 ? 1 : clamp(dt * 5))
+      d = clear(pitch + this.climb)
+    } else this.climb = 0
+
+    // where the camera stands on the floor plan, how far above the point it follows, and how far down it looks
+    // above ground, held close by what stands behind her: less shoulder, or she leaves a narrow screen
+    const side = s.below || aboard || person || swim ? this.side : this.side * clamp(d / this.boom)
+    glow.uWall.value = 99
+    let high = pitch + this.climb,
+      camX = this.anchor.x - Math.sin(rad) * d * Math.cos(high) + side * Math.cos(rad),
+      camZ = this.anchor.z + Math.cos(rad) * d * Math.cos(high) + side * Math.sin(rad),
+      camUp = Math.sin(high) * d
+    if (s.below && !person) {
+      const rx = Math.cos(rad), rz = Math.sin(rad), eyeLevel = s.temple.floor(j) + 1.3
+      // a passage or a doorway: closer and higher, so the jambs stay out of the picture
+      let width = 0
+      for (const way of [-1, 1])
+        for (let k = 0.5; k <= 5 && !s.temple.solid({ x: j.x + rx * way * k, z: j.z + rz * way * k }, eyeLevel); k += 0.5) width += 0.5
+      this.tight += (clamp((9 - width) / 5) - this.tight) * (cut === 1 ? 1 : clamp(dt * 3))
+      const tilt = Math.max(pitch + 0.16 * this.tight, atLever ? 0.85 : hoard ? 0.72 : warden ? 0.4 : 0.2)
+      const loom = (p: Point, y: number) => y < eyeLevel + 2 && levers.some((l) => Math.abs(p.x - l.x) < 0.7 && Math.abs(p.z - l.z + 0.75) < 0.4)
+      d *= 1 - 0.14 * this.tight
+      const dx = this.anchor.x - Math.sin(rad) * d * Math.cos(tilt) + this.side * rx - j.x,
+        dz = this.anchor.z + Math.cos(rad) * d * Math.cos(tilt) + this.side * rz - j.z,
+        len = Math.hypot(dx, dz) || 1
+      // from her to where the camera wants to be, a shoulder wide: how far before the first stone
+      let free = 1
+      for (let k = 0.3; k < len + 0.3 && free === 1; k += 0.2)
+        for (const o of [0, -0.45, 0.45]) {
+          const w = o * Math.min(1, k / 1.5),
+            p = { x: j.x + (dx * k - dz * w) / len, z: j.z + (dz * k + dx * w) / len }
+          const y = this.anchor.y + Math.sin(tilt) * d * (k / len)
+          if (s.temple.solid(p, y) || loom(p, y)) {
+            free = clamp((k - 0.3) / len)
+            break
+          }
+        }
+      this.reach = free < this.reach || cut === 1 ? free : mix(this.reach, free, clamp(dt * 3))
+      // but never closer than this: with her back to stone it backs into the wall, which CUT lowers, instead of
+      // climbing overhead until the room is out of the picture. A warden fight keeps the whole boom, or the warden leaves it
+      const reach = warden ? 1 : Math.max(this.reach, Math.min(1, 3.2 / len))
+      // in stone, CUT drops every wall from there back: the strip alone left a black screen. A warden fight takes the near half
+      if (reach > free) glow.uWall.value = warden ? -1.5 : Math.max(0.35, free * len - 1.5)
+      camX = j.x + dx * reach
+      camZ = j.z + dz * reach
+      const flat = Math.hypot(camX - this.anchor.x, camZ - this.anchor.z)
+      camUp = flat * Math.tan(tilt)
+      high = tilt
     }
 
     // Multi-frequency trauma-based camera shake (quadratic falloff feels tactile, not buzzy)
@@ -901,18 +1053,36 @@ export class Engine {
     const sy = (Math.cos(this.t * 79.1) + 0.5 * Math.sin(this.t * 131.2)) * shakeAmt * 0.22
 
     eye.position.set(
-      this.anchor.x - Math.sin(rad) * d * Math.cos(pitch) + this.side * Math.cos(rad) + sx,
-      this.anchor.y + Math.sin(pitch) * d + sy,
-      this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + this.side * Math.sin(rad),
+      camX + sx,
+      this.anchor.y + camUp + sy,
+      camZ,
     )
     if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
     else if (!s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
     else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
 
+    // the warden's ring is long, and at a temple's mouth she stands close: look down until her feet clear the skill bar
+    const clearFeet = warden || hoard ? 1 : s.below || person || aboard || swim ? 0 : clamp(3 - d)
+    let wide = 0 // the lens a warden needs
+    if (clearFeet) {
+      const ahead = (j.x - eye.position.x) * Math.sin(rad) - (j.z - eye.position.z) * Math.cos(rad),
+        down = Math.atan2(eye.position.y - s.y, Math.max(0.5, ahead)),
+        phone = Math.min(innerWidth, innerHeight) < 500,
+        most = Math.atan(Math.tan((eye.fov * Math.PI) / 360) * (phone ? 0.28 : 0.56))
+      high += Math.max(0, down - high - most) * clearFeet
+      // and his crown, about 1.7 × size up, stays under his name bar: a wider lens when both do not fit
+      if (warden && !phone) {
+        const far = (warden.x - eye.position.x) * Math.sin(rad) - (warden.z - eye.position.z) * Math.cos(rad),
+          rise = Math.atan2(s.y + 1.75 * (warden.size ?? 1.8) - eye.position.y, Math.max(0.5, far))
+        high = Math.max(down - most, Math.min(high, Math.atan(Math.tan((eye.fov * Math.PI) / 360) * 0.55) - rise))
+        wide = Math.min(62, (Math.atan(Math.tan(clamp((down + rise) / 2, 0, 0.6)) / 0.555) * 360) / Math.PI)
+      }
+    }
+
     const targetRoll = s.settings.motion ? -s.glideBank * 0.18 + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
     this.camRoll = mix(this.camRoll, targetRoll, clamp(dt * 8))
     eye.rotation.set(
-      -pitch + Math.sin(this.t * 53.0) * shakeAmt * 0.06,
+      -high + Math.sin(this.t * 53.0) * shakeAmt * 0.06,
       -rad + Math.cos(this.t * 47.0) * shakeAmt * 0.05,
       this.camRoll,
       'YXZ',
@@ -921,7 +1091,7 @@ export class Engine {
     // Dynamic FOV: sprint expansion, guard/aim zoom, parry/heavy punch
     const punch = s.settings.motion ? clamp(s.combat.impact * 42, 0, 4.5) : 0
     const fov =
-      (person ? 69 : this.w < this.h ? 68 : 53) +
+      Math.max(wide, person ? 69 : this.w < this.h ? 68 : 53) +
       (s.settings.motion && !person ? clamp((s.speed - 4.5) * 1.05, 0, 7.5) : 0) -
       (s.combat.guard ? 5.5 : 0) -
       (s.combat.charge > 0.1 ? 3.5 * clamp(s.combat.charge * 2) : 0) -
@@ -950,9 +1120,15 @@ export class Engine {
           hall.traverse((o) => {
             if (o instanceof T.Mesh) for (const m of [o.material].flat()) for (const v of Object.values(m)) if (v instanceof T.Texture) this.gl.initTexture(v)
           })
-          return this.gl.compileAsync(hall, this.eye, this.scene)
+          return this.compile(hall) // the composer's variant: the canvas one is of no use
         },
       })
+    }
+    // the temple's geometry and textures go back once she has left: at once on a phone
+    if (s.below) this.leftAt = s.time
+    else if (this.cave && (this.low || s.time - this.leftAt > 20)) {
+      this.cave.dispose()
+      this.cave = null
     }
     this.cave?.update(s)
     if (s.below) {

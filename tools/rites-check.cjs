@@ -135,6 +135,10 @@ function play(kind, seed, { room, plan }) {
     if (kind === 'sluice') for (const p of rite.parts) { walk(p); act(p); wait(2.7) }
     if (kind === 'loom') for (let i = 0; i < 5 && !rite.solved; i++) { const l = rite.parts.find((p) => p.mark === 1); walk(l); act(l) }
     if (kind === 'echo') {
+      // the replay is offered a few seconds into the answer, and sings the song again
+      walk({ x: room.x, z: room.z }); listen()
+      assert.equal(rite.canReplay(room), false); wait(3.5); assert.equal(rite.canReplay(room), true)
+      assert.equal(rite.replay().length, 1); assert.equal(rite.cue, 'Listen to the stones')
       // after a wrong answer the song is already replaying: stand and hear it
       if (rite.voice === 'quiet') walk({ x: room.x, z: room.z })
       let heard = listen()

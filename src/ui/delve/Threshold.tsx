@@ -14,6 +14,8 @@ export const goods = (gold: number, caches: number) => `${gold} guanín and ${ca
 /** The temple door (title 'deeper': the choice after a warden falls) */
 export function Threshold({ panel, game, j, close }: PanelProps) {
   const run = panel.title === 'deeper' ? j?.delve?.run : undefined
+  // a run left open (here or at another temple) is banked by the next descent: say so
+  const open = run ? undefined : j?.delve?.run
   const site = run?.site ?? panel.value ?? 0
   const top = j ? maxDepth(j, site) : 1
   const [picked, setPicked] = useState<string[]>(() => run?.omens.slice(0, MAX_CHOSEN_OMENS) ?? [])
@@ -23,7 +25,11 @@ export function Threshold({ panel, game, j, close }: PanelProps) {
   const last = !!run && run.depth >= top
   // newRun is pure: what it returns is exactly the floor the button opens, bound omens included
   const next = newRun(j, site, run ? run.depth + 1 : chosen, picked, run)
-  const B = omenBonus(next)
+  const B = omenBonus(next),
+    shares = +(1 + B / 50).toFixed(1)
+  // what this depth binds by itself; a pick the depth then binds must read as locked, not as yours
+  const forced = newRun(j, site, next.depth, [], run).omens,
+    chosenOmens = next.omens.filter((id) => !forced.includes(id))
   const act = (f: () => void) => {
     f()
     close()
@@ -45,6 +51,11 @@ export function Threshold({ panel, game, j, close }: PanelProps) {
             Your hoard holds <b>{goods(run.gold, hoardCaches(run))}</b>. <span>A fall halves it.</span>
           </p>
         )}
+        {open && (
+          <p className="hoard">
+            Descending first surfaces your run at {header(open.site)}: <b>{goods(open.gold, hoardCaches(open))}</b>.
+          </p>
+        )}
         {!last && (
           <>
             {!run && (
@@ -57,40 +68,54 @@ export function Threshold({ panel, game, j, close }: PanelProps) {
                 ))}
               </div>
             )}
+            <h3 className="omen-head">
+              Omens<small>optional, up to {MAX_CHOSEN_OMENS}: more danger, more reward</small>
+            </h3>
             <div className="omens" role="group" aria-label={`Omens, up to ${MAX_CHOSEN_OMENS}`}>
               {OMENS.map((o) => {
-                const on = picked.includes(o.id),
-                  bound = !on && next.omens.includes(o.id)
+                const bound = forced.includes(o.id),
+                  on = chosenOmens.includes(o.id)
                 return (
                   <button
                     key={o.id}
                     aria-pressed={on || bound}
                     className={bound ? 'bound' : undefined}
-                    disabled={bound || (!on && picked.length >= MAX_CHOSEN_OMENS)}
-                    onClick={() => setPicked(on ? picked.filter((id) => id !== o.id) : [...picked, o.id])}
+                    disabled={bound || (!on && chosenOmens.length >= MAX_CHOSEN_OMENS)}
+                    onClick={() =>
+                      setPicked(on ? picked.filter((id) => id !== o.id) : [...picked.filter((id) => forced.includes(id)), ...chosenOmens, o.id])
+                    }
                   >
                     <span>
                       {bound && <Lock size={13} aria-label="Bound by the depth" />}
                       {o.name}
                     </span>
                     <b>+{o.B}%</b>
-                    <small>{bound ? (run && !run.omens.includes(o.id) ? 'Newly bound by the depth.' : 'Bound by the depth.') : o.text}</small>
+                    <small>
+                      {bound && run && !run.omens.includes(o.id) && 'New: '}
+                      {o.text}
+                    </small>
                   </button>
                 )
               })}
             </div>
+          </>
+        )}
+        <div className="threshold-foot">
+        {!last && (
+          <div className="reward">
             <p className="total">
               <span>
                 <b>+{B}%</b> fortune
               </span>
               <span>
-                <b>{+(1 + B / 50).toFixed(1)}</b> hoard shares
+                <b>{shares}</b> hoard share{shares === 1 ? '' : 's'}
               </span>
               <span>
-                foe level <b>{delveAl(j, next.depth)}</b>
+                foe level <b>{delveAl(j, next.depth, site)}</b>
               </span>
             </p>
-          </>
+            <p className="rule">War Caches: 1 from one share, 2 from four, 3 from six. Fortune adds gold, XP and magic find.</p>
+          </div>
         )}
         <div className="threshold-actions">
           {run && (
@@ -103,6 +128,7 @@ export function Threshold({ panel, game, j, close }: PanelProps) {
               {run ? `Go deeper, to ${roman(next.depth)}` : 'Descend'}
             </button>
           )}
+        </div>
         </div>
       </div>
     </div>

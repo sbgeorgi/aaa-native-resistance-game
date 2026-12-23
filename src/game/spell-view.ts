@@ -112,9 +112,9 @@ function makePatches() {
           col = mix(vec3(0.95, 0.16, 0.02), vec3(1.7, 0.85, 0.28), vein) * (0.3 + 1.2 * vein) * (0.85 + 0.15 * sin(t * 17.0 + n * 9.0));
         } else if (vLook.x < 1.5) {
           float f = sqrt(clamp(t / 0.5, 0.0, 1.0)), d0 = r - f, d1 = r - f * 0.8, d2 = r - f * 0.6;
-          a = (exp(-d0 * d0 * 700.0) + 0.55 * exp(-d1 * d1 * 900.0) + 0.3 * exp(-d2 * d2 * 1100.0) + 0.12 * step(r, f)) * (1.0 - smoothstep(0.3, 0.95, t));
+          a = (exp(-d0 * d0 * 700.0) + 0.55 * exp(-d1 * d1 * 900.0) + 0.3 * exp(-d2 * d2 * 1100.0) + 0.03 * step(r, f)) * (1.0 - smoothstep(0.3, 0.95, t));
           a += 0.16 * pow(0.5 + 0.5 * sin(r * 34.0 - t * 9.0), 6.0) * smoothstep(0.4, 0.8, t) * (1.0 - smoothstep(1.2, 2.1, t)) * (1.0 - r);
-          col = vec3(0.7, 1.15, 1.35);
+          col = vec3(0.32, 0.6, 0.72);
         } else {
           float ang = atan(vP.y, vP.x), n = noise(q * 1.3), reach = clamp(t / 0.35, 0.0, 1.0);
           float root = pow(abs(sin(ang * 5.0 + r * 5.0 + n * 3.2)), 18.0) + 0.7 * pow(abs(sin(ang * 4.0 - r * 7.0 + n * 4.0)), 24.0);
@@ -420,7 +420,7 @@ export class SpellView {
       return
     }
     this.patch(sp, sim, 1, sp.r * 1.06)
-    this.flash(sp.x, sim.y + 1.4, sp.z, t, 0.24, 4.5, 1, 1.5, 1.8)
+    this.flash(sp.x, sim.y + 1.4, sp.z, t, 0.24, 2.6, 0.6, 0.9, 1.1)
     const f = Math.sqrt(clamp(t / 0.5)) * sp.r
     for (let i = 0; i < 26 * this.some; i++) {
       // the ring lifts dust (spray, at sea) as it runs out

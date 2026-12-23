@@ -76,7 +76,7 @@ import { Life } from './living'
 import { bank, Director } from './delve/director'
 import { discoverLandmarks, readStele, touchShrine } from './temple-lore'
 import { LORE } from './delve/lore'
-import { newDelve, newRun } from './delve/rules'
+import { hoardCaches, newDelve, newRun } from './delve/rules'
 import { dungeonFor, type Dungeon } from './dungeon'
 import type { ScenarioId } from '@/lib/trials'
 import { logFind } from './items/collection'
@@ -93,7 +93,10 @@ export const GROUND_TTL_S = 60
 const GROUND_MAX = 40
 const HOLD_S = [0.9, 1.1, 1.6, 2.4] // seconds a new drop lies before walking takes it, by rarity: long enough to see it land
 const REACH = 4.3, SEA_REACH = 16, CLICK_REACH = 9, LEFT_BEHIND = 90 // metres
+// Where the i-th drop that comes along with the hero lies
+const beside = (p: Point, i: number) => ({ x: p.x + 1.5 + (i % 8) * 0.6, z: p.z + 1.5 + Math.floor(i / 8) * 0.8 })
 const MOTES = 40
+const PEACE_SECS = 20, PEACE_REACH = 30 // after surfacing: how long nothing roaming notices you, and how far from the temple mouth that holds
 const LEGENDARY = RARITIES_ORDER.indexOf('legendary')
 const rankOf = (g: GroundItem) => RARITIES_ORDER.indexOf(g.item.rarity)
 const DROP_CUES = ['drop-normal', 'drop-magic', 'drop-rare', 'drop-legend'] as const // by rarity, legendary and better share the chord
@@ -202,6 +205,7 @@ export class Simulation {
   landName = 'Aroa'
   weather = 'Golden'
   time = 0
+  private peace: { x: number; z: number; until: number } | null = null // the court of the temple just left
   y = 0
   facing = 0
   pitch = 0.137
@@ -254,7 +258,7 @@ export class Simulation {
     this.input = input
     this.open = open
     this.time = j.playtimeMs / 1000
-    this.groundItems = (j.left ?? []).map((item, i) => ({ item, x: j.x + 1.5 + (i % 8) * 0.6, z: j.z + 1.5 + Math.floor(i / 8) * 0.8, age: 0 }))
+    this.groundItems = (j.left ?? []).map((item, i) => ({ item, ...beside(j, i), age: 0 }))
     this.raceTime = j.checkpoint || this.time
     populateMap()
     // Loot ids are coordinate-based; an entry that matches no current id (an older save's scheme) is dropped quietly
@@ -312,6 +316,7 @@ export class Simulation {
     j.delve!.run = newRun(j, from.site, from.depth + 1, omens, from)
     j.delve!.runs++
     this.enter(from.site)
+    this.gather() // same cave, new floor
   }
   /** Leave with the hoard (surface() is the sea's height) */
   ascend() {
@@ -321,6 +326,20 @@ export class Simulation {
     if (!d || !tally) return
     this.delve = d
     d.tally(tally)
+  }
+  // surfacing here lets a depth or omens picked too hard be chosen again
+  private openRun(site: number) {
+    const run = this.j.delve!.run!,
+      caches = hoardCaches(run),
+      hoard = `${run.gold} guanín and ${caches} War ${caches === 1 ? 'Cache' : 'Caches'}`
+    this.talk(
+      [`${header(site)}|Your run at depth ${run.depth} is still open. The hoard holds ${hoard}.`],
+      (answer) => {
+        if (answer === 'resume') this.enter(site)
+        else if (answer === 'surface' && bank(this)) this.brief(`Surfaced with ${hoard}`, 4, true)
+      },
+      ['Resume the run', 'Surface with the hoard', 'resume', 'surface'],
+    )
   }
   /** The current story beat plays inside this temple */
   storyAt(site: number) {
@@ -491,10 +510,21 @@ export class Simulation {
   }
   warp(p: Point, yaw: number, cave = -1) {
     if (cave < 0 && this.delve) this.combat.reset()
+    const left = cave !== this.j.cave
     Object.assign(this.j, { x: p.x, z: p.z, yaw, cave, aboard: -1, pin: null })
     this.delve = cave >= 0 ? new Director(this) : null
     this.position()
+    if (left) this.gather()
     this.persist()
+  }
+  /** A full pack cannot stow a legendary (stow), so on another floor it must lie beside the hero, not at its old spot; lesser drops go by the left-behind rule */
+  private gather() {
+    this.groundItems
+      .filter((g) => rankOf(g) >= LEGENDARY)
+      .forEach((g, i) => {
+        Object.assign(g, beside(this.j, i), { from: undefined })
+        if (this.below) this.temple.confine(g)
+      })
   }
   travel(site: number) {
     if (this.inBattle || !this.living) return
@@ -535,8 +565,14 @@ export class Simulation {
     const n = this.j.cave
     if (n < 0) return
     const p = markers.find((o) => o.site === n && o.kind === 'door')!
-    this.warp({ x: p.x, z: p.z - 2.2 }, 0)
+    this.warp({ x: p.x, z: p.z - 5 }, 0) // clear of the lintel, so the boom has room
+    this.peace = { x: p.x, z: p.z, until: this.time + PEACE_SECS }
     sound.play('water')
+  }
+  /** Just surfaced and still at the temple mouth: nothing roaming or chance-met takes notice. Story fights, patrols and wild camps do not ask */
+  get hushed() {
+    const p = this.peace
+    return !!p && this.time < p.until && dist(this.j, p) < PEACE_REACH
   }
   // A claimed vessel stays claimed: the crew joins once, and a lesser hull never replaces the ship you own
   claimShip(ship: Sail) {
@@ -681,16 +717,18 @@ export class Simulation {
     if (t?.kind === 'night') this.brief('Rest at the marked site until nightfall')
     if (t?.kind === 'talk' && this.sailing && p && this.floor(p) > 0) this.leave()
     if (t?.kind === 'fight' && this.sailing) this.leave()
+    const aim = before.kind === 'exit' ? this.goal : p
     if (
       t &&
-      p &&
+      aim &&
+      before.kind !== 'door' &&
       !this.sailing &&
       !this.drowning &&
       !this.flashback &&
       this.questPresent &&
-      dist(j, p) > 1.3
+      dist(j, aim) > 1.3
     ) {
-      j.yaw = angle(j, p)
+      j.yaw = angle(j, aim)
       this.pitch = 0.15
     }
     if (choice === 'ibarra_ally') this.brief('Ibarra · The water gate will open.')
@@ -915,14 +953,16 @@ export class Simulation {
         this.side(n)
         return
       case 'door':
-        // the story walks straight in, an unfinished run resumes, else the threshold asks how deep
+        // the story walks straight in, an open run asks whether to resume it, else the threshold asks how deep
         // the story walks its own floor: a run left here is paid out first
         if (this.storyAt(o.site) && this.j.delve?.run?.site === o.site) bank(this)
-        if (this.storyAt(o.site) || this.j.delve?.run?.site === o.site) this.enter(o.site)
+        if (this.storyAt(o.site)) this.enter(o.site)
+        else if (this.j.delve?.run?.site === o.site) this.openRun(o.site)
         else this.menu({ type: 'delve', value: o.site })
         return
       case 'exit':
-        if (this.delve?.run?.done.includes('warden')) this.ascend()
+        // a closed card opens again here: it offers both the next floor and the surface
+        if (this.delve?.run?.done.includes('warden')) this.menu({ type: 'delve', value: o.site, title: 'deeper' })
         else this.exit()
         return
       case 'ruin':
@@ -1028,6 +1068,7 @@ export class Simulation {
         Math.abs(j.x - o.x) < 184 &&
         Math.abs(j.z - o.z) < 184 &&
         (!o.flag || !has(j, o.flag)) &&
+        (o.kind !== 'ruin' || !this.delve?.run) && // in a run the rite chamber is its own puzzle
         (o.kind !== 'echo' || this.night || this.combat.vision > 0) &&
         (o.kind !== 'loot' || !j.spent.includes(o.id)) &&
         (o.kind !== 'guide' || o.n === 0
@@ -1716,9 +1757,10 @@ export class Simulation {
     // through creatureGate (models loaded and warmed); a 'failed' spot is dropped
     const free = this.living && !this.sailing && !this.swimming && this.location < 8
     this.wilds.update(free)
-    this.packs.update(this.living, free, dt)
+    const roused = free && !this.hushed
+    this.packs.update(this.living, roused, dt)
     this.props.update(free, dt)
-    this.events.update(free, dt)
+    this.events.update(roused, dt)
     this.contracts.update(dt)
     this.errands.update(dt)
     if (this.paused) return // someone spoke

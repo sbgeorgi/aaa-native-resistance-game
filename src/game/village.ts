@@ -27,7 +27,7 @@ import { weatheredStone } from './materials'
 import { floraFill } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
 import { boulderScan, SCANS, scanSpots, wildScans } from './scan-kit'
-import { approachCuts, templeApproach } from './temple-approach'
+import { approachCuts, onPaving, templeApproach } from './temple-approach'
 
 export function install(
   parent: T.Object3D,
@@ -208,6 +208,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     palms: Scatter[] = [],
     boulders: Scatter[] = [],
     leaves: Scatter[][] = [[], [], [], []]
+  const cairn = new Set<Scatter>() // landmark stacks: never swapped for scans
   const stone = new T.MeshStandardMaterial({
     map: tx.limestone,
     normalMap: tx['limestone-normal'],
@@ -493,7 +494,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   }
   // Free roam (0.20): every site is a clearing with its own props (wild-scenery.ts). Trees, palms, bananas and boulders give way,
   // ferns only near the middle. The story's islands are built without `wild` and stay as they were.
-  const camps: { at: Point; g: T.Group }[] = []
+  const camps: { at: Point; g: T.Group; clutter: T.Object3D[] }[] = []
   if (wild?.length) {
     const source = (n: string) => (n === 'bohio' ? m.bohio : n === 'fire' ? m.fire : n === 'pots' ? old('pots') : assets.frontier?.getObjectByName(n))
     // pad: a boulder is metres wide, so one that only stands near a clearing still lies in it
@@ -509,7 +510,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         install(g, src, o, bare(o, a) - (o.name === 'bohio' ? 0.18 : 0), o.yaw, o.size)
         for (const b of o.bars) mark(b, b.r, 0, undefined, true)
       }
-      if (g.children.length) { parent.add(g); camps.push({ at: w, g }) }
+      if (g.children.length) { parent.add(g); camps.push({ at: w, g, clutter: g.children.filter((o) => /^(Supplies|Strongbox|Stakes)$/.test(o.name)) }) }
     }
   }
   // 0.26 Paths and landmarks (flora-trails.ts): what grows on them gives way, then the landmark's rocks, dead tree or flowers go in
@@ -519,6 +520,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   if (main) {
     const keep = (points: Scatter[], pad: number) => { let n = 0; for (const q of points) if (!onWay(q, pad)) points[n++] = q; points.length = n }
     keep(palms, 1); keep(boulders, 1.5); keep(leaves[0], 0); keep(leaves[1], 0)
+    for (const list of leaves) { let n = 0; for (const q of list) if (!onPaving(i, q)) list[n++] = q; list.length = n }
     for (let k = barriers.length - 1; k >= 0; k--) if ((barriers[k].k === 'palm' || barriers[k].k === 'boulder') && onWay(barriers[k], 1)) barriers.splice(k, 1)
     rebin()
   }
@@ -536,7 +538,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     for (const l of landmarks(a)) {
       if ((clearing && dist(l, clearing) < 24) || busy(l, 1.2)) continue
       for (const q of l.rocks) {
-        boulders.push({ x: q.x, z: q.z, y: bare(q, a) + q.lift, yaw: (q.size * 37) % tau, scale: q.size, light: 1.16 })
+        const rock = { x: q.x, z: q.z, y: bare(q, a) + q.lift, yaw: (q.size * 37) % tau, scale: q.size, light: 1.16 }
+        boulders.push(rock)
+        if (l.kind === 'stones') cairn.add(rock) // its stack lifts fit round blobs: flat scans leave sky between them
         if (q.size > 1.2 && q.lift < 0) mark(q, q.size * 0.69, q.size * (l.kind === 'stones' ? 1.8 : 0.43), 'boulder')
       }
       if (l.trunk) {
@@ -642,8 +646,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const trunks = grove(woods, palmGeometry(false), bark, [...palms, ...dead], true), // the dead trees are trunks no frond ever grew back on
     crowns = grove(woods, palmGeometry(true), canopy(tx.frond, clock, 0.19), palms, true),
     leafGroves = leaves.map((all, n) => grove(woods, shapes[n], greens[n], all, n <= 1))
-  // 0.28 big boulders are scanned stone (same place, size and circle); small ones stay scree
-  const blobs = scans ? boulders.filter((q) => q.scale < 1.6 || !spots[boulderScan(q, volcano)].push({ ...q, reach: 72 })) : boulders
+  // 0.28 big boulders are scanned stone (same place and circle); small ones and cairns stay blobs. A scan is boxy, so it
+  // is drawn at 0.75 to stay near its circle instead of hanging over the walker beside it
+  const blobs = scans ? boulders.filter((q) => q.scale < 1.6 || cairn.has(q) || !spots[boulderScan(q, volcano)].push({ ...q, scale: q.scale * 0.75, reach: 72 })) : boulders
   const draw = [trunks, crowns, grove(woods, stoneShape, rock, blobs, !fast), ...leafGroves]
   const scanDraw = scans ? SCANS.map((n) => grove(woods, scans[n].geometry, volcano ? darkened(scans[n].material) : scans[n].material, spots[n], n.startsWith('rock_face') || n === 'namaqualand_boulder_02')) : []
   for (const p of lopped) crowns.hide(palms.indexOf(p)) // fronds down, trunk stands
@@ -689,7 +694,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const tries = (n: number, span: number) => (short * n) / (span * a.rx * a.rz)
   const clear = [...(wild?.flatMap(wildCuts) ?? []), ...way]
   const shut = (p: Point, r: number, part: number, path: number) =>
-    busy(p, r) || trailAt(a, p.x, p.z) < path || atLandmark(a, p, part) || (!!clearing && dist(p, clearing) < 21) || clear.some((c) => dist(p, c) < c.r * part)
+    busy(p, r) || (main && onPaving(i, p)) || trailAt(a, p.x, p.z) < path || atLandmark(a, p, part) || (!!clearing && dist(p, clearing) < 21) || clear.some((c) => dist(p, c) < c.r * part)
   const outside = (p: Point, over: number) => Math.abs(p.x - a.x) > a.rx * over || Math.abs(p.z - a.z) > a.rz * over
   const at = (p: Point, y: number, scale: number, r: () => number): Scatter => ({ x: p.x, z: p.z, y, yaw: r() * tau, scale, light: 0.74 + r() * 0.48 })
   const tuft = (size: number) => (p: Point, r: () => number) => {
@@ -783,7 +788,12 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       // the hero's journey is what is passed here, and it has the hour
       approach?.update(1 - daylight((p as Point & { hour?: number }).hour ?? 12), clock.value)
       hill.visible = d < 212
-      for (const c of camps) c.g.visible = dist(c.at, p) < (fast ? 120 : 170)
+      for (const c of camps) {
+        const far = dist(c.at, p)
+        c.g.visible = far < (fast ? 120 : 170)
+        // a crate is a few pixels out there and costs a draw call each: walls, tents and fires stay to the longer range
+        for (const o of c.clutter) o.visible = far < (fast ? 70 : 100)
+      }
       town.visible = main && dist(place(i, 0, 40), p) < (fast ? 149 : 228)
       if (clock.value - last < (fast ? 0.114 : 0.045)) return
       last = clock.value

@@ -108,7 +108,7 @@ assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))
 // Keyboard model: the paper doll and the tier selector are plain toggle buttons (aria-pressed), not radios without arrow keys
 for (const f of ['src/ui/armory/GearSlots.tsx', 'src/ui/Panels.tsx']) assert(!/role="radio/.test(fs.readFileSync(f, 'utf8')), f + ' has no half-built radio group')
 // 0.22 interface floor: text is never set under 12 px, every sheet with controls sizes them to 44 px for touch, focus is never hidden
-const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css', 'src/ui/delve/delve.css']
+const SHEETS = ['src/app/campaign/campaign-theme.css', 'src/app/campaign/panels.css', 'src/app/campaign/play.css', 'src/app/globals.css', 'src/app/play/game.css', 'src/ui/armory/character.css', 'src/ui/armory/forge.css', 'src/ui/delve/delve.css', 'src/ui/hud/fight.css']
 const GLYPHS = ['.hud-map > span', '.zone-star text', '.sea-name'] // a map marker glyph, SVG text that scales with its drawing, and the atlas's sea lettering, which scales with the chart zoom (up to 3.6x): not reading text
 for (const f of SHEETS) {
   const css = fs.readFileSync(f, 'utf8')
@@ -142,7 +142,7 @@ for (const f of SHEETS) {
   const { Tally } = require('../src/ui/delve/Tally.tsx')
   const j = fresh()
   j.delve = { ...newDelve(), best: [0, 0, 0, 4, 0, 0, 0, 0] }
-  const game = { sim: { delve: { summary: { site: 3, depth: 3, secs: 412, slain: 63, gold: 318, caches: 1, best: 'Reach', fell: true } } } }
+  const game = { sim: { delve: { summary: { site: 3, depth: 3, secs: 412, slain: 63, gold: 318, caches: 1, fell: true } } } }
   const out = (C, panel) => renderToStaticMarkup(h(C, { panel, game, j, close() {} })).replace(/<!-- -->/g, '')
   const door = out(Threshold, { type: 'delve', value: 3 })
   assert.equal((door.match(/aria-label="Depth \d"/g) || []).length, 5, 'depths 1..best+1')
@@ -156,6 +156,27 @@ for (const f of SHEETS) {
   assert.equal((boon.match(/class="boon"/g) || []).length, 3)
   assert(boon.includes(`take ${8 + 2 * delveAl(j, 3)} damage`), 'a boon that grows shows its number, not the formula')
   const tally = out(Tally, { type: 'tally' })
-  assert(tally.includes('6:52') && tally.includes('Carried back') && tally.includes('Reach'))
+  assert(tally.includes('6:52') && tally.includes('Carried back'))
+  // the tally's finds: best three by rarity, carried deeper, forgotten by a fresh run
+  const { noteFind, bestFinds } = require('../src/ui/delve/finds.ts')
+  const find = (uid, rarity, secs, age = 0) => noteFind({ site: 3, secs }, { item: { uid, rarity }, t: 100 - age }, 100)
+  for (const [uid, rarity] of [['a', 'rare'], ['b', 'legendary'], ['c', 'normal'], ['d', 'unique'], ['b', 'legendary']]) find(uid, rarity, 50)
+  assert.deepEqual(bestFinds().map((f) => f.uid), ['d', 'b', 'a'])
+  find('e', 'magic', 90)
+  assert.equal(bestFinds().length, 3)
+  find('f', 'magic', 2)
+  assert.deepEqual(bestFinds().map((f) => f.uid), ['f'])
+  // a drop left over from before this run is not a find, and a new run starts empty even with no drop
+  find('old', 'unique', 3, 60)
+  assert.deepEqual(bestFinds().map((f) => f.uid), ['f'])
+  noteFind({ site: 0, secs: 0.1 }, null, 100)
+  assert.deepEqual(bestFinds(), [])
+  // an open run elsewhere is named before a descent banks it, and a bound omen says what it does
+  const away = out(Threshold, { type: 'delve', value: 2 })
+  assert(away.includes('surfaces your run at') && away.includes('240 guanín and 1 War Cache'))
+  assert(door.includes(require('../src/game/delve/rules.ts').omenById(next.omens[0]).text.replace(/'/g, '&#x27;')))
+  const { Held } = require('../src/ui/delve/Boon.tsx')
+  const held = renderToStaticMarkup(h(Held, { run: { ...j.delve.run, boons: ['coldwater', 'coldwater'], omens: ['vigil'] }, al: 9 }))
+  assert(held.includes('×2') && held.includes(require('../src/game/delve/rules.ts').omenById('vigil').name))
 }
 console.log('Toast priority, save warning, defeat card, thumb flick and hold prompts, Tide trial, toggle-button, text-size, touch-size, modal-focus and temple-run screen checks passed.')

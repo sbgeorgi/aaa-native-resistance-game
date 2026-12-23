@@ -1,13 +1,14 @@
 // Everything that moves in a temple: gates, the builders' traps and their tells, kegs, chests, tablets, shrine and
 // font; the rite parts are in fx-rites.ts. Reads only sim.delve and sim.time, adds no light, and draws through pools.
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { Simulation } from '../simulation'
 import type { Dungeon } from '../dungeon'
 import type { Gate, Trap } from '../dungeon-plan'
 import type { DepthAssets, PropPart } from './assets'
 import { fieldLit } from './light'
 import { KEG } from '../delve/traps'
-import { Pool, puffMaterial } from './fx-pool'
+import { Pool, block, metric, plaque, puck, puffMaterial, rayMaterial, turned } from './fx-pool'
 import { telegraphs, type Telegraphs } from './fx-telegraph'
 import { riteFx } from './fx-rites'
 import type { Point } from '../world'
@@ -38,7 +39,8 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
   const std = (p: T.MeshStandardMaterialParameters) => own(fieldLit(new T.MeshStandardMaterial(p)))
   const matte = std({ roughness: 0.82, metalness: 0.05 }),
     metal = std({ roughness: 0.36, metalness: 0.78, emissive: 0x100a04 }),
-    stoneMat = std({ map: depth.wall.map, normalMap: depth.wall.normalMap, roughnessMap: depth.wall.arm, color: 0xb8b4ae })
+    stoneMat = std({ map: depth.wall.map, normalMap: depth.wall.normalMap, roughnessMap: depth.wall.arm, color: 0xb8b4ae }),
+    hewn = own(metric(stoneMat.clone()))
   const light = own(new T.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }))
   const seg = low ? 8 : 14
   const box = own(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)),
@@ -57,11 +59,58 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
     const k = width ? 1 / Math.max(s.x, s.z) : 0
     return new T.Matrix4().makeScale(k || 1 / s.x, k || 1 / s.y, k || 1 / s.z).multiply(part.matrix)
   }
+  // the carvers' kit: the frieze sheet, the sun seal, forged bronze, and the inlay that lights
+  const seal = depth.surfaces['sun-seal-disc'],
+    frieze = depth.surfaces['glyph-relief-band']
+  const carved = std({ map: frieze?.map ?? depth.wall.map, normalMap: frieze?.normalMap ?? depth.wall.normalMap, roughness: 0.7, metalness: 0.08 }),
+    dial = std({ map: seal?.map ?? null, normalMap: seal?.normalMap ?? null, normalScale: new T.Vector2(2, 2), roughness: 0.5, metalness: 0.3, emissive: 0x161006 }),
+    forged = std({ normalMap: frieze?.normalMap ?? null, roughness: 0.3, metalness: 0.75, emissive: 0x120a03 })
+  const inlay = own(new T.MeshBasicMaterial({ side: T.DoubleSide }))
+  const ray = own(rayMaterial())
   const add = puffMaterial(true),
     soft = puffMaterial(false)
   own(add)
   own(soft)
   const quad = own(new T.PlaneGeometry(1, 1))
+  // inlays are drawn in the XY plane: upright they face +z, laid flat their +y runs toward +z
+  const flatten = (g: T.BufferGeometry) => own(g.rotateX(Math.PI / 2))
+  const poly = (...p: [number, number][]) => new T.Shape(p.map(([x, y]) => new T.Vector2(x, y)))
+  const merged = (parts: T.BufferGeometry[]) => {
+    const g = mergeGeometries(parts)
+    for (const p of parts) p.dispose()
+    return g
+  }
+  const star = poly(...Array.from({ length: 10 }, (_, i): [number, number] => [Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.44 : 1), Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.44 : 1)]))
+  const sunRing = () => {
+    const rays = Array.from({ length: 16 }, (_, i) => {
+      const at = (r: number, d: number): [number, number] => [Math.sin((i / 16) * TAU + d) * r, Math.cos((i / 16) * TAU + d) * r]
+      return new T.ShapeGeometry(poly(at(0.75, -0.08), at(0.9, 0), at(0.75, 0.08)))
+    })
+    return flatten(merged([new T.RingGeometry(0.93, 1, low ? 32 : 56), new T.RingGeometry(0.67, 0.71, low ? 24 : 40), ...rays]))
+  }
+  const spiral = () => {
+    const n = low ? 40 : 72,
+      out: [number, number][] = [],
+      back: [number, number][] = []
+    for (let i = 0; i <= n; i++) {
+      const u = i / n,
+        a = u * TAU * 2.6,
+        r = 0.1 + u * 0.86,
+        w = 0.05 + u * 0.05
+      out.push([Math.cos(a) * (r + w), Math.sin(a) * (r + w)])
+      back.unshift([Math.cos(a) * (r - w), Math.sin(a) * (r - w)])
+    }
+    return own(new T.ShapeGeometry(poly(...out, ...back)))
+  }
+  // a framed sun: a moulded ring and sixteen rays, facing +z
+  const sunFrame = () => {
+    const ring = turned([[0.82, -0.5], [0.86, 0.35], [0.94, 0.7], [1.04, 0.35], [1.1, -0.5]], low ? 20 : 32, 1.4).rotateX(Math.PI / 2)
+    const rays = Array.from({ length: 16 }, (_, i) => {
+      const long = i % 2 ? 0.2 : 0.34
+      return new T.ConeGeometry(0.1, long, 4).scale(1, 1, 0.55).translate(0, 1.08 + long / 2, 0).rotateZ((i / 16) * TAU).toNonIndexed()
+    })
+    return own(merged([ring, ...rays]))
+  }
   const kit = {
     root,
     low,
@@ -69,17 +118,52 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
     pool,
     unit,
     block: pool(box, matte, 260), // unit boxes and cylinders stand on their base
-    slab: pool(box, stoneMat, 260),
+    slab: pool(box, hewn, 260),
+    forged,
+    stone: stoneMat,
+    cut: pool(own(block()), hewn, 640), // chamfered temple stone, standing on its base
+    foot: pool(own(turned([[0, 0], [1, 0], [1, 0.14], [0.86, 0.2], [0.6, 0.3], [0.54, 0.72], [0.7, 0.8], [0.78, 0.86], [0.78, 1], [0, 1]], 8)), stoneMat, 40), // eight-sided foot: radius 1, height 1
+    puck: pool(own(puck(low ? 24 : 40)), dial, 64), // the carved sun seal: radius 1, height 1
+    glyphs: {
+      sun: pool(own(plaque(0, 0)), carved, 24),
+      waves: pool(own(plaque(1, 0)), carved, 24),
+      turtle: pool(own(plaque(2, 0)), carved, 24),
+      fret: pool(own(plaque(1, 1)), carved, 24),
+      face: pool(own(plaque(2, 1)), carved, 40),
+    },
+    frame: pool(sunFrame(), forged, 24),
+    forge: pool(box, forged, 120),
+    spike: pool(own(turned([[0, 0], [1.3, 0], [1.3, 0.08], [0.8, 0.13], [0.55, 0.62], [0, 1]], 4, 1)), forged, 1600),
+    inlay: {
+      star: pool(flatten(new T.ShapeGeometry(star)), inlay, 200),
+      sun: pool(sunRing(), inlay, 40),
+      mark: pool(flatten(new T.ShapeGeometry(poly([-0.5, -0.5], [0.5, -0.5], [0.3, 0.5], [-0.3, 0.5]))), inlay, 260),
+      // the aim cut into the floor: a channel, two chevrons and a point, running toward +z
+      aim: pool(
+        flatten(
+          new T.ShapeGeometry([
+            poly([-0.045, 0], [0.045, 0], [0.045, 0.62], [-0.045, 0.62]),
+            ...[0.18, 0.4].map((y) => poly([-0.2, y], [0, y + 0.13], [0.2, y], [0.2, y + 0.07], [0, y + 0.2], [-0.2, y + 0.07])),
+            poly([-0.19, 0.68], [0, 1], [0.19, 0.68], [0, 0.76]),
+          ]),
+        ),
+        inlay,
+        16,
+      ),
+      spiral: pool(spiral(), inlay, 16), // upright, facing +z
+    },
+    ray: pool(own(new T.CylinderGeometry(1, 1, 1, low ? 10 : 16, 1, true).rotateX(Math.PI / 2)), ray, 80), // along z, length 1
     bar: pool(box, metal, 700),
     rod: pool(cyl, metal, 160),
     drum: pool(cyl, matte, 120),
-    hoop: pool(own(new T.TorusGeometry(1, 0.075, 6, low ? 18 : 30)), metal, 220),
+    hoop: pool(own(new T.TorusGeometry(1, 0.075, 5, low ? 16 : 22)), metal, 220),
     tooth: pool(own(new T.ConeGeometry(1, 1, low ? 5 : 7).translate(0, 0.5, 0)), metal, 1600),
     ball: pool(own(new T.IcosahedronGeometry(1, 1)), metal, 260),
     gem: pool(own(new T.OctahedronGeometry(1)), light, 96),
     beam: pool(box, light, 160),
     disc: pool(flat(new T.CircleGeometry(1, low ? 20 : 36)), light, 64),
     ring: pool(flat(new T.RingGeometry(0.87, 1, low ? 24 : 44)), light, 96),
+    wave: pool(flat(new T.RingGeometry(0.965, 1, low ? 48 : 72)), light, 8), // the thin ring a solved rite sends out
     shaft: pool(own(new T.CylinderGeometry(1.1, 0.45, 1, seg, 1, true).translate(0, 0.5, 0)), light, 12),
     glow: pool(quad, add, low ? 500 : 1100), // puffs: put(x, y, z, 0, size, alpha, 1, colour)
     dust: pool(quad, soft, low ? 240 : 600),
@@ -91,13 +175,14 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
         kit.dust.put(x + (hash(seed + i + 31) - 0.5) * w, y + u * 0.9, z + (hash(seed + i + 67) - 0.5) * d, 0, 0.35 + u * 0.9, alpha * (1 - u), 1, 0x9a8a74)
       }
     },
-    /** a small fire: puffs climbing and cooling */
+    /** a small fire: tongues climbing and cooling over a hot heart */
     fire(x: number, y: number, z: number, t: number, size: number, seed: number) {
-      for (let i = 0; i < (low ? 5 : 10); i++) {
-        const u = cycle(t * 1.6 + hash(seed + i))
-        kit.glow.put(x + (hash(seed + i + 5) - 0.5) * size * 0.6 * (1 - u), y + u * size * 1.5, z + (hash(seed + i + 9) - 0.5) * size * 0.6 * (1 - u), 0, size * (0.85 - u * 0.6), 0.75 * (1 - u), 1, u < 0.3 ? 0xffc24a : u < 0.65 ? 0xff7a20 : 0xc8300c)
+      for (let i = 0; i < (low ? 6 : 11); i++) {
+        const u = cycle(t * 1.5 + hash(seed + i))
+        kit.glow.put(x + (hash(seed + i + 5) - 0.5) * size * 0.55 * (1 - u), y + 0.06 + u * size * 1.25, z + (hash(seed + i + 9) - 0.5) * size * 0.55 * (1 - u), 0, size * (0.46 - u * 0.32), 0.85 * (1 - u), 2.1, u < 0.3 ? 0xffc24a : u < 0.65 ? 0xff7a20 : 0xc8300c)
       }
-      kit.glow.put(x, y + size * 0.3, z, 0, size * 2.6, 0.2, 1, 0xff8a30)
+      kit.glow.put(x, y + size * 0.22, z, 0, size * 0.34, 0.9, 1.5, 0xffe9b0)
+      kit.glow.put(x, y + size * 0.4, z, 0, size * 1.5, 0.13, 1, 0xff8a30)
     },
     end() {
       for (const p of pools) p.end()
@@ -241,16 +326,22 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
         nz = Math.max(2, Math.round(trap.d / gap)),
         // they spring up at once and sink back over the first part of the next cycle
         rise = s.live ? 1 : tell > 0 ? 0.13 + Math.sin(t * 42 + n) * 0.04 * tell : Math.max(0.035, 1 - s.k / 0.06)
-      kit.block.put(trap.x, base - 0.03, trap.z, 0, trap.w + 0.12, 0.06, trap.d + 0.12, DARK)
+      const cw = trap.w / nx,
+        cd = trap.d / nz
+      kit.block.put(trap.x, base - 0.03, trap.z, 0, trap.w + 0.16, 0.045, trap.d + 0.16, 0x0d0b09)
       for (const side of [-1, 1]) {
-        kit.bar.put(trap.x + (side * trap.w) / 2, base, trap.z, 0, 0.12, 0.07, trap.d + 0.2, BRONZE)
-        kit.bar.put(trap.x, base, trap.z + (side * trap.d) / 2, 0, trap.w + 0.2, 0.07, 0.12, BRONZE)
+        kit.cut.put(trap.x + side * (trap.w / 2 + 0.13), base - 0.04, trap.z, 0, 0.18, 0.13, trap.d + 0.44, 0xd8d0c4)
+        kit.cut.put(trap.x, base - 0.04, trap.z + side * (trap.d / 2 + 0.13), 0, trap.w + 0.08, 0.13, 0.18, 0xd8d0c4)
+        for (const end of [-1, 1]) kit.forge.put(trap.x + side * (trap.w / 2 + 0.13), base + 0.08, trap.z + end * (trap.d / 2 + 0.13), 0, 0.2, 0.04, 0.2, BRONZE)
       }
       for (let i = 0; i < nx; i++)
         for (let k = 0; k < nz; k++) {
-          const x = trap.x - trap.w / 2 + ((i + 0.5) / nx) * trap.w,
-            z = trap.z - trap.d / 2 + ((k + 0.5) / nz) * trap.d
-          kit.tooth.put(x, base + 0.02, z, 0, 0.085, rise * (0.85 + hash(seed + i * 17 + k) * 0.3), 0.085, s.live ? 0xd8c9a4 : 0x9c8a68)
+          const x = trap.x - trap.w / 2 + (i + 0.5) * cw,
+            z = trap.z - trap.d / 2 + (k + 0.5) * cd
+          // pale plates, each its own stone, with dark joints wide enough to show through the wash of the tell
+          kit.cut.put(x, base - 0.04, z, 0, cw * 0.86, 0.09, cd * 0.86, hash(seed + i * 31 + k) < 0.5 ? 0xe4dccc : 0xbcb2a0)
+          kit.block.put(x, base + 0.047, z, 0, 0.17, 0.006, 0.17, 0x050403)
+          kit.spike.put(x, base + 0.03, z, 0.6, 0.06, rise * (0.82 + hash(seed + i * 17 + k) * 0.3), 0.06, s.live ? 0xe8d6ac : 0x8a7a5e)
         }
       if (tell > 0) lane(trap.x, trap.z - trap.d / 2, trap.x, trap.z + trap.d / 2, trap.w / 2, trap.w / 2, tell, s.live, Math.min(0.85, tell * 2.5))
       if (tell > 0 && !s.live) kit.puffDust(trap.x, base, trap.z, t * 2.2, trap.w, trap.d, 14, seed, 0.5 * tell)
@@ -261,7 +352,6 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
         off = trap.across ? s.x - trap.x : s.z - trap.z,
         swing = Math.asin(Math.max(-1, Math.min(1, off / arm))),
         ry = trap.across ? 0 : -Math.PI / 2
-      rites.blade(trap.x, pivot, trap.z, ry, swing, arm)
       const span = trap.reach + 1.1,
         px = trap.across ? 0 : 1,
         pz = trap.across ? 1 : 0
@@ -270,13 +360,19 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
       for (const side of [-1, 1]) {
         const x = trap.x + side * span * (trap.across ? 1 : 0),
           z = trap.z + side * span * (trap.across ? 0 : 1)
-        kit.slab.put(x, base, z, ry, 0.5, pivot - base + 0.45, 0.6)
-        kit.bar.put(x, pivot + 0.45, z, ry, 0.68, 0.16, 0.76, BRONZE)
+        kit.cut.put(x, base, z, ry, 0.78, 0.34, 0.86, 0xc8c0b4)
+        kit.cut.put(x, base, z, ry, 0.5, pivot - base + 0.45, 0.6)
+        kit.cut.put(x, pivot + 0.42, z, ry, 0.72, 0.24, 0.82, 0xc8c0b4)
+        kit.forge.put(x, pivot - 0.34, z, ry, 0.56, 0.1, 0.66, BRONZE)
+        for (const f of [-1, 1]) kit.glyphs.face.put(x + Math.sin(ry) * f * 0.3, base + 2.1, z + Math.cos(ry) * f * 0.3, ry + (f < 0 ? Math.PI : 0), 0.42, 0.42, 0.06)
       }
       // the scored track, and the bite's own shadow running along it
       kit.block.put(trap.x, base + 0.004, trap.z, ry, trap.reach * 2 + 1.7, 0.012, 0.18, 0x14100c)
       lane(s.x - px * 0.55, s.z - pz * 0.55, s.x + px * 0.55, s.z + pz * 0.55, 0.85, 0.85, 1, true, 0.45)
       if (s.tell > 0.6) kit.glow.put(s.x, base + 0.6, s.z, 0, 1.3, (s.tell - 0.6) * 0.8, 1, 0xffd9a0)
+      // last: asking the trap for earlier moments may reuse `s`
+      const was = sim.delve!.trap(n, sim.time - 0.18)
+      rites.blade(trap.x, pivot, trap.z, ry, swing, arm, Math.asin(Math.max(-1, Math.min(1, (trap.across ? was.x - trap.x : was.z - trap.z) / arm))))
     } else if (trap.type === 'boulder') {
       const dx = trap.x2 - trap.x,
         dz = trap.z2 - trap.z,
@@ -291,7 +387,10 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
       quat.setFromAxisAngle(at.set(dz / run, 0, -dx / run), rolled / trap.r)
       partM.compose(at.set(x, y, z), quat, size.setScalar(trap.r * 2 * born))
       rock.raw(partM, 0xb8ac9a)
-      for (const end of [0, 1]) kit.hoop.put(trap.x + dx * end, base + 0.05, trap.z + dz * end, 0, trap.r + 0.25, trap.r + 0.25, 1, DARK, Math.PI / 2)
+      for (const end of [0, 1]) {
+        kit.puck.put(trap.x + dx * end, base - 0.02, trap.z + dz * end, 0, trap.r + 0.3, 0.05, trap.r + 0.3, 0xb0a89c)
+        kit.hoop.put(trap.x + dx * end, base + 0.04, trap.z + dz * end, 0, trap.r + 0.3, trap.r + 0.3, 0.8, BRONZE, Math.PI / 2)
+      }
       if (tell > 0) lane(s.live ? s.x : trap.x, s.live ? s.z : trap.z, trap.x2, trap.z2, trap.r + 0.3, trap.r + 0.3, tell, s.live, Math.min(1, tell * 2))
       if (s.live) kit.puffDust(s.x - (dx / run) * 0.8, floor(s), s.z - (dz / run) * 0.8, t * 1.8, trap.r * 2, trap.r * 2, 18, seed, 0.55)
       else if (tell > 0) kit.puffDust(trap.x, base, trap.z, t * 2.4, trap.r * 3, trap.r * 3, 16, seed, 0.6 * tell)
@@ -300,9 +399,14 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
         sz = Math.cos(trap.yaw),
         flame = trap.type === 'flame',
         mouth = 0.45 + trap.reach * 0.13
-      // the spout: a bronze collar round a dark throat
-      kit.drum.put(trap.x - sx * 0.3, trap.y, trap.z - sz * 0.3, trap.yaw, 0.3, 0.32, 0.3, DARK, Math.PI / 2)
-      kit.hoop.put(trap.x + sx * 0.03, trap.y, trap.z + sz * 0.03, trap.yaw, 0.34, 0.34, 2, BRONZE)
+      // the spout: a carved head with a bronze-lipped mouth, its throat glowing as it wakes
+      const stoneTint = flame ? 0xd8c4b0 : 0xbcd0c8
+      kit.cut.put(trap.x - sx * 0.34, base, trap.z - sz * 0.34, trap.yaw, 0.95, trap.y - base + 0.42, 0.55, stoneTint)
+      kit.cut.put(trap.x - sx * 0.32, trap.y + 0.4, trap.z - sz * 0.32, trap.yaw, 1.12, 0.16, 0.66, stoneTint)
+      kit.glyphs.face.put(trap.x - sx * 0.09, trap.y + 0.03, trap.z - sz * 0.09, trap.yaw, 0.82, 0.82, 0.12, stoneTint)
+      kit.frame.put(trap.x + sx * 0.06, trap.y - 0.1, trap.z + sz * 0.06, trap.yaw, 0.2, 0.2, 0.14, BRONZE)
+      kit.drum.put(trap.x + sx * 0.02, trap.y - 0.1, trap.z + sz * 0.02, trap.yaw, 0.17, 0.05, 0.17, 0x070403, Math.PI / 2)
+      if (tell > 0) kit.glow.put(trap.x + sx * 0.14, trap.y - 0.1, trap.z + sz * 0.14, 0, 0.16 + tell * 0.14, 0.9 * tell, 1, flame ? 0xffb040 : 0xbff4ff)
       if (tell > 0) lane(trap.x, trap.z, trap.x + sx * trap.reach, trap.z + sz * trap.reach, 0.45, mouth, tell, s.live, Math.min(0.85, tell * 2.5))
       if (!s.live && tell > 0) {
         // the hiss: a glowing throat and short sputters
@@ -313,19 +417,60 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
           ;(flame ? kit.glow : kit.dust).put(trap.x + sx * f + (hash(seed + i + 3) - 0.5) * 0.3, trap.y + (hash(seed + i + 4) - 0.5) * 0.25, trap.z + sz * f + (hash(seed + i + 8) - 0.5) * 0.3, 0, 0.16 + u * 0.22, (1 - u) * 0.85, 1, flame ? 0xffb040 : 0xe6fbff)
         }
       }
-      if (s.live) {
+      if (s.live && flame) {
         const count = low ? 26 : 56
         for (let i = 0; i < count; i++) {
-          const u = cycle(t * (flame ? 1.9 : 2.5) + (i + hash(seed + i)) / count),
+          const u = cycle(t * 1.9 + (i + hash(seed + i)) / count),
             f = u * trap.reach,
             side = (hash(seed + i + 11) - 0.5) * (0.45 + f * 0.13) * 1.6,
-            y = trap.y + (hash(seed + i + 23) - 0.5) * (0.15 + u * 0.5) - (flame ? u * 0.3 : u * u * 0.9),
-            x = trap.x + sx * f + sz * side,
-            z = trap.z + sz * f - sx * side
-          if (flame) kit.glow.put(x, y, z, 0, 0.45 + u * 1.15, 0.85 * (1 - u * 0.55), 1, u < 0.25 ? 0xffc24a : u < 0.6 ? 0xff6e18 : 0xb02a0a)
-          else kit.dust.put(x, y, z, 0, 0.4 + u * 0.85, 0.7 * (1 - u * 0.45), 1, i % 3 ? 0x9fe2ea : 0xf2feff)
+            y = trap.y + (hash(seed + i + 23) - 0.5) * (0.15 + u * 0.5) - u * 0.3
+          kit.glow.put(trap.x + sx * f + sz * side, y, trap.z + sz * f - sx * side, 0, 0.26 + u * 0.8, 0.85 * (1 - u * 0.55), 1.4, u < 0.25 ? 0xffc24a : u < 0.6 ? 0xff6e18 : 0xb02a0a)
         }
-        kit.glow.put(trap.x + sx * 0.25, trap.y, trap.z + sz * 0.25, 0, 1.1, 0.7, 1, flame ? 0xffb040 : 0x9ff0ff)
+        // the pressed heart of the jet, straight out of the mouth
+        const core = trap.reach * 0.3,
+          body = trap.reach * 0.66
+        kit.ray.put(trap.x + sx * core * 0.5, trap.y - 0.08, trap.z + sz * core * 0.5, trap.yaw, 0.05, 0.05, core, 0xffc868)
+        kit.ray.put(trap.x + sx * body * 0.5, trap.y - 0.08, trap.z + sz * body * 0.5, trap.yaw, 0.22, 0.22, body, 0xd86a14)
+        kit.glow.put(trap.x + sx * 0.2, trap.y - 0.05, trap.z + sz * 0.2, 0, 0.6, 0.7, 1, 0xffb040)
+      } else if (s.live) {
+        // water under pressure: a hard narrow stream that only starts to drop at its far end
+        const reach = trap.reach,
+          fall = (u: number) => trap.y - 0.08 - u * u * u * 0.75,
+          pieces = 5
+        for (let i = 0; i < pieces; i++) {
+          const u = (i + 0.5) / pieces,
+            f = u * reach,
+            tip = Math.atan((3 * u * u * 0.75) / reach), // the slope there
+            len = reach / pieces + 0.06,
+            swell = 1 + u * 0.6
+          kit.ray.put(trap.x + sx * f, fall(u), trap.z + sz * f, trap.yaw, 0.085 * swell, 0.085 * swell, len, 0xe8fcff, tip, 0, 1.9)
+          kit.ray.put(trap.x + sx * f, fall(u), trap.z + sz * f, trap.yaw, 0.2 * swell, 0.2 * swell, len, 0x3fb8d0, tip, 0, 0.85)
+        }
+        // streaks racing down it, and drops torn off its skin
+        for (let i = 0; i < (low ? 14 : 30); i++) {
+          const u = cycle(t * 3.6 + hash(seed + i)),
+            f = u * reach,
+            side = (hash(seed + i + 11) - 0.5) * (0.16 + u * 0.4),
+            y = fall(u) + (hash(seed + i + 23) - 0.5) * (0.14 + u * 0.3)
+          kit.beam.put(trap.x + sx * f + sz * side, y, trap.z + sz * f - sx * side, trap.yaw, 0.022, 0.022, 0.5, 0xd8f8ff, 0, 0, 1.6)
+          if (i % 2) kit.dust.put(trap.x + sx * f + sz * side * 2.2, y - u * 0.15, trap.z + sz * f - sx * side * 2.2, 0, 0.07 + u * 0.1, 0.9 * (1 - u * 0.4), 1.5, 0xf2feff)
+        }
+        // where it strikes: a crown of drops, spreading rings and wet stone
+        const ex = trap.x + sx * reach,
+          ez = trap.z + sz * reach,
+          end = fall(1)
+        for (let i = 0; i < (low ? 10 : 22); i++) {
+          const u = cycle(t * 2.8 + hash(seed + i + 40)),
+            a = hash(seed + i + 61) * TAU,
+            out = u * (0.35 + hash(seed + i + 83) * 0.55)
+          kit.dust.put(ex + Math.sin(a) * out, Math.max(base + 0.05, end * (1 - u) + base * u) + Math.sin(u * Math.PI) * 0.6, ez + Math.cos(a) * out, 0, 0.09 + (1 - u) * 0.12, 0.9 * (1 - u), 1.3, 0xe6fbff)
+        }
+        for (const lag of [0, 0.5]) {
+          const u = cycle(t * 1.8 + lag)
+          kit.ring.put(ex, base + 0.05, ez, 0, 0.25 + u * 0.85, 1, 0.25 + u * 0.85, 0x9fe8f4, 0, 0, 1.2 * (1 - u))
+        }
+        kit.drum.put(ex, base + 0.004, ez, 0, 0.8, 0.006, 0.8, 0x10262a)
+        kit.glow.put(trap.x + sx * 0.2, trap.y - 0.05, trap.z + sz * 0.2, 0, 0.5, 0.6, 1, 0x9ff0ff)
       }
     }
   }
@@ -416,7 +561,7 @@ export function buildFx(hall: T.Object3D, depth: DepthAssets, low: boolean, dung
         }
       }
 
-      rites.draw(delve.rite, t)
+      rites.draw(delve.rite, t, sim.j)
       marks.end()
       kit.end()
     },

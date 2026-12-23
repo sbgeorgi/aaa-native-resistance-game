@@ -144,6 +144,8 @@ export type Mob = Point & {
   dash?: Dash
   // Seconds an ambusher still lies still (0 = awake)
   lurk: number
+  // Temple sentries (delve/director.ts): the ground they hold. Off it you are let go, unless your blow found them from out there
+  post?: Point & { r: number }
   // 0.25 roaming packs: the foe's own level, rank, affixes and shown name, a unique's row, its look, where it strolls to while idle,
   // and in a fight the seconds it stands still for a move, until its next move, until its next affix cast, and the call stages used
   level?: number
@@ -322,7 +324,8 @@ export class Combat {
   }
   float(key: object, at: Point, y: number, kind: FloatKind, n = 0, word?: string) {
     const t = this.sim.time
-    const last = this.floats.find((f) => f.key === key && f.kind === kind && f.word === word && t - f.t < FLOAT_MERGE_S && t - f.born < FLOAT_MERGE_MAX_S)
+    // a bare word (Immune, Warded) said by foes standing together is said once
+    const last = this.floats.find((f) => f.kind === kind && f.word === word && (f.key === key || (!!word && !n && Math.hypot(f.x - at.x, f.z - at.z) < 3)) && t - f.t < FLOAT_MERGE_S && t - f.born < FLOAT_MERGE_MAX_S)
     if (last) {
       last.n += n
       last.t = t
@@ -516,7 +519,9 @@ export class Combat {
     s.brief(
       naval
         ? 'Sea encounter · ' + (j.aboard >= 4 ? s.key('sunburst') + ' Port  /  ' + s.key('call') + ' Starboard' : s.key('tidecall') + '  Wave strike')
-        : `${name} · Click to strike · ${s.key('dodge')}  Dodge`,
+        : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+          ? name // the touch buttons speak for themselves
+          : `${name} · Click to strike · ${s.key('dodge')}  Dodge`,
       3.8,
     )
     sound.play('hurt')
@@ -1038,7 +1043,7 @@ export class Combat {
       S = g.stats
     let amount = n
     m.loot ??= { mf: S.magicFind, gf: S.goldFind, xg: S.xpGain }
-    if (m.name === 'Cage Shade' && !energy && s.night) amount = 1
+    if (m.name === 'Cage Shade' && !energy && s.night && !s.below) amount = 1 // the night is the sky's: a temple keeps none of it
     if (m.name === 'Ironclad' && !energy && n < 48) amount *= 0.58
     if (this.has(m, 'ironhide') && !energy && knock <= 4 && this.counter <= 0 && m.stun <= 0.65) amount *= 0.5
     // A shell takes a plain strike from the front; its side, a riposte, a gift and a reeling moment go through
@@ -1854,7 +1859,8 @@ export class Combat {
             this.damage(m.power * (m.heavy ? 1.37 : 1), m)
             if (sp?.holds && m.stun <= 0 && !this.guard && s.dying <= 0) {
               this.coil = { x: j.x, z: j.z, by: m, left: sp.holds }
-              s.brief(`Held · ${s.key('dodge')} to break free`, 1.2)
+              const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+              s.brief(`Held · ${touch ? 'Dodge' : s.key('dodge')} to break free`, 1.2)
             }
           } else {
             if (hits) this.slip()
@@ -1914,6 +1920,17 @@ export class Combat {
       }
       // Slowly decay enemy poise when unpressured
       if (!m.boat && m.hurt <= 0 && m.poise > 0) m.poise = Math.max(0, m.poise - dt * 2.4)
+      if (m.post && dist(j, m.post) > m.post.r) {
+        if (m.hurt > 0) m.post = undefined // struck from off its ground: it comes for you
+        else {
+          if (dist(m, m.post) > 0.6) {
+            m.speed = speed * rate * 0.7
+            const to = step(m, angle(m, m.post), dt * m.speed)
+            if (s.shove(m, to)) Object.assign(m, to)
+          }
+          continue
+        }
+      }
       // Tactical group AI: flanking strafe when another ally is already winding up
       const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81
       // A circling creature strafes around you while its timer runs

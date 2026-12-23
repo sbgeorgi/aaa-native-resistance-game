@@ -24,12 +24,19 @@ import { scaleLabel, travelReason } from '@/game/ui-rules'
 import type { PanelProps } from './Panels'
 import { GROUPS, pinClass, pinGroup, places, type PinGroup } from './hud/view'
 import { DelveMap, roman } from './delve/DelveMap'
+import { Held } from './delve/Boon'
+import { delveAl } from '@/game/delve/rules'
 
 const chart = (p: Point) => ({ left: `${50 + (100 * p.x) / EXTENT}%`, top: `${50 + (100 * p.z) / EXTENT}%` })
-export function Atlas(props: PanelProps) {
-  return props.game?.sim.delve ? (
+export function Atlas({ sea, setSea, ...props }: PanelProps & { sea: boolean; setSea: (on: boolean) => void }) {
+  const run = props.game?.sim.delve?.run
+  return props.game?.sim.delve && !sea ? (
     <div className="delve-chart-frame">
+      <button type="button" className="chart-sea" onClick={() => setSea(true)}>
+        World Atlas
+      </button>
       <DelveMap sim={props.game.sim} big />
+      {run && <Held run={run} al={delveAl(props.game.sim.j, run.depth)} />}
     </div>
   ) : (
     <WorldAtlas {...props} />

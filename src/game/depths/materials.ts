@@ -33,6 +33,7 @@ const black = pixel(0, 0, 0), white = pixel(255, 255, 255), flat = pixel(128, 12
 const HEAD = /* glsl */ `
 varying float vRise; varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D uArh, uOverC, uOverN, uEmisMap; uniform vec3 uTint, uOverTint; uniform float uOverFlat; uniform vec4 uMix; uniform float uBump, uTile, uRelief, uEmis;
+uniform vec4 uFeet[20];
 float dHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float dNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(dHash(i), dHash(i + vec2(1., 0.)), f.x), mix(dHash(i + vec2(0., 1.)), dHash(i + vec2(1., 1.)), f.x), f.y); }
 `
@@ -69,13 +70,20 @@ vec2 oUv = sUv * 1.37;
 vec3 overC = texture2D(uOverC, oUv).rgb * uOverTint * mix(.7 + .45 * nz, (.45 + .9 * dNoise(vWP.xz * 5.3 + vWP.y * 3.1)) * (.4 + 2.6 * dot(stoneC, SW)), uOverFlat);
 // near-black stones (star slate, basalt) are lifted so torchlight still finds their shape
 stoneC = mix(stoneC * clamp(.065 / max(mean, .01), 1., 2.4), overC, over);
-stoneC *= mix(.6, 1., smoothstep(-.1, 1.4, vRise + up * 2.)) * mix(1., .55, corner * corner);
+stoneC *= mix(.42, 1., smoothstep(-.1, 1.6, vRise + up * 2.)) * mix(1., .52, corner * corner);
+float touch = 1.;
+if (up > .5) for (int i = 0; i < 20; i++) {
+  vec4 ft = uFeet[i];
+  if (ft.w <= 0.) break;
+  if (abs(vWP.y - ft.y) < .5) touch *= 1. - .72 * (1. - smoothstep(ft.w * .25, ft.w, distance(vWP.xz, ft.xz)));
+}
+stoneC *= touch;
 float pud = up * smoothstep(.45, .72, dNoise(vWP.xz * .21 + 3.7) * .66 + dNoise(vWP.xz * .71) * .34 + uMix.y * .4 - .16);
 float fill = clamp((pud * 1.35 - arh.b * .9) * 5., 0., 1.) * smoothstep(.02, .14, uMix.y);
 // on walls the damp runs down in streaks
 float damp = uMix.y * max(.3 + .7 * nz, (1. - up) * smoothstep(.5, .8, dNoise(vec2((vWP.x + vWP.z) * 2.1, vWP.y * .22))) * 1.3);
 stoneC *= mix(1., .7, damp) * mix(1., .5, fill);
-float sRough = mix(mix(arh.g, .93, over), .07, fill) * mix(1., .55, damp);
+float sRough = mix(mix(arh.g, .93, over), .15, fill) * mix(1., .6, damp);
 float heat = uMix.z * up * smoothstep(.5, .1, arh.b) * smoothstep(.42, .7, dNoise(vWP.xz * .17 + vec2(uNow * .018, 3.)) + .1 * sin(uNow * .7 + vWP.x * .3));
 diffuseColor.rgb *= stoneC;
 `
@@ -106,7 +114,7 @@ export function stone(set: StoneSet, o: StoneOptions) {
   }
   // above the torches the walls fade into the dark instead of glowing to the top
   const defined = mat as unknown as { defines: Record<string, string> }
-  defined.defines = { ...defined.defines, FIELD_STONE: '', FIELD_RISE: '(1. / (1. + pow(max(0., vRise - 2.7) * .5, 2.)))', ...(o.low ? {} : { STONE_POM: '' }) }
+  defined.defines = { ...defined.defines, FIELD_STONE: '', FIELD_RISE: '(1. / (1. + pow(max(0., vRise - 2.3) * .45, 2.)))', ...(o.low ? {} : { STONE_POM: '' }) }
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, own, glow)
     shader.vertexShader = 'attribute float rise; varying float vRise; varying vec3 vWP; varying vec3 vWN;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -123,9 +131,9 @@ export function stone(set: StoneSet, o: StoneOptions) {
       .replace('#include <normal_fragment_maps>', NORMAL)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += vec3(3.2, .55, .05) * heat * (.75 + .25 * sin(uNow * 1.3 + vWP.z));
-        totalEmissiveRadiance += vec3(.14, .014, .002) * uMix.z * (1. - up) * exp(-max(vRise, 0.) * 1.6) * (.5 + arh.r);
+        totalEmissiveRadiance += vec3(.06, .006, .001) * uMix.z * (1. - up) * exp(-max(vRise, 0.) * 2.6) * (.5 + arh.r);
         totalEmissiveRadiance += textureGrad(uEmisMap, sUv, dgx, dgy).rgb * uEmis * (1.5 + .6 * sin(uNow * 1.1 + vWP.x * .4 + vWP.z * .3));`)
-      .replace('#include <aomap_fragment>', 'float ambientOcclusion = arh.r * mix(1., .5, corner); reflectedLight.indirectDiffuse *= ambientOcclusion; reflectedLight.indirectSpecular *= mix(ambientOcclusion, 1., fill);')
+      .replace('#include <aomap_fragment>', 'float ambientOcclusion = arh.r * mix(1., .4, corner) * mix(1., .58, smoothstep(1.8, 5., vRise)) * mix(1., touch, .6); reflectedLight.indirectDiffuse *= ambientOcclusion; reflectedLight.indirectSpecular *= mix(ambientOcclusion, 1., fill);')
       // after lit(): these sit between <common> and the field's uniforms, which MAP reads
       .replace('#include <common>', '#include <common>\n' + HEAD)
   }

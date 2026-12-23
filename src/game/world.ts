@@ -322,8 +322,8 @@ export function groundGrid(a: Site) {
         const d = Math.max(Math.abs(x - tx), Math.abs(z - tz))
         y = mix(platform, y, smooth(13, 32, d))
       }
-      // 0.28 Ceniza's temple sits on a ridge: a graded way up from the harbor side, or its mouth is a cliff the camera buries in
-      if (a.id === 6 && z < tz) y = mix(y, mix(platform, y, smooth(13, 110, tz - z)), 1 - smooth(7, 24, Math.abs(x - tx)))
+      // 0.28 Temples on a ridge get a graded way up from the harbor side, or the mouth is a cliff the camera buries in
+      if ((a.id === 1 || a.id === 2 || a.id === 5 || a.id === 6) && z < tz) y = mix(y, mix(platform, y, smooth(13, 110, tz - z)), 1 - smooth(9, a.id === 6 ? 24 : 46, Math.abs(x - tx)))
       heights[(z + rz) * w + x + rx] = y
     }
   const grid = { heights, rx, rz, w }
@@ -363,15 +363,20 @@ export function onPier(p: Point, a = nearSite(p)) {
   const z = p.z - a.z + a.rz
   return a.id < 8 && Math.abs(p.x - a.x) < 1.9 && z >= -14.4 && z <= 3
 }
+/** The main road's centre line: metres east of the island's, v metres up from its south end. Wild sites, pickups (their
+ * ids are coordinates kept in saves) and the village are all dealt around it, so it stays as in 0.27: what has to meet
+ * it (the temple paving) bends to it. */
+export const roadX = (a: Site, v: number) => {
+  const t = temple(a.id)
+  return smooth(42, t.z - a.z + a.rz - 16, v) * (t.x - a.x) - (v > 48 ? Math.sin((v - 48) * 0.09) * 3 : 0)
+}
 export function road(a: Site, x: number, z: number) {
   if (a.id >= 8) return 100
   const v = z + a.rz,
     t = temple(a.id),
     d = t.z - a.z + a.rz
   const side = Math.abs(v - (25 + Math.sin(x * 0.095) * 2)) + Math.max(0, Math.abs(x) - 66)
-  const main =
-    Math.abs(x - smooth(42, d - 16, v) * (t.x - a.x) + (v > 48 ? Math.sin((v - 48) * 0.09) * 3 : 0)) +
-    Math.max(0, v - d + 9)
+  const main = Math.abs(x - roadX(a, v)) + Math.max(0, v - d + 9)
   return Math.min(side, main, Math.hypot(x, v - 33) - 3.4)
 }
 export const daylight = (hour: number) => smooth(4, 7.9, hour) * (1 - smooth(17.8, 20.2, hour))
