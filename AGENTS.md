@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## 3D assets: kiln, not Blender
+
+Owner, 2026-12-23: make and edit models with kiln, our own asset builder. Read `C:/HELLOWORLD/kiln/examples/tideborn/README.md` first: it says which script makes each file under `public/`, how to build and compare it, and how to install it here. `tools/forge*` and `tools/forge_catalog` are the old Blender builders: read them for reference, do not extend them.
+
 ## Parallel Testing (`tools/tide/tide.exe`)
 
 - **Do NOT open >2 Tideborn 3D tabs in `web.exe`** — `web.exe` runs CPU WARP (`--disable-gpu`) with `--renderer-process-limit=4`, and each tab multiplies full 3D worlds + WebGL2 contexts until Chrome OOMs and kills every tab simultaneously.
