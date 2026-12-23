@@ -1,0 +1,8 @@
+[package]
+name = "gltf"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+meshopt = { path = "../meshopt" }

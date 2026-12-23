@@ -1,0 +1,22 @@
+[package]
+name = "kit"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+script = { path = "../script" }
+np = { path = "../np" }
+nd = { path = "../nd" }
+bvh = { path = "../bvh" }
+geo = { path = "../geo" }
+vox = { path = "../vox" }
+uv = { path = "../uv" }
+field = { path = "../field" }
+img = { path = "../img" }
+webp = { path = "../webp" }
+gltf = { path = "../gltf" }
+rig = { path = "../rig" }
+bake = { path = "../bake" }
+pipe = { path = "../pipe" }
+view = { path = "../view" }

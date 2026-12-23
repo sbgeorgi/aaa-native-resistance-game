@@ -1,0 +1,31 @@
+// Settings of this project. Every key is optional; the values here are the defaults. Lines may have comments.
+{
+  "out": "build",                    // where finished files go
+  "report": "build/reports",         // one JSON report per asset, and the contact sheets
+  "import": ["lib"],                 // folders scripts may import from
+  "export": {
+    "up": "y", "forward": "+z",      // axes of the engine; scripts always work z up, front = -y, in metres
+    "scale": 1,                      // units of the engine to a metre (100 = centimetres); info and sheets still say metres
+    "meshopt": false, "webp": false, // smaller files, if the engine's loader knows the extensions
+    "quantize": "none",              // "none", "attrs" or "all"
+    "declare_quantize": true,        // name KHR_mesh_quantization in the file when quantizing
+    "png": true,                     // false (and no webp) = JPEG, which a cap_kb can trade for size
+    "effort": 4,                     // how hard WebP tries, 0 to 6
+    "attrs": true,                   // keep your own vertex attributes, as _NAME
+    "extras": true,                  // keep the extras of nodes, clips and the asset
+    "tangents": false,               // write tangents, for an engine that does not make its own
+    "colors": false                  // keep vertex colours on textured parts too; they multiply the texture
+  },
+  "classes": {                       // budgets by kind of asset: @k.asset('crate', cls='prop')
+    "prop": {
+      "tris": 5000,                  // triangle budget of the whole asset
+      "lod": [0.25],                 // one more file per entry: a share of the triangles, or a count above 1
+      "size": 1024,                  // side of the atlas in pixels; "maps" sets single maps
+      "maps": { "normal": 1024, "orm": 512 },
+      "cap_kb": 0,                   // largest file, 0 = no cap; over it "on_cap" decides: "fail" or "warn"
+      "on_cap": "fail"
+    }
+  },
+  "sheet": { "look": ["studio"] },   // studio, day, overcast, dark, or a look of your own under "looks"
+  "limits": { "mem_mb": 0, "threads": 0 } // 0 = half of the free memory, all cores
+}

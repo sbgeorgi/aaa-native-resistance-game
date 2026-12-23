@@ -1,0 +1,4 @@
+# inventory icon of the robot: run after the build with  kiln eval - < icon.snippet
+icon = k.sprite(k.load('build/robot.glb'), px=256, yaw=28, pitch=12, look='studio')
+k.image_save('build/robot_icon.png', icon)
+icon.shape, int(icon[..., 3].min()), int(icon[..., 3].max())

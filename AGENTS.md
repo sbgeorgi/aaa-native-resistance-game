@@ -10,7 +10,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 3D assets: kiln, not Blender
 
-Owner, 2026-12-23: make and edit models with kiln, our own asset builder. Read `C:/HELLOWORLD/kiln/examples/tideborn/README.md` first: it says which script makes each file under `public/`, how to build and compare it, and how to install it here. `tools/forge*` and `tools/forge_catalog` are the old Blender builders: read them for reference, do not extend them.
+Owner, 2026-12-23: make and edit models with kiln, our own asset builder. It is in this repository, ready to run on Windows x64: `tools/kiln/bin/kiln.exe`. Read `tools/kiln/examples/tideborn/README.md` first: it says which script makes each file under `public/`, how to build and compare it, and how to install it here. `tools/forge*` and `tools/forge_catalog` are the old Blender builders: read them for reference, do not extend them.
+
+Build many models at once: name all the scripts in one `kiln run`, and let parallel agents each run their own `kiln` on their own scripts. It uses all cores and starts models as free memory allows, so set no job or slot count.
 
 ## Parallel Testing (`tools/tide/tide.exe`)
 

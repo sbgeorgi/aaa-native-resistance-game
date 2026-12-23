@@ -1,0 +1,8 @@
+[package]
+name = "rig"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+bvh = { path = "../bvh" }

@@ -1,0 +1,2 @@
+b = bytes(range(5)); print(b, len(b), b[1:3], b[::-1], b == bytes([0, 1, 2, 3, 4]), bytes(3), b'\x00a\n\\', b.hex(), bytes.fromhex('00ff'), b'abc'.find(b'c'), b'a,b'.split(b','), b','.join([b'x', b'y']), b' a '.strip(), b'abc'.replace(b'b', b'X'), b'abc'.startswith(b'ab'), 98 in b'abc', b'b' in b'abc')
+print((258).to_bytes(2, 'little'), (258).to_bytes(4, 'big'), int.from_bytes(b'\x02\x01', 'little'), int.from_bytes(b'\xff\xff', 'big', signed=True), (-2).to_bytes(2, 'little', signed=True))

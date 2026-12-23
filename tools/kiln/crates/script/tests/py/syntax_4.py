@@ -1,0 +1,9 @@
+print('a,b,,c'.split(','), ' a  b '.split(), 'a b c'.split(None, 1), 'a,b,c'.rsplit(',', 1), 'abc'.partition('b'), 'abc'.rpartition('z'), ''.split(), ''.split(','), 'a\nb\r\nc\n'.splitlines(), 'a\nb\n'.splitlines(True), '  x '.strip() + '|', 'xxaxx'.strip('x'), 'abc'.lstrip('ba'), 'abc'.rstrip('cb'))
+print('Hello World'.swapcase(), 'hello world'.title(), "they're bill's".title(), 'hELLO'.capitalize(), 'ß'.upper(), 'É'.lower(), 'abc'.find('c'), 'abc'.find('z'), 'abcabc'.rfind('b'), 'abcabc'.index('c', 3), 'aaa'.count('a'), 'aaa'.count('aa'), 'abc'.count(''), 'abc'.replace('', '-'), 'aaa'.replace('a', 'b', 2), 'a-b'.translate(str.maketrans('-', '_')), 'abc'.translate({97: None, 98: 'BB'}), 'x'.join('abc'), '12'.zfill(5), '-12'.zfill(5), '+1'.zfill(4), 'a\tb'.expandtabs(4), 'abc'.center(8, '*'), 'abc'.center(7), 'ab'.center(5))
+print('abc'.isalpha(), 'ab1'.isalnum(), '12'.isdigit(), ' '.isspace(), 'Ab'.isupper(), 'AB1'.isupper(), 'ab'.islower(), 'a_1'.isidentifier(), '1a'.isidentifier(), ''.isdigit(), '½'.isnumeric(), '²'.isdigit(), '²'.isdecimal(), 'abc'.startswith(('x', 'a')), 'abc'.endswith('bc'), 'abc'.startswith('b', 1), 'prefix_x'.removeprefix('prefix_'), 'a.png'.removesuffix('.png'), 'a' < 'B', 'a' * 3, 'ab' in 'cabd', 'abc'[-1], 'abc'[::-1], 'héé'[1], len('日本'))
+print(repr('a\'b'), repr("a\"b"), repr('a\'"b'), repr('\n\t\\\x00\x7f\x80é\u200b\U0001F600'), repr(b'\x00a\'\xff'), str(b'ab'), ascii('é日😀'), ['a\nb'], 'a\\b', r'a\b', '''a
+b''', 'a' 'b', '\x41\101\u0041', '\q' == '\\q')
+try: 'abc'.split('')
+except ValueError as e: print(e)
+print('b' > 'a', 'Z' < 'a', 'abc' < 'abcd', [1, 2] < [1, 3], (1, 'a') < (1, 'b'), [1] == (1,), {1: 2} == {1: 2.0}, 'a' == b'a')
+print('été'.encode(), 'été'.encode('latin-1'), b'\xc3\xa9'.decode(), 'abc'.encode('ascii'), bytes([1, 2]), bytes(3), list(b'ab'), b'ab'[0], b'ab' + b'c', b'abc'[1:], b'a,b'.split(b','), b'ab'.hex(), bytes.fromhex('0aff'))

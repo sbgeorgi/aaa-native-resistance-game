@@ -19,7 +19,20 @@ One game: **Campaign**. One hero and one save walk one open world; the story is 
 - **Always something near**: about 90 roaming packs on each main island (swarms, ordinary packs, champions, leaders, a roaming unique, a lair), breakables, chests, hidden stashes, locked and cursed chests, buried hoards, springs, events every two to three minutes and three running contracts. `node tools/playtest-bot.cjs --mode explore --sites 0,1 --seeds 3 --jobs 3` plays the real simulation and fails when a target is missed.
 - **Under the sea** (`deep.ts`, `deep-sites.ts`, `deep-view.ts`): press G to dive. Reefs, grass mazes, grottoes, wrecks, drowned courts and plazas, blue holes and whale falls hold oysters, giant clams, chests, strongboxes, conch puzzles, air vents, keepers and quests.
 - **Keys 1-4** (`satchel.ts`): charms and supplies that run out; assign them in the pack. 5 or the wheel swaps weapons. **Tab** opens and closes the map.
-- **Models**: `tools/forge/` builds the sea kit, props and sea creatures in Blender; contact sheets are in `assets/deep-source/`.
+- **Models**: `tools/forge/` builds the sea kit, props and sea creatures in Blender (since 0.28 edit them with kiln, below); contact sheets are in `assets/deep-source/`.
+
+## 3D models: kiln
+
+`tools/kiln` is our own asset builder, one file without dependencies, and it replaces Blender for new and changed models. On a new computer:
+
+```
+git clone -b brain/tideborn-028-depths https://github.com/sbgeorgi/aaa-native-resistance-game.git
+cd aaa-native-resistance-game/tools/kiln/examples/tideborn
+export PATH="$(cd ../.. && pwd)/bin:$PATH"        # Git Bash on Windows x64
+kiln run chests.py corals.py shark.py --sheet     # finished files in tools/kiln/out/tideborn, pictures in its reports folder
+```
+
+Which script makes which file, and how to install it in the game: `tools/kiln/examples/tideborn/README.md`. The tool itself, other games and other systems: `tools/kiln/README.md`.
 
 ## Run locally
 

@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "unwind" # one failing asset must not take down the other jobs in the process
+
+# a release-speed binary in a fraction of the build time, for trying things; benchmarks use release
+[profile.quick]
+inherits = "release"
+lto = "off" # thin crashed rustc 1.100.1 with an access violation on a machine short of memory
+codegen-units = 16 # a build to hand out: --release, or CARGO_PROFILE_QUICK_CODEGEN_UNITS=1 (8 min, about 20% faster, same output)
+
+# what crate builders and tests use: near-release speed, fast to compile, overflow checks on
+[profile.dev]
+opt-level = 2
+debug = 1
+[profile.test]
+opt-level = 2
+debug = 1

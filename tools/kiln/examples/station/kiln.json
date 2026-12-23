@@ -1,0 +1,10 @@
+// cosy station: +Z forward, centimetres, no meshopt, 512 px
+{
+  "out": "build",
+  "report": "build/reports",
+  "export": { "up": "y", "forward": "+z", "scale": 100, "meshopt": false, "webp": false, "quantize": "none" },
+  "classes": {
+    "prop": { "tris": 3000, "lod": [], "size": 512, "maps": { "normal": 512, "orm": 512 } }
+  },
+  "sheet": { "look": ["studio"] }
+}

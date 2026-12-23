@@ -1,0 +1,2 @@
+from pathlib import Path
+p = Path('a/b') / 'c.tar.gz'; print(p.name, p.stem, p.suffix, p.suffixes, p.parent.name, p.parts, p.as_posix(), p.with_suffix('.x').as_posix(), p.with_name('q').name, p.exists(), Path('a') == Path('a'), Path('.').as_posix(), Path('a//b/./c').as_posix(), Path('a', 'b').as_posix(), [q.as_posix() for q in p.parents], p.is_absolute(), Path('a').joinpath('b', 'c').as_posix(), p.relative_to('a').as_posix(), sorted([Path('b'), Path('a')])[0].name, p.with_stem('n').name)

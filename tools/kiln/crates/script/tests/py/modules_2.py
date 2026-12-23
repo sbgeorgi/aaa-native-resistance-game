@@ -1,0 +1,8 @@
+import re
+print(re.findall(r'\d+', 'a1b22c333'), re.sub(r'(\w+) (\w+)', r'\2 \1', 'hello world foo bar'), re.split(r'[,;]\s*', 'a, b;c'), re.split(r'(,)', 'a,b'), re.match(r'(?P<y>\d{4})-(\d\d)', '2024-05-06').groupdict(), re.search('b+', 'aabbb').span(), re.findall(r'(a)(b)?', 'abaa'), re.sub('a', lambda m: m.group().upper() + str(m.start()), 'banana', count=2), re.fullmatch('a|ab', 'ab'), re.escape('a.b*c d'), [m.group(1) for m in re.finditer(r'<(.*?)>', '<a><bb>')])
+m = re.match(r'(a)(?:b)(c)?', 'abd'); print(m, m.groups(), m.group(0, 1), m[1], m.end(), m.group(2), m.groups('x'), m.lastindex, m.string)
+print(re.sub(r'^', '> ', 'a\nb', flags=re.M), re.findall(r'(?i)AB', 'abAB'), re.findall('a.c', 'a\nc', re.S), re.compile(r'\b\w', re.I).findall('foo bar'), re.findall(r'(?<=a)b(?!c)', 'abc abd'), re.findall(r'(\w)\1', 'aabbcd'), re.sub(r'x*', '-', 'abxd'), re.findall(r'x*', 'axb'), re.split(r'x*', 'axbc'), re.match(r'[^\W\d_]+', 'été1').group(), re.sub(r'(?P<n>a)', r'[\g<n>\g<1>\g<0>]', 'a'), re.findall(r'[\]\-a^]+', 'a-]^b'), re.search(r'\Aab\Z', 'ab'), re.findall(r'a{2,3}?', 'aaaa'), re.findall(r'a{,2}', 'aaa'), re.findall('[a-c-]', 'a-d'), re.subn('a', 'b', 'aa'))
+print(re.compile('a').pattern, re.compile('(a)(?P<z>b)').groupindex, re.compile('(a)(b)').groups, re.search('z', 'a'), re.findall(r'(?x) a  b # c', 'ab'), re.findall(r'(?:(a)|(b))+', 'abab'), re.findall(r'(?=(\w\w))', 'abcd'), re.findall(r'\$\{(\w+)\}', '${a}${b}'))
+for p in ('(', 'a)', '[a', '*a', 'a**', r'\1', '(?P<a>x)(?P<a>y)', 'a{3,2}', '(?<=a*)b', '[b-a]', '\\'):
+    try: re.compile(p); print('ok', p)
+    except re.error as e: print(repr(p))

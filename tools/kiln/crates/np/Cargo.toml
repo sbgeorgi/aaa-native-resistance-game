@@ -1,0 +1,9 @@
+[package]
+name = "np"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+script = { path = "../script" }
+nd = { path = "../nd" }

@@ -1,0 +1,17 @@
+print(7 // -2, -7 // 2, 7 % -3, -7 % 3, 7.5 // -2, -7.5 % 2, 7.5 % -2, divmod(-7, 2), divmod(7, -2.0), -0.0 % 3, 0.0 % -3, 5 % 3.0, -1 % 1e20)
+print(2 ** -1, 2 ** 0.5, (-8) ** (1 / 3) if False else 0, 0 ** 0, 0.0 ** 0, (-2) ** 3, -2 ** 2, 2 ** 3 ** 2, 10 ** 15, 1e300 * 1e10, -(1e300 * 1e10))
+print(1 / 3, 1e16, 1e15, 123456789012345678.0, 1e-4, 1e-5, 0.1 + 0.2, 1.0, -0.0, 1e22, 1e23, 5e-324, 1.7976931348623157e308, float('nan'), 2 / 1, 1e100)
+print(~5, 5 ^ 3, 5 & 3, 5 | 3, 1 << 10, -17 >> 2, -1 >> 100, True + True, True & False, ~True, True ^ True, not 0, +True, -True)
+print(round(0.5), round(1.5), round(2.5), round(-0.5), round(2.675, 2), round(1234.5678, -2), round(1250, -2), round(1350, -2), round(-25, -1), round(1e20), round(5.015, 2), round(1.0, 3), round(0.15, 1), round(1e300, 2)) if False else print(round(0.5), round(1.5), round(2.5), round(-0.5), round(2.675, 2), round(1234.5678, -2), round(1250, -2), round(1350, -2), round(-25, -1), round(5.015, 2), round(1.0, 3), round(0.15, 1), round(1e300, 2))
+print(int('0x1f', 16), int('ff', 16), int(' 12 '), int('-0b11', 2), int('0o17', 0), int('1_000'), int(-3.9), int('z', 36), float(' 1e3 '), float('inf'), float('-Infinity'), float('1_0.5'), int(True))
+for t in ('', '1.5', 'a', '1__0', '_1', '0x', '- 1'):
+    try: print(int(t))
+    except ValueError as e: print(e)
+for t in ('', '1.5.2', 'a', '1__0', '1e', '. 5'):
+    try: print(float(t))
+    except ValueError as e: print(e)
+print((5).bit_length(), (-255).bit_length(), (1.5).is_integer(), (2.0).is_integer(), (0.75).as_integer_ratio(), (10).to_bytes(2, 'big'), int.from_bytes(b'\x01\x02', 'little'), (3.7).__int__() if False else 3, (5).real, (2.5).imag, (5).bit_count())
+print(1 < 2 < 3, 1 < 3 < 2, 1 == 1.0 == True, 3 > 2 != 1, 1 in [1] == True, [] is None, None is None, 1 != 2 is not None)
+print(0b101, 0xFF, 0o17, 1_000_000, .5, 5., 1e3, 1E-2, 0xdead_beef)
+print(max(3, 1, 2), max([1, 3], key=lambda v: -v), min('b', 'a'), max([], default=7), max(1, 1.0), max(1.0, 1), min((1, 2), (1, 1)), max('abc', 'abd', key=len), sum([[1], [2]], []), sum([0.1] * 10), sum([1, 2.5, 3]), sum(range(5), 10), abs(-3), abs(-0.0), pow(2, 10), pow(3, 4, 5), pow(3, -1, 7), pow(2, -2))
+print(any([]), all([]), any([0, 1]), all([1, 0]), bool(''), bool(' '), bool(0.0), bool([0]), chr(233), ord('é'), hex(-255), bin(10), oct(8), hash(1) == hash(1.0), hash(5), hash(-1), hash(2.0 ** 40))

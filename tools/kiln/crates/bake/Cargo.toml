@@ -1,0 +1,9 @@
+[package]
+name = "bake"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+bvh = { path = "../bvh" }
+field = { path = "../field" }

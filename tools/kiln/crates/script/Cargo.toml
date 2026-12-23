@@ -1,0 +1,7 @@
+[package]
+name = "script"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }

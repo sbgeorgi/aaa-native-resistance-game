@@ -1,0 +1,10 @@
+import re
+print(re.match(r'(\w+) (\w+)', 'hello world!').groups(), re.search(r'\d+', 'ab12c').group(), re.findall(r'(\w)(\d)', 'a1b2'), re.findall(r'\d', 'a1b2'), re.findall(r'(\d)', 'a1b2'), re.sub(r'\s+', ' ', 'a  b   c'), re.split(r'[,;]\s*', 'a, b;c'), re.split(r'(,)', 'a,b'))
+m = re.search(r'(?P<k>\w+)=(?P<v>\d+)?', 'x: ab=12'); print(m['k'], m.group('v'), m.groupdict(), m.start(), m.end(), m.span('v'), m.group(0, 1), m[2], bool(m), m.string, m.lastindex)
+print(re.sub(r'(\w+)@(\w+)', r'\2 at \1', 'me@home'), re.sub(r'\d', lambda m: str(int(m[0]) + 1), 'a1b9'), re.sub('a', 'b', 'aaa', count=2), re.subn('a', 'b', 'aaa'), re.sub(r'(?P<x>.)', r'\g<x>\g<1>', 'ab'), re.sub('x*', '-', 'abxd'))
+p = re.compile(r'^\s*([a-z_]\w*)\s*:\s*(.+?)\s*$', re.I | re.M); print(p.findall('Ab: 1\n c : x y \n'), p.pattern, [m.span() for m in re.finditer('a+', 'aabaaa')])
+print(re.match('a|ab', 'ab').group(), re.fullmatch('a|ab', 'ab').group(), re.match('b', 'ab'), re.search('b$', 'ab\n').group(), re.match(r'a{2,3}?', 'aaaa').group(), re.match(r'a{2,}', 'aaaa').group(), re.match(r'(a)|(b)', 'b').groups(), re.match(r'(?:ab)+', 'ababx').end())
+print(re.findall(r'(?<=\$)\d+', '$12 13'), re.findall(r'\b\w', 'ab cd'), re.findall(r'(?<!a)b', 'ab bb'), re.findall(r'a(?=b)', 'abac'), re.findall(r'a(?!b)', 'abac'), re.findall(r'(a)\1', 'aab'), re.findall('.', 'a\nb'), re.findall('(?s).', 'a\nb'), re.findall(r'[^\W\d]+', 'ab1_c é'), re.findall(r'[\]\-a]', 'a-]'), re.escape('a.b*c d-e'), re.findall(r'(?i)AB', 'abAB'))
+print(re.findall('(a|b)*', 'ab'), re.findall('', 'ab'), re.match(r'(\d+)(?:\.(\d+))?$', '3').groups(''), re.split('x', 'axbxc', maxsplit=1), re.findall(r'[A-Fa-f0-9]{2}', 'ffA0z'), re.match('(x)?', '').groups(), re.match('é+', 'éé').span())
+try: re.compile('(')
+except re.error: print('re.error')

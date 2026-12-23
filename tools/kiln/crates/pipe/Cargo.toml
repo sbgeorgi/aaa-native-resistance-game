@@ -1,0 +1,17 @@
+[package]
+name = "pipe"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+bake = { path = "../bake" }
+geo = { path = "../geo" }
+uv = { path = "../uv" }
+vox = { path = "../vox" }
+bvh = { path = "../bvh" }
+field = { path = "../field" }
+img = { path = "../img" }
+webp = { path = "../webp" }
+gltf = { path = "../gltf" }
+rig = { path = "../rig" }

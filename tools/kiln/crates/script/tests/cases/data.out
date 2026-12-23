@@ -1,0 +1,54 @@
+3 -4 -2 2 3.0 0.5 -1.0 1024 0.5 1.4142135623730951  1e+16 1000000000000000.0 123456789.123
+0.30000000000000004 0.3333333333333333 1e-05 0.0001 inf -0.0 5e-324 1.7976931348623157e+308 100.0 1e+22 1e+21 1.2345678901234568e+17
+1024 31 -1 2 7 5 -6 31 5 15 1000
+2 4 -2 2.67 1.0 1200.0 1200 0 1e+20 5 20 20
+3 -3 42 255 31 1 1000.0 inf -inf nan
+(3, 1) (-4, 1) (3.0, 1.5) 3 2.5 32 1 1 5 a 0 3
+1.0 6 [1, 2] 1.6 5050
+True True 2 True False True False False
+False True 3 (1, 2) False True 0xff -0x1 0b101 0o10 A 122
+10000000000 1000000000000000000 -4611686018427387904 1e+100 3.0 3.14159 -1.5e-07 1.2345678901234567e+19
+3.142       3.14| 3.14      |    3.14   | +3.1 000003.142 3.141593e+00 3.14e+00 3.14159 3.14 3.14159265   3.14159265 314.159265% 314.2%
+42    42| 42   |  42  | 00042 +42 2a 0x2a 00101010 52 -0042 1,234,567 1,234,567.89 1_234_567 42.00 2A
+   ab| ab   |  ab  | **ab** abc ab   | 1e+10 1e-05 1.23457e+08 0.0001 1e+16 100000 1e+06
+    3.14 3.14159265 {{} x=3.14 w=8 w = 8 [1, 'a'] None 1 1 0 2 2
+b a    1n 2 [1, 2] 3  2.50 s 'r' % 00042 ff l    |+5 1.0 a [1] 1
+1e-07 1.0 1e+16 -0.0 inf   nan 1234 100.00 0.04 3.7   a 3.14159265 0.33333333333333331 0.66666666666666662966
+nested 2 ab 6 1
+HELLO, WORLD hello, world hELLO, wORLD Hello, World Abc def ['Hello', 'World'] 4 8 -1 3 HeLLo, World dlroW ,olleH ell rld  12
+['a', 'b', '', 'c'] ['a', 'b'] ['a', 'b c'] ['a b', 'c'] x-y  p a ab  |   ab   ab | 007 -007
+('a', '=', 'b=c') ('a=b', '=', 'c') True True ['a', 'b', 'c'] True True True True False True True
+"it's" 'q"' 'a\n\t\\' '\x01é' '\'"' b'\xc3\xa9' 616200 98 b'abc' b'AB' b'ab' x
+aaa True True b test b_b x x a   b e ['e', 'h', 'l', 'l', 'o'] 1 ï 6 €
+raw\n tri
+ple concat éAA b'x' None 1.0 [1.0, 'a', None, True] ok
+[1, 2, 3]
+[3, 2, 1]
+[9, 2, 1, 7] 4 2 7 3 [9, 2, 1, 7]
+[7, 1, 2] [7, 1, 2] [7, 1, 2, 1] [7, 1, 2, 7, 1, 2] [0, 0, 0]
+[(0, 'z'), (1, 'a'), (1, 'b')] ['ccc', 'bb', 'a'] [1, 3] [0, 1, 1.0, True] True True True False
+2 [1, 3] [3, 4] [] [3, 2, 1] [8, 6, 4] [0, 3, 6, 9] [5, 3, 1] range(0, 3) 4 True range(2, 5) 4
+[[0, 5], [0, 0]]
+[[0, 7], [0, 0]] [[0, 0], [7, 0]]
+{'a': 5, 'c': 3, 'z': 6, 'n': []} ['b', 'a', 'c', 'z'] [('b', 1), ('a', 5), ('c', 3), ('z', 6)] None 0 1 None [] 4 True dict_keys(['a', 'c', 'z', 'n']) dict_values([5, 3, 6, []]) dict_items([('a', 5), ('c', 3), ('z', 6), ('n', [])])
+{'c': 3, 'z': 6, 'n': [], 'a': 1} {'a': 1, 'c': 3, 'n': [], 'z': 6} {'x': 1, 'y': 2} {'a': 1, 'b': 2} {1: 't'} 3 {'a': 0, 'b': 0} {'a': 1, 'b': 2} True
+{'a'} [1, 2, 3] {2} {1} [1, 3] True True set() frozenset({1}) 1 True True True
+[2, 3] True 1
+KeyError
+KeyError
+IndexError
+ValueError
+RuntimeError
+[(1, 'a'), (2, 'b')] [(1, 'a'), (2, 'b')] [4, 6] [1, 2] [2, 1] True True False ['1'] [6, 4, 2, 0]
+<class 'int'> str True True True True False NoneType False builtin_function_or_method
+(1, 3) (2, 4) ('a', 'b') [1, 2] (1,) () [()] ((1, 2), [3]) (1, 2) (1, 2, 1, 2) [1, 2] z dflt
+[1.5, 'a', b'b', (1,), {1: {2}}, None, Ellipsis, slice(1, 2, None)] [1, 2] True True True
+[1, [...]]
+(1, 1)
+ValueError
+TypeError
+ValueError
+ValueError
+IndexError
+ValueError
+ValueError

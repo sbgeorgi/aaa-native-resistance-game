@@ -1,0 +1,34 @@
+// Tideborn: +Z forward, metres, meshopt + WebP. The looks are the game's own light: the sea at 6 m depth and the noon beach.
+{
+  "out": "../../out/tideborn",
+  "report": "../../out/tideborn/reports",
+  "export": { "up": "y", "forward": "+z", "scale": 1, "meshopt": true, "webp": true, "quantize": "attrs" },
+  "names": { "lod": "{id}-lod.glb" },
+  "classes": {
+    // a prop that stands on the sea bed: what nobody can see from above it is cut away
+    "prop": {
+      "tris": 5000, "lod": [1000], "lod_size": 0.5, "size": 1024, "maps": { "normal": 1024, "orm": 512 },
+      "cap_kb": 450, "lod_cap_kb": 160, "quality": [86, 78, 70, 60], "ground": -0.001, "shade_deg": 38,
+      // the materials bring their own occlusion (two radii, see sea.mat)
+      "bake": { "samples": 6, "ao_rays": 0, "mat_ao_rays": 16, "cage": 0.012, "depth": 0.05, "sharpen": 0.55, "smooth_deg": 180 }
+    },
+    // the modules of a big place, baked once to one atlas; sea.assemble sets the copies
+    "kit": {
+      "tris": 30000, "lod": [], "size": 2048, "maps": { "normal": 1024, "orm": 512 },
+      "ground": null, "shade_deg": 38,
+      "bake": { "samples": 4, "ao_rays": 0, "mat_ao_rays": 16, "cage": 0.012, "depth": 0.05, "sharpen": 0.55, "smooth_deg": 180 },
+      "export": { "meshopt": false, "webp": false, "quantize": "none" }
+    }
+  },
+  "looks": {
+    "sea": {
+      "background": "#144b5a", "fog": { "color": "#144b5a", "density": 0.058 },
+      "lights": [
+        { "type": "sun", "color": "#88e9ff", "intensity": 2.2, "from": [0.35, 1, 0.45] },
+        { "type": "hemisphere", "sky": "#3cd5d1", "ground": "#1d4a50", "intensity": 2.4 }
+      ],
+      "caustics": { "strength": 0.35, "scale": 0.7 }, "exposure": 1.02, "tone": "aces"
+    }
+  },
+  "sheet": { "look": ["studio"] }
+}

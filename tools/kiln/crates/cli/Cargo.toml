@@ -1,0 +1,18 @@
+[package]
+name = "cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "kiln"
+path = "src/main.rs"
+
+[dependencies]
+base = { path = "../base" }
+script = { path = "../script" }
+kit = { path = "../kit" }
+pipe = { path = "../pipe" }
+view = { path = "../view" }
+gltf = { path = "../gltf" }
+img = { path = "../img" }
+webp = { path = "../webp" }

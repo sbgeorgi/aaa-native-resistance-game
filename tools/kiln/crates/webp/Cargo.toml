@@ -1,0 +1,7 @@
+[package]
+name = "webp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }

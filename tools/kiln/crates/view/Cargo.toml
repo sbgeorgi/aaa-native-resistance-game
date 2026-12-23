@@ -1,0 +1,12 @@
+[package]
+name = "view"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base = { path = "../base" }
+bvh = { path = "../bvh" }
+gltf = { path = "../gltf" }
+img = { path = "../img" }
+webp = { path = "../webp" }
+rig = { path = "../rig" }
