@@ -774,7 +774,7 @@ export class Engine {
     const s = this.sim,
       h = s.j.hour,
       inside = s.below,
-      water = !inside && s.diving && this.eye.position.y < s.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051,
+      water = !inside && (s.diving || (s.swimming && s.y < s.surface(s.j) - 1.3)) && this.eye.position.y < s.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051,
       light = daylight(h),
       storm = s.storm,
       dim = 1 - light,
@@ -908,16 +908,19 @@ export class Engine {
   }
 
   private camera(dt: number) {
+    // the camera stays under until she is nearly up: going by the dive key left her out of the picture for the whole rise
+    const under = this.sim.diving || (this.sim.swimming && this.sim.y < this.sim.surface(this.sim.j) - 1.3)
     const s = this.sim,
       j = s.j,
       eye = this.eye,
       rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
-      pitch = s.diving ? clamp(s.pitch, -0.5, 0.24) : s.pitch
+      pitch = under ? clamp(s.pitch, -0.5, 0.24) : s.pitch
     const aboard = s.sailing,
       swim = s.swimming,
       big = aboard && j.aboard >= 4,
       person = s.first
-    const viewHeight = person ? 1.6 : big ? 6.8 : aboard ? 1.94 : swim ? (s.diving ? 0.62 : 1.16) : s.crouch ? 1.02 : 1.32
+    const viewHeight = person ? 1.6 : big ? 6.8 : aboard ? 1.94 : swim ? (under ? 0.62 : 1.16) : s.settings.motion && s.act?.id === 'slide' ? 0.95 : s.crouch ? 1.02 : 1.32
+    s.dip *= Math.exp(-9 * dt) // a heavy landing sinks the view, then it comes back up
 
     // Velocity look-ahead & subtle combat target framing
     const aheadAmt = person || aboard ? 0 : clamp(s.speed * 0.085, 0, 0.65)
@@ -958,11 +961,11 @@ export class Engine {
 
     // a phone on its side: aim lower and stand back, so the warden's head clears his own health bar
     const short = this.h < 500 && this.w > this.h
-    const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + (warden ? (short ? 0.7 : 1.1) * (warden.size ?? 1.8) : viewHeight) + bob, j.z + this.lookAhead.z)
+    const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + (warden ? (short ? 0.7 : 1.1) * (warden.size ?? 1.8) : viewHeight - (s.settings.motion ? s.dip : 0)) + bob, j.z + this.lookAhead.z)
     // Under water the body stretches out behind the head: further back and more to the side in a fight, or it hides the foe
     const dive = s.diving && s.inBattle,
       den = s.diving && s.deep.near.some((q) => q.kind === 'grotto' && dist(q, j) < 6.5), // under its roof, or the rock hides you both
-      far = person ? 0.036 : big ? 43 : aboard ? 8.6 : den ? 2.7 : dive ? 5.4 : swim ? (s.diving ? 3.72 : 4.65) : warden ? (short ? 11.5 : 10) : s.inBattle ? 5.35 : 4.05,
+      far = person ? 0.036 : big ? 43 : aboard ? 8.6 : den ? 2.7 : dive ? 5.4 : swim ? (under ? 3.72 : 4.65) : warden ? (short ? 11.5 : 10) : s.inBattle ? 5.35 : 4.05,
       pan = person ? 0 : big ? 2.1 : aboard ? 0 : den ? 0.6 : dive ? 1.25 : s.inBattle && !swim ? 0.78 : 0.34
     const cut = person || this.boom < 0.1 || !this.locked || this.anchor.distanceTo(aim) > 7 ? 1 : clamp(1 - Math.exp(-dt * 6))
     this.boom += (far - this.boom) * cut
@@ -1006,7 +1009,7 @@ export class Engine {
         return this.boom
       }
       // rather than come into her back it climbs: the lowest pitch that leaves room, else the roomiest
-      if (!aboard && !s.diving) {
+      if (!aboard && !under) {
         const want = Math.min(this.boom, mouthed ? 1.9 : 3) // by the lintel: rather close and level than overhead
         let best = clear(pitch)
         for (let t = pitch + 0.15; t < 1.25 && best < want; t += 0.15) {
@@ -1076,8 +1079,8 @@ export class Engine {
       camZ,
     )
     if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
-    else if (!s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
-    else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
+    else if (!under) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    else if (s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
 
     // the warden's ring is long, and at a temple's mouth she stands close: look down until her feet clear the skill bar
     const clearFeet = warden || hoard ? 1 : s.below || person || aboard || swim ? 0 : clamp(3 - d)
@@ -1110,7 +1113,8 @@ export class Engine {
     const punch = s.settings.motion ? clamp(s.combat.impact * 42, 0, 4.5) : 0
     const fov =
       Math.max(wide, person ? 69 : this.w < this.h ? 68 : 53) +
-      (s.settings.motion && !person ? clamp((s.speed - 4.5) * 1.05, 0, 7.5) : 0) -
+      (s.settings.motion && !person ? clamp((s.speed - 4.5) * 1.05, 0, 7.5) : 0) +
+      (s.settings.motion && s.time < s.flow.until ? Math.min(3, s.flow.n * 0.5) : 0) - // a linked chain opens the view a little
       (s.combat.guard ? 5.5 : 0) -
       (s.combat.charge > 0.1 ? 3.5 * clamp(s.combat.charge * 2) : 0) -
       punch

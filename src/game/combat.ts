@@ -475,6 +475,7 @@ export class Combat {
     return this.live.sort((a, b) => dist(s.j, a) - dist(s.j, b))[0] as Mob | undefined
   }
   reset() {
+    this.tripped.clear()
     this.mobs = []
     this.bodies = []
     this.pending = null
@@ -753,7 +754,7 @@ export class Combat {
       if (shape?.foe)
         for (const f of this.live)
           if ((f !== h.from || dist(f, h) > 0.1) && caught(f, 0)) this.hit(f, f.boss ? 30 : 46, 0, angle(h, f), true, 0, false)
-      if (s.air > 0.5 || s.sailing || !caught(s.j, s.air)) continue
+      if (s.air > 0.35 || s.sailing || !caught(s.j, s.air)) continue
       if (this.dodge > 0.045) { this.slip(); continue }
       this.damage(h.power)
       this.lastHitBy = h.by
@@ -890,12 +891,17 @@ export class Combat {
     j.ship.crew = Math.min(30, j.ship.crew + 4)
   }
   // A slide goes through the legs of whoever is in the way
+  readonly tripped = new Set<Mob>() // one slide takes a body's legs once
   trip() {
     const s = this.sim
-    for (const m of [...this.live]) if (!m.boat && !m.boss && m.name !== 'Ironclad' && m.staggered <= 0 && dist(m, s.j) < 1.15) {
+    for (const m of [...this.live]) if (!m.boat && !m.boss && m.name !== 'Ironclad' && m.staggered <= 0 && !this.tripped.has(m) && dist(m, s.j) < 1.15 && !s.blocked(s.j, m, true)) {
+      this.tripped.add(m)
       m.hitZone = 'low'
       this.smite(m, 0.3, s.j, { knock: 3 })
-      if (m.hp > 0) { m.stun = Math.max(m.stun, 1.25); m.staggered = Math.max(m.staggered, 1.25); m.wind = 0 }
+      if (m.hp > 0) { // the elite stumble, they do not go down
+        m.stun = Math.max(m.stun, m.rank ? 0.6 : 1.25); m.wind = 0
+        if (!m.rank) m.staggered = Math.max(m.staggered, 1.25)
+      }
       s.link('Sweep')
     }
   }
@@ -2037,7 +2043,7 @@ export class Combat {
         const near = dist(m, j)
         if (D.left <= 0 || near < 1.15) {
           m.dash = undefined
-          const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.5 || !!sp?.leap)
+          const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.35 || !!sp?.leap)
           if (hits && this.dodge < .045) {
             this.damage(m.power * (m.heavy ? 1.37 : 1), m)
             if (sp?.holds && m.stun <= 0 && !this.guard && s.dying <= 0) {

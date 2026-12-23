@@ -733,6 +733,14 @@
     max-width: 94%;
     width: max-content;
   }
+  .hud .flow-line {
+    bottom: calc(5% + 222px); /* the prompt's place: above the quick slots and the target's name */
+    left: calc(50% + 12px); /* beside her, not across her legs: room for the newest move only */
+    translate: none;
+  }
+  .hud .flow-line i {
+    display: none;
+  }
   .hud .game-toast {
     width: 90%;
     top: 22%;
@@ -756,6 +764,13 @@
   }
   .hud .quest {
     max-width: 34vw;
+  }
+  .hud .flow-line {
+    left: calc(50% + 24px); /* a short screen has no room under her feet: beside her, newest move only */
+    translate: none;
+  }
+  .hud .flow-line i {
+    display: none;
   }
 }
 .game-toast {
@@ -952,7 +967,7 @@
 .flow-line {
   position: absolute;
   left: 50%;
-  bottom: calc(16% + 108px);
+  bottom: 119px; /* between her feet and the weapon's name over the quick slots */
   translate: -50%;
   padding-bottom: 5px;
   white-space: nowrap;
@@ -960,6 +975,12 @@
   color: #f4ecd2;
   text-shadow: 0 1px 4px #000;
   pointer-events: none;
+}
+.hud:has(.use-prompt) .flow-line {
+  display: none; /* the prompt stands in the same place */
+}
+.flow-line i {
+  font-style: normal;
 }
 .flow-line b {
   margin-right: 7px;

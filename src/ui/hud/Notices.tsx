@@ -70,7 +70,8 @@ export function Flow({ sim }: { sim: Simulation }) {
   return (
     <div className="flow-line" aria-hidden="true">
       <b>{n}×</b>
-      {names.slice(-3).join(' · ')}
+      <i>{names.slice(-3, -1).map((m) => m + ' · ')}</i>
+      {names[names.length - 1]}
       <u style={{ width: `${Math.min(1, left) * 100}%` }} />
     </div>
   )
