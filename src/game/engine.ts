@@ -428,7 +428,7 @@ export class Engine {
       sound.play('water'); this.sim.brief('The bowl hisses out · it relights in a while', 1.8)
     }
     this.channels = watercourses(this.sea, a, this.clock, this.low)
-    this.ecology = createEcology(this.sea, this.low)
+    this.ecology = createEcology(this.sea, this.low, (o) => this.compile(o))
     this.reef = createReef(this.sea, this.low)
     this.deep.dress = this.reef.dress
     if (this.sim.field?.clearing) this.buildTrialCourt(this.sim.field.clearing)

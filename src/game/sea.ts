@@ -3,6 +3,7 @@ import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
 import { ground, rand, tau } from './world'
+import { DOLPHIN_SPRAY } from './dolphin-pod'
 
 const skyFragment = `
   uniform sampler2D uSky;
@@ -117,12 +118,13 @@ const skyFragment = `
 export const SEA_MAP = 2240 // texels of 2 m a side: covers LIMIT. Lives here, not in terrain.ts: the shader below reads it while the module loads
 export const RIPPLES = 8
 export function makeWake(compact: boolean) {
-  const n = compact ? 8 : 32, every = compact ? 0.5 : 0.25
-  const trail = Array.from({ length: n }, () => new T.Vector4(0, 0, -99, 0)), ripples = Array.from({ length: RIPPLES }, () => new T.Vector4(0, 0, -99, 0))
-  let head = 0, ring = 0, last = -9
+  const n = compact ? 8 : 32, every = compact ? 0.5 : 0.25, fins = compact ? 4 : 16
+  // the dolphins' foam has slots of its own after the hulls', so it never shortens her wake
+  const trail = Array.from({ length: n + fins }, () => new T.Vector4(0, 0, -99, 0)), ripples = Array.from({ length: RIPPLES }, () => new T.Vector4(0, 0, -99, 0))
+  let head = 0, ring = 0, fin = 0, last = -9
   const last3 = new Map<object, { x: number; z: number }>()
   return {
-    trail, ripples, n,
+    trail, ripples, n: n + fins,
     // One ring slot per keel every `every` s (foes every other tick and never on phones), written oldest first
     // foes is a callback so the per-frame call allocates nothing between samples
     sample(t: number, x: number, z: number, speed: number, foes: () => { x: number; z: number }[], paddlers: { x: number; z: number; speed: number; type: number }[] = []) {
@@ -154,6 +156,12 @@ export function makeWake(compact: boolean) {
     // stroke (which rings even over a shallow floor). The hull's own spray (0xcbebec) is the trail's job.
     // One rule for the game and the test host
     onPulse(e: Pulse, t: number, swimming: boolean) {
+      // a dolphin leaves a small patch of foam (thinner behind a fin), never a ring
+      if (e.color === DOLPHIN_SPRAY) {
+        // one round patch reads as a white oval afloat: three small half-faded ones run along the way it went in. A great ship's: none
+        if (!e.far) for (let i = e.radius ? -1 : 1; i <= 1; i++) trail[n + (fin++ % fins)].set(e.p.x + Math.sin(e.angle) * i * (e.radius ? .7 : 0), e.p.z - Math.cos(e.angle) * i * (e.radius ? .7 : 0), t - 2, e.radius ? .18 : .2)
+        return
+      }
       if ((e.kind === 'wave' || e.kind === 'spray' || e.kind === 'splash') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || swimming))
         ripples[ring++ % RIPPLES].set(e.p.x, e.p.z, t, e.kind === 'splash' ? 1 : Math.min(1.5, 0.35 + e.radius * 0.04))
     },

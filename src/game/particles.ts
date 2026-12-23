@@ -3,6 +3,7 @@ import { type Pulse, type Simulation } from './simulation'
 import { clamp, dist, ground, rand, step, tau } from './world'
 import { campfire } from './places'
 import { glowTexture, smokeTexture } from './assets'
+import { DOLPHIN_SPRAY } from './dolphin-pod'
 import type { Zone } from './zones'
 import { rubble, type ScarEvent } from './scars'
 
@@ -333,6 +334,22 @@ export function makeFX(scene: T.Scene, low: boolean) {
       arc = kind === 'slash',
       rain = kind === 'storm',
       tint = new T.Color(color)
+    // a dolphin leaving or entering the water: drops drawn out along their flight, a faint low mist going in; radius 0 is a fin,
+    // whose foam the sea draws
+    if (color === DOLPHIN_SPRAY) {
+      if (!radius) return
+      const size = Math.sqrt(radius), fx = Math.sin(angle) * 6, fz = -Math.cos(angle) * 6 // the water goes on with the animal
+      for (let i = 0; i < (low ? 12 : 26) * radius; i++) {
+        const a = random() * tau, out = random() * 1.8, on = 0.2 + random() * 0.8, life = 0.3 + random() * 0.5
+        const x = p.x + (random() - 0.5) * 0.6, z = p.z + (random() - 0.5) * 0.6
+        const vx = fx * on + Math.cos(a) * out, vy = (1.8 + random() * 4) * size, vz = fz * on + Math.sin(a) * out
+        for (let t = 0; t < 0.05; t += 0.018) spark(x - vx * t, y + 0.2 - vy * t, z - vz * t, vx, vy, vz, life, tint, 9)
+        if (i % 4 === 0) bigPuff(x, y + 0.1, z, vx, vy * 0.85, vz, life, mistCol, 0.85, 0.14 + random() * 0.16 * size, 0.1, 9, 0.3)
+      }
+      if (e.entry) for (let i = 0; i < 2; i++)
+        bigPuff(p.x + fx * i * 0.08, y, p.z + fz * i * 0.08, fx * 0.2, 0.5, fz * 0.2, 0.35 + random() * 0.2, mistCol, 0.35, 0.9 * size, 1.4, 3, 1)
+      return
+    }
 
     if (kind === 'scuff') { // no ring, no glow: earth and only earth
       for (let i = 0; i < 2 + radius * 4; i++) {

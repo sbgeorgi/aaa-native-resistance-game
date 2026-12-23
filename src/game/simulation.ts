@@ -143,6 +143,8 @@ export type Pulse = {
   dest?: Point
   color: number
   angle: number
+  entry?: boolean // a dolphin going back in
+  far?: boolean // its splash is watched from a great ship's stern
   // Melee zone of a slash, in the swinger's own frame; shapes the smear ribbon
   zone?: import('./zones').Zone
   // Seconds a shot takes to arrive (the ball is drawn for exactly that long)
