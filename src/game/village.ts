@@ -233,6 +233,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     file(b)
     return b
   }
+  // a market stall's ridge runs along the model's x, 3.33 m up at size 1
+  const ridge = (b: Barrier, o: T.Object3D) => Object.assign(b, { top: o.position.y + 3.33 * o.scale.y, yaw: o.rotation.y })
   // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
   type Hut = { obj: T.Object3D; p: Point; y: number; rot: number; size: number; par: T.Group; bar?: Barrier }
   const huts = new Map<number, Hut>(), hillWatch = new Set<T.Object3D>()
@@ -323,6 +325,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const shopObj = install(village, m.stall, shop, bare(shop, a), -0.48)
     const shopBar = mark(shop, 1.11, 2.1, 'stall', true)
     targets.set(shopBar.id!, shopObj)
+    ridge(shopBar, shopObj)
     watch.add(shopObj)
     if (!volcano) {
       const arr = [
@@ -486,6 +489,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     unique(b, targets)
     targets.set(b.id!, obj)
     watch.add(obj)
+    if (k === 'stall') ridge(b, obj)
   }
   if (clearing) {
     const keep = (points: Scatter[]) => { let n = 0; for (const point of points) if (dist(point, clearing) > 21) points[n++] = point; points.length = n }
@@ -524,6 +528,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     for (let k = barriers.length - 1; k >= 0; k--) if ((barriers[k].k === 'palm' || barriers[k].k === 'boulder') && onWay(barriers[k], 1)) barriers.splice(k, 1)
     rebin()
   }
+  // the field guide's iguana basks in the open: undergrowth round its spot would hide it from the camera
+  const lizard = markers.find((o) => o.site === i && o.name === 'Iguana')
+  if (lizard) for (let k = 1; k < 4; k++) { let n = 0; for (const q of leaves[k]) if (dist(q, lizard) > 4.5) leaves[k][n++] = q; leaves[k].length = n }
   const approach = main ? templeApproach(hill, parent, a, { assets, stone, y: (p) => bare(p, a), busy, mark, scans: scans && spots }) : null
   if (i < 26) {
     const shut = (p: Point, part: number, path: number) => trailAt(a, p.x, p.z) < path || atLandmark(a, p, part)

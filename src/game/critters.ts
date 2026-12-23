@@ -2,7 +2,7 @@
 // built once per kind, posed from the same CreaturePose as the GLB creatures so actors.ts pools and drives them alike.
 // Model frame: -Z ahead, +X right, y up, the ground at 0
 import * as T from 'three'
-import { animRate, flash, leapLift, type Critter } from './creature-anim'
+import { animRate, flash, leapLift, Motion, type Critter, type MotionIn } from './creature-anim'
 import type { CreaturePose } from './creatures'
 
 type V = [number, number, number]
@@ -344,6 +344,8 @@ function boa(): Kind {
   return { ...none, geo: h.geometry(), joints: h.joints, size: 1, shadow: true, reach: [0.3, 0.9, 2.6], spine, jaw, tongue }
 }
 
+// The height a blow moves each by (m)
+const TALL: Record<Critter, number> = { 'Land crab': 0.22, 'Cave bat': 0.35, Boa: 0.4, 'Giant crab': 0.8 }
 const BUILD: Record<Critter, () => Kind> = { 'Land crab': () => crab(false), 'Cave bat': bat, Boa: boa, 'Giant crab': () => crab(true) }
 const kinds = new Map<Critter, Kind>()
 const Z = new T.Vector3(0, 0, 1),
@@ -357,7 +359,10 @@ export class CritterActor {
   readonly root = new T.Group()
   readonly meta: { file: Critter }
   private tilt = new T.Group()
+  private flex = new T.Group() // the bat's knocks; a crab takes them in its shell, over planted feet
   private body = new T.Group()
+  private motion!: Motion
+  private input = {} as CreaturePose & MotionIn
   private mesh: T.SkinnedMesh
   private material: T.MeshStandardMaterial
   private bones: T.Bone[]
@@ -408,7 +413,8 @@ export class CritterActor {
     }
     this.body.scale.setScalar(kind.size)
     this.body.add(this.mesh)
-    this.tilt.add(this.body)
+    this.flex.add(this.body)
+    this.tilt.add(this.flex)
     this.root.add(this.tilt)
     this.reset()
   }
@@ -424,7 +430,10 @@ export class CritterActor {
     this.frozen = false
     this.go = this.cycle = this.travel = this.acc = this.told = this.slam = 0
     this.eased = {}
+    this.motion = new Motion({ height: TALL[this.meta.file], swim: false, knockable: true, seed: this.seed, crouch: 0 })
     this.tilt.rotation.set(0, 0, 0)
+    this.flex.position.set(0, 0, 0)
+    this.flex.rotation.set(0, 0, 0)
     this.body.rotation.set(0, 0, 0)
   }
 
@@ -469,6 +478,7 @@ export class CritterActor {
       hz = -Math.cos(p.hitDir)
     this.tilt.rotation.x = this.ease('pitch', k.wings.length ? 0 : p.pitch, step, 8)
     this.tilt.rotation.z = this.ease('roll', k.wings.length ? 0 : p.roll, step, 8)
+    this.motion.step(Object.assign(this.input, p, { dt: step, x, y: this.root.position.y, z, yaw: -this.root.rotation.y }))
     if (k.legs.length) this.crabPose(step, p, dist, step ? dist / step : 0, hurt, hx, hz)
     else if (k.wings.length) this.batPose(step, p, hurt, hx, hz)
     else this.boaPose(step, p, dist, hurt, hx, hz)
@@ -478,7 +488,11 @@ export class CritterActor {
 
   private crabPose(dt: number, p: CreaturePose, dist: number, speed: number, hurt: number, hx: number, hz: number) {
     const k = this.kind,
+      m = this.motion,
       dead = smooth(p.dead01),
+      flip = dead || smooth(m.down / 0.85), // on its back: killed, or knocked over and kicking
+      kick = dead ? 1 - dead : 1,
+      unit = TALL[this.meta.file] / (k.size * this.root.scale.x),
       w = Math.max(0, p.wind01),
       d = p.dash01,
       striking = d >= 0 || p.wind01 >= 0,
@@ -503,17 +517,21 @@ export class CritterActor {
     const up = d >= 0 ? mix(1, -0.3, d * d * d) : this.slam ? -0.35 : smooth(w * 1.25),
       raise = d >= 0 ? (this.eased.raise = up) : this.ease('raise', up, dt, this.slam ? 28 : 10),
       rear = raise * (giant ? 0.3 : 0.16)
+    const cs = Math.cos(side),
+      sn = Math.sin(side),
+      ox = m.x * unit,
+      oz = m.z * unit
     shell.position.set(
-      -rx * 0.055 * hurt,
-      SHELL_Y * (1 - 0.14 * hurt) + Math.sin(this.cycle * Math.PI * 4) * 0.008 * this.go + Math.sin(this.time * 2.2) * 0.005 + (p.wind01 >= 0 ? 0.02 * w : 0),
-      -rz * 0.055 * hurt,
+      -rx * 0.055 * hurt + ox * cs - oz * sn,
+      SHELL_Y * (1 - 0.14 * hurt) + m.y * unit + Math.sin(this.cycle * Math.PI * 4) * 0.008 * this.go + Math.sin(this.time * 2.2) * 0.005 + (p.wind01 >= 0 ? 0.02 * w : 0),
+      -rz * 0.055 * hurt + ox * sn + oz * cs,
     )
     const reel = p.stun > 0 ? Math.sin(this.time * 9) * 0.12 : 0
-    shell.rotation.set(Math.max(-0.12, rear), 0, reel)
-    if (dead) {
-      // Flipped onto its back with a hop
-      shell.rotation.set(0, 0, Math.PI * dead)
-      shell.position.y = mix(SHELL_Y, 0.11, dead) + Math.sin(Math.PI * dead) * 0.3
+    shell.rotation.set(Math.max(-0.12, rear) + m.pitch, -m.yaw, reel - m.roll)
+    if (flip) {
+      // Flipped onto its back with a hop, rocking while it tries to right itself
+      shell.rotation.set(0, -m.yaw, -m.side * Math.PI * flip + (dead ? 0 : Math.sin(this.time * 12) * 0.3 * flip))
+      shell.position.y = mix(SHELL_Y, 0.11, flip) + Math.sin(Math.PI * flip) * 0.3
     }
     Q.copy(shell.quaternion).invert()
     k.legs.forEach((leg) => {
@@ -524,16 +542,17 @@ export class CritterActor {
       A.set(leg.f[0] + mx * along, stance ? 0 : Math.sin(Math.PI * u) * 0.075 * this.go, leg.f[2] + mz * along)
       A.sub(shell.position).applyQuaternion(Q)
       B.set(leg.h[0], leg.h[1] - SHELL_Y, leg.h[2])
-      if (dead) {
-        // legs fold in over the belly, knees out, twitching as they settle
-        C.set(leg.h[0] * 0.7, -0.17 - 0.05 * Math.sin(this.time * 20 + leg.off * 9) * (1 - dead), leg.f[2] * 0.6)
-        A.lerp(C, dead)
+      if (flip) {
+        // legs fold in over the belly, knees out, twitching as they settle (kicking, while it lives)
+        const kicking = Math.sin(this.time * 20 + leg.off * 9 + leg.f[2] * 30) * kick
+        C.set(leg.h[0] * (0.7 + (dead ? 0 : 0.35 * kicking)), -0.17 - 0.05 * kicking, leg.f[2] * 0.6)
+        A.lerp(C, flip)
       }
       // Two-bone reach with the knee up (out, once on its back)
       A.sub(B)
       const far = Math.min(leg.l1 + leg.l2 - 0.002, Math.max(Math.abs(leg.l1 - leg.l2) + 0.002, A.length()))
       A.normalize()
-      C.set(Math.sign(leg.h[0]) * dead, 1 - dead, 0)
+      C.set(Math.sign(leg.h[0]) * flip, 1 - flip, 0)
       C.addScaledVector(A, -C.dot(A)).normalize()
       const cos = clamp01((leg.l1 * leg.l1 + far * far - leg.l2 * leg.l2) / (2 * leg.l1 * far)),
         hip = this.bones[leg.hip],
@@ -550,23 +569,27 @@ export class CritterActor {
         // the giant lifts its great claw overhead and only braces with the other
         lift = giant && !c.big ? raise * 0.35 : raise * (giant ? 1.45 : 1.15),
         open = d >= 0 ? 0.75 * (1 - clamp01((d - 0.75) / 0.2)) : p.wind01 >= 0 ? 0.75 * w : Math.max(0, Math.sin(this.time * 3.3 + c.side)) * 0.25
-      arm.rotation.set(mix(lift + idle * 0.5, -0.5, dead), c.side * (raise * 0.3 - idle * 0.4), 0)
-      this.bones[c.finger].rotation.x = mix(open, 0.5, dead)
+      arm.rotation.set(mix(lift + idle * 0.5, -0.5 + (dead ? 0 : Math.sin(this.time * 13 + c.side) * 0.5), flip), c.side * (raise * 0.3 - idle * 0.4), 0)
+      this.bones[c.finger].rotation.x = mix(open, 0.5, flip)
     }
   }
 
   private batPose(dt: number, p: CreaturePose, hurt: number, hx: number, hz: number) {
     const k = this.kind,
+      m = this.motion,
       dead = smooth(p.dead01),
+      floored = dead ? 0 : smooth(m.down / 0.85),
+      h = TALL[this.meta.file] / this.root.scale.x,
       w = Math.max(0, p.wind01),
       d = p.dash01
-    this.flap += dt * (p.stun > 0 ? 3 : 7.5 + Math.min(3, p.speed * 0.6)) * Math.PI * 2 * (1 - dead)
+    this.flap += dt * (floored ? 11 : p.stun > 0 ? 3 : 7.5 + Math.min(3, p.speed * 0.6)) * Math.PI * 2 * (1 - dead)
     // Climbs and hangs in the tell, then stoops to bite
     const high = d >= 0 ? mix(1.75, 0.95, d * d) : p.wind01 >= 0 ? mix(1.4, 1.75, smooth(w)) : p.stun > 0 ? 0.7 : 1.4 + Math.sin(this.time * 2.7) * 0.11,
       alt = d >= 0 ? (this.eased.alt = high) : this.ease('alt', high, dt, 7),
       nose = d >= 0 ? mix(0.5, -0.75, smooth(d * 2)) : this.ease('nose', p.wind01 >= 0 ? 0.6 * w : -0.12 * this.go, dt, 10)
-    this.body.position.set(-hx * 0.2 * hurt, mix(alt - Math.sin(this.flap) * 0.035, 0.07, dead * dead), -hz * 0.2 * hurt)
-    this.body.rotation.set(nose * (1 - dead), 0, hurt * 0.5 * Math.sign(hx || 1) + Math.PI * 0.92 * dead)
+    this.flex.position.set(m.x * h, m.y * h * (1 - dead), m.z * h)
+    this.body.position.set(-hx * 0.2 * hurt, mix(mix(alt - Math.sin(this.flap) * 0.035, 0.07, dead * dead), 0.09, floored), -hz * 0.2 * hurt)
+    this.body.rotation.set(nose * (1 - dead) + m.pitch * (1 - dead), -m.yaw, hurt * 0.5 * Math.sign(hx || 1) - m.roll * (1 - dead) - m.side * Math.PI * (0.92 * dead + 0.35 * floored))
     const beat = Math.sin(this.flap),
       late = Math.sin(this.flap - 1),
       tell = p.wind01 >= 0 ? smooth(w * 1.6) : 0,
@@ -583,10 +606,13 @@ export class CritterActor {
 
   private boaPose(dt: number, p: CreaturePose, dist: number, hurt: number, hx: number, hz: number) {
     const k = this.kind,
+      m = this.motion,
       dead = smooth(p.dead01),
+      writhe = dead ? 0 : smooth(m.down / 0.85),
+      h = TALL[this.meta.file] / (k.size * this.root.scale.x),
+      wave = Math.PI * 2 / 1.25,
       w = Math.max(0, p.wind01),
-      d = p.dash01,
-      wave = Math.PI * 2 / 1.25
+      d = p.dash01
     // The wave stands still on the ground and the body pours through it
     this.travel = (this.travel + dist) % 1.25
     const headUp = d >= 0 ? mix(1, 0.32, d * d) : p.wind01 >= 0 ? mix(0.2, 1, smooth(w * 1.3)) : p.stun > 0 ? 0.06 : 0.2 + Math.sin(this.time * 1.7) * 0.035,
@@ -599,14 +625,18 @@ export class CritterActor {
         hit = smooth(1 - u / 1.8) * hurt
       out.set(
         Math.sin(wave * (u - this.travel)) * 0.17 * smooth(u / 0.7) * (1 - u / 6) + coil * 0.3 * Math.sin((u * Math.PI * 2) / 0.8) * clamp01((1.4 - u) / 0.6) - hx * 0.16 * hit,
-        y + lift * smooth(1 - u / 1.15),
+        // struck, the front jerks up; knocked over, humps run down the body as it thrashes
+        y + lift * smooth(1 - u / 1.15) + hit * 0.14 + writhe * Math.max(0, Math.sin(this.time * 9 - u * 3)) * 0.24,
         BOA_FRONT + u - lunge * front - hz * 0.16 * hit,
       )
+      const head = smooth(1 - u / 0.9)
+      out.x += m.x * h * smooth(1 - u / 2) + Math.sin(m.head) * 0.22 * head + m.bend * 0.45 * smooth(1 - u / 1.4) - m.tail * 0.28 * smooth((u - 1.4) / 1.6) + writhe * Math.sin(this.time * 11 - u * 4) * 0.22
+      out.z += m.z * h * smooth(1 - u / 2)
       if (dead) {
-        // Curls into a loose spiral as it dies
+        // Curls into a loose spiral as it dies, to the side it was thrown
         const turn = u * 3.4,
           r = 0.62 - u * 0.12
-        out.x = mix(out.x, Math.sin(turn) * r, dead)
+        out.x = mix(out.x, Math.sin(turn) * r * m.side, dead)
         out.y = mix(out.y, y, dead)
         out.z = mix(out.z, 0.35 - Math.cos(turn) * r, dead)
       }
@@ -619,7 +649,7 @@ export class CritterActor {
       at(s.u + seg / 2, s.y, B).sub(A).normalize()
       bone.quaternion.setFromUnitVectors(Z, B)
       // belly up from the head back
-      if (dead) bone.quaternion.multiply(Q.setFromAxisAngle(Z, Math.PI * 0.85 * dead * smooth(1 - s.u / 2.4)))
+      if (dead || writhe) bone.quaternion.multiply(Q.setFromAxisAngle(Z, -m.side * Math.PI * 0.85 * (dead || writhe * (0.8 + 0.2 * Math.sin(this.time * 9 - s.u * 3))) * smooth(1 - s.u / 2.4)))
       at(s.u, s.y, bone.position)
     }
     this.bones[k.jaw].rotation.x = -(d >= 0 ? 0.85 * (1 - clamp01((d - 0.85) / 0.15)) : 0.5 * w + 0.35 * dead)

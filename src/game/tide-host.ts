@@ -373,6 +373,7 @@ export class SlotRuntime {
 
     this.sim.emit = (e) => {
       this.effects?.pulse(e)
+      this.world.birds.pulse(e)
       this.wake.onPulse(e, this.sim?.time ?? 0, !!this.sim?.swimming)
     }
     this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim?.time ?? 0)

@@ -10,6 +10,7 @@ export type Species = {
   model?: 'hog' | 'alano' | 'crocodile' | 'jaguar' | 'barracuda' | 'moray' | 'shark' | 'octopus' | 'oldtooth' // key in creatures.json
   scale?: number
   tint?: number
+  stand?: number // m from the hero it keeps at the least: about half its own length
   tellY?: number
   leap?: number
   speed?: number
@@ -51,11 +52,11 @@ export const SPECIES: Record<string, Species> = {
     lunge: 11, track: 0.7, circle: true, zones: [0, 0.1, 0.1, 0.5, 0.3], brain: CREATURE_BRAIN,
   },
   'Feral hog': {
-    stats: [95, 15, 6.5, 3.4], creature: true, model: 'hog', tellY: 0.7, speed: 4.6, wind: 0.9,
+    stats: [95, 15, 6.5, 3.4], creature: true, model: 'hog', tint: 5, tellY: 0.7, speed: 4.6, wind: 0.9,
     lunge: 12, track: 0.2, skid: true, zones: HOG_ZONES, brain: CREATURE_BRAIN,
   },
   'Old Tusker': {
-    stats: [135, 20, 7.0, 3.0], elite: true, creature: true, model: 'hog', scale: 1.15, tint: 0.78, tellY: 0.8, speed: 4.8, wind: 0.95,
+    stats: [135, 20, 7.0, 3.0], elite: true, creature: true, model: 'hog', scale: 1.15, tint: 3.9, tellY: 0.8, speed: 4.8, wind: 0.95,
     lunge: 12.5, track: 0.2, skid: true, heavyEvery: 2, zones: HOG_ZONES, brain: CREATURE_BRAIN,
   },
   'American crocodile': {
@@ -63,7 +64,7 @@ export const SPECIES: Record<string, Species> = {
     lunge: 9, track: 0.5, ambush: 6, zones: [0, 0.2, 0.2, 0.6, 0], brain: CREATURE_BRAIN,
   },
   Jaguar: {
-    stats: [130, 20, 5.0, 3.1], elite: true, creature: true, model: 'jaguar', scale: 0.75, tellY: 0.75, speed: 5.2, wind: 0.85,
+    stats: [130, 20, 5.0, 3.1], elite: true, creature: true, model: 'jaguar', scale: 0.75, stand: 1.35, tellY: 0.75, speed: 5.2, wind: 0.85,
     lunge: 14, track: 0.8, leap: 0.85, circle: true, zones: [0.6, 0.15, 0.15, 0.1, 0], brain: [0.3, 0, 0.18], labOnly: true,
   },
   // 0.26: no `model`, their bodies are built in code (critters.ts), so creatureGate never waits for them

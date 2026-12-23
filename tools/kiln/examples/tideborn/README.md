@@ -28,7 +28,14 @@ from the scans in `source/`. `health` in a check is information, not a failure: 
 | `deep/` seagrass-kit | `grass.py` | run, then eval |
 | `deep/` ballcourt / sunken-plaza | `ballcourt.py` / `plaza.py` | run, then eval |
 | `deep/` grotto-arch, bluehole-rim / wreck-canoa, wreck-nao / reef-fish, whale-fall | `arches.py` / `wrecks.py` / `reef.py` | run, then eval |
+<<<<<<< HEAD
 | `creatures/` alano, barracuda, dolphin, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |
+||||||| 4311a83
+| `creatures/` alano, barracuda, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |
+=======
+| `creatures/` alano, barracuda, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |
+| `fauna/` coati, tapir, iguana (skinned, no clips) / macaw, sandpiper / crab (rigid named parts) | `fauna.py` / `birds.py` / `crab.py` | run; copy the GLB only (no sidecar, no LOD) |
+>>>>>>> brain/tideborn-029-beasts
 | `creatures/` hog, jaguar | `NAME.py` | eval only |
 | `creatures/` crocodile | `crocodile.py` | `kiln run lib/crocodile_rig.py`, then eval |
 | `models/` troop-kit / sovereign | `troopkit.py` / `sovereign.py` | run, then eval / run |
@@ -72,7 +79,7 @@ Name every script in one command. kiln uses all cores and starts each next model
 and no lock to take (`../../README.md`, Many assets at once). Everything that has a "run" step, then the "eval" steps side by side:
 ```
 kiln run chests.py corals.py shells.py strongbox.py stingray.py grass.py ballcourt.py plaza.py arches.py wrecks.py reef.py alano.py barracuda.py \
-  moray.py octopus.py oldtooth.py shark.py troopkit.py sovereign.py items.py lib/crocodile_rig.py
+  moray.py octopus.py oldtooth.py shark.py troopkit.py sovereign.py items.py fauna.py birds.py lib/crocodile_rig.py
 kiln run flora.py -o ../../out/tideborn/flora
 for f in grass ballcourt plaza arches wrecks reef alano barracuda moray octopus oldtooth shark troopkit hog jaguar crocodile; do kiln eval - < $f.py & done; wait
 ```

@@ -154,7 +154,7 @@ export type Pulse = {
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
 // k, id and s (0 intact, 1 hit, 2 broken) name scenery a swing can mark; plain circles carry none
 // tree: a forest trunk. It stops feet and shots, and the camera boom passes it
-export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean; tree?: boolean }
+export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean; tree?: boolean; top?: number; yaw?: number } // top, yaw: a stall's roof ridge (birds perch there)
 // hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
 export type Prompt = { label: string; key: string; use: () => void; hold?: boolean }
 export const blue = 0x56f4f3,

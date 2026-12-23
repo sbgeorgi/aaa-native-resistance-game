@@ -579,6 +579,14 @@ export function seabirds(scene: T.Scene) {
   wings.computeVertexNormals()
   const material = moving(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: T.DoubleSide }))
   const count = 28
+  // stroke of each bird's wings (inner slope, extra slope beyond the elbow), bent in the vertex shader: still one draw
+  const stroke = new T.InstancedBufferAttribute(new Float32Array(count * 2), 2).setUsage(T.DynamicDrawUsage)
+  wings.setAttribute('stroke', stroke)
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute vec2 stroke;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n transformed.y += stroke.x * min(abs(position.x), .46) + stroke.y * max(abs(position.x) - .46, 0.);')
+  }
+  material.customProgramCacheKey = () => 'seabird-wing'
   const mesh = new T.InstancedMesh(wings, material, count)
   mesh.frustumCulled = false
   scene.add(mesh)
@@ -598,19 +606,23 @@ export function seabirds(scene: T.Scene) {
     for (let i = 0; i < count; i++) {
       const bird = list[i]
       const a = bird.angle + bird.speed * t
-      // Alternate smooth thermal gliding with periodic wingbeat bursts
+      // flap on the climbing half of the thermal and in short bursts, otherwise hold the wings and glide
       const burst = Math.max(0, Math.sin(t * 0.55 + bird.flapPhase) - 0.35) / 0.65
-      const flap = Math.sin(t * 7.2 + bird.flapPhase) * burst
+      const work = Math.min(1, Math.max(burst, Math.cos(2 * a) * 1.6 - 0.6))
+      const beat = t * 7.2 + bird.flapPhase, flap = Math.sin(beat) * work
+      stroke.setXY(i, flap * 0.55, Math.sin(beat - 1.1) * 0.5 * work)
       transform.position.set(
         x + bird.d * Math.cos(a),
-        bird.y + Math.sin(2 * a) * 2.4 + flap * 0.12,
+        bird.y + Math.sin(2 * a) * 2.4 - flap * 0.12,
         z + bird.d * Math.sin(a),
       )
-      transform.rotation.set(Math.cos(2 * a) * 0.08, -a, 0.28 + 0.14 * Math.sin(a * 1.5))
-      transform.scale.set(bird.scale, bird.scale * (0.85 + flap * 0.95), bird.scale)
+      // head first along the circle, banked into the turn, nose with the climb
+      transform.rotation.set(Math.cos(2 * a) * 0.12, Math.PI - a, -0.24 - 0.1 * Math.sin(a * 1.5), 'YXZ')
+      transform.scale.setScalar(bird.scale)
       transform.updateMatrix()
       mesh.setMatrixAt(i, transform.matrix)
     }
     mesh.instanceMatrix.needsUpdate = true
+    stroke.needsUpdate = true
   }
 }
