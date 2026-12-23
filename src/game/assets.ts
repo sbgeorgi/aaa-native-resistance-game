@@ -85,6 +85,8 @@ export type Assets = {
   // 0.20 site props (Palisade, Gate, Tent, Watchtower, Strongbox, Cairn, Den, ...; each stands on its origin).
   // Undefined when the file failed: the free-roam sites then keep only their huts and fires
   frontier?: T.Group
+  // 0.29 the villagers' things (village-props.ts); undefined when the file failed: people then work empty-handed
+  village?: T.Group
   legacy: T.Group
   house: T.Group
   compact: boolean
@@ -205,9 +207,9 @@ export async function loadAssets(
     textures = {} as Textures,
     refit: Assets['refit'] = {}
   let count = 0
-  const total = models.length + surfaces.length + cutouts.length + 9 + (compact ? 0 : rigs.length)
+  const total = models.length + surfaces.length + cutouts.length + 10 + (compact ? 0 : rigs.length)
   const done = () => progress(++count / total)
-  let kit: T.Group | undefined, frontier: T.Group | undefined
+  let kit: T.Group | undefined, frontier: T.Group | undefined, village: T.Group | undefined
   let craft!: T.Group, arms!: T.Group, legacy!: T.Group, legacyTexture!: T.Texture, house!: T.Group
   let courtBrazier!: T.Group, courtStele!: T.Group
   let scans: Record<ScanName, Scan> | undefined
@@ -247,6 +249,13 @@ export async function loadAssets(
         })
       })
       .catch((e) => console.warn('frontier-kit not loaded; the free-roam sites keep only their huts and fires', e))
+      .finally(done),
+    gltf
+      .loadAsync('/models/village-props.glb')
+      .then((f) => {
+        village = f.scene
+      })
+      .catch((e) => console.warn('village-props not loaded; villagers work empty-handed', e))
       .finally(done),
     gltf.loadAsync('/models/araya.glb').then((f) => {
       legacy = f.scene
@@ -582,15 +591,16 @@ export async function loadAssets(
   markShared(arms)
   if (kit) markShared(kit)
   if (frontier) markShared(frontier)
+  if (village) markShared(village)
   markShared(legacy)
   markShared(house)
   markShared(legacyTexture)
   // the temple light field: patched once, before the first compile; invisible above ground
-  for (const root of [...Object.values(meshes), ...Object.values(refit), craft, arms, kit, frontier, legacy, house, courtBrazier, courtStele])
+  for (const root of [...Object.values(meshes), ...Object.values(refit), craft, arms, kit, frontier, village, legacy, house, courtBrazier, courtStele])
     root?.traverse((o) => {
       if (o instanceof T.Mesh) for (const m of [o.material].flat()) if (m instanceof T.MeshStandardMaterial) fieldLit(m)
     })
-  return (assets = { models: meshes, refit, textures, court: { brazier: courtBrazier, stele: courtStele }, scans, craft, arms, kit, frontier, legacy, house, compact })
+  return (assets = { models: meshes, refit, textures, court: { brazier: courtBrazier, stele: courtStele }, scans, craft, arms, kit, frontier, village, legacy, house, compact })
 }
 
 export function canvasTexture(size: number, paint: (ctx: CanvasRenderingContext2D, size: number) => void) {

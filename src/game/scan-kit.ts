@@ -19,11 +19,11 @@ const wood = (n: ScanName) => !n.includes('rock') && !n.includes('boulder')
 
 /** Keeps about `keep` of the triangles (silhouette and UV seams stay, fine relief lives in the normal map).
  *  A rock is drawn three times a frame: camera, shadow and sea mirror. */
-export function lighten(geometry: T.BufferGeometry, keep: number) {
+export function lighten(geometry: T.BufferGeometry, keep: number, flags?: 'LockBorder'[]) {
   const cut = () => {
     const index = new Uint32Array(geometry.index!.array)
     const [out] = MeshoptSimplifier.simplify(index, geometry.getAttribute('position').array as Float32Array,
-      geometry.getAttribute('position').itemSize, Math.floor((index.length * keep) / 3) * 3, 0.05)
+      geometry.getAttribute('position').itemSize, Math.floor((index.length * keep) / 3) * 3, 0.05, flags)
     geometry.setIndex(new T.BufferAttribute(out, 1))
   }
   // at once when the simplifier is up (island builds batch the geometry right after), else as soon as it is

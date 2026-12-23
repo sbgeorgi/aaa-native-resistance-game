@@ -14,6 +14,11 @@ import { berth, type POI } from './places'
 import { rival } from './fleet'
 import { DROP_TIME, gunKick } from './marine'
 import { bodyHold, bodySink, fallOf, type Body, type Hazard, type Mob } from './combat'
+import { dressFolk, lookOf, type Look, hung } from './folk-looks'
+import { dressActivity } from './village-props'
+import { createVillagers } from './villagers'
+import { lighten } from './scan-kit'
+import type { Gait } from './moves'
 import { telegraphs, type Telegraphs } from './depths/fx-telegraph'
 import type { Shape } from './delve/hazards'
 import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './bestiary'
@@ -310,6 +315,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       sink?: number
       // 0.28: the temple whose warden this is
       warden?: number
+      // An islander of their own (build, clothes, hair, paint), their walk, the bend of age and their own way of standing
+      person?: Look
+      gait?: Gait | number
+      stoop?: number
+      own?: number
+      // one more thing a ragdoll may not lie in
+      keep?: (typeof solids)[number]
     } = {},
   ) => {
     const kind = hostile ? 'foe' : 'ally',
@@ -361,14 +373,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const act = slot.act,
       extra = attachments.get(act)!,
       fresh = !act.root.visible || !extra.posed,
-      away = hostile ? dist(p, me) : 0
+      away = hostile || options.person ? dist(p, me) : 0
     // which build is settled once every soldier of the frame is in (below)
     if (hostile && lite) troops.push({ skin: extra.skin, full: extra.full, away, boss: !!options.boss, dead: !!options.death, on: extra.skin.geometry === extra.full })
     act.root.visible = true
     act.root.position.set(p.x, y, p.z)
     act.root.rotation.y = -yaw
     act.root.scale.setScalar(
-      (options.boss ? 1.15 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1) * (options.size ?? 1),
+      // (an islander's height is part of their look)
+      (options.boss ? 1.15 : options.person && !hostile ? 1 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1) * (options.size ?? 1),
     )
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
     const worn = options.warden === undefined ? undefined : guardian(options.warden)
@@ -425,8 +438,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           ? options.boss
             ? 0xff936a
             : (options.tint ?? 0xffffff)
-          : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
+          : options.person
+            ? 0xffffff
+            : [0xffddba, 0xffcfbe, 0xd6ffef, 0xd8ddff, 0xffeed4, 0xeebaa0][Math.abs(index) % 6]
     act.tint(color, 0)
+    // figures are pooled: whoever it played last is taken off again
+    if (!hostile) dressFolk(act, options.person ?? null)
     // the dead go dim, so they never read as bright as the living
     if (hostile && options.death !== undefined) extra.own.color.multiplyScalar(1 - (1 - DEAD) * options.death)
     // Regalia: put on the actor that is the warden now, taken off one that no longer is
@@ -455,6 +472,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (options.shade) extra.rags ??= shades.dress(act.figure)
     if (extra.rags) extra.rags.eyes.visible = extra.rags.smoke.visible = !!options.shade && !((options.death ?? 0) > 0.3)
     extra.skin.material = ghosted ? extra.ghost : extra.own
+    // far islanders wear a lighter cut of their own body (and a pooled figure gets the full one back)
+    if (!hostile) {
+      const own = options.person ? hung(extra.full) : extra.full
+      extra.skin.geometry = options.person && away > (extra.skin.geometry === own ? FAR_BODY : FAR_BODY - 2) ? farCut(own) : own
+    }
     if (worn) extra.cape.scale.set(1.15, 1.2, 1.1)
     // Far foes move their limbs every other frame (the body still moves every frame); the skipped time is handed to the next pose
     extra.lag += dt
@@ -466,7 +488,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const own = hostile && !options.rowing ? (index * 0.618) % 1 : 0.5
     act.pose(elapsed, t + (hostile ? own * 7 : 0), move, strike, {
       floor: options.rowing ? undefined : floorAt,
-      solids,
+      solids: options.keep ? [...solids, options.keep] : solids,
       act: options.act,
       vy: options.vy,
       jump: options.vy ? 0.5 : 0,
@@ -478,7 +500,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       aim: troop?.aim ? options.aim : 0,
       both: !!twoHands && twoHands !== 'Drum',
       drum: twoHands === 'Drum',
-      own: hostile && !options.boss ? own - 0.5 : 0,
+      own: options.own ?? (hostile && !options.boss ? own - 0.5 : 0),
       boat: options.rowing,
       rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
@@ -496,7 +518,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       blockFx: options.blockFx,
       down: options.down,
       talking: options.talking,
+      gait: options.gait,
+      stoop: options.stoop,
     })
+    if (!hostile) dressActivity(act, options.act, t, a.village)
     if (hostile) {
       // actor.ts writes the hit flash, the parry glow and (as a flat glow, taken back here) the wind-up onto the plain material
       const e = extra.own.emissive,
@@ -524,7 +549,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         m.color.copy(extra.own.color)
         m.emissive.copy(extra.own.emissive)
       }
-      extra.skin.castShadow = !fast && !options.shade && options.death === undefined // the flat dead cast none
+      extra.skin.castShadow = !fast && !options.shade && options.death === undefined && !(options.person && away > 30) // the flat dead cast none
     }
     // a corpse lies flat and dark: weapons, shield, cape and helmet go dim with the body and cast nothing (a draw call each),
     // restored when the pooled actor lives again
@@ -879,6 +904,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (spirit) light(p, obj.position.y + 1.05, 5.9 + Math.sin(t), 0x4dfde8, 0.6)
     return obj
   }
+  // What a named person on their feet makes of the moment: a foe near is watched, then ducked; a fight won is cheered
+  const bystand = (p: Point, s: Simulation) => {
+    let foe: Point | null = null, gap = 14
+    for (const o of s.combat.mobs) if (o.hp > 0 && !o.boat && dist(o, p) < gap) { gap = dist(o, p); foe = o }
+    if (foe) return { yaw: angle(p, foe), act: gap < 6 ? 'cower' : 'shade' }
+    if (s.time - s.combat.last.kill < 6 && dist(s.j, p) < 28) return { yaw: angle(p, s.j), act: 'cheer' }
+  }
   const loose = (o: POI, s: Simulation, d: number, dt: number) => {
     const t = s.time,
       j = s.j,
@@ -888,8 +920,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     switch (o.kind) {
       case 'guide':
       case 'chief':
-        if (s.task?.speaker !== o.name || !s.goal || dist(s.goal, o) > 5)
-          npc(o, h, view, 0, 0, false, o.n, dt, t, { key: 'poi' + o.id, act: d < 5 ? undefined : o.kind === 'chief' ? 'hip' : 'shade', elite: o.kind === 'chief', small: o.name === 'Liani' })
+        if (s.task?.speaker !== o.name || !s.goal || dist(s.goal, o) > 5) {
+          const b = bystand(o, s)
+          npc(o, h, b?.yaw ?? view, 0, 0, false, o.n, dt, t, { key: 'poi' + o.id, act: b?.act ?? (d < 5 ? 'greet' : o.kind === 'chief' ? 'hip' : 'shade'), elite: o.kind === 'chief', person: someone(o.name) })
+        }
         break
       case 'fire':
         light(o, h + 0.46, 2.2 + 0.58 * Math.sin(t * 7), 0xff6323)
@@ -1029,23 +1063,26 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       })
     }
   }
-  const rng = rand(492)
-  const residents = Array.from({ length: 34 }, (_, k) => ({
-    offset: 11 * rng(),
-    side: k % 2 ? 1 : -1,
-    u: 3.2 + rng() * 28,
-    v: 10 + rng() * 45,
-    pace: rng() * 0.5 + 0.09,
-    // render state: eased step-aside, fade, and the last drawn position for a real speed and heading
-    ax: 0,
-    az: 0,
-    fade: 0,
-    x: 0,
-    z: 0,
-    seen: false,
-    yaw: 0,
-    speed: 0,
-  }))
+  const villagers = createVillagers(),
+    hit = new WeakSet<object>() // whom Amana has just run into, so she reels once for each
+  // One look object per person, made once: dressFolk knows a person by it
+  const looks = new Map<number, Look>(),
+    named = new Map<string, Look>()
+  const person = (k: number, role?: string) => {
+    const id = k * 4 + (role === 'child' ? 1 : role === 'elder' ? 2 : 0)
+    let l = looks.get(id)
+    if (!l) looks.set(id, (l = lookOf(k, role)))
+    return l
+  }
+  const someone = (name: string, child?: boolean) => {
+    let l = named.get(name)
+    if (!l) {
+      let h = 7
+      for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997
+      named.set(name, (l = lookOf(h, child || name === 'Liani' ? 'child' : /Elder/.test(name) ? 'elder' : undefined)))
+    }
+    return l
+  }
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
   let heroYaw = 0
   let wornMap: object | undefined, wornVersion: number | undefined, wornWeapon = -1
@@ -1248,38 +1285,36 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
                 rowPhase: ph,
               })
           }
-          for (let k = 0; k < (current.id === 0 ? (fast ? 12 : 27) : current.id === 6 ? 0 : 9); k++) {
-            const item = residents[k],
-              v = 19 + Math.sin(item.offset + t * 0.134) * 11,
-              clock = item.offset + t * item.pace
-            const base = place(current.id, item.side * (item.u + Math.cos(clock) * 1.66), k % 2 ? v : item.v),
-              // walking into one: it steps aside over 0.4 s instead of vanishing
-              away = step(base, angle(j, base), clamp((2.6 - dist(base, j)) / 1.3) * 1.7),
-              ease = 1 - Math.exp(-dt * (dist({ x: base.x + item.ax, z: base.z + item.az }, j) < 2.4 ? 18 : 7)) // quicker once close, so a run does not catch it
-            item.ax += (away.x - base.x - item.ax) * ease
-            item.az += (away.z - base.z - item.az) * ease
-            const p = { x: base.x + item.ax, z: base.z + item.az },
-              d = dist(p, j),
-              gone = d > (fast ? 26 : 61) || s.barriers.some((w) => Math.abs(p.x - w.x) < w.r && Math.abs(p.z - w.z) < w.r)
-            // appears and disappears by scaling over 0.3 s, not by popping
-            item.fade = clamp(item.fade + (gone ? -dt : dt) / 0.3)
-            if (item.fade <= 0) {
-              item.seen = false
-              continue
+          const captive = current.id === 7 && !has(j, 'liani_free')
+          const few = fast || s.settings.quality === 'Performance' // a slow device, or the player asked for speed
+          for (const v of villagers.update(s, current.id, current.id === 0 ? (few ? 12 : 27) : current.id === 6 ? 0 : 9, few ? 26 : 61)) {
+            if (v.down <= 0 && v.stun <= 0) hit.delete(v)
+            else if (!hit.has(v)) {
+              hit.add(v)
+              const d = dist(j, v) || 1
+              hero.shove((j.x - v.x) / d, (j.z - v.z) / d, v.down > 0 ? 2.2 : 1.1)
             }
-            // speed and heading come from where it actually went since the last frame
-            if (!item.seen) {
-              item.seen = true
-              item.speed = 0
-              item.yaw = Math.sin(clock) * 1.32 + item.offset
-            } else {
-              const moved = Math.hypot(p.x - item.x, p.z - item.z) / Math.max(dt, 0.001)
-              item.speed += (Math.min(moved, 2.4) - item.speed) * (1 - Math.exp(-dt * 10))
-              if (moved > 0.05) item.yaw += delta(item.yaw, angle({ x: item.x, z: item.z }, p)) * clamp(dt * 8)
-            }
-            item.x = p.x
-            item.z = p.z
-            npc(p, ground(p), item.yaw, item.speed, 0, current.id === 7 && !has(j, 'liani_free'), k, dt, t, { key: 'res' + k, fade: item.fade })
+            if (v.fade <= 0) continue
+            const role = v.role === 'child' || v.role === 'elder' ? v.role : undefined
+            // the occupied village: every fourth figure is a soldier on watch, the rest are its people, heads down
+            const guard = captive && v.k % 4 === 0
+            npc(v, v.down ? lieHeight(s, v, v.fall) : ground(v), v.yaw, v.speed, 0, guard, v.k, dt, t, {
+              key: 'res' + v.k,
+              calm: true,
+              fade: v.fade,
+              person: guard ? undefined : person(v.k + current.id * 5, role),
+              gait: captive && !guard ? 'tired' : (role ?? v.k),
+              stoop: captive && !guard ? Math.max(v.stoop ?? 0, 0.6) : v.stoop,
+              own: ((v.k * 0.618) % 1) - 0.5,
+              act: v.act,
+              talking: v.talking,
+              look: v.look,
+              down: v.down,
+              fall: v.fall,
+              stun: v.stun,
+              // a body on the ground does not lie through her legs (widening, so nothing jumps)
+              keep: v.down > 0 ? { x: j.x, z: j.z, r: 0.55 * clamp((1.8 - v.down) / 0.6), h: s.y + 1.7 } : undefined,
+            })
           }
         }
       }
@@ -1301,12 +1336,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
     }
     for (const o of s.points) loose(o, s, dist(o, j), dt)
-    for (const p of s.events.captives) if (dist(p, j) < 73) npc(p, s.floor(p), p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'cap' + p.index, fade: p.fade })
+    for (const p of s.events.captives) if (dist(p, j) < 73) npc(p, s.floor(p), p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'cap' + p.index, fade: p.fade, person: person(40 + p.index), gait: p.speed > 0.3 ? 'tired' : p.index })
     // Side quests: the people, the sign over whoever has one or waits for you, and what is there to pick up or touch
     for (const p of s.errands.people) {
       const h = s.floor(p), d = dist(p, j), top = h + (p.small ? 2.15 : 2.65)
       if (d > 73) continue
-      npc(p, h, d < 9 ? angle(p, j) : p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'who' + p.name, small: p.small, talking: s.paused && s.talking && d < 4.4 })
+      // they call out to someone passing with a matter in hand, greet them up close and then listen
+      const walking = p.speed > 0.3, by = walking ? undefined : bystand(p, s)
+      const busy = walking ? undefined : by?.act ?? (d < 2.6 ? 'listen' : d < 6 ? 'greet' : p.sign && d < 30 ? 'hail' : 'wait')
+      const yaw = by?.yaw ?? (d < 9 ? angle(p, j) : p.yaw), off = !walking && !by && d < 18 ? delta(yaw, angle(p, j)) : 0
+      npc(p, h, yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'who' + p.name, person: someone(p.name, p.small), gait: p.small ? 'child' : p.index, act: busy, look: -clamp(off, -1, 1) * clamp((2.4 - Math.abs(off)) / 0.8), talking: s.paused && s.talking && d < 4.4 })
       if (!p.sign) continue
       reuse('glyph', () => kit('SunRelief'), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
       light(p, top, p.sign === 'offer' ? 1.3 + Math.sin(t * 3) * 0.12 : 0.8, 0xffd363)
@@ -1347,12 +1386,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         matron.root.rotation.y = -toward
         matron.pose(dt, t + clock, 0, 0, { talking: s.paused && s.talking })
       } else if (task.speaker) {
-        const bad = /Ibarra|Vela|Valderrama/.test(task.speaker)
-        npc(goal, y, toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t + clock, {
+        const bad = /Ibarra|Vela|Valderrama/.test(task.speaker), by = bad ? undefined : bystand(goal, s)
+        npc(goal, y, by?.yaw ?? toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t + clock, {
           key: 'goal' + j.mission,
           elite: true,
           boss: bad,
-          small: task.speaker === 'Liani',
+          person: bad ? undefined : someone(task.speaker),
+          act: bad ? undefined : by?.act ?? (dist(j, goal) < 8 ? 'listen' : 'hail'),
           talking: s.paused && s.talking,
           weapon: bad ? 0 : -1,
         })
@@ -1591,6 +1631,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     for (const [id, slot] of cast)
       if (slot.used !== frame) {
         slot.act.root.visible = false
+        if (id.startsWith('allyres')) continue
         bench[id.startsWith('foe') ? 'foe' : 'ally'].push(slot.act)
         cast.delete(id)
       }
@@ -1599,6 +1640,21 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       for (const o of troops) o.skin.geometry = o.on ? o.full : lite
     }
   }
+}
+const FAR_BODY = 16
+const farCuts = new WeakMap<T.BufferGeometry, T.BufferGeometry>()
+/** The same vertex buffers (skin, paint zones and all) under fewer triangles. Borders stay put, or the body shows holes */
+function farCut(full: T.BufferGeometry) {
+  let g = farCuts.get(full)
+  if (!g) {
+    g = new T.BufferGeometry()
+    for (const [name, attribute] of Object.entries(full.attributes)) g.setAttribute(name, attribute)
+    g.setIndex(full.index)
+    // asks for a tenth; the locked borders hold it at about half (53k to 29k measured), good enough without a second mesh
+    lighten(g, 0.1, ['LockBorder'])
+    farCuts.set(full, g)
+  }
+  return g
 }
 type Dressed = { away: number; boss: boolean; dead: boolean; on: boolean }
 export const FULL_SOLDIERS = 4

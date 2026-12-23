@@ -172,5 +172,50 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
     ok(best < 0.45, `${zone}: the foe blade tip rides the slash ribbon`)
   }
 }
+// 0.29 the villagers' work and body language: every act stands, kneels or sits on the ground, walk-safe ones leave the legs alone
+{
+  const m = { exports: {} }
+  Function('module', 'exports', 'require', buildSync({ entryPoints: [path.join(__dirname, '../src/game/moves.ts')], bundle: true, platform: 'node', format: 'cjs', write: false, external: ['three'], logLevel: 'error' }).outputFiles[0].text)(m, m.exports, require)
+  const { ACTS, MOVING, GROWN } = m.exports
+  const need = 'pound gather carry sweep weave sit squat wave dance cower fish sharpen drum stretch lean cheer point listen greet laugh give comfort'.split(' ')
+  ok(need.every((n) => ACTS[n]), `every act of the village is there (missing: ${need.filter((n) => !ACTS[n]).join(' ') || 'none'})`)
+  const NAMES = ['Hips', 'Skull', 'PalmL', 'PalmR', 'ShinL', 'ShinR', 'AnkleL', 'AnkleR']
+  // height of the lowest sole, seat or knee over the ground
+  const contact = (a) => Math.min(world(a, 'AnkleL').y - 0.088, world(a, 'AnkleR').y - 0.088, world(a, 'Hips').y - 0.13, world(a, 'ShinL').y - 0.07, world(a, 'ShinR').y - 0.07)
+  const off = []
+  const seen = (act, extra) => {
+    const a = mkActor(); let t = 0, lo = 9, hi = -9, hand = 9, finite = true
+    for (let i = 0; i < 24 * 60; i++) {
+      t = run(a, 1, { act, armed: false, ...extra }, 0, t)
+      if (i < 90 || i % 6) continue
+      const c = contact(a); lo = Math.min(lo, c); hi = Math.max(hi, c)
+      for (const n of NAMES) finite &&= world(a, n).toArray().every(Number.isFinite)
+      hand = Math.min(hand, world(a, 'PalmL').y, world(a, 'PalmR').y)
+    }
+    if (!(finite && lo > -0.05 && hi < 0.05 && hand > -0.05)) off.push(`${act}${extra ? ' ' + JSON.stringify(extra) : ''} ${lo.toFixed(2)}..${hi.toFixed(2)} hand ${hand.toFixed(2)}${finite ? '' : ' NaN'}`)
+  }
+  for (const act of Object.keys(ACTS)) seen(act)
+  for (const act of ['sit', 'squat', 'gather', 'sweep']) { seen(act, { stoop: 0.2, gait: 'elder' }); seen(act, { gait: 'child' }) }
+  ok(!off.length, `${Object.keys(ACTS).length} acts keep foot, knee or seat within 5 cm of the ground, no NaN${off.length ? ': ' + off.join(', ') : ''}`)
+  const walk = (opts) => { const a = mkActor(); run(a, 95, { armed: false, ...opts }, 1.4); return a }
+  const gap = (a, b, n) => world(a, n).distanceTo(world(b, n))
+  const free = walk({})
+  for (const act of ['carry', 'wave']) {
+    const a = walk({ act })
+    ok(gap(a, free, 'AnkleL') < 0.02 && gap(a, free, 'AnkleR') < 0.02 && gap(a, free, 'PalmR') > 0.2, `${act} works while walking: arms only, the legs keep the gait`)
+  }
+  ok(gap(walk({ act: 'sit' }), free, 'Hips') < 0.02, 'a seated act is left behind by someone who walks')
+  ok(Object.keys(ACTS).filter((n) => MOVING.has(n)).every((n) => ACTS[n]), 'walk-safe acts all exist')
+  const ways = [...GROWN, 'elder', 'child'].map((gait) => walk({ gait, stoop: gait === 'elder' ? 0.2 : 0 }))
+  const alike = []
+  ways.forEach((a, i) => ways.slice(i + 1).forEach((b, j) => { if (Math.max(...NAMES.map((n) => gap(a, b, n))) < 0.05) alike.push(i + '=' + (i + 1 + j)) }))
+  ok(GROWN.length >= 5 && !alike.length, `the grown ways, the elder and the child all walk differently (${alike.join(' ') || 'none alike'})`)
+  ok(part(ways[ways.length - 1], 'Skull').scale.x > 1.2 && part(free, 'Skull').scale.x === 1, 'only the child has the larger head')
+  const old = mkActor(), young = mkActor(); run(old, 90, { stoop: 0.2, gait: 'elder' }); run(young, 90, {})
+  ok(world(young, 'Skull').y - world(old, 'Skull').y > 0.05 && Math.abs(contact(old)) < 0.05, `an elder stoops with the feet down (head ${(world(young, 'Skull').y - world(old, 'Skull').y).toFixed(2)} m lower)`)
+  // a figure from the pool is in its pose at once, with nothing left of the last body
+  const p = mkActor(); run(p, 90, {}); p.reset(); run(p, 1, { act: 'squat', armed: false }, 0, 5); const first = world(p, 'Hips').y; run(p, 30, { act: 'squat', armed: false }, 0, 5 + 1 / 60)
+  ok(Math.abs(first - world(p, 'Hips').y) < 0.12, `a reused figure does not overshoot its first pose (${first.toFixed(2)} then ${world(p, 'Hips').y.toFixed(2)})`)
+}
 if (fail) { console.log(fail + ' pose checks failed'); process.exit(1) }
 console.log('Body motion reads: knockdown and get-up, tuck and reach, hard landing, low roll, pelvis-pivoted swim, turn steps, climb rate and hang, reach, helm, idle layers, per-leg slope, blade on the ribbon.')

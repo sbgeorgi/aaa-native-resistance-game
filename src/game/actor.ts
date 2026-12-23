@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { BRAID, bindFigure, type Joint } from './rig'
 import type { Zone } from './zones'
-import { ACTS, ARM_L, ARM_R, BLADE, CHANNELS, CHEST, CLIPS, CUTS, GRIP, GUARDS, HAND, HEAD, HIP, IDLES, LEG_L, LEG_R, MIRROR_SIDE, PLANT, READY, ROT, SPINE, TWO, hold, swimPose, swing } from './moves'
+import { ACTS, ARM_L, ARM_R, BLADE, CHANNELS, CHEST, CLIPS, CUTS, GRIP, GUARDS, HAND, HEAD, HIP, IDLES, LEG_L, LEG_R, MIRROR_SIDE, PLANT, READY, ROT, SPINE, TWO, hold, swimPose, swing, GAITS, GROWN, MOVING, STEP, type Gait, type Way } from './moves'
 import { G, Inertia, Ragdoll, Spring, Strand, clamp, damp, ease, frame, mix, reach, span, wrap } from './physics'
 
 export type Floor = (x: number, z: number) => number
@@ -22,6 +22,8 @@ export type PoseOptions = {
   // Raising a crossbow or a gun to the shoulder (0..1), a piece held in both hands, a drum at the hip, how far a corpse has sunk,
   // and this person's own way of standing (-0.5..0.5)
   aim?: number; both?: boolean; drum?: boolean; sink?: number; own?: number
+  // Villagers: how this one walks and stands (a number picks one of the five grown ways by it), and how bent with age (0..0.3)
+  gait?: Gait | number; stoop?: number
 }
 type Foot = { at: T.Vector3; from: T.Vector3; to: T.Vector3; yaw: number; fromYaw: number; toYaw: number; s: number; pitch: number; tilt: T.Vector3; side: number }
 
@@ -52,7 +54,7 @@ export class Actor {
   private readonly clip_ = new Float32Array(CHANNELS)
   private readonly inertia = new Inertia(CHANNELS)
   private readonly feet: Foot[]
-  private readonly seed = Math.random() * 100
+  readonly seed = Math.random() * 100
   private phase = Math.random()
   private moving = false
   private fresh = true
@@ -88,6 +90,8 @@ export class Actor {
   private strikeWas = 0
   private flashWas = 0
   private wasClimb = false
+  private settle = 0
+  private seated = 0
   private mantle = 0
   private readonly rag = new Ragdoll()
   private limp = false
@@ -99,6 +103,7 @@ export class Actor {
   private readonly points = Array.from({ length: 15 }, V)
   private readonly height: number
   private stature = 1
+  private way: Way = GAITS.plain
   private shade = 0
   private readonly goalL = V()
   private readonly goalR = V()
@@ -128,6 +133,7 @@ export class Actor {
     this.shadow.rotation.x = -Math.PI / 2
     this.shadow.position.y = 0.05
     this.root.add(this.shadow)
+    Object.defineProperty(this.root, 'actor', { value: this }) // for filming and debugging from the page; hidden from clone()
     scene.add(this.root)
   }
   tint(color: number, shade: number) { this.material.color.setHex(color); this.shade = shade }
@@ -219,6 +225,7 @@ export class Actor {
     p.fill(0)
     p[PLANT] = 1
     const armed = o.armed !== false
+    const way = (this.way = typeof o.gait === 'number' ? GAITS[GROWN[Math.abs(Math.floor(o.gait)) % GROWN.length]] : GAITS[o.gait ?? 'plain'])
     const shift = Math.sin(t * 0.47 + this.seed) * idle * (1 - bt)
     // weight and momentum: a body leans by atan(a / g), into the push, against the brake, and into the curve
     const lean = clamp(Math.atan2(-az, G) * 0.5, -0.36, 0.42), bank = clamp(Math.atan2(ax, G) * 0.52, -0.42, 0.42)
@@ -239,7 +246,7 @@ export class Actor {
     p[SPINE + 1] -= split * mix(0.2, 0.42, run) * go; p[CHEST + 1] -= split * mix(0.16, 0.34, run) * go; p[HEAD + 1] += split * mix(0.19, 0.44, run) * go
     // arms swing against the legs, bent and driving in a run
     for (const right of [0, 1]) {
-      const a = right ? ARM_R : ARM_L, s = (right ? -split : split) * go * ahead, drive = Math.max(0, s)
+      const a = right ? ARM_R : ARM_L, s = (right ? -split : split) * go * ahead * way.swing, drive = Math.max(0, s)
       p[a] = mix(0.02 + breathe * 0.01, -0.06, run) + s * mix(0.62, 1.12, run) + this.crouch * 0.35
       p[a + 1] = 0.09 + breathe * 0.012 + run * 0.12 + Math.abs(bank) * 0.45 + this.crouch * 0.14 + this.tired * Math.max(0, breathe) * 0.05
       p[a + 2] = -run * 0.3 * drive
@@ -247,11 +254,24 @@ export class Actor {
     }
     if (armed) p[ARM_R] = mix(p[ARM_R], p[ARM_R] * 0.55, 0.6) // the blade's weight quiets that arm
 
+    // this person's own carriage and tread
+    if (way !== GAITS.plain) {
+      const step = Math.abs(Math.sin(this.phase * Math.PI * 2)), sway = Math.sin(this.phase * Math.PI * 2 + 0.6), more = way.sway - 1
+      p[HIP + 1] += 0.028 // the body stands with soft knees, which on a villager reads as a creeping crouch
+      p[SPINE] += way.lean; p[CHEST] += way.chest; p[HEAD] += way.head - way.lean * 0.5
+      p[ARM_L + 1] += way.out; p[ARM_R + 1] += way.out; p[ARM_L + 3] += way.bend; p[ARM_R + 3] += way.bend
+      p[HIP + 1] += go * way.bounce * (step - 0.6)
+      p[HIP] += go * sway * 0.024 * more; p[ROT + 2] += go * sway * 0.05 * more; p[SPINE + 2] -= go * sway * 0.035 * more
+      p[HIP] += shift * 0.03 * more // and standing, the weight goes further over
+    }
+
     let key = 'move'
     const c = this.clip_, layer = (w: number) => { for (let i = 0; i < CHANNELS; i++) p[i] = mix(p[i], c[i], w) }
     // everyday life: small idles for the people who are only standing, and whatever their day has them doing
     const act = this.talk > 0.4 ? 'talk' : o.act, calm = idle * (1 - bt) * (1 - this.air) * (1 - this.water)
-    if (act && ACTS[act]) { ACTS[act](t, this.seed, p); key = 'act' + act }
+    // work that plants the feet or sits down waits until they have stopped walking
+    // the two-handed talk would be held out in front on the march
+    if (act && ACTS[act] && !(act === 'talk' && sp > 0.3) && (MOVING.has(act) || sp < 0.3) && !swim && !boat && !o.climb && this.air < 0.5) { ACTS[act](t, this.seed, p); key = 'act' + act }
     else if (calm > 0.9 && !boat && !o.climb && !o.move && !o.glide && !this.crouch) {
       const slot = t * 0.075 + this.seed, n = Math.floor(slot), k = slot - n
       if (k < 0.42 && n % 2 === 0) { ACTS[IDLES[(n >> 1) % IDLES.length]](t, this.seed, p); key = 'idle' + n }
@@ -350,6 +370,12 @@ export class Actor {
       p[GRIP] *= 1 - w; for (const a of [ARM_L, ARM_R]) { p[a] = mix(p[a], 0.35 + r * 0.12, w); p[a + 1] = mix(p[a + 1], 0.4, w); p[a + 3] = mix(p[a + 3], 0.5, w) }
       key += 'stun'
     }
+    const old = o.stoop ?? 0 // a back bent by years: the head comes up to see ahead and the hands hang forward
+    if (old) {
+      const up = 1 - span(0.1, 0.45, -p[HIP + 1]) // seated or crouched hips stay where they are, and so do the hands by the ground
+      p[SPINE] -= old * 1.5 * mix(0.35, 1, up); p[CHEST] -= old * 0.9 * up; p[HEAD] += old * 1.7 * mix(0.35, 1, up); p[HIP + 1] -= old * 0.2 * up; p[HIP + 2] += old * 0.3 * up
+      for (const a of [ARM_L, ARM_R]) { p[a] += old * 0.9 * up; p[a + 3] += old * 0.6 * up }
+    }
     // recoil from blows
     const [hx, hy, hz] = this.hit.map((s, i) => clamp(s.step(0, 2.3, i ? 0.42 : 0.5, h), -0.75, 0.75))
     p[SPINE] += hx * 0.55; p[CHEST] += hx * 0.5; p[HEAD] -= hx * 0.45; p[HIP + 2] += hx * 0.1; p[SPINE + 1] += hy * 0.6; p[CHEST + 1] += hy * 0.5; p[ROT + 2] += hz * 0.35; p[SPINE + 2] += hz * 0.5; p[HEAD + 2] -= hz * 0.6
@@ -361,12 +387,17 @@ export class Actor {
     // gaze leads the body
     this.lookX = damp(this.lookX, clamp(o.lookYaw ?? 0, -1.15, 1.15), 0.09, h); this.lookY = damp(this.lookY, clamp(o.lookPitch ?? 0, -0.5, 0.45), 0.09, h)
     const live = m || this.water > 0.3 || this.rise >= 0 ? 0 : 1
+    if (act) p[HEAD] = mix(p[HEAD], 0.08, span(0.05, 0.4, Math.abs(this.lookX)) * 0.75 * live) // looking at someone lifts the eyes from the work
     p[HEAD + 1] += this.lookX * 0.75 * live; p[CHEST + 1] += this.lookX * 0.2 * live; p[HEAD] += this.lookY * live
 
     const cutNow = key !== this.key || strike > this.strikeWas + 0.4, quick = /s(top|left|right|low|thrust)$/.test(key)
+    // taking up or leaving a piece of work is slower than a fighting change: a body sits down, it does not snap there
+    if (cutNow) this.settle = !this.fresh && (key.startsWith('act') || this.key.startsWith('act')) ? 0.6 : 0
+    this.settle = Math.max(0, this.settle - h)
     if (cutNow) for (const i of [ROT, ROT + 1, ROT + 2]) { const lap = Math.round((this.inertia.out[i] - p[i]) / (Math.PI * 2)) * Math.PI * 2; if (lap) this.inertia.shift(i, lap) }
     this.key = key; this.strikeWas = strike
-    const out = this.inertia.solve(p, cutNow, this.fresh ? 0.001 : quick ? 0.035 : 0.085, h)
+    // a figure with no past (new, or taken from the pool) is simply in its pose: nothing of the last body carries over
+    const out = this.inertia.solve(p, cutNow || this.fresh, this.fresh ? 0.001 : quick ? 0.035 : this.settle > 0 ? 0.2 : 0.085, this.fresh ? 1 : h)
     this.fresh = false
     this.apply(out, S, floor, h, o.carry ?? -0.55)
     if (this.blend > 0) { // out of the ragdoll: from where the body lay into the first frames of getting up
@@ -380,14 +411,16 @@ export class Actor {
 
   // Where a foot wants to be: under its hip, wider and staggered in a fighting stance
   private home(f: Foot, bt: number, out: T.Vector3, S: number, yaw = this.root.rotation.y) {
-    const x = f.side * (0.098 + 0.075 * bt), z = (f.side < 0 ? -0.19 : 0.2) * bt, c = Math.cos(yaw), s = Math.sin(yaw)
+    const x = f.side * (0.098 + 0.075 * bt + this.way.wide), z = (f.side < 0 ? -0.19 : 0.2) * bt, c = Math.cos(yaw), s = Math.sin(yaw)
     return out.set(this.root.position.x + (x * c + z * s) * S, 0, this.root.position.z + (-x * s + z * c) * S)
   }
   // Footfalls. Moving: each foot is locked to the ground for its share of the stride and then swings to where the body will be. Standing:
   // it stays put until the body has shifted or turned too far, then takes a corrective step. Any direction works: ahead, back, sideways.
   private gait(h: number, S: number, floor: Floor, vx: number, vz: number, sp: number, bt: number, o: PoseOptions) {
     const run = span(2.1, 3.7, sp), spr = span(5.6, 8.8, sp), pace = sp / Math.max(0.6, S)
-    const freq = Math.min(2.35, pace < 1 ? 0.66 + 0.33 * pace : 0.85 + 0.142 * pace) * (1 + this.crouch * 0.18), duty = mix(mix(0.64, 0.57, span(0.6, 2, sp)), mix(0.35, 0.22, spr), run)
+    // villagers walk in shorter, quicker steps, or the long reach sinks their hips into a creeping crouch
+    const short = this.way === GAITS.plain ? 1 : mix(1.45, 1, run)
+    const freq = Math.min(2.35, pace < 1 ? 0.66 + 0.33 * pace : 0.85 + 0.142 * pace) * (1 + this.crouch * 0.18) * this.way.step * short, duty = mix(mix(0.64, 0.57, span(0.6, 2, sp)), mix(0.35, 0.22, spr), run)
     const off = this.air > 0.5 || this.water > 0.5 || !!o.boat || !!o.climb
     if (!this.moving && sp > 0.34) { // lead with the foot that is furthest behind
       this.moving = true
@@ -412,7 +445,7 @@ export class Actor {
           const left = ((1 - f.s) * (1 - duty)) / freq, lead = left + (duty / freq) * 0.46
           this.home(f, bt * (1 - run) * 0.6, f.to, S, this.root.rotation.y + clamp(this.yawRate * left, -0.6, 0.6))
           f.to.x += this.vel.x * lead; f.to.z += this.vel.z * lead
-          const e = ease(clamp(f.s * 1.06 - 0.03)), y0 = f.from.y, y1 = floor(f.to.x, f.to.z), rise = mix(0.075, 0.2 + spr * 0.13, run) * S * (1 + this.crouch * 0.4)
+          const e = ease(clamp(f.s * 1.06 - 0.03)), y0 = f.from.y, y1 = floor(f.to.x, f.to.z), rise = mix(0.075, 0.2 + spr * 0.13, run) * S * (1 + this.crouch * 0.4) * this.way.lift
           f.at.set(mix(f.from.x, f.to.x, e), Math.max(mix(y0, y1, e), floor(f.at.x, f.at.z) - 0.02) + Math.sin(Math.PI * Math.pow(f.s, mix(0.8, 0.62, run))) * rise, mix(f.from.z, f.to.z, e))
           f.yaw = f.fromYaw + wrap(yaw - f.fromYaw) * e
           f.pitch = ahead > 0 ? mix(-mix(0.62, 1.25, run), mix(0.32, 0.14, run), span(0.12, 0.92, f.s)) * ahead : -0.25
@@ -457,11 +490,14 @@ export class Actor {
       ve.set(0, 0.088, -pivot).applyQuaternion(q)
       const ca = Math.cos(a), sa = Math.sin(a)
       g.set(x * cy - z * sy + pivot * sa + ve.x, y + ve.y + (f.pitch < 0 ? 0 : 0.004), x * sy + z * cy + pivot * ca + ve.z)
+      const put = (i ? ARM_R : ARM_L) + STEP
+      g.x += f.side * p[put]; g.z -= p[put + 1]
       return { g, q, a }
     })
     // the hips sink until both legs can reach the ground under them
     let need = 0
-    if (plant > 0.05) goals.forEach(({ g }, i) => { if (this.feet[i].s < 1 && this.moving) return; const hx = (i ? 0.095 : -0.095) + p[HIP], flat = Math.hypot(g.x - hx, g.z - p[HIP + 2]), top = g.y + Math.sqrt(Math.max(0.05, 0.785 * 0.785 - flat * flat)); need = Math.max(need, base.y - 0.047 + p[HIP + 1] - top) })
+    const most = this.way === GAITS.plain ? 0.785 : 0.798
+    if (plant > 0.05) goals.forEach(({ g }, i) => { if (this.feet[i].s < 1 && this.moving) return; const hx = (i ? 0.095 : -0.095) + p[HIP], flat = Math.hypot(g.x - hx, g.z - p[HIP + 2]), top = g.y + Math.sqrt(Math.max(0.05, most * most - flat * flat)); need = Math.max(need, base.y - 0.047 + p[HIP + 1] - top) })
     this.drop = need > this.drop ? damp(this.drop, need, 0.018, h) : damp(this.drop, need, 0.06, h)
     b.Hips.position.set(base.x + p[HIP], base.y + p[HIP + 1] - this.drop * plant, base.z + p[HIP + 2])
     turn(p[ROT], p[ROT + 1], p[ROT + 2], b.Hips.quaternion, 'YXZ')
@@ -539,7 +575,9 @@ export class Actor {
       let bend = -Math.min(0, p[l + 3]) * 0.3
       if (plant > 0.004) {
         const hip = wp[`Thigh${n}`].copy(thigh.position).applyQuaternion(wq.Hips).add(b.Hips.position), knee = wp[`Shin${n}`], end = wp[`Ankle${n}`]
-        vg.set(-Math.sin(a) * 0.8 + s * 0.12, 0, -Math.cos(a)).addScaledVector(vc.set(0, 0, -1).applyQuaternion(wq.Hips), 0.5)
+        // only a work or sitting loop splays and raises the knees: slides, rolls and falls keep their own
+        vg.set(-Math.sin(a) * 0.8 + s * (0.12 + p[l + 1] * plant * this.seated), 0, -Math.cos(a)).addScaledVector(vc.set(0, 0, -1).applyQuaternion(wq.Hips), 0.5)
+        vg.y += 2.2 * span(0.3, 0.6, -p[HIP + 1]) * this.seated
         reach(hip, goal, vg, L1, L2, knee, end)
         const thQ = frame(vc.copy(knee).sub(hip), vg, Q()).multiply(this.restInv[`Thigh${n}`]), shQ = frame(vd.copy(end).sub(knee), vg, Q()).multiply(this.restInv[`Shin${n}`])
         thigh.quaternion.slerp(qb.copy(wq.Hips).invert().multiply(thQ), plant)
@@ -620,7 +658,7 @@ export class Actor {
 
   private finish(h: number, t: number, o: PoseOptions, S: number, hurt: number, lying: number) {
     const size = this.height * this.stature, wind = o.wind ?? 1
-    this.figure.scale.setScalar(size); this.figure.position.set(0, -(o.sink ?? 0) / Math.max(0.01, this.root.scale.y), 0); this.figure.rotation.set(0, 0, 0)
+    this.figure.scale.setScalar(size); this.b.Skull.scale.setScalar(this.way === GAITS.child ? 1.3 : 1); this.figure.position.set(0, -(o.sink ?? 0) / Math.max(0.01, this.root.scale.y), 0); this.figure.rotation.set(0, 0, 0)
     const [, az] = [0, this.acc.x * Math.sin(this.root.rotation.y) + this.acc.z * Math.cos(this.root.rotation.y)], sp = Math.hypot(this.vel.x, this.vel.z), ax = this.acc.x * Math.cos(this.root.rotation.y) - this.acc.z * Math.sin(this.root.rotation.y)
     this.inertiaPitch = clamp(this.lag[0].step(-0.1 - sp * 0.075 + az * 0.018 - (o.vy ?? 0) * 0.03 * this.air + Math.sin(t * 2.7 + this.seed) * 0.035 * wind, 1.5, 0.42, h), -1.35, 0.35)
     this.inertiaRoll = clamp(this.lag[1].step(-ax * 0.022 - this.yawRate * 0.05 + Math.sin(t * 2.1 + this.seed) * 0.03 * wind, 1.5, 0.4, h), -0.7, 0.7)
