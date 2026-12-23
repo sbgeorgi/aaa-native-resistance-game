@@ -850,6 +850,16 @@ export class Combat {
     s.brief('Vessel claimed · Crew joined you')
     j.ship.crew = Math.min(30, j.ship.crew + 4)
   }
+  // A slide goes through the legs of whoever is in the way
+  trip() {
+    const s = this.sim
+    for (const m of [...this.live]) if (!m.boat && !m.boss && m.name !== 'Ironclad' && m.staggered <= 0 && dist(m, s.j) < 1.15) {
+      m.hitZone = 'low'
+      this.smite(m, 0.3, s.j, { knock: 3 })
+      if (m.hp > 0) { m.stun = Math.max(m.stun, 1.25); m.staggered = Math.max(m.staggered, 1.25); m.wind = 0 }
+      s.link('Sweep')
+    }
+  }
   stormGain(n: number) {
     const j = this.sim.j,
       g = this.gear()
@@ -1689,7 +1699,8 @@ export class Combat {
     const large = s.sailing && j.aboard >= 4, fishing = s.fishingMode
     if (i.holding('attack') || (!fishing && i.holding('tidecall'))) this.charge = Math.min(1.25, this.charge + dt)
     const cast = i.lifted('tidecall') && !fishing, strike = i.lifted('attack')
-    if (cast || strike) {
+    if (strike && !s.sailing && weapons[j.weapon].reach <= 5 && this.dodge <= 0.03 && s.plunge()) { this.charge = 0; this.pending = this.buffered = null }
+    else if (cast || strike) {
       const heavy = this.charge > .43
       if (s.sailing && (cast || !large)) this.action(heavy, cast)
       else if (large && strike) s.brief(this.sim.key('sunburst') + ' Port  /  ' + this.sim.key('call') + ' Starboard', 1.45)

@@ -1079,7 +1079,7 @@ export class Engine {
       }
     }
 
-    const targetRoll = s.settings.motion ? -s.glideBank * 0.18 + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
+    const targetRoll = s.settings.motion ? -s.glideBank * 0.18 - clamp(s.bank * 0.05, -0.05, 0.05) + Math.sin(this.t * 43.0) * shakeAmt * 0.08 : 0
     this.camRoll = mix(this.camRoll, targetRoll, clamp(dt * 8))
     eye.rotation.set(
       -high + Math.sin(this.t * 53.0) * shakeAmt * 0.06,

@@ -186,8 +186,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   // The sheath: the weapon rides diagonally across the back (a new child of the torso; the hand grips stay as they are)
   const back = new T.Object3D()
   back.name = 'Back'
-  back.position.set(0.02, 0.12, 0.29)
-  back.rotation.set(-1.25, 0.35, 0)
+  back.position.set(0.2, 0.5, 0.1)
+  back.rotation.set(-1.5, 0.6, 0)
   hero.figure.getObjectByName('Torso')!.add(back)
   let draw = 1 // 1 in the hand, 0 on the back; moves over 0.25 s
   let capeK = 1 // the cape scales out over 0.2 s in water
@@ -1105,7 +1105,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hook = s.marine.hook,
       gather = clamp((t - s.reachT0) / 0.45)
     herRim.value = s.delve && c.mobs.some((m) => m.boss && m.script) ? 1.1 : 0
-    const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
+    const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && s.act?.id !== 'plunge' && c.charge <= 0 && c.strike <= 0)
     hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
       vy: s.vy,
       dead: s.dying > 0 ? clamp((0.9 - s.dying) / 0.66) : 0,
@@ -1128,14 +1128,16 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       flash: c.flash,
       brace: c.guard,
       shield: false, // the ward is a ring at her feet (below): a lit-up body read as a missing texture
-      move: c.dodge > 0 ? { id: 'roll', k: 1 - c.dodge / 0.36 } : undefined,
+      move: s.act ? { id: s.act.id, k: s.act.id === 'plunge' ? Math.min(0.5, (t - s.act.t0) / 0.5) : clamp((t - s.act.t0) / Math.min(s.act.dur, s.act.id === 'slide' ? 0.7 : 9)), side: s.act.side } : undefined,
+      flow: t < s.flow.until ? clamp(s.flow.n / 6) : 0,
+      wet: s.wet,
       floor: aboard || water || s.air > 0.05 || (s.slideFrom && gk < 1) ? undefined : floorAt,
       solids,
       armed: !stowed && j.weapon !== 3,
       bow: !stowed && j.weapon === 3,
       carry: j.weapon === 0 || j.weapon === 2 ? 1.36 : -0.7,
       climb: s.climb,
-      sneak: s.crouch,
+      sneak: s.crouch && s.act?.id !== 'slide',
       charge: c.pending ? c.pending.heavy ? .36 : .16 : c.charge,
       combo: c.combo,
       zone: c.pending?.zone ?? c.strikeZone,

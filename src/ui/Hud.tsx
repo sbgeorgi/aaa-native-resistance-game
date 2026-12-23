@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BookOpen, ChevronDown, Crosshair, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
+import { BookOpen, ChevronDown, ChevronsDown, Crosshair, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
@@ -21,7 +21,7 @@ import { header } from '@/game/places'
 import { LORE } from '@/game/delve/lore'
 import './hud/fight.css'
 import { ActionBar, Art, Cool } from './hud/ActionBar'
-import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Streak } from './hud/Notices'
+import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Flow, Streak } from './hud/Notices'
 import { Orb } from './hud/Orb'
 import { CombatText } from './hud/CombatText'
 import { barView, bossOf, compassPins, liftPlates, newGear, pinClass, sawGear, SCHOOL_ART, xpShare } from './hud/view'
@@ -37,10 +37,15 @@ function Pad({ input }: { input: Input }) {
       y = e.clientY - rect.y - rect.height * 0.5
     const r = Math.max(rect.width * 0.31, Math.hypot(x, y))
     input.steer(x / r, -y / r)
+    // the thumb past the rim sprints, until it comes well back inside
+    const out = Math.hypot(x, y) / rect.width
+    if (out > 0.5) input.down('sprint')
+    else if (out < 0.4) input.up('sprint')
     setD({ x: (x * 34) / r, y: (y * 34) / r })
   }
   function end() {
     input.steer(0, 0)
+    input.up('sprint')
     setD({ x: 0, y: 0 })
   }
   return (
@@ -342,6 +347,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         hide={(b) => !!floor && b.sub === header(j.cave) && (!!boss || (floor.warden?.alive === false && b.title === LORE[j.cave]?.rooms.boss))}
       />
       <Streak sim={s} />
+      <Flow sim={s} />
       <div className="chart-corner">
         <button
           className={'hud-map' + (floor ? ' delving' : '')}
@@ -632,9 +638,14 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <Crosshair />
           </Hold>
         )}
+        {!s.inBattle && !s.sailing && !s.swimming && (s.speed > 5.6 || s.act?.id === 'slide') && (
+          <Hold input={input} action="crouch" label="Slide" className="touch-focus">
+            <ChevronsDown />
+          </Hold>
+        )}
         {!j.settings.coached && j.playtimeMs < 60000 && (
           <button className="coach" onClick={coached}>
-            Stick to move · drag Strike to aim · tap a prompt to interact
+            Stick to move, past its rim to sprint · drag Strike to aim · tap a prompt to interact
             <b>Got it</b>
           </button>
         )}

@@ -62,6 +62,20 @@ export function Streak({ sim }: { sim: Simulation }) {
   )
 }
 
+// Moves linked without a break: how many, the last few, and the time left to add another
+export function Flow({ sim }: { sim: Simulation }) {
+  const { n, until, names } = sim.flow,
+    left = (until - sim.time) / 1.9
+  if (left <= 0 || n < 2) return null
+  return (
+    <div className="flow-line" aria-hidden="true">
+      <b>{n}×</b>
+      {names.slice(-3).join(' · ')}
+      <u style={{ width: `${Math.min(1, left) * 100}%` }} />
+    </div>
+  )
+}
+
 const IDLE = 8 // seconds without progress before the contracts fade back
 
 export function Board({ sim }: { sim: Simulation }) {

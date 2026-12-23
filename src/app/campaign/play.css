@@ -945,6 +945,31 @@
     transform: translateY(-6px);
   }
 }
+/* linked moves: one line beside the kill streak's place, gone two seconds after the last move */
+.flow-line {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16% + 108px);
+  translate: -50%;
+  padding-bottom: 5px;
+  white-space: nowrap;
+  font: 600 13px var(--ui);
+  color: #f4ecd2;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+}
+.flow-line b {
+  margin-right: 7px;
+  font: 700 16px var(--brand);
+  color: #74e0d8;
+}
+.flow-line u {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: #74e0d8;
+}
 /* not .streak: the streak banner is .herald.streak */
 .kill-streak {
   position: absolute;

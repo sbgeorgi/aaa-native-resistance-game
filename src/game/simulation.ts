@@ -224,6 +224,29 @@ export class Simulation {
   crouch = false
   first = false
   glide = false
+  // The manoeuvre the body is playing, and the chain of moves linked without a break
+  act: { id: string; t0: number; dur: number; side: number; from?: Point; to?: Point; lift?: number; y0?: number } | null = null
+  flow = { n: 0, until: 0, names: [] as string[], best: 0 }
+  bank = 0 // sideways push in g, for the camera
+  wet = 0
+  private wantRoll = -9
+  private kicked: Barrier | null = null
+  private flipped = false // one somersault a jump
+  begin(id: string, dur: number, side = 1, name = '') {
+    this.act = { id, t0: this.time, dur, side }
+    if (name) this.link(name)
+  }
+  // Moves that follow each other inside two seconds chain: a different move each time gives back breath and carries a little more speed
+  link(name: string) {
+    const f = this.flow, live = this.time < f.until, fresh = !live || !f.names.slice(-2).includes(name)
+    f.names = live ? [...f.names.slice(-3), name] : [name]
+    f.until = this.time + 1.9
+    f.n = live ? f.n + +fresh : 1
+    if (!fresh || f.n < 2) return
+    f.best = Math.max(f.best, f.n)
+    this.j.stamina = Math.min(maxStamina(this.j), this.j.stamina + Math.min(9, 2 + f.n * 1.5))
+    if (f.n % 5 === 0) { this.combat.stormGain(8); this.pulse('spark', 1.6, this.j, gold) }
+  }
   // Your ship that sank this session stays on the surface as a wreck
   wrecks: Body[] = []
   groundItems: GroundItem[] = []
@@ -513,6 +536,8 @@ export class Simulation {
     const left = cave !== this.j.cave
     Object.assign(this.j, { x: p.x, z: p.z, yaw, cave, aboard: -1, pin: null })
     this.delve = cave >= 0 ? new Director(this) : null
+    this.vx = this.vz = this.bank = 0
+    this.act = null
     this.position()
     if (left) this.gather()
     this.persist()
@@ -1393,7 +1418,8 @@ export class Simulation {
       }
       this.y = this.hull(j, this.boatYaw, ship).level + (ship ? 2.8 : .31)
       this.fish(dt)
-      this.vy = this.air = 0
+      this.vy = this.air = this.bank = 0
+      this.act = null
       return
     }
     const spend = (cost: number) => {
@@ -1404,11 +1430,21 @@ export class Simulation {
     const gear = c.gear().stats,
       dodgeCost = 18 * (1 - gear.staminaCostRed / 100) // the gate and the charge use the same reduced cost
     this.crouch = i.holding('crouch') && !this.swimming
+    if (i.press.has('dodge')) this.wantRoll = t
+    const long = 0.36 * (1 + gear.dodgeWindow / 100)
     if (i.hit('dodge') && (!this.swimming || this.diving) && c.dodge <= 0 && (j.stamina >= dodgeCost || j.settings.difficulty === 'Story')) {
       c.pending = null
-      c.dodge = 0.36 * (1 + gear.dodgeWindow / 100) // dodgeWindow stretches the roll and its safe window together
+      c.dodge = long // dodgeWindow stretches the roll and its safe window together
       c.safe = Math.max(0.3 * (1 + gear.dodgeWindow / 100), c.safe)
       this.dodgeAngle = norm ? dir : j.yaw
+      if (this.swimming) this.act = null
+      else if (this.air > 0.2) { this.begin('dash', long, 1, 'Tide dash'); this.vy = Math.max(this.vy, 0.8) }
+      else { // which way you go decides how: a shoulder roll ahead, a hop aside, a spring back
+        const rel = delta(this.facing, this.dodgeAngle), linked = t < this.flow.until && this.flow.n > 1
+        if (Math.abs(rel) < 0.9 || !(c.guard || this.inBattle)) { this.facing = this.dodgeAngle; this.begin('roll', 0.52, 1, 'Roll') }
+        else if (Math.abs(rel) > 2.3) this.begin(linked ? 'spring' : 'back', linked ? 0.62 : 0.4, 1, linked ? 'Handspring' : 'Slip back')
+        else this.begin('side', 0.4, rel > 0 ? 1 : -1, 'Sidestep')
+      }
       c.stormGain(6)
       c.onDodge()
       if (j.settings.difficulty !== 'Story') spend(dodgeCost)
@@ -1438,7 +1474,7 @@ export class Simulation {
         : this.diving ? 5 : 3.65
       : this.glide
         ? 10.2
-        : this.crouch
+        : this.crouch && this.air < 0.1
           ? 2.45
           : c.guard
             ? 3
@@ -1446,18 +1482,55 @@ export class Simulation {
               ? 8.8
               : 5.05
     const moved = max * (1 + gear.moveSpeed / 100) * (water ? 1 : this.contracts.haste) // SPEC2 §4 moveSpeed; sailing returned above
-    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1),
-      amount = 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : this.air > 0.27 ? 5.6 : 16))
-    this.vx = mix(this.vx, Math.sin(dir) * sp, amount)
-    this.vz = mix(this.vz, -Math.cos(dir) * sp, amount)
-    const roll = c.dodge > 0.05
-    const dx = dt * (roll ? Math.sin(this.dodgeAngle) * 12.9 : this.vx),
-      dz = dt * (roll ? -Math.cos(this.dodgeAngle) * 12.9 : this.vz)
+    this.wet = water ? 1 : Math.max(0, this.wet - dt / 26)
+    if (this.act && t - this.act.t0 >= this.act.dur) this.act = null
+    if (water || this.glide || this.climb) this.act = null
+    if (i.press.has('crouch') && !water && sprint && this.speed > 5.6 && this.air < 0.08 && !this.act) { // a sprint into a crouch becomes a slide
+      this.begin('slide', 9, 1, 'Slide')
+      const k = Math.max(this.speed, 9.4) / this.speed
+      this.vx *= k; this.vz *= k
+      sound.play('step')
+    }
+    i.press.delete('crouch')
+    if (this.traverse(i, water, norm, dir, sprint)) return
+    const sliding = this.act?.id === 'slide', plunging = this.act?.id === 'plunge', ground = !water && !this.glide && this.air <= 0.27,
+      hill = !ground || norm < 0.05 ? 0 : clamp((this.floor(step(j, dir, 0.6)) - floor) / 0.6, -0.9, 0.9), vx0 = this.vx, vz0 = this.vz
+    const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1) * (ground ? (1 - (hill > 0 ? 0.34 : 0.1) * hill) * (t < this.flow.until ? 1 + Math.min(0.16, this.flow.n * 0.025) : 1) : 1)
+    if (sliding) { // momentum, gravity along the slope and friction; steering only bends it
+      const v = Math.hypot(this.vx, this.vz) || 1e-3, head = Math.atan2(this.vx, -this.vz), a = head + clamp(norm ? delta(head, dir) : 0, -1, 1) * dt * 1.5, fall = (floor - this.floor(step(j, a, 0.5))) / 0.5
+      const v1 = Math.min(15, Math.max(0, v + (9.81 * clamp(fall, -0.9, 0.9) * 0.9 - 4.6) * dt))
+      this.vx = Math.sin(a) * v1; this.vz = -Math.cos(a) * v1; this.facing = a
+      if (v1 < 3 || this.air > 0.16 || (!i.holding('crouch') && t - this.act!.t0 > 0.3)) this.act = null
+      if (this.inBattle) c.trip()
+      if (Math.floor(t * 14) !== Math.floor((t - dt) * 14)) this.pulse('step', 0.5, j, 0xffdeb4)
+    } else if (!ground) {
+      const loose = !water && !this.glide, keep = loose && norm > 0.05 ? Math.max(sp, this.speed) : sp, // a jump keeps the speed it left the ground with
+        amount = plunging ? 0 : 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : norm > 0.05 ? 5.6 : 1.6))
+      this.vx = mix(this.vx, Math.sin(dir) * keep, amount)
+      this.vz = mix(this.vz, -Math.cos(dir) * keep, amount)
+    } else { // on the ground a body can only push so hard: quick off the mark, wide turns at a sprint, a real stop
+      const tx = Math.sin(dir) * sp - this.vx, tz = -Math.cos(dir) * sp - this.vz, need = Math.hypot(tx, tz), pace = clamp(this.speed / 8.8),
+        push = (norm > 0 ? mix(58, 27, pace) : mix(46, 30, pace)) * dt, k = need > push ? push / need : 1
+      if (this.speed > 7.2 && !this.act && c.dodge <= 0 && (norm < 0.05 || Math.abs(delta(Math.atan2(this.vx, -this.vz), dir)) > 2.2)) this.begin('skid', 0.42)
+      this.vx += tx * k; this.vz += tz * k
+    }
+    const roll = c.dodge > 0.05, burst = 6.5 + 11.5 * clamp(c.dodge / long) // hard off the push, easing into the landing
+    if (roll) { this.vx = Math.sin(this.dodgeAngle) * Math.min(burst, moved); this.vz = -Math.cos(this.dodgeAngle) * Math.min(burst, moved) } // and you run out of it
+    const dx = dt * (roll ? Math.sin(this.dodgeAngle) * burst : this.vx),
+      dz = dt * (roll ? -Math.cos(this.dodgeAngle) * burst : this.vz)
+    const side = ((this.vx - vx0) * Math.cos(this.facing) + (this.vz - vz0) * Math.sin(this.facing)) / Math.max(dt, 1e-3) / 9.81
+    this.bank = mix(this.bank, roll || water ? 0 : clamp(side, -2, 2), 1 - Math.exp(-dt * 7))
     this.speed = Math.hypot(this.vx, this.vz)
-    if (norm > 0.01 || this.first || c.guard)
-      this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * 15)
+    if ((norm > 0.01 || this.first || c.guard) && !sliding && !plunging && !(roll && this.act?.id !== 'roll'))
+      this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * mix(15, 8.5, clamp((this.speed - 5) / 4)))
     const next = { x: j.x + dx, z: j.z + dz }
     this.confine(next, water)
+    if (!roll && !water && Math.hypot(next.x - j.x - dx, next.z - j.z - dz) > 1e-4) { // a wall takes the speed that runs into it
+      const len = this.speed * dt, got = Math.hypot(next.x - j.x, next.z - j.z), k = got > len ? len / got : 1
+      this.vx = ((next.x - j.x) * k) / Math.max(dt, 1e-3); this.vz = ((next.z - j.z) * k) / Math.max(dt, 1e-3)
+      this.speed = Math.hypot(this.vx, this.vz)
+      if (sliding && this.speed < 3) this.act = null
+    }
     if (water && this.deep.walled(next, this.y)) {
       next.x = j.x
       next.z = j.z
@@ -1503,6 +1576,10 @@ export class Simulation {
     } else {
       if (i.hit('jump') && (this.air < 0.13 || this.climb) && this.y <= floor + 0.13) {
         this.vy = 6.4
+        this.kicked = null
+        if (sliding) { this.vy = 6.9; this.act = null; this.link('Long jump') }
+        else if (this.speed > 6.5) this.link('Leap')
+        if (this.act) this.act = null
         if (this.climb && j.stamina > 20) {
           this.vy = 8
           spend(20)
@@ -1512,7 +1589,13 @@ export class Simulation {
       if (this.glide) this.vy = Math.max(-2.55 + .55 * clamp(this.speed / 8) - .4 * Math.abs(this.glideBank), this.vy)
       this.y += this.vy * dt
       if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && this.y - under < 0.22)) {
-        if (this.vy < -17) this.combat.damage(Math.floor((-this.vy - 17) * 2.5))
+        const drop = -this.vy, tuck = !plunging && ((drop > 3 && t - this.wantRoll < 0.45) || (drop > 8.5 && (this.crouch || (sprint && norm > 0.2))))
+        if (plunging) this.slam(drop)
+        else if (tuck) { this.begin('roll', 0.55, 1, 'Break-fall'); if (norm) this.facing = dir }
+        else if (drop > 12) { this.begin('smash', 0.72); this.vx *= 0.15; this.vz *= 0.15 }
+        this.kicked = null
+        this.flipped = false
+        if (drop > 17 && !plunging) this.combat.damage(Math.floor((drop - 17) * (tuck ? 1 : 2.5))) // rolling out of it takes more than half the fall
         else if (this.vy < -6.2 && this.air > 0.28) {
           this.pulse(this.y < 0.2 ? 'wave' : 'step', this.y < 0.2 ? 2.2 : 0.95, j, this.y < 0.2 ? blue : 0xffdeb4)
           this.shake = Math.max(this.shake, clamp((-this.vy - 6) * 0.015, 0.04, 0.16))
@@ -1532,6 +1615,69 @@ export class Simulation {
       // sand and mud keep the print (dry ground under 2.8 m, not surf, rock or a cave floor)
       if (!water && !this.below && under >= 0.19 && under < 2.8 && Math.abs(slope) <= 0.35) this.pulse('print', 0.3, j, blue, undefined, this.facing)
     }
+  }
+  // Moves that take over the body's path: clearing a low obstacle, kicking off a tall one, a tuck in the air. True while a vault owns the frame
+  private traverse(i: Input, water: boolean, norm: number, dir: number, sprint: boolean) {
+    const j = this.j, t = this.time, a = this.act
+    if (a?.id === 'vault' && a.from && a.to) {
+      const k = clamp((t - a.t0) / a.dur), e = k * (1.25 - 0.25 * k)
+      j.x = mix(a.from.x, a.to.x, e); j.z = mix(a.from.z, a.to.z, e)
+      this.y = mix(a.y0!, this.floor(a.to), e) + a.lift! * Math.sin(Math.PI * Math.pow(k, 0.86))
+      this.speed = Math.hypot(this.vx, this.vz)
+      this.vy = this.air = 0
+      if (k >= 1) { this.act = null; this.y = this.floor(j) }
+      return true
+    }
+    if (water || this.climb) return false
+    const jump = i.press.has('jump'), head = Math.atan2(this.vx, -this.vz)
+    if (!this.below && this.air < 0.13 && this.speed > 2.6 && norm > 0.2 && (jump || sprint) && this.combat.dodge <= 0)
+      for (const w of this.barriers) {
+        const d = dist(j, w), top = w.h - this.y
+        if (d > w.r + 1.05 || w.r > 1.5 || top < 0.3 || top > 1.5 || Math.abs(delta(head, angle(j, w))) > 0.7) continue
+        const to = step(j, head, d + w.r + 0.85), land = this.floor(to)
+        if (Math.abs(land - this.y) > 1.1 || land < -0.4 || this.barriers.some((o) => o !== w && o.h > land + 0.3 && dist(o, to) < o.r + 0.5)) continue
+        if (jump) i.hit('jump')
+        this.begin('vault', clamp(dist(j, to) / Math.max(5.2, this.speed), 0.34, 0.62), delta(head, angle(j, w)) > 0 ? -1 : 1, 'Vault')
+        Object.assign(this.act!, { from: { x: j.x, z: j.z }, to, y0: this.y, lift: Math.max(0.25, top - 0.42) })
+        this.facing = head
+        return true
+      }
+    if (!jump || this.air <= 0.14 || this.glide || a?.id === 'plunge') return false
+    const w = this.below ? undefined : this.barriers.find((o) => o !== this.kicked && o.h > this.y + 0.9 && dist(o, j) < o.r + 0.86)
+    if (w) {
+      const out = angle(w, j), go = norm > 0.2 && Math.abs(delta(out, dir)) < 1.5 ? out + delta(out, dir) * 0.6 : out
+      this.kicked = w
+      this.vy = 6.7; this.vx = Math.sin(go) * 6.6; this.vz = -Math.cos(go) * 6.6; this.facing = go
+      this.begin('kick', 0.46, 1, 'Wall kick')
+      this.pulse('step', 0.8, j, 0xffdeb4)
+      sound.play('step')
+    } else if (!this.flipped && this.speed > 4 && this.vy > -5) { // only a running jump carries the turn
+      this.flipped = true
+      this.vy = Math.max(this.vy, 4.4)
+      this.begin('flip', 0.62, 1, 'Somersault')
+    } else return false
+    i.hit('jump')
+    return false
+  }
+  // Strike in the air: the blade turns down and the whole body drops behind it. The hit lands with the ground
+  plunge() {
+    if (this.air < 0.24 || this.swimming || this.sailing || this.glide || this.y - this.floor(this.j) < 0.8 || this.act?.id === 'plunge') return false
+    this.begin('plunge', 3, 1, 'Plunge')
+    this.vy = Math.min(this.vy, -13.5)
+    this.vx *= 0.5; this.vz *= 0.5
+    sound.play('slash')
+    return true
+  }
+  private slam(drop: number) {
+    const j = this.j, c = this.combat, fell = clamp((drop - 13) / 9)
+    this.begin('smash', 0.55)
+    this.vx = this.vz = 0
+    this.pulse('burst', 2.6 + fell, j, gold)
+    this.pulse('step', 1.6, j, 0xffdeb4)
+    this.shake = Math.max(this.shake, 0.22)
+    c.impact = Math.max(c.impact, 0.075)
+    sound.play('burst')
+    for (const m of [...c.live]) if (!m.boat && dist(m, j) < 3 + fell && !this.blocked(j, m, true)) c.smite(m, 1.5 + fell, j, { knock: 6 })
   }
   // Walking's bounds, cave walls and pillars, and barriers (not in water); lunges share it
   confine(next: Point, water: boolean) {
