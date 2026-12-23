@@ -246,13 +246,13 @@
 }
 /* a phone upright: the message under the top buttons and left of the chart, the column over the thumbs */
 @media (max-width: 560px) {
-  .wh-race { top: 94px; grid-template-columns: 56px minmax(150px, auto) 56px; }
+  .wh-race { top: 94px; left: 8px; translate: none; transform-origin: left top; grid-template-columns: 56px minmax(150px, auto) 56px; }
   .hud.hud.afloat { --msg: 196px; } .hud.hud.at-sea, .hud.hud.sea-result { --msg: 104px; } .hud.hud.sea-race { --msg: 196px; }
   .hud.hud.at-sea .herald-live, .hud.hud.at-sea .game-toast, .hud.hud.afloat > .herald-live, .hud.hud.afloat > .game-toast { left: 8px; translate: none !important; max-width: calc(100vw - 112px) !important; }
   .water-hud { --floor: 318px; } .hud.at-sea .water-hud { --floor: 224px; } .hud.sea-calm .water-hud { --floor: 204px; }
   .wh-fight, .wh-lungs, .wh-result, .wh-catch { top: 232px; }
   /* the catch is a band: the fish in her hands is the picture */
-  .wh-catch { display: grid; grid-template-columns: 70px 1fr; column-gap: 10px; align-items: center; width: 232px; padding: 6px 10px; text-align: left; }
+  .wh-catch { top: 276px; display: grid; grid-template-columns: 70px 1fr; column-gap: 10px; align-items: center; width: 232px; padding: 6px 10px; text-align: left; }
   .wh-catch figure { grid-row: span 2; margin: 0; padding: 2px; } .wh-catch img { height: 44px; } .wh-catch h3 { margin: 0; font-size: 17px; } .wh-catch strong { font-size: 15px; } .wh-catch small, .wh-catch p, .wh-catch em { display: none; }
   .wh-gain { top: 232px; bottom: auto; left: auto; right: 4px; transform-origin: right top; }
   .wh-gline { gap: 4px; } .wh-bank { font-size: 12px; gap: 3px; padding: 0 2px; }

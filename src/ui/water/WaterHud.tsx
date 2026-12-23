@@ -293,7 +293,7 @@ function Guns({ s }: { s: Simulation }) {
   // the how-to is said for the first two fights, the alarms always
   const [fought] = useState(() => (typeof localStorage === 'undefined' ? 0 : +(localStorage.getItem('tideborn.gunfights') ?? 0)))
   useEffect(() => localStorage.setItem('tideborn.gunfights', String(fought + 1)), [fought])
-  const say = foes.some((m) => m.wind > 0) ? <>Turn away or brace <Cap s={s} a="jump" /></>
+  const say = foes.some((m) => m.wind > 0) ? <>Turn away, or hold <Cap s={s} a="jump" /> to brace</>
     : foes.some((m) => g.boardable(m) && dist(m, s.j) < 14) ? (touch ? 'Board her now' : <><Key>{s.key('dive')}</Key> board her</>)
     : fought < 2 && !said(s, /^(Sea encounter|Hold )/) ? (all.length > 1 ? SHOTS[g.shot].hint : 'Hold a side to lay · let go to fire') : null
   return (

@@ -607,9 +607,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       // actor.ts writes the hit flash, the parry glow and (as a flat glow, taken back here) the wind-up onto the plain material
       const e = extra.own.emissive,
         winding = (options.wind || 0) > 0 && !options.calm && !options.guarding && options.death === undefined,
-        warn = (options.wind || 0) > 0 && !options.calm && !options.guarding ? (options.heavy ? 0.58 : 0.3) : 0
-      e.r -= warn
-      e.g -= warn && options.heavy ? 0.08 : warn * 0.68
+        warn = (options.wind || 0) > 0 && !options.calm && !options.guarding ? (options.heavy ? 0.3 : 0.09) : 0 // the very amounts actor.ts adds: taking back more left red below nothing, and the body indigo
+      e.r = Math.max(0, e.r - warn)
+      e.g = Math.max(0, e.g - (warn && options.heavy ? 0.06 : warn * 0.6))
       const m = ghosted ? extra.ghost : extra.own,
         u = foeSkin(m)
       foeLook(u, winding ? (options.heavy ? 1.35 : 1) : 0, y, worn?.rim?.[0] ?? worn?.accent ?? (options.shade ? 0x8aa0d8 : undefined), options.death !== undefined ? 0 : (worn?.rim?.[1] ?? (worn ? 0.6 : options.shade ? 0.35 : undefined)))
