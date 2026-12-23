@@ -1,11 +1,12 @@
 import { moving } from './look'
 import * as T from 'three'
 import type { Simulation } from './simulation'
+import { createDolphins } from './dolphins'
 import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, type Point } from './world'
 
 // Small-scale ambient fauna use the same terrain surface as Amana. Animation runs only nearby.
 // Moonshot: all ~800 body parts across 14 mammals + 20 crabs are batched into 6 InstancedMeshes (1 per material).
-export function createEcology(scene: T.Scene, compact: boolean) {
+export function createEcology(scene: T.Scene, compact: boolean, compile?: (o: T.Object3D) => Promise<unknown>) {
   const sphere = new T.SphereGeometry(1, compact ? 10 : 18, compact ? 7 : 12)
   const shade = (color: number) => moving(new T.MeshStandardMaterial({ color, roughness: .82 }))
   const mats = [shade(0x6b5037), shade(0x9e805e), shade(0xa9987f), shade(0x251e1c), shade(0x94634f), shade(0x4f453c)]
@@ -99,7 +100,9 @@ export function createEcology(scene: T.Scene, compact: boolean) {
     const back=wandered.get(site)
     if(back)critters.forEach((c,i)=>{ if(c.live&&dist(back[i],c.anchor)<20)c.p=back[i] })
   }
+  const dolphins=createDolphins(scene,compact,compile)
   return (s:Simulation)=>{
+    dolphins(s)
     const j=s.j,t=s.time,dt=Math.min(.05,Math.max(0,t-last));last=t
     const now=nearSite(j).id
     if(now!==island)reset(now)

@@ -22,6 +22,7 @@ const CLIPS = {
   shark: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
   octopus: ['idle', 'walk', 'run', 'attack', 'hit', 'death'],
   oldtooth: ['idle', 'walk', 'run', 'attack', 'hit', 'death', 'charge', 'stun'],
+  dolphin: ['idle'], // one stroke of the body wave; dolphins.ts drives it
 }
 const CREATURE = { tris: [20000, 5000], joints: 48, bytes: [2.0 * MB, 0.6 * MB], px: [{ base: 1024, normal: 1024, orm: 512 }, { base: 512, normal: 512, orm: 512 }] }
 const KIT = { pieces: ['Crossbow', 'Arquebus', 'Rodela', 'Montante', 'Drum', 'Quiver', 'Flask', 'Leash'], optional: { Pavise: 600 }, each: 1500, tris: [8000, 3000], bytes: [0.3 * MB, 0.12 * MB] }
