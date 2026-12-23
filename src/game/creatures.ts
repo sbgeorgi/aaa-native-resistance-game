@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { fieldLit, glow } from './depths/light'
+import { peltGrain, soften } from './materials'
 import { animRate, flash, gaitScale, jawOpen, leapLift, locoClip, Motion, runAt, scrubTime, topple, type AttackTiming, type Loco, type MotionIn } from './creature-anim'
 import { legsOf, mirrored, plantLegs, RIGS, sampleLegs, turnBone, type Leg, type RigSpec } from './creature-rig'
 
@@ -40,6 +41,21 @@ export type CreaturePose = {
 const RETRY_MS = 30_000
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 type Entry = CreatureModel | 'loading' | { failedAt: number }
+// Coat and hide up close: the skins are painted at a hand's width per texel, so a combed-fur or leather scan rides on them
+const FURRED = /alano|hog|jaguar|oldtooth/, SCALED = /crocodile/
+const pelts = new Map<string, T.Texture>()
+function pelt(name: string) {
+  let t = pelts.get(name)
+  if (!t) {
+    t = new T.TextureLoader().load(`/textures/${name}.jpg`)
+    t.wrapS = t.wrapT = T.RepeatWrapping
+    t.anisotropy = 8
+    if (!name.endsWith('-normal')) t.colorSpace = T.SRGBColorSpace
+    t.userData.sharedAsset = true
+    pelts.set(name, t)
+  }
+  return t
+}
 const cache = new Map<string, Entry>()
 let sidecar: Record<string, CreatureMeta> | 'loading' | undefined,
   sidecarFailedAt = -Infinity
@@ -81,6 +97,7 @@ export function requestCreature(id: string, lod: boolean): CreatureModel | 'load
           o.computeBoundingSphere()
           o.boundingSphere!.radius *= 1.3
           o.receiveShadow = true
+          if (!lod) soften(o.geometry)
         }
       })
       cache.set(key, { scene: g.scene, clips: g.animations, meta: m })
@@ -143,6 +160,14 @@ export class CreatureActor {
         this.mesh = o
         // One material per actor for the hurt flash; textures stay shared
         o.material = this.material = fieldLit((o.material as T.MeshStandardMaterial).clone())
+        const file = model.meta.file, furred = FURRED.test(file)
+        if (o.geometry.userData.softened && (furred || SCALED.test(file))) { // softened = the full build; phones load the lod and keep it plain
+          // the file's own units: quantized meshes are not in metres, so the tile is a share of the body's length
+          o.geometry.boundingBox ?? o.geometry.computeBoundingBox()
+          const size = o.geometry.boundingBox!.getSize(new T.Vector3()), long = Math.max(size.x, size.y, size.z)
+          if (this.material.map) this.material.map.anisotropy = 8
+          peltGrain(this.material, pelt(furred ? 'fur' : 'hide'), pelt(furred ? 'fur-normal' : 'hide-normal'), { scale: +((furred ? 6 : 1.6) / long).toPrecision(3), depth: furred ? 0.8 : 2, relief: furred ? 0.6 : 2.4, coat: furred })
+        }
         this.baseColor.copy(this.material.color)
         o.onBeforeRender = () => {
           this.seen = true
@@ -390,7 +415,7 @@ export function foeSkin(m: T.MeshStandardMaterial): FoeSkin {
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + FOE_STONE)
         .replace('#include <opaque_fragment>', NEAR_FADE + FOE_LIGHT + '\n#include <opaque_fragment>')
   }
-  m.customProgramCacheKey = () => key + '|foe'
+  m.customProgramCacheKey = () => key + '|foe2'
   m.needsUpdate = true
   return u
 }
@@ -434,14 +459,15 @@ const FOE_LIGHT = `{
   }
   // the texture itself lit from the front; the rim only where the body turns away (a lower power washes low-poly faces into glass)
   outgoingLight += diffuseColor.rgb * vec3(1.0, 0.84, 0.66) * (uKey * (1.0 - uGhost) * pow(1.0 - fr, 1.5));
-  outgoingLight += uRim.rgb * (uRim.a * pow(fr, 5.0));
+  outgoingLight += uRim.rgb * (uRim.a * pow(1.0 - saturate(abs(dot(nonPerturbedNormal, normalize(vViewPosition)))), 4.0));
   if (uEmber.a > 0.0) {
     float n = foeNoise(vFoe * 8.0) * 0.7 + foeNoise(vFoe * 19.0) * 0.3;
     float crack = 1.0 - smoothstep(0.0, 0.045, abs(n - 0.5));
     outgoingLight += uEmber.rgb * (crack * uEmber.a * (0.75 + 0.25 * sin(uTime * 2.3 + vFoe.y * 7.0)));
   }
   // the wind-up: a hot edge and a warm lift of the texture itself, never a flat fill
-  outgoingLight += (diffuseColor.rgb * vec3(0.22, 0.11, 0.04) + vec3(0.006, 0.002, 0.0) + vec3(1.0, 0.42, 0.04) * (pow(fr, 3.5) * 3.0)) * uHot;
+  float smoothFr = 1.0 - saturate(abs(dot(nonPerturbedNormal, normalize(vViewPosition)))); // a bumped coat would break the edge into dots
+  outgoingLight += (diffuseColor.rgb * vec3(0.22, 0.11, 0.04) + vec3(0.006, 0.002, 0.0) + vec3(1.0, 0.42, 0.04) * (pow(smoothFr, 3.0) * 1.5)) * uHot;
 }`
 
 // The boa's hide, repainted once over critters.ts's vertex colours: banded green-brown, a darker head, a dull belly
@@ -544,7 +570,7 @@ void main() {
 }
 
 // Foes that come right up to the lens are screen-door dithered away instead of filling a third of the picture
-const NEAR_FADE = `{ float nd = length(vViewPosition); if (nd < 3.1 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(1.6, 3.1, nd)) discard; }
+const NEAR_FADE = `{ float nd = length(vViewPosition); if (nd < 2.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(1.75, 2.0, nd)) discard; }
 `
 // The round shield every other foe carries: painted planks under an iron band, a brass rim with studs and a domed boss
 export function shieldParts() {

@@ -1,4 +1,4 @@
-// The sky as photographed (0.29): three real panoramas (CC0, Poly Haven, packed by tools/scans/pack-scans.py) hold the upper half of the sky,
+// The sky as photographed (0.30): three real panoramas (CC0, Poly Haven, packed by tools/scans/pack-scans.py) hold the upper half of the sky,
 // horizon at the bottom edge. Day is trade-wind cumulus with its baked sun removed, so the game hangs its own; the golden hour turns with
 // the game's sun, so its glow sits round the disc; the storm is a real overcast. One function serves the dome, the sea and the light probe.
 export const SKY_GLSL = /* glsl */ `

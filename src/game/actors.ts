@@ -1,3 +1,4 @@
+import { banners } from './props-village'
 import * as T from 'three'
 import { Actor, type Floor, type Solid } from './actor'
 import { Drape, clothClock } from './drape'
@@ -734,7 +735,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     c.root.rotation.y = -yaw
     // a critter's colours are its own, not a dark texture: lifting them turned a ranked crab porcelain white
     const hog = sp?.model === 'hog' // its near-black coat drew as a cut-out: warmed to a dark brown
-    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint ?? (hog ? 0xffbe8c : undefined), hog ? (owner.tint === undefined ? (sp.tint ?? 1) * 1.6 : 9) : isCritter(name) ? 1 : 1.5)
+    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint ?? (hog ? 0xffbe8c : undefined), hog ? (owner.tint === undefined ? (sp.tint ?? 1) * 1.6 : 4.2) : isCritter(name) ? 1 : 1.5)
     c.pose(dt, pose, !fast && pose.dist < 25 && pose.dead01 < 0)
     let hide = hides.get(c)
     if (!hide) {
@@ -747,11 +748,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     }
     if (hide) {
       const dead = pose.dead01 >= 0
-      hide.mesh.emissive.setRGB(...flash(pose.hurt, -1, pose.heavy, dead))
+      hide.mesh.emissive.setRGB(...flash(pose.hurt * 0.3, -1, pose.heavy, dead))
       const gone = dead ? clamp(pose.deadAge / 1.2) : 0
-      hide.mesh.color.multiplyScalar((name === 'Giant crab' ? 0.7 : 1) * (1 - 0.7 * gone)) // its pale reef shell outshone the hero
+      hide.mesh.color.multiplyScalar((name === 'Giant crab' ? 0.7 : 1) * (1 - 0.4 * gone)) // its pale reef shell outshone the hero
       if (name === 'Boa') c.root.scale.y *= 1 - 0.55 * gone // lies flat, not a ring of rubber
       foeLook(foeSkin(hide.mesh), pose.wind01 >= 0 && !dead ? (pose.heavy ? 1.35 : 1) : 0, y, undefined, dead ? 0 : name === 'Boa' ? 0.08 : isCritter(name) ? 0.45 : undefined) // (a flat boa is all grazing edge: a rim washes it cream)
+      // a blow is a brief pale edge, not a red-brown fill over the whole coat
+      if (!dead && pose.hurt > 0.05) foeSkin(hide.mesh).uRim.value.set(1, 0.82, 0.62, pose.hurt * pose.hurt * 0.9)
     }
     return true
   }
@@ -1063,7 +1066,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         light(o, h + 1, 1.6, 0xffd363)
         break
       case 'outpost':
-        reuse('watchFlag', () => kit('Banner'), o, h, 0.31, 1.6)
+        reuse('watchFlag', () => banners(a.textures, clothClock)?.[2].clone() ?? kit('Banner'), o, h, 0.31, 1.6)
         if (!s.inBattle && d < 60) npc(step(o, view, 2.18), h, view, 0, 0, true, 1, dt, t, { key: 'watch' + o.id })
         break
       case 'bounty':
@@ -1281,7 +1284,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       jump: Math.min(1, s.air * 3),
       boat: aboard && j.aboard < 4,
       rowing: Math.sin(t * 3.22) * clamp(s.speed / 4),
-      flash: c.flash,
+      flash: c.flash * c.flash * 1.6, // her own blow: a short, low flush (the raw value turned black hair red-brown)
       brace: c.guard,
       shield: false, // the ward is a ring at her feet (below): a lit-up body read as a missing texture
       move: s.act ? { id: s.act.id, k: s.act.id === 'plunge' ? Math.min(1, (t - s.act.t0) / 0.42) : clamp((t - s.act.t0) / Math.min(s.act.dur, s.act.id === 'slide' ? 0.7 : 9)), side: s.act.side, at: s.act.hand } : undefined,
@@ -1495,7 +1498,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       const h = s.floor(m)
       if (m.prop === 'pot') reuse('vase', () => kit('Vessel'), m, h, m.x, 0.66)
       else if (m.prop === 'bundle') reuse('cache', () => shortcut('CampCache'), m, h, m.x, 0.6)
-      else if (m.prop === 'flag') reuse('watchFlag', () => kit('Banner'), m, h, m.x, 1.1)
+      else if (m.prop === 'flag') reuse('watchFlag', () => banners(a.textures, clothClock)?.[2].clone() ?? kit('Banner'), m, h, m.x, 1.1)
       else if (m.prop === 'plant') reuse('flowers', () => kit('Flowers'), m, h, m.x, 0.95)
       else if (m.prop === 'stone') reuse('glyph', () => kit('SunRelief'), m, h + 0.35, m.x, 0.3)
       if (m.live) light(m, h + 0.8, 0.95 + Math.sin(t * 4 + m.x) * 0.2, 0xffd363)

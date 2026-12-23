@@ -586,7 +586,8 @@
     padding-inline: 40px;
   }
   :scope .pause-layer nav button {
-    padding-left: 18%;
+    padding-left: 14%;
+    padding-right: 8px;
   }
   :scope .portrait {
     width: 62px;
@@ -612,6 +613,16 @@
   :scope .vista-dots::before,
   :scope .vista-dots::after {
     display: none;
+  }
+}
+@media (pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px) {
+  /* eight vistas: dots stay 44 px tall but narrow, so both arrows stay on the screen */
+  :scope .vista-dots button {
+    min-width: 30px;
+    padding-inline: 0;
+  }
+  :scope .vista-name {
+    text-shadow: 0 1px 3px #000, 0 0 12px #000, 0 0 18px #000;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -2,7 +2,7 @@
 // draw per kind of plant whatever the island's size, filled from 24 m cells that are built a few a frame and dropped behind.
 import * as T from 'three'
 import { rand, type Point, type Site } from './world'
-import type { Scatter } from './foliage'
+import { wallLook, type Scatter } from './foliage'
 
 export const CELL = 24
 export type FillKind = {
@@ -37,9 +37,10 @@ export function floraFill(parent: T.Object3D, a: Site, kinds: FillKind[], budget
       for (let t = 0; t < tries; t++) {
         const s = k.plant({ x: a.x + (cx + rng()) * CELL, z: a.z + (cz + rng()) * CELL }, rng)
         if (!s) continue
-        const c = Math.cos(s.yaw) * s.scale, d = Math.sin(s.yaw) * s.scale
-        at.push(c, 0, -d, 0, 0, s.scale, 0, 0, d, 0, c, 0, s.x, s.y, s.z, 1)
-        tint.push(s.light * (0.91 + Math.abs(Math.sin(s.yaw)) * 0.12), s.light * 1.01, s.light * 0.92)
+        const look = k.material.userData.wall ? wallLook(s.x, s.z) : null, w = s.scale * (look?.w ?? 1)
+        const c = Math.cos(s.yaw) * w, d = Math.sin(s.yaw) * w, g = look?.tint
+        at.push(c, 0, -d, 0, 0, s.scale * (look?.h ?? 1), 0, 0, d, 0, c, 0, s.x, s.y, s.z, 1)
+        tint.push(s.light * (0.91 + Math.abs(Math.sin(s.yaw)) * 0.12) * (g?.[0] ?? 1), s.light * 1.01 * (g?.[1] ?? 1), s.light * 0.92 * (g?.[2] ?? 1))
         top += s.y
         count++
       }

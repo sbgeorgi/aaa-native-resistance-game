@@ -1,5 +1,6 @@
 // The temple as built from its Plan: stone shell, carved kit, dressing and flames. Everything static goes into chunked
 // meshes so what is behind a wall is culled; moving things (gates, traps, rites, chests) are depths/fx.ts.
+import { flame as fireCard } from '../flame'
 import * as T from 'three'
 import { batch, install } from '../village'
 import { D, FLOOR, GATE, OX, OZ, PIT, SOLID, W, type Room } from '../dungeon-plan'
@@ -8,6 +9,7 @@ import type { Point } from '../world'
 import type { Simulation } from '../simulation'
 import { propInstances, thin as lighten, type DepthAssets, type PropPart } from './assets'
 import { fieldLit, glow } from './light'
+import { clothMap, type Dye } from '../props-village'
 import { stone } from './materials'
 import type { DepthTheme } from './themes'
 
@@ -358,36 +360,11 @@ class Scatter {
   }
 }
 
-const FLAME = {
-  vertex: `attribute vec4 flame; varying vec2 v; varying float vSeed, vNear;
-  void main() {
-    v = position.xy; vSeed = fract(flame.x * 7.31 + flame.z * 3.77);
-    vec4 mv = modelViewMatrix * vec4(flame.xyz, 1.);
-    vNear = smoothstep(1.5, 8., -mv.z);
-    mv.xy += position.xy * min(flame.w * mix(.45, 1., vNear), -mv.z * .07); // a near flame must not fill the screen
-    mv.z += .25; // the halo must not be cut by the wall behind it
-    gl_Position = projectionMatrix * mv;
-  }`,
-  // a pointed tongue: deep colour at the edge, bright inside, one small pale heart
-  fragment: `uniform vec3 tint; uniform float time; varying vec2 v; varying float vSeed, vNear;
-  void main() {
-    float t = time * (2.1 + vSeed) + vSeed * 40.;
-    vec2 p = v * vec2(4.6, 3.1) - vec2(0., .1);
-    float up = clamp(p.y + .6, 0., 1.5);
-    p.x += (sin(p.y * 2.6 - t * 4.) * .22 + sin(p.y * 6.3 - t * 7.) * .09) * up;
-    p.y *= p.y > 0. ? .56 + .09 * sin(t * 5.3) : 1.5;
-    float d = length(p * vec2(1. + max(p.y, 0.) * 1.8, 1.));
-    float body = smoothstep(1., .72, d), inner = smoothstep(.75, .2, d);
-    float core = smoothstep(.55, .1, length((p + vec2(0., .36)) * vec2(2.5, 1.7)));
-    float r = length(v);
-    float halo = pow(max(0., 1. - r), 2.6) * (.06 + .01 * sin(t * 7.));
-    vec3 deep = tint * (tint * .75 + .25);
-    vec3 col = deep * body * 1.25 + tint * inner * .7 + mix(tint, vec3(1.), .45) * core * .9;
-    gl_FragColor = vec4(col * mix(.75, 1.2, vNear) + tint * halo * mix(.2, 1., vNear), 1.);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`,
-}
+// each temple's banners: madder, jade, ochre, violet, rose, night indigo, oxblood, sealing red
+const BANNER_DYES: Dye[] = ([['#7c2418', '#24100c', '#d9c08a', '#b57a22'], ['#17493f', '#0a1f1b', '#c8cfb0', '#6f9a80'], ['#8a611c', '#24170a', '#dcc78e', '#55702c'], ['#2c2660', '#100e24', '#b9b6d8', '#2f8494'],
+  ['#7c3240', '#2a1118', '#e4d8cc', '#a87a6a'], ['#17204e', '#080a1e', '#d8c27a', '#a8822c'], ['#54140e', '#140806', '#c9a070', '#a4461c'], ['#6e1612', '#1a0b0a', '#c8c0ae', '#5c6470']] as const)
+  .map(([ground, dark, light, accent]) => ({ ground, dark, light, accent }))
+
 /** A soft beam: brightest at its source and through its middle, gone toward the floor and the sides, and only a
  *  faint haze from across a room or through a door: `far` is the share left there. `door` is the flat lit doorway of the way out. */
 function beamMaterial(color: number, strength: number, door = false, far = 0.8) {
@@ -883,29 +860,39 @@ function dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, g
   {
     const r = plan.rooms[0], way = plan.links.find((l) => l.a === 0 || l.b === 0)!
     const door = (way.x0 + way.x1) / 2, wall = r.z - r.d / 2, y = r.h
-    const hue = [0xa8380e, 0x0c6e68, 0x3c6e12, 0x14508e, 0x96204e, 0x222e90, 0xa02408, 0x8e0c10][site]
-    const cloth = std(hue, 0.85, 0.02, new T.Color(hue).multiplyScalar(0.3).getHex()) // lit a little from within, so cold halls keep their colour
-    const flag = own(new T.ShapeGeometry(new T.Shape([[-0.75, 0], [-0.75, -3.3], [0, -2.7], [0.75, -3.3], [0.75, 0]].map(([x, h]) => new T.Vector2(x, h)))))
-    /** a banner flat on a wall: rod, cloth, two gilt bars and the temple's sun */
+    // worn cotton in each temple's own dye: the painted sun face, frets and fringe of the village weavers
+    const map = own(clothMap(BANNER_DYES[site], 311 + site * 97, true))
+    const cloth = own(new T.MeshStandardMaterial({ map, alphaTest: 0.45, roughness: 0.96, side: T.DoubleSide, envMapIntensity: 0.3, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.07 })) // lit a little from within, so cold halls keep their colour
+    cloth.onBeforeCompile = (shader) => {
+      shader.uniforms.clothTime = glow.uNow
+      shader.vertexShader = 'uniform float clothTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float down = clamp(-position.y / 3.3, 0., 1.);
+        transformed.z += sin(clothTime * 1.3 - position.y * 2.4 + position.x * 2. + instanceMatrix[3].x + instanceMatrix[3].z) * .045 * down * down + .03 * down;`)
+    }
+    cloth.customProgramCacheKey = () => 'tb-delve-banner-030'
+    fieldLit(cloth)
+    const flag = own(new T.PlaneGeometry(1.5, 3.3, 12, 16).translate(0, -1.65, 0))
+    const fold = flag.attributes.position
+    for (let i = 0; i < fold.count; i++) fold.setZ(i, (Math.sin(fold.getX(i) * 9) * 0.05 + Math.sin(fold.getX(i) * 19 + 1) * 0.015) * (0.25 - fold.getY(i) / 4.4))
+    flag.computeVertexNormals()
+    const flags = own(new T.InstancedMesh(flag, cloth, 6))
+    flags.receiveShadow = true
+    let hung = 0
+    /** a banner flat on a wall: rod with gilt ends and its cloth */
     const banner = (x: number, z: number, yaw: number) => {
       const fx = Math.sin(yaw), fz = Math.cos(yaw), top = y + 5.2
       const out = (d: number) => [x + fx * d, z + fz * d] as const
-      const [cx, cz] = out(0.12), [bx, bz] = out(0.15)
-      m.add(cloth, flag, at3(cx, top, cz, 1, 1, 1, 0, yaw), y)
-      block(bronze, out(0.16)[0], top, out(0.16)[1], 1.9, 0.14, 0.14, yaw, y)
-      for (const h of [0.35, 2.55]) block(gold, bx, top - h, bz, 1.5, 0.09, 0.03, yaw, y)
-      const [dx, dz] = out(0.18)
-      ring(gold, dx, top - 1.45, dz, 0.46, 0.055, 0, yaw)
-      m.add(gold, mound, at3(dx, top - 1.45, dz, 0.24, 0.1, 0.24, Math.PI / 2, yaw), y)
-      for (let c = 0; c < 8; c++) {
-        const t = (c / 8) * Math.PI * 2, u = Math.cos(t) * 0.55
-        m.add(gold, pin, at3(dx + fz * u, top - 1.45 + Math.sin(t) * 0.55, dz - fx * u, 0.1, 0.22, 0.04, 0, yaw, t - Math.PI / 2), y)
-      }
+      const [cx, cz] = out(0.14), [rx, rz] = out(0.16)
+      flags.setMatrixAt(hung++, at3(cx, top, cz, 1, 1, 1, 0, yaw))
+      block(bronze, rx, top, rz, 1.8, 0.11, 0.11, yaw, y)
+      for (const e of [-0.95, 0.95]) block(gold, rx + fz * e, top - 0.03, rz - fx * e, 0.12, 0.17, 0.17, yaw, y)
     }
     for (const s of [-1, 1]) {
       banner(door + s * 4.35, wall, 0)
       for (const deep of [-4.2, -0.4]) banner(r.x - s * (r.w / 2), r.z + deep, (s * Math.PI) / 2)
     }
+    flags.computeBoundingSphere()
+    group.add(flags)
     // the great seal over the way on
     const sun = y + 5.35
     carve('SunRelief', door, sun - 0.9, wall + 0.15, 1.9, 0)
@@ -1727,9 +1714,9 @@ export function buildStage({ dungeon, depth, kit, theme, mural, low }: StageInpu
   }
   // the great fires colour the floor round them, whatever pale light the temple itself casts
   if (warm.length) {
-    const g = own(new T.RingGeometry(0.001, 3.2, 32, 4).rotateX(-Math.PI / 2)), p = g.attributes.position, c = new T.Color(0xff9428), tones: number[] = []
+    const g = own(new T.RingGeometry(0.001, 3.4, 32, 5).rotateX(-Math.PI / 2)), p = g.attributes.position, c = new T.Color(theme.fire).multiply(new T.Color(0xffd8a0)), tones: number[] = []
     for (let i = 0; i < p.count; i++) {
-      const k = 0.22 * (1 - Math.min(1, Math.hypot(p.getX(i), p.getZ(i)) / 3.2)) ** 1.6
+      const k = 0.3 * (1 - Math.min(1, Math.hypot(p.getX(i), p.getZ(i)) / 3.4)) ** 2
       tones.push(c.r * k, c.g * k, c.b * k)
     }
     g.setAttribute('color', new T.Float32BufferAttribute(tones, 3))
@@ -1743,16 +1730,14 @@ export function buildStage({ dungeon, depth, kit, theme, mural, low }: StageInpu
   // ---------------------------------------------------------------- each temple's own set
   dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, group, bronze, gold, wallMat, bandMat, carve, disc })
 
-  const flameGeo = own(new T.InstancedBufferGeometry())
-  const card = new T.PlaneGeometry(2, 2)
-  flameGeo.index = card.index
-  flameGeo.setAttribute('position', card.attributes.position)
-  flameGeo.setAttribute('flame', new T.InstancedBufferAttribute(new Float32Array(flames), 4))
-  flameGeo.instanceCount = flames.length / 4
-  const flameMat = own(new T.ShaderMaterial({ uniforms: { tint: { value: new T.Color(theme.fire) }, time: glow.uNow }, vertexShader: FLAME.vertex, fragmentShader: FLAME.fragment, transparent: true, depthWrite: false, blending: T.AdditiveBlending }))
-  const fire = new T.Mesh(flameGeo, flameMat)
+  const tongue = fireCard(new T.Vector3(), 0.3, 0.38, 0.55, theme.fire)
+  const fire = new T.InstancedMesh(own(tongue.geometry), own(tongue.material as T.Material), flames.length / 4)
+  for (let i = 0; i < fire.count; i++) {
+    const [x, y, z, w] = flames.slice(i * 4, i * 4 + 4), s = Math.min(w, 2.2) // a great pit must not fill the room
+    fire.setMatrixAt(i, new T.Matrix4().makeScale(s, s, s).setPosition(x, y - 0.1 * s, z))
+  }
   fire.frustumCulled = false
-  fire.renderOrder = 4
+  fire.renderOrder = tongue.renderOrder
   group.add(fire)
 
   // ---------------------------------------------------------------- breakables
@@ -1857,7 +1842,6 @@ export function buildStage({ dungeon, depth, kit, theme, mural, low }: StageInpu
         if (o instanceof T.InstancedMesh) o.dispose() // geometry and material belong to the kit or the library
         else if (o instanceof T.Mesh && o.matrixAutoUpdate === false) o.geometry.dispose()
       })
-      card.dispose()
       owned.forEach((o) => o.dispose())
       group.removeFromParent()
     },

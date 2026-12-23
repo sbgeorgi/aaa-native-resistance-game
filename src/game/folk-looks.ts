@@ -252,7 +252,7 @@ function uniforms() {
 }
 
 // An islander right at the lens thins out pixel by pixel, as near leaves do; their shadow stays
-const NEAR = `if (smoothstep(1.8, 2.6, 1.0 / gl_FragCoord.w) <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;`
+const NEAR = `if (smoothstep(1.2, 1.34, 1.0 / gl_FragCoord.w) <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;`
 
 function patch(material: T.MeshStandardMaterial, u: ReturnType<typeof uniforms>) {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey.bind(material), name = key()

@@ -2,6 +2,7 @@
 // a spell's own clock, so nothing is made while playing: 8 draw calls at most, none when no charm is up.
 import * as T from 'three'
 import { glowTexture, smokeTexture } from './assets'
+import { flame } from './flame'
 import { CreatureActor, requestCreature, type CreaturePose } from './creatures'
 import type { Spell } from './satchel'
 import type { Simulation } from './simulation'
@@ -225,6 +226,8 @@ export class SpellView {
   private readonly vines: T.InstancedMesh
   private readonly chips: T.InstancedMesh // glass shards, sherds and the gourd itself
   private readonly o = new T.Object3D()
+  private readonly fires: T.InstancedMesh // burning ground and burning foes
+  private fire = 0
   private readonly eye = new T.Vector3() // where the camera stands
   private readonly tint = new T.Color()
   private caiman: CreatureActor | null = null
@@ -243,11 +246,14 @@ export class SpellView {
     this.vines = new T.InstancedMesh(makeVine(), new T.MeshStandardMaterial({ color: 0x55702c, emissive: 0x1c3208, roughness: 0.85, side: T.DoubleSide }), low ? 26 : 48)
     this.chips = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), new T.MeshStandardMaterial({ roughness: 0.35, flatShading: true }), 40)
     this.chips.setColorAt(0, this.tint) // the colours exist before the shader is built
-    for (const m of [this.vines, this.chips]) {
+    const card = flame(new T.Vector3(), 1.05, 1.05) // broad and low: ground fire, not torches
+    this.fires = new T.InstancedMesh(card.geometry, card.material, low ? 32 : 64)
+    this.fires.renderOrder = card.renderOrder
+    for (const m of [this.vines, this.chips, this.fires]) {
       m.frustumCulled = false
       m.count = 0
     }
-    this.root.add(this.smoke.mesh, this.patches, this.vines, this.chips, this.shell, this.glow.mesh, this.bolts)
+    this.root.add(this.smoke.mesh, this.patches, this.vines, this.chips, this.shell, this.fires, this.glow.mesh, this.bolts)
     for (const m of this.root.children) m.visible = false
     scene.add(this.root)
   }
@@ -258,7 +264,7 @@ export class SpellView {
     this.soft = sim.settings.motion ? 1 : 0.35
     this.shade = sim.night ? 0.4 : 1
     this.shell.visible = false
-    this.bolt = this.vine = this.chip = 0
+    this.bolt = this.vine = this.chip = this.fire = 0
     for (const sp of spells) this[sp.id](sp, sim)
     for (const b of c.burning) this.alight(b.m, sim.floor(b.m), b.m.index, clamp(b.left * 2))
     // A foe the vines hold wears them; one they have just let go loses them as the spell's own vines sink
@@ -277,7 +283,7 @@ export class SpellView {
       geo.instanceCount = this.bolt
       geo.attributes.aAt.needsUpdate = geo.attributes.aLook.needsUpdate = true
     }
-    for (const [m, n] of [[this.vines, this.vine], [this.chips, this.chip]] as const) {
+    for (const [m, n] of [[this.vines, this.vine], [this.chips, this.chip], [this.fires, this.fire]] as const) {
       m.count = n
       m.visible = n > 0
       if (!n) continue
@@ -289,7 +295,7 @@ export class SpellView {
     this.root.removeFromParent()
     this.glow.dispose()
     this.smoke.dispose()
-    for (const m of [this.patches, this.bolts, this.shell, this.vines, this.chips]) {
+    for (const m of [this.patches, this.bolts, this.shell, this.vines, this.chips, this.fires]) {
       m.geometry.dispose()
       ;(m.material as T.Material).dispose()
       if (m instanceof T.InstancedMesh) m.dispose()
@@ -352,14 +358,19 @@ export class SpellView {
     o.updateMatrix()
     this.vines.setMatrixAt(this.vine++, o.matrix)
   }
-  private flame(x: number, y: number, z: number, u: number, size: number, a: number, turn: number) {
-    // u 0-1: from the white root of the flame to its red tip
-    this.glow.put(x, y + u * size * 1.5, z, size * (1 - u * 0.65), 1.9 - u * 0.7, 0.95 - u * 0.75, 0.3 * (1 - u), a * (1 - u * u), turn, 1.55)
+  private burnAt(x: number, y: number, z: number, size: number) {
+    if (this.fire >= this.fires.instanceMatrix.count || size <= 0.02) return
+    const { o } = this
+    o.position.set(x, y, z)
+    o.rotation.set(0, 0, 0)
+    o.scale.setScalar(size)
+    o.updateMatrix()
+    this.fires.setMatrixAt(this.fire++, o.matrix)
   }
   private alight(p: Point, y: number, seed: number, a: number) {
-    for (let i = 0; i < 4; i++) {
-      const u = (this.t * 1.7 + h(seed, i)) % 1, turn = h(seed, i + 9) * tau
-      this.flame(p.x + Math.cos(turn) * 0.28, y + 0.3 + h(seed, i + 4) * 0.8, p.z + Math.sin(turn) * 0.28, u, 0.62, 0.65 * a, Math.sin(this.t * 6 + i) * 0.2)
+    for (let i = 0; i < 3; i++) {
+      const turn = h(seed, i + 9) * tau
+      this.burnAt(p.x + Math.cos(turn) * 0.28, y + 0.25 + h(seed, i + 4) * 0.7, p.z + Math.sin(turn) * 0.28, (0.55 + h(seed, i) * 0.25) * a)
     }
   }
   private flash(x: number, y: number, z: number, t: number, span: number, size: number, r: number, g: number, b: number) {
@@ -401,11 +412,11 @@ export class SpellView {
     }
     if (v < 0 || wet) return
     const pos = this.patches.geometry.attributes.position, burn = clamp(t * 5) * clamp((4.5 - t) / 0.9)
-    for (let i = 0; i < 46 * this.some; i++) {
-      // flames stand on the patch's own corners, so on the slope itself
+    for (let i = 0; i < 26 * this.some; i++) {
+      // flames stand on the patch's own corners, so on the slope itself; they sink as the fire dies
       const at = v + Math.floor(h(sp.n, i) * PATCH_V * 0.86), u = (this.t * (0.9 + h(i, 5) * 0.7) + h(i, 7)) % 1
-      this.flame(pos.getX(at), pos.getY(at) + 0.1, pos.getZ(at), u, 0.75 + h(i, 9) * 0.75, 0.62 * burn, Math.sin(this.t * 5 + i) * 0.18)
-      if (i % 4 === 0) this.glow.put(pos.getX(at) + Math.sin(this.t * 2 + i) * 0.4, pos.getY(at) + 0.6 + u * 3, pos.getZ(at), 0.09, 2, 0.9, 0.3, burn * (1 - u))
+      this.burnAt(pos.getX(at), pos.getY(at) - 0.02, pos.getZ(at), (0.4 + h(i, 9) * 0.95) * burn)
+      if (i % 3 === 0) this.glow.put(pos.getX(at) + Math.sin(this.t * 2 + i) * 0.4, pos.getY(at) + 0.6 + u * 3, pos.getZ(at), 0.09, 2, 0.9, 0.3, burn * (1 - u))
     }
   }
   protected thunder_conch(sp: Spell, sim: Simulation) {

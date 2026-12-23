@@ -4,6 +4,7 @@ import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { glowTexture, type Assets } from './assets'
+import { flame } from './flame'
 import { dressCourtProp } from './sanctum'
 import type { Simulation } from './simulation'
 import { wildProps } from './wild-scenery'
@@ -97,8 +98,7 @@ export class RiftView {
       m.castShadow = m.receiveShadow = !low
     }
     const brazier = dressCourtProp(assets.court.brazier, assets.textures)
-    // both braziers in one draw call a material, and only the stone body casts. No solid flame: next to the camera its
-    // cones filled the frame, the sprite below is the fire
+    // both braziers in one draw call a material, and only the stone body casts. The fires stand on their own below
     this.braziers = (brazier.children as T.Mesh[]).filter((m) => m.name !== 'CourtFlame').map((m) => {
       if (m.name === 'CourtStone') (m.material as T.MeshStandardMaterial).color.multiplyScalar(0.62)
       const pair = new T.InstancedMesh(m.geometry, m.material, 2)
@@ -110,10 +110,11 @@ export class RiftView {
       return pair
     })
     for (let k = 0; k < 2; k++) {
-      const g = new T.Group(), flame = sprite(0xff8a2c, 1.6)
-      flame.position.y = 1.45
-      g.add(flame)
-      this.fires.push({ g, glow: flame })
+      const g = new T.Group(), glow = sprite(0xff5a1c, 1.6)
+      glow.position.y = 1.7
+      glow.material.opacity = 0.25
+      g.add(flame(new T.Vector3(0, 1.45, 0), 0.8, 1.2), glow)
+      this.fires.push({ g, glow })
     }
     this.group.add(this.pall, this.pool, this.beam, this.halo, this.shards, this.stones, this.orbit)
     this.group.visible = false

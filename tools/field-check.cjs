@@ -21,9 +21,10 @@ const { dist, bare, step } = require('../src/game/world.ts')
   const build = (compact) => makeOcean(textures, new T.Texture(), { value: 0 }, keels, { value: new T.Vector4() }, { value: new T.Color() }, { value: 0 }, makeWake(compact), compact)
   const eye = new T.PerspectiveCamera(), other = new T.PerspectiveCamera(), scene = new T.Scene()
   for (const c of [eye, other]) { c.position.set(0, 5, 10); c.updateMatrixWorld() }
-  let draws = 0, seaShown = false, sea
+  let draws = 0, seaShown = false, sea, wipe = [0x123456, 0.5]
   const gl = { getRenderTarget: () => null, setRenderTarget() {}, xr: {}, shadowMap: { needsUpdate: true }, state: { buffers: { depth: { setMask() {} } } },
-    render() { draws++; seaShown ||= sea.visible; assert.equal(gl.shadowMap.needsUpdate, false, 'no second shadow pass') } }
+    getClearAlpha: () => wipe[1], getClearColor: (c) => c.set(wipe[0]), setClearColor(c, a) { wipe = [new T.Color(c).getHex(), a] },
+    render() { draws++; seaShown ||= sea.visible; assert.equal(gl.shadowMap.needsUpdate, false, 'no second shadow pass'); assert.deepEqual(wipe, [0, 0], 'the mirror is drawn on an empty picture') } }
   let [, , reflect] = build(true)
   reflect(gl, scene, eye, true)
   assert.equal(draws, 0, 'a phone draws no mirror')
@@ -31,6 +32,7 @@ const { dist, bare, step } = require('../src/game/world.ts')
   const on = () => sea.material.uniforms.uMirrorOn.value
   reflect(gl, scene, eye, true)
   assert.deepEqual([draws, seaShown, sea.visible, on(), gl.shadowMap.needsUpdate], [1, false, true, 1, true], 'the sea is hidden only while its mirror is drawn')
+  assert.deepEqual(wipe, [0x123456, 0.5], 'the clear colour is put back')
   reflect(gl, scene, eye, true)
   assert.equal(draws, 1, 'the same camera skips a frame')
   reflect(gl, scene, eye, true)

@@ -31,7 +31,8 @@ export function oceanDepth() {
       for (let i = -rx; i <= rx; i += 2) {
         const y = heights[(rz + j) * w + i + rx],
           k = Math.floor((a.z + j) / 2 + size / 2) * size + Math.floor((a.x + i) / 2 + size / 2)
-        if (y > -8) data[k] = Math.max(data[k], Math.round(clamp(0.8 + 0.1 * y) * 255))
+        // the bed fades out before the grid ends, or its straight edge shows through the open sea
+        if (y > -8) data[k] = Math.max(data[k], Math.round(clamp(0.8 + 0.1 * y) * clamp(Math.min(rx - Math.abs(i), rz - Math.abs(j)) / 30) * 255))
       }
   }
   const texture = new T.DataTexture(data, size, size, T.RedFormat)
@@ -53,11 +54,12 @@ const GROUND = /* glsl */ `
    float nearW = 1.0 - smoothstep(46.0, 120.0, vDepth);
    float up = clamp(gNorm.y, 0.0, 1.0);
    float gy = gPos.y;
+   float under = smoothstep(-0.05, 0.45, -gy); // the bed under water has its own pale colour, not the strand's
 
    // the lapping edge: a band that is wet, and a film of water that comes and goes on it
    float tide = 0.12 * sin(currentClock * 1.15 + gWorld.x * 0.12 + gWorld.z * 0.09);
    tWet = smoothstep(0.02 + tide, 0.62 + tide + cN3 * 0.25, gy);
-   float film = 1.0 - smoothstep(-0.05, 0.22 + tide, gy);
+   float film = (1.0 - smoothstep(-0.05, 0.22 + tide, gy)) * (1.0 - under); // only the lapping edge: the bed keeps its ripples
 
    // ---- what lies here
    float turf = smoothstep(0.2, 0.74, biome.x + (cN3 - 0.5) * 0.42);
@@ -75,20 +77,33 @@ const GROUND = /* glsl */ `
      // bare ground: beach below, trodden soil inland
      vec4 c, n;
      if (inland < 0.98) {
-       float k = 1.0 / 2.3;
+       float k = 1.0 / 3.1; // wind ripples read at about 3 m a tile
        vec2 q = gUV * k;
        if (shift > 0.01) q += slide * (textureGrad(landC, vec3(q, ${L('sand')}), dX * k, dY * k).a - 0.55) * 0.018 * shift;
        scanLayer(${L('sand')}, q, dX * k, dY * k, cN, gc, gn);
-       float damp = 1.0 - smoothstep(0.35, 1.7, gy + (cN3 - 0.5) * 0.9);
+       float damp = (1.0 - smoothstep(0.35, 1.7, gy + (cN3 - 0.5) * 0.9)) * (1.0 - under);
        if (damp > 0.01) {
          scanLayer(${L('wetsand')}, gUV / 2.7, dX / 2.7, dY / 2.7, cN2, c, n);
+         c.rgb *= vec3(1.06, 0.91, 0.58); // wet coral sand is warm brown, not grey
          gc = mix(gc, c, damp); gn = mix(gn, n, damp);
        }
        // shells, weed and driftwood crumbs: the strand line at the reach of the last tide, and the beach from afar
        vec4 far = textureGrad(landC, vec3(gUV / 13.0, ${L('shore')}), dX / 13.0, dY / 13.0);
        float wrack = smoothstep(0.55, 0.95, gy + cN3 * 0.7) * (1.0 - smoothstep(1.2, 2.1, gy + cN3 * 0.7));
-       gc.rgb = mix(gc.rgb, far.rgb, mix(0.72, 0.30 + 0.35 * wrack, nearW));
-       gc.rgb *= mix(vec3(1.05, 1.0, 0.90), vec3(0.84, 0.66, 0.47), upland * (0.72 + 0.28 * cN3)) * (0.92 + 0.2 * cN); // feet and hearths brown the sand of a village
+       gc.rgb = mix(gc.rgb, far.rgb, mix(0.55, 0.03 + 0.45 * wrack, nearW));
+       gc.rgb *= mix(vec3(1.10, 1.05, 0.95), vec3(1.05, 0.95, 0.78), upland * (0.6 + 0.4 * cN3)) * (0.93 + 0.16 * cN);
+       vec2 drift = textureGrad(landN, vec3(gUV / 8.3 + 0.29, ${L('sand')}), dX / 8.3, dY / 8.3).xy - 0.5;
+       gn.xy += drift * 1.1 * (1.0 - film) * (1.0 - damp * 0.6);
+       // village ground: trodden earth in patches and dry leaf crumbs, so it is not an empty beach
+       float lived = upland * (1.0 - turf);
+       if (lived > 0.02) {
+         float tread = lived * smoothstep(0.50, 0.74, cN2 * 0.5 + cN3 * 0.5);
+         vec3 earth = textureGrad(landC, vec3(gUV / 2.9 + 0.17, ${L('soil')}), dX / 2.9, dY / 2.9).rgb;
+         gc.rgb = mix(gc.rgb, earth * vec3(2.6, 2.3, 1.8), tread * 0.62);
+         vec4 leaf = textureGrad(landC, vec3(gUV / 1.6 + 0.43, ${L('litter')}), dX / 1.6, dY / 1.6);
+         float crumb = smoothstep(0.60, 0.72, leaf.a) * smoothstep(0.42, 0.66, cN * 0.45 + texture2D(cloudMap, gUV * 0.19).r * 0.55) * lived * nearW;
+         gc.rgb = mix(gc.rgb, leaf.rgb * vec3(2.2, 1.8, 1.3), crumb * 0.9);
+       }
      }
      if (inland > 0.02) {
        float k = 1.0 / 1.9;
@@ -122,7 +137,7 @@ const GROUND = /* glsl */ `
        gc = mix(gc, c, w); gn = mix(gn, n, w);
      }
      vec2 b = gn.xy * 2.0 - 1.0;
-     bend = vec3(b.x, 0.0, b.y) * (1.0 - 0.72 * film) * mix(0.62, 1.0, max(turf, inland)); // sand slumps: softer than turf
+     bend = vec3(b.x, 0.0, b.y) * (1.0 - 0.72 * film) * (1.0 - 0.55 * under) * mix(0.88, 1.0, max(turf, inland)); // full ripples under water read as corduroy
    }
 
    // ---- rock
@@ -136,6 +151,8 @@ const GROUND = /* glsl */ `
      float rs = biome.w > 0.5 ? 0.27 : 0.235;
      vec4 rc = vec4(0.0), rn = vec4(0.0);
      vec3 rb = vec3(0.0);
+     float lush = mix(0.7, 1.0, turf) * (1.0 - step(0.02, biome.w)) * smoothstep(5.0, 11.0, gy + cN * 4.0); // stone under the rainwood
+     float roots = 0.0;
      for (int a = 0; a < 3; a++) {
        float w = a == 0 ? an.x : a == 1 ? an.y : an.z;
        if (w < 0.06) continue;
@@ -145,10 +162,17 @@ const GROUND = /* glsl */ `
        // the same rock four times larger: ledges and stains the small picture cannot hold
        vec3 far = textureGrad(landC, vec3(q * rs * 0.23 + 0.37, id), qx * rs * 0.23, qy * rs * 0.23).rgb;
        c.rgb = mix(c.rgb, far, mix(0.75, 0.36, nearW));
-       float mossy = biome.w > 0.5 ? 0.0 : damp * (0.35 + 0.65 * up);
+       float mossy = biome.w > 0.5 ? 0.0 : max(damp * (0.35 + 0.65 * up), lush * smoothstep(0.36, 0.64, cN2 * 0.42 + cN3 * 0.26 + up * 0.40 + (0.5 - c.a) * 0.45));
+       if (lush > 0.02 && a != 1) {
+         // roots hang down the face: thin wandering lines, stretched along the height
+         float rv = texture2D(cloudMap, vec2(q.x * 0.085 + cN3 * 0.05, q.y * 0.011)).r;
+         float rv2 = texture2D(cloudMap, vec2(q.x * 0.17 + 0.5 + cN * 0.04, q.y * 0.023)).g;
+         roots += w * max(1.0 - smoothstep(0.008, 0.030, abs(rv - 0.5)), 0.75 * (1.0 - smoothstep(0.006, 0.022, abs(rv2 - 0.47))));
+       }
        if (mossy > 0.03) {
          vec4 mc, mn;
          scanLayer(${L('moss')}, q * 0.3, qx * 0.3, qy * 0.3, cN2, mc, mn);
+         mc.rgb *= mix(vec3(1.0), vec3(0.62, 1.02, 0.42) * (0.8 + 0.6 * cN3), lush);
          float m = scanOver(mossy, c.a, mc.a);
          c = mix(c, mc, m); n = mix(n, mn, m);
        }
@@ -161,12 +185,81 @@ const GROUND = /* glsl */ `
      // bedding: beds of a cliff differ in tone and stand proud by turns
      float strata = sin(gy * 1.25 + cN * 5.0 + cN3 * 1.4);
      rc.rgb *= 1.0 + 0.11 * strata * (1.0 - up);
+     if (lush > 0.02) {
+       rc.rgb *= mix(vec3(1.0), vec3(0.60, 0.62, 0.54), lush); // wet stone under the trees is dark
+       rn.z = mix(rn.z, rn.z * (0.55 + 0.6 * cN2), lush);
+       float fall = lush * smoothstep(0.40, 0.75, up) * smoothstep(0.40, 0.62, cN * 0.55 + cN3 * 0.45);
+       if (fall > 0.02) {
+         vec4 lc, ln;
+         scanLayer(${L('litter')}, gUV / 2.6, dX / 2.6, dY / 2.6, cN2, lc, ln);
+         float lw = scanOver(fall, rc.a, lc.a);
+         rc = mix(rc, lc, lw); rn = mix(rn, ln, lw);
+       }
+       float rk = clamp(roots, 0.0, 1.0) * lush * smoothstep(0.30, 0.55, texture2D(cloudMap, gWorld.xz * 0.031 + gy * 0.013).g) * (1.0 - up * up);
+       rc.rgb = mix(rc.rgb, vec3(0.105, 0.070, 0.038) * (0.6 + 1.1 * rn.w * cN3), rk * 0.88);
+     }
+     // the volcano: black basalt ribbed with gullies, ash on the flats, lava channels from the crown and fire in the cooled crust
+     if (biome.w > 0.02) {
+       float vw = smoothstep(0.02, 0.5, biome.w);
+       vec2 d = gWorld.xz - summit.xy;
+       float ang = atan(d.y, d.x), rad = max(length(d), 1.0), turn = ang * 0.159155;
+       // gullies: ribs running down the cone, their slopes laid into the normal so the sun finds them
+       float meander = (textureLod(cloudMap, vec2(rad * 0.009, turn * 7.0), 0.0).g - 0.5) * 0.3;
+       vec2 ua = vec2(turn * 14.0 + meander, rad * 0.009), ub = vec2(turn * 41.0 + 0.37 + meander * 2.2, rad * 0.026);
+       float fa = textureLod(cloudMap, ua, 0.0).r, fb = textureLod(cloudMap, ub, 0.0).g;
+       float lean = (textureLod(cloudMap, ua + vec2(0.03, 0.0), 0.0).r - textureLod(cloudMap, ua - vec2(0.03, 0.0), 0.0).r) * 1.6
+         + (textureLod(cloudMap, ub + vec2(0.03, 0.0), 0.0).g - textureLod(cloudMap, ub - vec2(0.03, 0.0), 0.0).g) * 0.7;
+       rb += vec3(-d.y, 0.0, d.x) / rad * lean * vw;
+       float flow = smoothstep(0.52, 0.66, fa * 0.6 + fb * 0.4);
+       float lift = smoothstep(0.24, 0.78, rc.a);
+       vec3 stone = vec3(dot(rc.rgb, vec3(0.333))) * mix(vec3(1.10, 0.90, 0.80), vec3(0.88, 0.92, 1.04), flow);
+       stone *= mix(0.62, 1.50, lift) * mix(1.2, 0.45, flow) * (0.75 + 0.5 * cN2) * clamp(1.0 + lean * 0.55, 0.5, 1.7);
+       float ash = smoothstep(0.50, 0.82, up) * smoothstep(0.36, 0.60, cN * 0.45 + cN3 * 0.35 + (0.5 - rc.a) * 0.5 + 0.1) * (1.0 - flow * 0.7);
+       float grit = texture2D(cloudMap, gUV * 0.37).r;
+       stone = mix(stone, vec3(0.165, 0.145, 0.132) * (0.7 + 0.6 * grit), ash);
+       rc.rgb = mix(rc.rgb, stone, vw);
+       rn.z = mix(rn.z, mix(mix(0.92, 0.74, flow), 0.98, ash), vw);
+       rb *= mix(1.0, mix(1.5, 0.45, ash), vw);
+       float heat = smoothstep(summit.z * 0.38, summit.z * 0.92, gy + (cN2 - 0.5) * 24.0);
+       if (heat > 0.001) {
+         float pulse = 0.78 + 0.22 * sin(currentClock * 1.3 + cN * 12.0 + rad * 0.11);
+         // the cooled crust cracks into plates; only some patches of it still burn
+         vec2 cp = (gWorld.xz + gy * 0.45 + vec2(cN, texture2D(cloudMap, gUV * 0.043).g) * 4.0) / 6.5;
+         float line = lavaCrack(cp), wide = 0.05 + 0.09 * heat, soft = min(0.3, fwidth(line));
+         float crack = 1.0 - smoothstep(wide * 0.6, wide + soft, line);
+         float live = smoothstep(0.39, 0.50, texture2D(cloudMap, gWorld.xz * 0.011 + 0.2).r + heat * 0.12 - 0.04);
+         // five channels wander down from the crown, their skin drifting with the flow
+         float lane = turn * 5.0 + (textureLod(cloudMap, vec2(rad * 0.006, turn * 3.0), 0.0).r - 0.5) * 1.7;
+         float off = abs(fract(lane) - 0.5) * rad * 1.2566;
+         float bed = (1.1 + 2.4 * heat) * (0.6 + 0.8 * textureLod(cloudMap, vec2(rad * 0.021, floor(lane) * 0.31), 0.0).g);
+         float river = (1.0 - smoothstep(bed * 0.45, bed, off)) * smoothstep(0.12, 0.45, heat) * smoothstep(8.0, 22.0, rad);
+         float skin = smoothstep(0.36, 0.56, texture2D(cloudMap, vec2(off * 0.14 + floor(lane) * 0.2, rad * 0.12 - currentClock * 0.09)).r);
+         float plates = smoothstep(0.06, 0.22, line) * (1.0 - skin * 0.7);
+         float hot = heat * vw * max(crack * live * (1.0 - ash * 0.8), river * (1.0 - 0.85 * plates));
+         float core = max((1.0 - smoothstep(0.0, wide * 0.55, line)) * live, river * (1.0 - smoothstep(0.0, bed * 0.5, off)) * skin * (1.0 - plates));
+         landGlow = mix(vec3(1.5, 0.13, 0.01), vec3(3.6, 1.45, 0.22), core * heat) * hot * pulse;
+         rc.rgb = mix(rc.rgb, vec3(0.012, 0.007, 0.005), clamp(max(river, (1.0 - smoothstep(0.0, wide * 2.6, line)) * live) * 1.2, 0.0, 1.0) * heat * vw * 0.75);
+       }
+     }
      float w = scanOver(stoneW, gc.a, rc.a);
      gc = mix(gc, rc, w); gn = mix(gn, rn, w);
      bend = mix(bend, rb * 1.25, w);
      tMixR = w;
    }
    tMixG = turf;
+
+   float slick = (1.0 - step(0.02, biome.w)) * smoothstep(5.0, 11.0, gy + cN * 4.0) * smoothstep(0.985, 0.86, up) * (1.0 - farCliffs);
+   if (slick > 0.02) {
+     vec4 mc, mn, lc, ln;
+     scanLayer(${L('moss')}, gUV / 3.4, dX / 3.4, dY / 3.4, cN, mc, mn);
+     scanLayer(${L('litter')}, gUV / 2.4 + 0.31, dX / 2.4, dY / 2.4, cN2, lc, ln);
+     gc.rgb *= mix(vec3(1.0), vec3(0.66, 0.66, 0.56), slick);
+     float fall = scanOver(slick * smoothstep(0.40, 0.56, cN2 * 0.45 + cN3 * 0.55), gc.a, lc.a);
+     gc = mix(gc, lc, fall); gn = mix(gn, ln, fall);
+     float pad = scanOver(slick * smoothstep(0.34, 0.50, cN * 0.5 + texture2D(cloudMap, gUV * 0.033).r * 0.5), gc.a, mc.a);
+     mc.rgb *= vec3(0.60, 1.05, 0.40) * (0.8 + 0.6 * cN3);
+     gc = mix(gc, mc, pad); gn = mix(gn, mn, pad);
+   }
 
    // ---- distant forest
    if (farCliffs > 0.001 && biome.w < 0.5) {
@@ -177,8 +270,12 @@ const GROUND = /* glsl */ `
 
    // ---- water on the ground
    float soak = 1.0 - tWet;
-   gc.rgb *= mix(vec3(1.0), mix(vec3(0.40, 0.385, 0.36), vec3(0.62), tMixR), soak);
-   landRough = clamp(mix(gn.z, mix(0.34, 0.10, film), soak * (1.0 - 0.45 * tMixR)), 0.07, 1.0);
+   // under water: bleached coral sand, near neutral, so the water above turns it turquoise
+   vec3 pale = mix(mix(gc.rgb, vec3(dot(gc.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.4) * vec3(0.80, 0.80, 0.73), gc.rgb * 0.58, tMixR) * (1.0 - 0.3 * clamp((wind - 1.0) * 0.6, 0.0, 1.0));
+   gc.rgb = mix(gc.rgb * mix(vec3(1.0), mix(vec3(0.58, 0.47, 0.29), vec3(0.58), tMixR), soak), pale, under);
+   landRough = clamp(mix(gn.z, mix(0.29, 0.08, film), soak * (1.0 - 0.45 * tMixR)), 0.07, 1.0);
+   float gale = clamp((wind - 1.0) * 0.6, 0.0, 1.0);
+   landRough = mix(max(landRough, 0.5 * gale), 0.92, under); // no hard glints on the bed or in a storm
    landAO = mix(1.0, gn.w * mix(1.0, smoothstep(-0.05, 0.5, gc.a), 0.45), 0.92) * mix(1.0, biome.z, 0.35);
    landBend = bend * (1.0 - smoothstep(70.0, 260.0, vDepth));
 
@@ -192,16 +289,72 @@ const GROUND = /* glsl */ `
    float submerged = (1.0 - smoothstep(-0.75, -0.04, gy)) * smoothstep(-13.5, -0.9, gy);
    vec3 caustTerm = vec3(0.0);
    if (submerged > 0.001) {
-     float caFade = 1.0 - smoothstep(26.0, 68.0, vDepth);
+     // the ripples are sunlight: gone at night and under a storm, faint where the water is ankle deep
+     float caFade = (1.0 - smoothstep(16.0, 55.0, vDepth)) * smoothstep(0.15, 0.85, skyLight.w) * (1.0 - gale) * mix(0.3, 1.0, smoothstep(0.2, 1.8, -gy));
      if (caFade > 0.001) {
        // light focused by two sets of waves meets only where both are bright: thin moving lines on the bed's own colour
-       float c1 = texture2D(caustMap, gWorld.xz * 0.21 + vec2(t * 0.036, -t * 0.028)).r, c2 = texture2D(caustMap, gWorld.zx * 0.17 - vec2(t * 0.029, t * 0.041)).r;
-       caustTerm = submerged * (soil * vec3(3.9, 4.9, 4.7) * min(c1, c2) + vec3(0.010, 0.031, 0.033)) * caFade;
+       // the green plane has the roundest lines; squared they stay thin, and a little mip bias takes the corners off
+       float c1 = texture2D(caustMap, gWorld.xz * 0.23 + vec2(t * 0.036, -t * 0.028), 0.35).g, c2 = texture2D(caustMap, gWorld.zx * 0.185 - vec2(t * 0.029, t * 0.041), 0.35).g;
+       float web = min(c1, c2);
+       caustTerm = submerged * (soil * vec3(5.6, 6.6, 6.0) * web * web + vec3(0.004, 0.014, 0.016)) * caFade;
      }
    }
-   diffuseColor.rgb = (soil * mix(1.0, biome.z, 0.6) * (1.0 + submerged * 0.35) + caustTerm) * exp(-vec3(0.14, 0.04, 0.02) * max(0.0, -gWorld.y));`
+   diffuseColor.rgb = (soil * mix(1.0, biome.z, 0.6) * (1.0 + submerged * 0.35) + caustTerm) * exp(-vec3(0.2, 0.04, 0.025) * max(0.0, -gWorld.y));`
 
-function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<number>) {
+// Ceniza's highest ground: x, z and height
+function summit() {
+  const a = islands[6], { heights, rx, rz, w } = groundGrid(a)
+  let at = 0
+  for (let k = 1; k < heights.length; k++) if (heights[k] > heights[at]) at = k
+  return new T.Vector3(a.x + (at % w) - rx, a.z + Math.floor(at / w) - rz, heights[at])
+}
+
+// Embers that fly up from the summit and slow steam above them; one draw each, moved on the GPU
+function plume(scene: T.Scene, clock: T.IUniform<number>) {
+  const s = summit(), top = new T.Vector3(s.x, s.z, s.y)
+  for (const hot of [true, false]) {
+    const n = hot ? 260 : 26, seed = new Float32Array(n * 4), rng = rand(hot ? 6161 : 7171)
+    for (let k = 0; k < seed.length; k++) seed[k] = rng()
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3))
+    geo.setAttribute('seed', new T.BufferAttribute(seed, 4))
+    geo.boundingSphere = new T.Sphere(new T.Vector3(top.x, top.y + 30, top.z), 120)
+    const mat = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: hot ? T.AdditiveBlending : T.NormalBlending,
+      uniforms: { clock, top: { value: top } },
+      vertexShader: `uniform float clock; uniform vec3 top; attribute vec4 seed; varying float age; varying float fade; varying float turn;
+        void main() {
+          age = fract(clock * ${hot ? '(0.07 + seed.w * 0.09)' : '(0.018 + seed.w * 0.012)'} + seed.x);
+          float a = seed.y * 6.283, r = sqrt(seed.z) * ${hot ? '34.0' : '11.0'};
+          vec3 p = top + vec3(cos(a) * r, ${hot ? '-6.0 + age * (16.0 + seed.w * 30.0)' : '-2.0 + age * 62.0'}, sin(a) * r);
+          p.x += ${hot ? 'sin(clock * 1.7 + seed.w * 40.0) * age * 3.0 + age * 9.0' : 'age * age * 34.0'};
+          p.z += ${hot ? 'cos(clock * 1.3 + seed.y * 30.0) * age * 3.0' : 'age * age * 12.0'};
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = min(900.0, ${hot ? '(0.16 + seed.w * 0.2)' : '(7.0 + age * 24.0)'} * projectionMatrix[1][1] * 420.0 / -mv.z);
+          fade = smoothstep(0.0, 0.16, age) * (1.0 - smoothstep(0.55, 1.0, age)) * ${hot ? '(1.0 - smoothstep(260.0, 520.0, -mv.z))' : 'smoothstep(14.0, 50.0, -mv.z) * (1.0 - smoothstep(500.0, 900.0, -mv.z))'};
+          turn = seed.w * 6.283;
+        }`,
+      fragmentShader: `varying float age; varying float fade; varying float turn;
+        void main() {
+          vec2 q = gl_PointCoord * 2.0 - 1.0;
+          ${hot
+            ? `float d = 1.0 - smoothstep(0.25, 1.0, length(q));
+          gl_FragColor = vec4(mix(vec3(4.0, 1.5, 0.25), vec3(1.6, 0.18, 0.02), age), d * fade);`
+            : `float lump = 0.14 * sin(q.x * 5.0 + turn) * sin(q.y * 6.0 - turn * 2.0) + 0.09 * sin((q.x + q.y) * 11.0 + turn * 3.0);
+          float d = 1.0 - smoothstep(0.25, 0.95, length(q) + lump);
+          gl_FragColor = vec4(mix(vec3(0.42, 0.20, 0.11), vec3(0.30, 0.28, 0.28), smoothstep(0.0, 0.4, age)) * (1.0 - q.y * 0.3), d * fade * 0.30);`}
+        }`,
+    })
+    const points = new T.Points(geo, mat)
+    points.renderOrder = 6
+    scene.add(points)
+  }
+}
+
+function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<number>, skyLight: T.IUniform<T.Vector4>, wind: T.IUniform<number>) {
   const mat = new T.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 1 })
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
@@ -211,7 +364,12 @@ function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<num
       cloudMap: { value: textures['cloud-noise'] },
       landC: { value: scans.colour },
       landN: { value: scans.detail },
+      summit: { value: summit() },
+      skyLight,
+      wind,
     })
+    for (const chunk of ['map_fragment', 'emissivemap_fragment', 'roughnessmap_fragment', 'normal_fragment_maps', 'lights_fragment_end'])
+      if (!s.fragmentShader.includes(`#include <${chunk}>`)) console.error('land shader chunk missing', chunk)
     const vary = 'varying vec3 gPos; varying vec3 gWorld; varying vec3 gNorm; varying vec4 biome; varying float vDepth;\n'
     s.vertexShader = vary + 'attribute vec4 ecology;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       gPos = position;
@@ -219,11 +377,25 @@ function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<num
       gNorm = normalize(mat3(modelMatrix) * objectNormal);
       biome = ecology;
       vDepth = length((modelViewMatrix * vec4(position, 1.0)).xyz);`)
-    s.fragmentShader = vary + `uniform float currentClock; uniform sampler2D forest, caustMap, cloudMap;
+    s.fragmentShader = vary + `uniform float currentClock; uniform sampler2D forest, caustMap, cloudMap; uniform vec3 summit; uniform vec4 skyLight; uniform float wind;
+      vec3 landGlow = vec3(0.0);
+      // distance to the nearest crack between cells of cooled lava
+      float lavaCrack(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        float a = 8.0, b = 8.0;
+        for (int y = -1; y <= 1; y++)
+          for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y)), c = i + g;
+            float d = length(g + fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453) - f);
+            if (d < a) { b = a; a = d; } else if (d < b) b = d;
+          }
+        return b - a;
+      }
       float tWet = 1.0, tMixG = 0.0, tMixR = 0.0, landRough = 0.9, landAO = 1.0, landShade = 1.0; vec3 landBend = vec3(0.0);
       ${SCAN_GLSL}
       ` + s.fragmentShader
       .replace('#include <map_fragment>', GROUND)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += landGlow;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * landBend * 1.12);')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -232,7 +404,7 @@ function scannedLand(textures: Textures, scans: LandScans, clock: T.IUniform<num
         reflectedLight.indirectDiffuse *= landAO;
         reflectedLight.indirectSpecular *= landAO * mix(1.0, 0.35, tMixG * (1.0 - tMixR));`)
   }
-  mat.customProgramCacheKey = () => 'island-scans-1'
+  mat.customProgramCacheKey = () => 'island-scans-3'
   return mat
 }
 
@@ -628,7 +800,8 @@ export function createTerrain(
     [surf, sky, reflect] = makeOcean(textures, depth, clock, keels, sun, tint, wind, wake, fast)
   scene.add(surf, sky)
   const flock = seabirds(scene)
-  const mat = scans && !fast ? scannedLand(textures, scans, clock) : landMaterial(textures, fast, clock)
+  if (!fast) plume(scene, clock)
+  const mat = scans && !fast ? scannedLand(textures, scans, clock, sun, wind) : landMaterial(textures, fast, clock)
   const crown = fast ? new T.PlaneGeometry(1.6, 1.26).translate(0, 0.432, 0) : crossedCrownGeometry()
   const foliage = new T.MeshStandardMaterial({
     map: textures.tree,

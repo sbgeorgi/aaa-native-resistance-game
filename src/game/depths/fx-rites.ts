@@ -307,7 +307,7 @@ export function riteFx(kit: Kit, depth: DepthAssets, dungeon: Dungeon) {
         if (on) {
           // about to gutter: the flame shrinks and stutters
           const size = rite.solved ? 0.75 : 0.3 + 0.55 * glow * (glow < 1 ? 0.8 + 0.2 * Math.sin(t * 23 + p.id) : 1)
-          kit.fire(x, y + 0.58, z, t, size, p.id * 20)
+          kit.fire(x, y + 0.58, z, size)
           if (!rite.solved) gauge(x, y + 0.068, z, 0.98, glow, 0xffa040)
         } else puff(x, y + 0.6, z, 0.4, 0.2 + 0.08 * wave, 0xc04818)
         break

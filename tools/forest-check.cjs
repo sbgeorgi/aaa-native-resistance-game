@@ -22,8 +22,9 @@ ok(near >= 20, `tree plates give way at least 20 m round the camera (PLATE_NEAR 
 ok(crown >= 3.5, `a forest tree starts its leaves above the hero and the camera (CROWN_BASE ${crown})`)
 
 // With the forest standing: a plate between the camera and the hero is gone, one at the fade's end is whole
-ok(coverage(near, 6) === 0 && coverage(near, near - 10) === 0, 'a tree plate within the last 10 m of the fade is cut whole')
-ok(coverage(near, near - 5) > 0.3 && coverage(near, near - 5) < 0.7, 'half way through the fade a plate is half there')
+// The fade band is 2.5 m (0.30): over 10 m the dither lay across whole mid-distance crowns and read as nets of dots
+ok(coverage(near, 6) === 0 && coverage(near, near - 10) === 0 && coverage(near, near - 2.5) === 0, 'a tree plate nearer than the fade band is cut whole')
+ok(coverage(near, near - 1.25) > 0.3 && coverage(near, near - 1.25) < 0.7, 'half way through the fade a plate is half there')
 ok(coverage(near, near + 1) === 1, 'a tree plate past the fade is whole, so the far forest stays dense')
 // Without it (the flora pack failed to load): plates stay, only the lens is kept clear
 ok(coverage(1.58, 3) === 1 && coverage(1.58, 0.2) === 0, 'with no forest trees the plates only clear the lens')
@@ -32,7 +33,7 @@ ok(/clearLens\(shader\.fragmentShader, near \? 'plateNear' : 1\.58\)/.test(folia
 // Wiring
 ok(/const plateNear = \{ value: 1\.58 \}/.test(village), 'the fade starts at the lens')
 ok(/if \(rooted\.size && wood\) wood\.plateNear\.value = PLATE_NEAR/.test(flora), 'the fade widens only once the real trees stand')
-ok(/nativeGrove\([^\n]*\{ spots: forest, plateNear, bark: tx\.bark, leaf: tx\.grass \}\)/.test(village), 'the island hands its forest spots to the flora pack')
+ok(/nativeGrove\([^\n]*\{ spots: forest, plateNear, bark: tx\.bark \}\)/.test(village), 'the island hands its forest spots to the flora pack')
 ok(/tree\.bar = Object\.assign\(mark\(p, 0, 0, undefined, true\), \{ tree: true \}\)/.test(village), 'a forest trunk is a solid, marked barrier')
 ok(/p\.bar\.r = Math\.max\(\.34, entry\.model\.trunk \* scale\)/.test(flora), 'the barrier takes the trunk radius of the tree that grew there')
 ok(/\(!w\.tree \|\| way\.some\(\(c\) => dist\(w, c\) < c\.r\)\)/.test(engine), 'the camera boom passes forest trunks (they fade at the lens instead) and stops only at the posts of a temple approach')

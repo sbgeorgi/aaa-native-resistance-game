@@ -26,8 +26,9 @@ import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
 import { floraFill } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
-import { boulderScan, SCANS, scanSpots, wildScans } from './scan-kit'
+import { boulderScan, dressStone, SCANS, scanSpots, wildScans } from './scan-kit'
 import { approachCuts, onPaving, templeApproach } from './temple-approach'
+import { banners, heliconia, potCluster, weatherHuts } from './props-village'
 
 export function install(
   parent: T.Object3D,
@@ -204,6 +205,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     old = (n: string) => legacy.getObjectByName(n)!,
     rng = rand(3641 + i * 63),
     range = (x: number, y: number) => x + (y - x) * rng()
+  weatherHuts(assets)
+  const pots = potCluster(assets) ?? old('pots'), bloom = heliconia()
   const barriers: Barrier[] = [],
     palms: Scatter[] = [],
     boulders: Scatter[] = [],
@@ -283,7 +286,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         watch.add(hut)
       }
       if (!small) {
-        prop(put(old('pots'), u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8)
+        prop(put(pots, u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8)
         if (rng() < 0.48) prop(put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2)), 'prop', 0.4, 0.9)
       }
       if (Math.abs(u) > 28) put(m.column, u, v + 1, 0, 0.56, -2.3)
@@ -349,7 +352,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         if (home(u, v, s * (Math.PI / 2 + range(-0.33, 0.38)), range(0.79, 1.15), true)) remaining--
       }
       put(old('weaver'), -9, 24, 1.67, 1.06)
-      prop(put(old('pots'), -5.43, 28, 0.41), 'prop', 0.5, 0.8)
+      prop(put(pots, -5.43, 28, 0.41), 'prop', 0.5, 0.8)
       prop(put(m.stall, -17, 24, 0.33, 1.1), 'stall', 1.1, 2.1)
       prop(put(kit('Vessel'), 6.33, 23.51, -0.41, 0.72), 'prop', 0.4, 0.9)
       for (const [u, v, scale, rot] of [
@@ -363,15 +366,16 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         [8.41, 48.8, 1.4, 2],
       ])
         palm(u, v, scale, rot)
-      for (const [u, v] of [
+      const flags = banners(tx, clock)
+      for (const [k, [u, v]] of [
         [-3.15, 5.3],
         [3.11, 5.3],
         [-7.2, 39.3],
         [6.2, 41],
         [-18, 18],
         [23, 24],
-      ])
-        put(kit('Banner'), u, v, Math.sign(u) * 0.7, 1.34)
+      ].entries())
+        put(flags?.[k % flags.length] ?? kit('Banner'), u, v, Math.sign(u) * 0.7, 1.34)
       for (let s = -1; s <= 1; s += 2) {
         put(m.canoe, s * 12, -3, 0.61 * s, 1, -bare(place(i, s * 12, -3), a))
         prop(put(m.stall, s * 31, 24, 0.6 * s, 1.1), 'stall', 1.1, 2.1)
@@ -500,7 +504,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   // ferns only near the middle. The story's islands are built without `wild` and stay as they were.
   const camps: { at: Point; g: T.Group; clutter: T.Object3D[] }[] = []
   if (wild?.length) {
-    const source = (n: string) => (n === 'bohio' ? m.bohio : n === 'fire' ? m.fire : n === 'pots' ? old('pots') : assets.frontier?.getObjectByName(n))
+    const source = (n: string) => (n === 'bohio' ? m.bohio : n === 'fire' ? m.fire : n === 'pots' ? pots : assets.frontier?.getObjectByName(n))
     // pad: a boulder is metres wide, so one that only stands near a clearing still lies in it
     const cuts = wild.flatMap(wildCuts), inside = (p: Point, part = 1, pad = 0) => cuts.some((c) => dist(p, c) < c.r * part + pad)
     const keep = (points: Scatter[], part = 1, pad = 0) => { let n = 0; for (const point of points) if (!inside(point, part, pad)) points[n++] = point; points.length = n }
@@ -555,7 +559,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         Object.assign(mark(l, 0.25 * l.trunk, 0, undefined, true), { tree: true })
         spots.root_cluster_01.push({ x: l.x, z: l.z, y: bare(l, a) - 0.12, yaw: l.trunk * 2, scale: l.trunk * 1.25, light: 1.1, reach: 72 })
       }
-      for (const q of l.flowers) install(hill, kit('Flowers'), q, bare(q, a), q.yaw, q.size)
+      for (const q of l.flowers) install(hill, heliconia(), q, bare(q, a), q.yaw, q.size)
     }
   }
   // 0.28 Cliffs, driftwood, logs and roots, off every road, path, site, marker and the village
@@ -645,7 +649,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     color: 0xe6d6ba,
     vertexColors: true,
   })
-  const rock = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], volcano ? 0x676465 : 0xc3b79d, 0.37, fast)
+  const bareRock = weatheredStone(tx.rock, tx['rock-normal'], tx['rock-rough'], tx['cloud-noise'], volcano ? 0x676465 : 0xc3b79d, 0.37, fast)
+  const rock = volcano ? bareRock : dressStone(bareRock, 0)
   const plates = [tx.tree, tx.banana, tx.fern, tx.grassTuft]
   const shapes = [1.21, 1.23, 1.47, 1.12].map(sprays), stoneShape = cliffShape(fast)
   // grass parts for the hero and is cut by melee; ferns and bananas bend on desktop
@@ -689,7 +694,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     for (let k = 0; k < (fast ? 16 : 49); k++) {
       const u = (rng() < 0.5 ? -1 : 1) * range(3.2, 16),
         v = range(8, 57)
-      if (road(a, u, v - a.rz) > 1.94) put(kit('Flowers'), u, v, tau * rng(), range(0.65, 1.49))
+      if (road(a, u, v - a.rz) > 1.94) put(bloom, u, v, tau * rng(), range(0.65, 1.49))
     }
   const regionalPlants = nativeGrove(woods, a, allTrees, allUnder, clock, wind, fast, { spots: forest, plateNear, bark: tx.bark })
   const fallen = [...felled]

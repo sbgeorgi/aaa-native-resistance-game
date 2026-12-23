@@ -33,7 +33,7 @@ const skyFragment = `
     float storm = clamp((wind - 1.0) * 0.42, 0.0, 1.0);
     float facing = max(0.0, dot(d, sun));
 
-    // The photographed sky (0.29), with a thin high veil that drifts over it: the picture's own clouds stand nearly still
+    // The photographed sky (0.30), with a thin high veil that drifts over it: the picture's own clouds stand nearly still
     vec3 sky = skyPhoto(d, sun, sunset, storm, clock);
     if (d.y > 0.02) {
       vec2 cirUV = d.xz / (d.y + 0.16) * 0.42 + vec2(clock * 0.0021, -clock * 0.0013);
@@ -52,22 +52,42 @@ const skyFragment = `
     vec3 horizonCol = mix(tint, tint * vec3(1.12, 0.92, 0.74), sunset * 0.65) * (1.0 - storm * 0.45);
     sky = mix(sky, horizonCol, mist * 0.6);
 
-    // Night sky: deep sapphire, subtle Milky Way band, twinkling stars, glowing moon
-    vec3 night = mix(vec3(0.012, 0.032, 0.062), vec3(0.004, 0.011, 0.026), pow(max(0.0, d.y), 0.5));
+    // Night sky: deep sapphire that stays blue at the horizon, a Milky Way band, stars with a few bright ones, the moon and its halo
+    vec3 night = mix(vec3(0.020, 0.056, 0.118), vec3(0.004, 0.012, 0.040), pow(max(0.0, d.y), 0.45));
     float mw = exp(-pow((d.x * 0.6 + d.y * 0.7 - 0.35) * 3.8, 2.0));
-    night += vec3(0.04, 0.06, 0.11) * mw * texture2D(uCloud, vec2(u * 2.0, v * 2.0)).r;
+    night += vec3(0.05, 0.07, 0.14) * mw * texture2D(uCloud, vec2(u * 2.0, v * 2.0)).r;
     vec2 st = floor(vec2(u * 1800.0, v * 1050.0));
     float star = hash21(st);
     float twinkle = 0.68 + 0.32 * sin(clock * (2.2 + star * 5.0) + star * 100.0);
-    float starVis = smoothstep(0.9968, 0.9999, star) * smoothstep(0.04, 0.42, d.y) * twinkle * (1.0 - storm);
+    float starVis = smoothstep(0.996, 0.9999, star) * smoothstep(0.04, 0.3, d.y) * twinkle * (1.0 - storm);
     vec3 starCol = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.88, 0.72), fract(star * 17.3));
     night += starCol * starVis * 1.45;
-    // Moon + lunar halo
-    float moonHalo = 0.16 * pow(facing, 24.0) + 0.32 * pow(facing, 180.0);
-    float moonDisc = smoothstep(0.99945, 0.99972, facing) * 2.8;
-    night += vec3(0.62, 0.79, 1.0) * (moonHalo + moonDisc) * (1.0 - storm * 0.8);
+    vec2 big = vec2(u * 260.0, v * 150.0);
+    float lone = hash21(floor(big) + 71.0);
+    night += starCol * smoothstep(0.3, 0.05, length(fract(big) - 0.3 - 0.4 * vec2(fract(lone * 37.0), fract(lone * 91.0)))) * step(0.975, lone) * smoothstep(0.05, 0.3, d.y) * (0.7 + 1.6 * twinkle) * (1.0 - storm);
+    // Moon: a disc with its seas, a tight glow and a wide soft halo
+    vec3 east = normalize(cross(sun, vec3(0.0, 1.0, 0.0)));
+    vec2 face = vec2(dot(d, east), dot(d, cross(east, sun))) / 0.03;
+    float round = length(face), away = max(0.0, 1.0 - facing);
+    float moon = (1.0 - smoothstep(0.93, 1.0, round)) * step(0.0, dot(d, sun));
+    float seas = 1.0 - 0.45 * smoothstep(0.3, 0.75, texture2D(uCloud, face * 0.23 + 0.37).r);
+    night += vec3(0.62, 0.79, 1.0) * (0.34 * exp(-away * 420.0) + 0.11 * exp(-away * 34.0)) * (1.0 - storm * 0.8);
+    night = mix(night, vec3(1.75, 1.95, 2.25) * seas * (1.0 - 0.3 * round * round), moon * (1.0 - storm * 0.85));
 
     sky = mix(night, sky, luminance);
+    // Lightning: the same beat as the light in engine.ts; the clouds light round the bolt
+    float beat = clock * 0.8292;
+    if (storm > 0.9 && fract(floor(beat) * 0.618034) < 0.32) {
+      float flash = clamp((sin(fract(beat) * 6.2831853) - 0.965) * 40.0, 0.0, 1.0);
+      if (flash > 0.0) {
+        float at = atan(-viewMatrix[0][2], viewMatrix[2][2]) + (fract(floor(beat) * 0.7548) - 0.5) * 1.3;
+        float path = at + 0.05 * sin(d.y * 23.0 + floor(beat)) + 0.022 * sin(d.y * 71.0 + floor(beat) * 3.0) + 0.008 * sin(d.y * 193.0);
+        float off = atan(sin(angle - path), cos(angle - path));
+        float cloud = dot(sky, vec3(0.333));
+        sky += vec3(0.55, 0.66, 0.95) * flash * cloud * (1.1 + 6.0 * exp(-off * off * 5.0) * smoothstep(0.7, 0.05, d.y));
+        sky += vec3(2.6, 3.0, 4.2) * flash * (1.0 - smoothstep(0.0012, 0.0042, abs(off))) * smoothstep(0.36, 0.24, d.y) * step(-0.01, d.y);
+      }
+    }
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -193,9 +213,9 @@ const oceanFragment = `
     // Multi-octave animated wave normal sampling with distance fade (eliminates far shimmer)
     float detailFade = 1.0 - smoothstep(45.0, 340.0, distEye);
     float microFade = 1.0 - smoothstep(12.0, 95.0, distEye);
-    vec3 a = texture2D(uSea, uv * vec2(0.024, 0.051) + vec2(-0.014, 0.013) * t, -0.8).rgb;
-    vec3 b = texture2D(uSea, uv.yx * vec2(0.074, 0.122) - vec2(0.026, 0.024) * t, -0.5).rgb;
-    vec3 c = texture2D(uSea, uv * vec2(0.0061, 0.0118) + vec2(0.003, 0.006) * t, -0.7).rgb;
+    vec3 a = texture2D(uSea, uv * vec2(0.024, 0.051) + vec2(-0.014, 0.013) * t, -0.2).rgb;
+    vec3 b = texture2D(uSea, uv.yx * vec2(0.074, 0.122) - vec2(0.026, 0.024) * t).rgb;
+    vec3 c = texture2D(uSea, uv * vec2(0.0061, 0.0118) + vec2(0.003, 0.006) * t, -0.2).rgb;
     vec3 m = texture2D(uSea, uv * vec2(0.24, 0.29) + vec2(0.06, -0.05) * t).rgb;
 
     // Analytical swell gradient (matches vertex shader & Simulation.surface())
@@ -220,7 +240,7 @@ const oceanFragment = `
       ripple = ripple * 0.34 + (w0 * 0.20 * microFade + w1 * 0.19 * detailFade + w2 * mix(0.12, 0.22, detailFade)) * (0.72 + 0.34 * wind);
     #endif
     // gusts roughen the water in patches and leave slicks between them
-    ripple *= 0.55 + 0.9 * smoothstep(0.3, 0.7, texture2D(uCloud, uv * 0.0047 + t * 0.0021).g);
+    ripple *= 0.7 + 0.6 * smoothstep(0.3, 0.7, texture2D(uCloud, uv * 0.0047 + t * 0.0021).g);
     vec2 slope = ripple - 3.6 * swell;
     vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 
@@ -245,15 +265,16 @@ const oceanFragment = `
     float d = (texture2D(uDepth, (uv + vec2(${SEA_MAP}.5) + slope * 0.48) / ${SEA_MAP * 2}.0).r - 0.8) * -10.0;
     float wobble = a.b + b.b - 1.0;
 
-    // The seabed itself is seen through the water (0.29): light is lost along the bent path down to it, and the water's own
+    // The seabed itself is seen through the water (0.30): light is lost along the bent path down to it, and the water's own
     // scattered blue-green takes its place. What the bed looks like, caustics and all, is the terrain's business.
     float sunk = max(0.0, d), bent = sqrt(1.0 - (1.0 - view.y * view.y) / 1.777);
     float path = sunk / max(0.35, bent);
     vec3 shallow = vec3(0.050, 0.47, 0.455), midSea = vec3(0.008, 0.185, 0.268), abyss = vec3(0.0025, 0.047, 0.096);
     vec3 waterBody = mix(shallow, midSea, smoothstep(0.8, 5.2, sunk + c.b * 0.9));
     waterBody = mix(waterBody, abyss, smoothstep(3.8, 10.5, sunk));
+    waterBody = mix(waterBody, vec3(0.022, 0.085, 0.11), storm * 0.6); // under an overcast the sea turns slate
     waterBody *= mix(1.0, 0.72, sunset) * (0.9 + 0.2 * wobble);
-    through = exp(-path * 0.27) * smoothstep(7.4, 3.6, sunk) * (1.0 - smoothstep(160.0, 380.0, distEye)); // the bed is modelled down to 13 m: gone well before
+    through = exp(-path * 0.31) * smoothstep(7.4, 3.6, sunk) * (1.0 - smoothstep(160.0, 380.0, distEye)) * (1.0 - 0.65 * storm); // the bed is modelled down to 13 m: gone well before. A storm stirs the sand up
     vec3 color = waterBody * (1.0 - through);
 
     // light let through thin, backlit crests
@@ -268,14 +289,20 @@ const oceanFragment = `
     float cloudShadow = smoothstep(0.46, 0.76, texture2D(uCloud, csUV).r);
     color *= 1.0 - cloudShadow * 0.22 * skyLight.w;
 
+    // What the water mirrors is taken off a calmer surface, calmer still far out: smooth bands of colour, not confetti. A storm stays rough
+    vec2 calmed = slope * mix(mix(0.6, 0.22, smoothstep(10.0, 150.0, distEye)), 1.0, storm);
+    vec3 calm = normalize(vec3(calmed.x, 1.0, calmed.y));
+
     // Schlick Fresnel (F0 = 0.02 for water)
-    float ndv = max(0.0, dot(normal, view));
+    float ndv = max(0.0, dot(calm, view));
     float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.6);
 
     // Sky & horizon reflection
-    vec3 refl = reflect(-view, normal);
+    vec3 refl = reflect(-view, calm);
     refl.y = max(0.015, refl.y);
     vec3 reflected = skyPhoto(refl, sun, sunset, storm, t) * vec3(0.88, 0.97, 1.04);
+    // white clouds mirrored at full strength lie on the sea as hard blotches
+    reflected /= 1.0 + 1.1 * max(0.0, dot(reflected, vec3(0.333)) - 0.45) * (1.0 - sunset);
     float gloss = 0.0;
     if (uMirrorOn > 0.0) {
       // The mirrored world (hulls, islands, the same sky), bent into silky bands by long flowing ripples: four drifting layers
@@ -294,7 +321,7 @@ const oceanFragment = `
         + texture2D(uMirror, muv + vec2(-0.12, 1.25) * smear) * 0.14 + texture2D(uMirror, muv - vec2(-0.14, 1.10) * smear) * 0.10;
       reflected = mix(reflected, thing.rgb / max(thing.a, 0.001) * vec3(0.86, 0.97, 1.06) / (mix(vec3(0.045, 0.14, 0.22), vec3(1.0), skyLight.w) * (1.0 - storm * 0.26)), clamp(thing.a, 0.0, 1.0));
       // the same ripples tilt how much sky each patch of water returns, so the sheen runs in bands
-      fresnel = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(normalize(normal + vec3(flow.x, 0.0, flow.y) * 0.9), view)), 4.2);
+      fresnel = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(normalize(calm + vec3(flow.x, 0.0, flow.y) * 0.65), view)), 4.2);
       // far out many small faces share a pixel: they tilt towards the eye and return less than flat water would
       fresnel *= mix(1.0, 0.72, smoothstep(40.0, 260.0, distEye));
       gloss = 0.06 * smoothstep(0.6, 4.5, d);
@@ -308,10 +335,14 @@ const oceanFragment = `
     float a2 = rough * rough;
     float denom = ndh * ndh * (a2 - 1.0) + 1.0;
     float ggx = a2 / max(0.0001, 3.14159 * denom * denom);
-    float rSun = max(0.0, dot(refl, sun));
-    float glint = pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034;
+    vec3 spark = reflect(-view, normal);
+    spark.y = max(0.015, spark.y);
+    float rSun = max(0.0, dot(spark, sun));
+    // glitter keeps to the road under the sun and dies out with distance
+    float road = smoothstep(0.6, 0.98, dot(normalize(-view.xz + 1e-5), normalize(sun.xz + 1e-5)));
+    float glint = (pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034) * (0.1 + 0.9 * road) * (1.0 - 0.7 * smoothstep(40.0, 240.0, distEye));
     vec3 specCol = mix(vec3(1.0, 0.92, 0.76), vec3(1.0, 0.64, 0.30), sunset);
-    color += specCol * (glint + 0.07 * pow(rSun, 18.0)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
+    color += specCol * (glint + 0.07 * pow(rSun, 18.0) * (0.3 + 0.7 * road)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
 
     // Surf: swells steepen over the shallows, break in a white line, and leave a sheet of foam that thins into lace as it drains.
     // foam.jpg R is a foam sheet with bubbles of every size: lowering its cover opens the holes one by one.
@@ -324,7 +355,7 @@ const oceanFragment = `
     float breaker = smoothstep(0.80, 0.97, roll) * (1.0 - smoothstep(0.97, 1.0, roll)) * smoothstep(3.1, 0.7, surf) * smoothstep(-0.1, 0.35, surf);
     float drain = pow(roll, 1.6) * smoothstep(2.6, 0.1, surf) * 0.62;
     float waterline = 1.0 - smoothstep(-0.02, 0.20 + 0.1 * sin(setIn), surf);
-    float whitecap = smoothstep(0.30, 0.95, vCrest + (c.b - 0.45) * 0.7) * clamp((wind - 0.8) * 0.5, 0.0, 0.62) * detailFade;
+    float whitecap = smoothstep(0.55, 1.15, vCrest + (c.b - 0.45) * 0.7) * clamp((wind - 0.8) * 0.5, 0.0, 0.62) * detailFade;
     float cover = clamp(max(max(breaker, waterline * 0.78), max(drain, whitecap)), 0.0, 1.0);
     float foam = smoothstep(1.0 - cover, 1.32 - cover, froth) * smoothstep(0.0, 0.12, cover);
     vec3 foamCol = mix(vec3(0.88, 0.94, 0.94), vec3(1.0, 0.86, 0.72), sunset * 0.42) * (0.72 + 0.34 * froth) * (1.0 - cloudShadow * 0.3);

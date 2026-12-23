@@ -26,7 +26,9 @@ import { wildSites } from './wilds'
 import { RiftView } from './rift-view'
 import { buildChamber, type Chamber } from './temple'
 import { MistPass } from './depths/mist'
+import { flameClock } from './flame'
 import { AirPass, CrispShader, FilmShader } from './air-pass'
+import { softShadows } from './soft-shadow'
 import { SKY_GLSL } from './sky-photo'
 import { glow, setFeet, setLamps, bindField, type Foot } from './depths/light'
 import { omenFx } from './delve/rules'
@@ -202,7 +204,7 @@ function createEnvScene() {
     uSunDir: { value: new T.Vector3(0.4, 0.5, -0.7).normalize() },
     uSunCol: { value: new T.Color(0xffe0b0) },
     uSunPow: { value: 4.5 },
-    // the photographed sky as the light probe (0.29); 0 below ground and under water, which keep the plain gradient
+    // the photographed sky as the light probe (0.30); 0 below ground and under water, which keep the plain gradient
     uPhoto: { value: 0 }, uSunset: { value: 0 }, uStorm: { value: 0 }, uDay: { value: 1 }, uClock: { value: 0 },
     skyDay: { value: null as T.Texture | null }, skyGold: { value: null as T.Texture | null }, skyStorm: { value: null as T.Texture | null },
   }
@@ -272,10 +274,11 @@ export class Engine {
   private shadowAt = 0 // last shadow pass below ground on a phone
   private leftAt = 0 // last frame spent below ground
   private mist: MistPass | null = null
-  private air: AirPass | null = null // above ground (0.29): occlusion, contact shadow and the air's own colour
+  private air: AirPass | null = null // above ground (0.30): occlusion, contact shadow and the air's own colour
   private film: ShaderPass | null = null
   private crisp: ShaderPass | null = null
   private frames = 0
+  private mistFloor = 0
   private sanitize: ShaderPass | null = null
   private vaultEnv: T.WebGLRenderTarget | null = null
   private courtFx: Court | null = null
@@ -422,6 +425,7 @@ export class Engine {
     Object.assign(this.sun.shadow.camera, { left: -34, right: 34, bottom: -34, top: 34, near: 1, far: 260 })
     this.sun.shadow.camera.updateProjectionMatrix()
     this.gl.shadowMap.type = T.PCFSoftShadowMap
+    if (!slow && j.settings.quality !== 'Performance') softShadows(j.settings.quality === 'Cinematic') // before anything compiles
 
     const input = new Input(
       canvas,
@@ -578,7 +582,7 @@ export class Engine {
       this.look = createLook(this.eye)
       this.composer.addPass(this.look.grab) // first: it reads the scene's own depth, which the air pass swaps away
       this.air?.dispose()
-      this.air = new AirPass(this.eye, this.quality === 'Cinematic')
+      this.air = new AirPass(this.eye, this.sun, this.quality === 'Cinematic')
       this.composer.addPass(this.air)
       this.mist?.dispose()
       this.mist = new MistPass(this.eye, this.quality === 'Cinematic')
@@ -827,7 +831,8 @@ export class Engine {
       storm = s.storm,
       dim = 1 - light,
       early = h < 10 || h > 16.54,
-      night = inside || water ? 0 : dim // open air after dusk: a brighter moon, a back light and a lantern fill
+      night = inside || water ? 0 : dim, // open air after dusk: a brighter moon, a back light and a lantern fill
+      daybreak = inside || water || storm ? 0 : clamp((1.5 - Math.abs(h - 6.25)) / 0.75, 0, 1) // first light, 5:30 to 7:00: gold in the air
     const sunHeight = clamp(Math.sin(((h - 6.2) * Math.PI) / 13.87), 0.21, 1),
       azimuth = h > 12 ? -1 : 1
     const dir = this.sunDir.value.set(
@@ -836,24 +841,31 @@ export class Engine {
       -0.96,
       light,
     )
-    const flicker = storm && Math.sin(s.time * 5.21 + Math.sin(s.time * 2.7)) > 0.987
+    // lightning: about one beat in three strikes, a blink that fades; the sky shader in sea.ts works out the same one
+    const beat = s.time * 0.8292, flash = storm && (Math.floor(beat) * 0.618034) % 1 < 0.32 ? clamp((Math.sin((beat % 1) * Math.PI * 2) - 0.965) * 40, 0, 1) : 0
     this.wind.value = s.swell
     const rich = !!this.composer // the film curve and the photographed fill light carry a harder, truer sun
     this.tint.value.setHex(early ? (rich ? 0xf0cfae : 0xfbe0c0) : rich ? 0xaecbe0 : 0xc0dce9)
     if (storm) this.tint.value.setHex(rich ? 0x55646f : 0x7a8d98)
+    this.tint.value.lerp(this._tmpCol.setHex(0xffbe80), daybreak * 0.6)
     const haze = this.scene.fog as T.FogExp2
-    haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x21394e), dim)
+    haze.color.copy(this.tint.value).lerp(this._tmpCol.setHex(0x2a4670), dim * (1 - 0.75 * daybreak))
+    const misty = !inside && !water && s.weather === 'Mist'
+    if (rich && misty) haze.color.setHex(early ? 0xe4d2c2 : 0xb9d0d6).lerp(this._tmpCol.setHex(0x2a4266), dim)
+    // under a storm the far land stands darker than the sky behind it, and nearer islands darker still
+    if (rich && storm && !inside && !water) haze.color.multiplyScalar(0.55).lerp(this._tmpCol.setHex(0xb8cbe8), flash * 0.3)
     haze.density = inside
       ? 0.018
       : water
         ? 0.058
         : s.weather === 'Mist'
-          ? 0.0076
+          ? (rich ? 0.0042 : 0.0076) // the composer lays ground mist on top
           : storm
-            ? (rich ? 0.0034 : 0.0052)
+            ? (rich ? 0.0024 : 0.0052)
             : s.night
               ? 0.0042
               : rich ? 0.0019 : 0.00265
+    haze.density *= 1 + 0.5 * daybreak
     if (inside) haze.color.setHex(0x143136)
     else if (water) haze.density = deepFog(haze.color, this.eye.position, s.deep.near, s.deep.boss?.silt, light)
     const back = this.scene.background as T.Color
@@ -866,13 +878,14 @@ export class Engine {
     this.ambient.color
       .setHex(inside ? 0x93e1e0 : water ? 0xa4ecea : early ? 0xffe6cc : 0xdcecff)
       .lerp(this._tmpCol.setHex(0x649be6), dim * 0.76)
-    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : rich ? (storm ? 0.75 : 0.42 + 0.12 * light) + night * 0.42 : 0.27 * light + 1.2 + night * 0.35
-    this.ambient.groundColor.setHex(inside ? 0x8f6b4e : 0x4f7872)
+    this.ambient.intensity = inside ? 1.02 : water ? 1.1 + 1.7 * light : rich ? (storm ? 0.75 + flash * 2.2 : 0.42 + 0.12 * light) + night * 0.66 : 0.27 * light + 1.2 + night * 0.35
+    this.ambient.groundColor.setHex(inside ? 0x8f6b4e : water ? 0x2f9cc0 : 0x4f7872) // under water the sea throws blue back up
+    if (night > 0) this.ambient.groundColor.lerp(this._tmpCol.setHex(0x2c5578), night)
 
     this.sun.color
       .setHex(inside ? 0x94fdea : water ? 0xd2f6ff : early ? 0xffc678 : 0xffeed2)
       .lerp(this._tmpCol.setHex(0x82baff), dim)
-    this.sun.intensity = inside ? 1.18 : flicker ? 5.2 : (storm ? 1.08 : rich ? (early ? 3.7 : 4.3) * light + 0.9 : (early ? 3 : 2.7) * light + 1) + night * 0.3
+    this.sun.intensity = inside ? 1.18 : (storm ? 1.08 + flash * 4.1 : rich ? (early ? 3.7 : 4.3) * light + 0.9 : (early ? 3 : 2.7) * light + 1) + night * (rich ? 0.75 : 0.3)
 
     // Subtle cool turquoise sea-bounce / rim light separating hero & architecture silhouettes
     this.rim.position.set(s.j.x - dir.x * 55, s.y + 22, s.j.z - dir.z * 55)
@@ -883,7 +896,7 @@ export class Engine {
     if (night > 0) {
       this.rim.position.lerp(this._tmpV1.set(ahead.x * 55, 42, ahead.z * 55), night)
       this.rim.color.lerp(this._tmpCol.setHex(0x8fc4ff), night)
-      this.rim.intensity += night * 0.55
+      this.rim.intensity += night * (rich ? 1.15 : 0.55)
     }
 
     // Texel-snapped shadow frustum eliminates shimmering jagged shadow edges while walking!
@@ -918,8 +931,15 @@ export class Engine {
     this.fire.intensity = 0
     this.fire.color.setHex(0xff7228)
     this.fire.distance = 14
-    // away from a campfire the same light is her moon lantern after dusk (the light count stays constant)
-    if (night > 0 && !(id < 8 && dist(p, s.j) < 9)) {
+    let glowing = false
+    // away from a campfire the same light is her moon lantern after dusk, and under water the glimmer that models her back
+    // (the light count stays constant)
+    if (water) {
+      this.fire.position.set(s.j.x - ahead.x * 1.5 + ahead.z * 0.8, s.y + 2.1, s.j.z - ahead.z * 1.5 - ahead.x * 0.8)
+      this.fire.color.setHex(0x74d6ff)
+      this.fire.distance = 7
+      this.fire.intensity = 9
+    } else if (night > 0 && !(id < 8 && dist(p, s.j) < 9)) {
       this.fire.position.set(s.j.x - ahead.x * 2, s.y + 3.4, s.j.z - ahead.z * 2)
       this.fire.color.setHex(0xb4d0ff)
       this.fire.distance = 20
@@ -927,7 +947,9 @@ export class Engine {
     } else if (!inside && id < 8 && dist(p, s.j) < 42) {
       this.fire.position.set(p.x, ground(p) + 1.08, p.z)
       const f = 1 + 0.16 * Math.cos(s.time * 17.3) + 0.09 * Math.sin(s.time * 29.1)
-      this.fire.intensity = (6.2 + dim * 8.5) * f
+      this.fire.distance = 14 + dim * 6
+      this.fire.intensity = (6.2 + dim * 14) * f
+      glowing = true
     }
 
     // Update atmospheric post-processing uniforms
@@ -958,7 +980,24 @@ export class Engine {
         this.air.enabled = !inside
         // the lamp that casts the shadows stands higher than the disc one sees at dusk: contact shadows follow the lamp
         const lamp = this._tmpV1.copy(this.sun.position).sub(this.sun.target.position).normalize()
-        this.air.feed(dir, lamp, u.uSunColor.value, water || storm ? 0 : light * (early ? 0.95 : 0.42), haze.color, water ? 0 : storm ? 1.6 : 1, water || storm ? 0 : 0.35 + 0.5 * light, this.frames++)
+        this.air.feed(dir, lamp, u.uSunColor.value, water || storm ? 0 : light * (early ? 0.95 : 0.42) + daybreak * 0.45, haze.color, water ? 0 : storm ? 1.6 : 1 + daybreak * 1.2, water || storm ? 0 : 0.35 + 0.5 * light, this.frames++)
+        const air = this.air.u, open = !water && !storm, wood = s.location === 2 ? 1 : 0
+        const dawn = clamp(1 - Math.abs(h - 7.2) / 2.4, 0, 1), dusk = clamp(1 - Math.abs(h - 17.8) / 2.2, 0, 1)
+        // shafts: strong with a low sun, under the canopy and in mist, a hint at noon and by moonlight
+        air.shaft.value.setHex(night > 0.5 ? 0x7fa4ff : early ? 0xffbe74 : 0xfff0d2)
+          .multiplyScalar(open ? light * (0.1 + 0.5 * Math.max(dawn, dusk) + 0.35 * wood + (misty ? 0.55 : 0)) + daybreak * 0.3 + night * (misty ? 0.12 : 0.05) : 0)
+        // ground mist: Mist weather, and a thin one at daybreak, at dusk and under the wet canopy
+        this.mistFloor = Math.abs(this.mistFloor - s.y) <= 12 ? mix(this.mistFloor, s.y, clamp(dt * 0.6, 0, 1)) : s.y // also heals a bad height
+        air.mist.value.set(misty ? (wood ? 0.02 : 0.024) : open ? Math.max(dawn * 0.009, daybreak * 0.012, dusk * 0.0016, wood * 0.0022 * light) : 0, this.mistFloor - 0.6, misty ? 4.5 : 3.2)
+        air.mistColor.value.copy(haze.color).lerp(this._tmpCol.setHex(early ? 0xffe2c4 : 0xe4f2f4), 0.3 * light)
+        if (!misty) air.mistColor.value.lerp(this._tmpCol.setHex(0xe89a58), Math.max(dusk * 0.55, daybreak * 0.7)) // golden hour: amber over the water, not milk
+        if (wood) air.mistColor.value.lerp(this._tmpCol.setHex(0x86ad9c), 0.45 * light) // cool and green under the wet canopy
+        air.fireAt.value.copy(this.fire.position)
+        air.fireGlow.value.copy(this.fire.color).multiplyScalar(glowing ? this.fire.intensity * (misty ? 0.0036 : 0.0002 + 0.0012 * dim) : 0)
+        air.rain.value = storm && !water ? 1 : 0
+        air.flash.value = s.settings.motion && !water ? flash : 0
+        air.time.value = s.time % 1000
+        air.hero.value.set(s.j.x, s.y + 0.8, s.j.z, this.underwaterBlend)
       }
     }
   }
@@ -1188,7 +1227,7 @@ export class Engine {
   private updateScene(dt: number) {
     const s = this.sim,
       j = s.j
-    this.t = this.clock.value = s.time
+    this.t = this.clock.value = flameClock.value = s.time
     if (s.below) {
       // one hall per floor: another temple or another run's seed rebuilds it
       if (this.cave && this.cave.dungeon !== s.temple) {

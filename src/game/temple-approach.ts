@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glowTexture, type Assets } from './assets'
+import { flame } from './flame'
 import { dressCourtProp } from './sanctum'
 import { DEPTH_THEMES } from './depths/themes'
 import { shrineSpot, steleSpots } from './places'
@@ -42,6 +43,7 @@ function courtOf(assets: Assets) {
       return group
     }
     const stele = dress(assets.court.stele), brazier = dress(assets.court.brazier)
+    brazier.getObjectByName('CourtFlame')?.removeFromParent() // each island lights its own colour below
     // out here these are passed, not studied: under half the triangles (the temple's own copies stay whole)
     for (const prop of [stele, brazier]) prop.traverse((o) => {
       if (!(o instanceof T.Mesh)) return
@@ -51,8 +53,6 @@ function courtOf(assets: Assets) {
     })
     // weathered: the court's pale stone reads as a signpost, and the brazier's foot as a traffic cone, out in the daylight
     for (const prop of [stele, brazier]) prop.traverse((o) => { if (o instanceof T.Mesh && o.name === 'CourtStone') (o.material as T.MeshStandardMaterial).color.multiplyScalar(0.62) })
-    // the model's ember bed is wider than its bowl and showed through the bronze as a lit band: draw it in, up by the rim
-    brazier.traverse((o) => { if (o instanceof T.Mesh && o.name === 'CourtEmber') o.geometry.scale(0.76, 1, 0.76).translate(0, 0.12, 0) })
     // the court's gold bars read as lit windows here, and they are three quarters of a stele's triangles
     const gold = stele.getObjectByName('CourtGold')
     if (gold) stele.remove(gold)
@@ -64,38 +64,9 @@ function courtOf(assets: Assets) {
 let worn: T.Material | undefined
 let halo: T.Texture | undefined
 
-/** One tongue of fire: a warm white core, the temple's accent at the edge, the tip fading out */
-function flameTexture(accent: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 64
-  canvas.height = 128
-  const g = canvas.getContext('2d')!, hot = new T.Color(0xfff0c8)
-  for (let k = 0; k < 7; k++) {
-    const s = 1 - k * 0.11, w = 27 * s, tip = 122 - 118 * s
-    g.fillStyle = `#${new T.Color(accent).lerp(hot, (k / 6) ** 2).getHexString()}`
-    g.globalAlpha = 0.22 + k * 0.05
-    g.beginPath()
-    g.moveTo(32, tip)
-    g.bezierCurveTo(32 + w * 0.2, tip + 34 * s, 32 + w * 1.2, 122 - 52 * s, 32 + w, 122 - 26 * s)
-    g.bezierCurveTo(32 + w * 0.8, 126, 32 - w * 0.8, 126, 32 - w, 122 - 26 * s)
-    g.bezierCurveTo(32 - w * 1.2, 122 - 52 * s, 32 - w * 0.2, tip + 34 * s, 32, tip)
-    g.fill()
-  }
-  const fade = g.createLinearGradient(0, 0, 0, 80)
-  fade.addColorStop(0, '#000f')
-  fade.addColorStop(1, '#0000')
-  g.globalAlpha = 1
-  g.globalCompositeOperation = 'destination-out'
-  g.fillStyle = fade
-  g.fillRect(0, 0, 64, 128)
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  return texture
-}
-
 // What tells the eight mouths apart: each temple's accent (depths/themes), a glyph on its steles and its own pair of
 // silhouettes. One set of materials an island, kept: a second build of the island adds none
-type Look = { flame: T.SpriteMaterial; ember?: T.MeshStandardMaterial; glow: T.MeshStandardMaterial }
+type Look = { fire: T.Mesh; ember?: T.MeshStandardMaterial; glow: T.MeshStandardMaterial }
 const looks = new Map<number, Look>()
 function lookOf(i: number, brazier: T.Object3D): Look {
   let look = looks.get(i)
@@ -110,8 +81,9 @@ function lookOf(i: number, brazier: T.Object3D): Look {
     const glow = new T.MeshStandardMaterial({ color: new T.Color(accent).multiplyScalar(0.4), emissive: accent, emissiveIntensity: 0.35, roughness: 0.5 })
     const ember = tinted('CourtEmber', 0.15)
     ember?.emissive.setHex(0xff5412).lerp(new T.Color(accent), 0.3) // coals burn warm; the flame carries the temple's colour
-    const flame = new T.SpriteMaterial({ map: flameTexture(accent), transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false, opacity: 0.78 })
-    looks.set(i, (look = { flame, ember, glow }))
+    const fire = flame(new T.Vector3(), 0.85, 1.3, 1, accent)
+    fire.geometry.userData.sharedAsset = (fire.material as T.Material).userData.sharedAsset = true
+    looks.set(i, (look = { fire, ember, glow }))
   }
   return look
 }
@@ -362,7 +334,7 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
     s.scale.setScalar(size)
     live.add(s)
   }
-  const brazier = court.brazier, firelight: T.BufferGeometry[] = [], tongues: T.Sprite[] = []
+  const brazier = court.brazier, firelight: T.BufferGeometry[] = [], fires: T.Mesh[] = []
   for (const side of [-1, 1]) {
     const p = at(side * 3.5, -6)
     if (busy(p, 0.6)) continue
@@ -370,14 +342,10 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
     bowl.traverse((o) => {
       if (o instanceof T.Mesh && o.name === 'CourtEmber' && look.ember) o.material = look.ember
     })
-    bowl.getObjectByName('CourtFlame')?.removeFromParent() // the model's static spikes: the tongues below burn instead
-    for (const dx of [-0.05, 0.08]) {
-      const s = new T.Sprite(look.flame)
-      s.center.set(0.5, 0.1) // it grows upward from the coals
-      s.position.set(p.x + dx, y(p) + 1.72, p.z)
-      live.add(s)
-      tongues.push(s)
-    }
+    const fire = look.fire.clone()
+    fire.position.set(p.x, y(p) + 1.7, p.z)
+    live.add(fire)
+    fires.push(fire)
     post(bowl, p, 0.58)
     sprite(p, 2.1, 2.2, flameGlow) // a glow at the coals, not a lamp the size of the stele
     // firelight on the ground, without a light: a lit point light here would recompile every material
@@ -413,10 +381,9 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
       doorway.opacity = 0.13 + dusk * 0.02
       look.glow.emissiveIntensity = 0.35 + dusk * 0.5
       if (look.ember) look.ember.emissiveIntensity = 0.7 + dusk * 0.9
-      for (let k = 0; k < tongues.length; k++) {
-        const s = tongues[k], a = t * (8.3 + (k % 2) * 2.9) + k * 2.4, size = k % 2 ? 0.74 : 1
-        s.visible = dusk > 0.15
-        s.scale.set(size * (0.9 + 0.1 * Math.sin(a * 1.7)), size * (1.55 + 0.2 * Math.sin(a) + 0.12 * Math.sin(a * 2.3)), 1)
+      for (let k = 0; k < fires.length; k++) {
+        fires[k].visible = dusk > 0.15
+        fires[k].scale.set(1, 1 + 0.07 * Math.sin(t * 3.3 + k * 2.4), 1)
       }
       gem.rotation.y = t * 0.8
     },

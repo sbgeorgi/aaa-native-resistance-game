@@ -2,7 +2,8 @@ import { bakeScan, SCANS, type Scan, type ScanName } from './scan-kit'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { grain } from './materials'
+import { grain, soften } from './materials'
+import { flame } from './flame'
 import { fieldLit } from './depths/light'
 
 const models = [
@@ -194,24 +195,40 @@ function wovenCloth(mat: T.MeshPhysicalMaterial, weave: T.Texture) {
   }
   mat.customProgramCacheKey = () => 'woven-cloth-1'
 }
-// Hair: two highlights along the strand (after Kajiya and Kay), the second one tinted and shifted towards the tip; beads keep their gloss
+// Hair: black and glossy. Two highlights along the strand (after Kajiya and Kay), the second tinted and shifted towards the tip,
+// and a cool one from the open sky so shaded braids still shine; beads keep their colour and gloss
 function strandHair(mat: T.MeshPhysicalMaterial) {
   mat.onBeforeCompile = (s) => {
+    for (const chunk of ['roughnessmap_fragment', 'lights_physical_fragment', 'lights_fragment_end']) if (!s.fragmentShader.includes(`#include <${chunk}>`)) throw new Error('strandHair: no ' + chunk)
     s.vertexShader = 'varying vec3 hairT; varying vec3 hairP;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nhairT = normalMatrix * vec3(.10, -.97, .20); hairP = position;')
-    s.fragmentShader = 'varying vec3 hairT; varying vec3 hairP;\n' + s.fragmentShader
+    s.fragmentShader = 'varying vec3 hairT; varying vec3 hairP; float bead = 0.;\n' + s.fragmentShader
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float bead = smoothstep(.16, .3, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
-        roughnessFactor = mix(.74, .26, bead);`)
+        bead = smoothstep(.16, .3, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
+        roughnessFactor = mix(.6, .26, bead);
+        diffuseColor.rgb *= mix(vec3(.36, .34, .39), vec3(1.), bead);`)
+      // the wide grazing shine of a plain surface is what turned the locks grey at noon
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        material.specularColor *= mix(.1, 1., bead); material.specularF90 *= mix(.03, 1., bead);
+        #ifdef USE_SHEEN
+          material.sheenColor *= bead;
+        #endif`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        vec3 hV = normalize(vViewPosition);
+        vec3 hT = normalize(normalize(hairT) + normal * .12), hT2 = normalize(normalize(hairT) - normal * .16);
+        float aSky = dot(hT, normalize(hV + normalize(mat3(viewMatrix) * vec3(0., 1., .0))));
+        // one band in the body's own space (metres from the skull), so it rides the braids instead of sparkling on every twist
+        float bandY = (hairP.y + .13 - .022 * sin(hairP.x * 31. + hairP.z * 17.)) / .055, band = exp(-bandY * bandY) * (.35 + .65 * saturate(dot(normal, hV)));
+        reflectedLight.indirectSpecular += (band * vec3(.022, .024, .034) + pow(max(0., 1. - aSky * aSky), 40.) * vec3(.002, .003, .006)) * (1. - bead);
         #if NUM_DIR_LIGHTS > 0
-          vec3 hV = normalize(vViewPosition), hH = normalize(hV + directionalLights[0].direction);
-          float jag = fract(sin(dot(floor(hairP.xz * 260.), vec2(12.98, 78.23))) * 43758.5) - .5;
-          vec3 hT = normalize(normalize(hairT) + normal * (.12 + jag * .22)), hT2 = normalize(normalize(hairT) + normal * (-.16 + jag * .22));
-          float a1 = dot(hT, hH), a2 = dot(hT2, hH), wrapL = clamp(dot(normal, directionalLights[0].direction) * .6 + .4, 0., 1.);
-          reflectedLight.directSpecular += (pow(max(0., 1. - a1 * a1), 60.) * vec3(.024) + pow(max(0., 1. - a2 * a2), 18.) * vec3(.022, .013, .008)) * directionalLights[0].color * wrapL * (1. - bead);
+          vec3 hH = normalize(hV + directionalLights[0].direction);
+          float a1 = dot(hT, hH), a2 = dot(hT2, hH), nl = saturate(dot(normal, directionalLights[0].direction)), wrapL = clamp(dot(normal, directionalLights[0].direction) * .6 + .4, 0., 1.);
+          // how much of the sun reaches here, read back from the diffuse term: no highlight inside a cast shadow
+          float open = clamp(dot(reflectedLight.directDiffuse, vec3(1.)) / max(1e-6, nl * dot(directionalLights[0].color * material.diffuseColor, vec3(1.)) * RECIPROCAL_PI), 0., 1.);
+          open = mix(1., open, smoothstep(0., .25, nl));
+          reflectedLight.directSpecular += (pow(max(0., 1. - a1 * a1), 140.) * vec3(.009, .009, .011) + pow(max(0., 1. - a2 * a2), 50.) * vec3(.004, .002, .001)) * directionalLights[0].color * wrapL * open * (1. - bead);
         #endif`)
   }
-  mat.customProgramCacheKey = () => 'strand-hair-3'
+  mat.customProgramCacheKey = () => 'strand-hair-30b'
 }
 
 export function markShared(root: T.Object3D | T.BufferGeometry | T.Material | T.Texture) {
@@ -430,34 +447,74 @@ export async function loadAssets(
     sheenRough: 0.62,
     sheenColor: 0xffd7b0,
   })
-  // Subtle warm subsurface wrap-lighting on skin & woven fabric for living character look
+  // Skin, cropped hair and cloth told apart in one shader. The atlas's first tile is its plain one: warm there is skin, near-black is hair
   if (!compact) {
     peopleMat.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-        float skinMask = smoothstep(0.05, 0.22, diffuseColor.r - diffuseColor.b) * (1.0 - metalnessFactor);
-        float rimN = pow(1.0 - max(0.0, dot(normalize(normal), normalize(vViewPosition))), 2.8);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, 0.62, 0.38) * skinMask * (0.10 + 0.24 * rimN);`,
-      )
-      // threads and pores (0.29): the weave photo laid eight and thirty times finer over the atlas, as light, dark and relief
-      shader.uniforms.threads = { value: textures.woven }
+      for (const chunk of ['color_fragment', 'normal_fragment_maps', 'lights_physical_fragment', 'lights_fragment_end', 'emissivemap_fragment']) if (!shader.fragmentShader.includes(`#include <${chunk}>`)) throw new Error('peopleMat: no ' + chunk)
+      // threads (0.30): the weave photo laid eight and thirty times finer over the atlas, as light, dark and relief
       shader.uniforms.threadScan = { value: weave }
-      shader.fragmentShader = ('uniform sampler2D threadScan;\n' + shader.fragmentShader)
+      shader.uniforms.poreScan = { value: textures['detail-normal'] }
+      shader.vertexShader = 'varying vec3 bodyP; varying vec3 bodyN;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nbodyP = position; bodyN = normal;')
+      shader.fragmentShader = ('uniform sampler2D threadScan, poreScan;\nvarying vec3 bodyP; varying vec3 bodyN;\nfloat bareSkin = 0., cropHair = 0., thread = 1., pore = 0., warm = 0.;\n' + shader.fragmentShader)
         .replace('#include <color_fragment>', `#include <color_fragment>
-          vec2 thUv = vMapUv * 46.;
-          float thread = texture2D(threadScan, thUv).g / .4 * .7 + texture2D(threadScan, thUv * 3.7).g / .4 * .3;
-          float bareSkin = smoothstep(.05, .22, diffuseColor.r - diffuseColor.b) * smoothstep(.5, .2, diffuseColor.r);
-          diffuseColor.rgb *= mix(clamp(thread, .55, 1.5), 1., bareSkin * .72);
+          vec2 thUv = vMapUv * 46., tile = floor(vMapUv * 4.);
+          float plain = step(tile.x + tile.y * 4., .5), near = smoothstep(6., 1.5, length(vViewPosition));
+          thread = texture2D(threadScan, thUv).g / .4 * .7 + texture2D(threadScan, thUv * 3.7).g / .4 * .3;
+          thread = 1. + (thread - 1.) * (1. + .5 * near);
+          warm = smoothstep(.05, .22, diffuseColor.r - diffuseColor.b);
+          bareSkin = plain * warm * smoothstep(.62, .34, diffuseColor.r);
+          cropHair = plain * (1. - smoothstep(.022, .06, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))));
+          diffuseColor.rgb *= mix(clamp(thread, .5, 1.55), 1., max(bareSkin, cropHair));
           // the atlas paints skin a flat orange: living brown skin is less saturated, with the red kept
           float orange = smoothstep(.10, .34, diffuseColor.r - diffuseColor.b) * smoothstep(1.15, 1.6, diffuseColor.r / max(diffuseColor.g, .01));
           float skL = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(skL), diffuseColor.rgb, .74) * vec3(.80, .71, .66), orange);`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(skL), diffuseColor.rgb, .74) * vec3(.80, .71, .66), orange);
+          // pores and uneven blood under the skin, laid from three sides in the body's rest pose
+          vec3 bw = pow(abs(normalize(bodyN)), vec3(4.)); bw /= max(.0001, bw.x + bw.y + bw.z);
+          vec3 bp = bodyP * 5.5;
+          vec2 pd = texture2D(poreScan, bp.zy).rg * bw.x + texture2D(poreScan, bp.xz).rg * bw.y + texture2D(poreScan, bp.xy).rg * bw.z;
+          pore = (pd.x + pd.y - 1.) * bareSkin * smoothstep(8., 2., length(vViewPosition));
+          float blood = texture2D(poreScan, bodyP.xy * .45 + bodyP.z * .31).r - .5;
+          diffuseColor.rgb *= (1. + pore * .2) * mix(vec3(1.), vec3(1.14, .9, .86), clamp(blood * 1.6, -.5, .7) * bareSkin);
+          diffuseColor.rgb *= mix(1., .55, cropHair);`)
+        // a hurt flush or a glow lights skin and cloth, not black hair: red on black read as dyed
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1. - .9 * cropHair;')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          vec2 thD = vec2(dFdx(thread), dFdy(thread)) * smoothstep(6., 1.2, length(vViewPosition)) * .22;
-          normal = normalize(normal - vec3(thD, 0.) * mix(1., .35, bareSkin));`)
+          vec2 thD = vec2(dFdx(thread), dFdy(thread)) * smoothstep(6., 1.2, length(vViewPosition)) * .26 * (1. - max(bareSkin, cropHair));
+          thD += vec2(dFdx(pore), dFdy(pore)) * .16;
+          normal = normalize(normal - vec3(thD, 0.));`)
+        // oil on what faces the sky (shoulders, cheeks, brow); no velvet on skin or hair
+        .replace('#include <lights_physical_fragment>', `
+          float oil = smoothstep(.05, .8, normalize(bodyN).y);
+          roughnessFactor = mix(roughnessFactor, mix(.54, .37, oil) - pore * .3, bareSkin * .92);
+          roughnessFactor = mix(roughnessFactor, .42, cropHair);
+          #include <lights_physical_fragment>
+          material.specularColor *= 1. - .5 * cropHair; material.specularF90 *= 1. - .82 * cropHair;
+          #ifdef USE_SHEEN
+            material.sheenColor *= (1. - bareSkin) * (1. - cropHair);
+          #endif`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          float facing = saturate(dot(normal, normalize(vViewPosition)));
+          float rimN = pow(1. - facing, 2.8);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.15, .62, .38) * warm * (1. - metalnessFactor) * (.10 + .24 * rimN) * (1. - .6 * bareSkin);
+          // loose fibres catch the light round the edge of cloth
+          float fibre = (1. - bareSkin) * (1. - cropHair) * (1. - metalnessFactor) * clamp(thread, .5, 1.6) * pow(1. - facing, 3.2);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * fibre * .5;
+          #if NUM_DIR_LIGHTS > 0
+            float toSun = dot(normal, directionalLights[0].direction);
+            vec3 sunC = directionalLights[0].color;
+            // light that enters skin leaves it red, just past the shadow line
+            float past = clamp((toSun + .45) / 1.45, 0., 1.) - saturate(toSun);
+            reflectedLight.directDiffuse += diffuseColor.rgb * sunC * RECIPROCAL_PI * past * vec3(.95, .26, .1) * bareSkin * .8;
+            reflectedLight.directDiffuse += diffuseColor.rgb * sunC * fibre * saturate(toSun + .6) * .3;
+            reflectedLight.indirectDiffuse *= mix(vec3(1.), mix(vec3(.82, .86, 1.04), vec3(1.05, 1., .96), saturate(toSun * 1.6 + .2)), bareSkin);
+            reflectedLight.directDiffuse += sunC * pow(1. - facing, 4.) * saturate(toSun + .35) * vec3(.05, .032, .022) * bareSkin;
+            // a ring of shine round cropped black hair
+            float ha = dot(normalize(mat3(viewMatrix) * vec3(0., 1., 0.) + normal * .15), normalize(normalize(vViewPosition) + directionalLights[0].direction));
+            reflectedLight.directSpecular += sunC * pow(max(0., 1. - ha * ha), 36.) * vec3(.03, .028, .03) * cropHair * saturate(toSun * .6 + .4);
+          #endif`)
     }
-    peopleMat.customProgramCacheKey = () => 'people-sss-pbr-29c'
+    peopleMat.customProgramCacheKey = () => 'people-skin-30c'
   }
 
   // Helper to ensure triplanar-ish box UVs on un-UV'd sovereign stone pieces
@@ -478,6 +535,7 @@ export async function loadAssets(
   models.forEach((name) =>
     meshes[name].traverse((m) => {
       if (!(m instanceof T.Mesh)) return
+      if (!compact && (name === 'amana' || name === 'villager' || name === 'expedition' || (name === 'sovereign' && !/Watch|Lintel/.test(m.name)))) soften(m.geometry)
       if (name === 'sovereign') {
         const stone = /Watch|Lintel/.test(m.name)
         const relief = /SunRelief/.test(m.name)
@@ -563,6 +621,9 @@ export async function loadAssets(
       m.castShadow = m.receiveShadow = true
     }),
   )
+
+  // the hearth ships as stones and logs: real fire stands in it
+  meshes.fire.add(flame(new T.Vector3(0, 0.16, 0), 1.15, 1.45, 0.9))
 
   if (!compact) {
     boatMat.onBeforeCompile = wetTimber

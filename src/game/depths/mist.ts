@@ -110,7 +110,7 @@ export class MistPass extends Pass {
     this.quad = new FullScreenQuad(this.material)
   }
   theme(t: DepthTheme, thick = 1, flame = 1) {
-    this.u.halo.value = 0.0055 * flame
+    this.u.halo.value = 0.0031 * flame // more than this and every fire fogs the whole room orange
     this.u.fogColor.value.setHex(t.mist)
     this.u.density.value = t.haze * thick * 0.6
   }

@@ -61,6 +61,8 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
       ${touchDecl}
       varying vec3 vGrass; varying float vUp;
       vec4 gHash(vec2 p) { vec4 q = fract(vec4(p.xyxy) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
+      float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(gHash(i).x, gHash(i + vec2(1., 0.)).x, f.x), mix(gHash(i + vec2(0., 1.)).x, gHash(i + 1.).x, f.x), f.y); }
       // height, cover and slope on the ground tile's own two triangles
       vec2 landAt(vec2 p, out vec3 n) {
         ivec2 size = textureSize(uLand, 0);
@@ -78,10 +80,9 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
         vec2 root = (gc + .5 + (r.xy - .5) * .9 + spin * blade.xy) * ${STEP.toFixed(2)};
         vec3 landN; vec2 land = landAt(root, landN);
         float away = distance(root, uMid), t = position.y;
-        // meadow patches: knee-high drifts, short cropped turf, and bare spots where the ground shows
-        float drift = .5 + .5 * sin(root.x * .23 + 1.9 * sin(root.y * .13)) * cos(root.y * .27 + 1.3 * sin(root.x * .11));
-        float fine = .5 + .5 * sin(root.x * 1.7 + 2. * sin(root.y * 1.1)) * sin(root.y * 1.9);
-        float cover = smoothstep(.26, .56, land.g + (q.x - .5) * .3 + (fine - .5) * .14) * step(r.w * .42, land.g);
+        // meadow patches: waist-to-shin drifts, short cropped turf, and bare spots where the ground shows
+        float fine = gNoise(root * 1.25 + 5.);
+        float cover = smoothstep(.26, .56, land.g + (q.x - .5) * .3 + (fine - .5) * .22) * step(r.w * .42, land.g);
         float grown = cover * (1. - smoothstep(${(reach * 0.62).toFixed(1)}, ${(reach * 0.97).toFixed(1)}, away + q.y * 1.5)) * smoothstep(.70, .84, landN.y);
         // nothing below runs for blades behind the lens, beyond the edge or on bare ground
         vec2 toRoot = root - cameraPosition.xz;
@@ -90,23 +91,51 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
         for (int i = 0; i < ${KEEP_OUT}; i++) grown *= smoothstep(uOut[i].z, uOut[i].z + .35, distance(root, uOut[i].xy));
         for (int i = 0; i < uCuts.length(); i++) if (uCuts[i].w > 0. && distance(root, uCuts[i].xy) < 1.) grown *= clamp((grassClock - uCuts[i].z - 40.) * .1, .12, 1.);
         }
-        float tall = mix(.17, .56, drift * drift) * mix(.55, 1.3, q.z) * grown;
-        float yaw = turn + blade.z, bend = mix(.25, .95, q.w);
+        // blades behind the lens or on bare ground stop here: the noise below is most of the shader's cost
+        vec3 grassP = vec3(root.x, -999., root.y), objectNormal = vec3(0., 1., 0.);
+        vGrass = vec3(0.);
+        if (grown > .004) {
+        float drift = smoothstep(.24, .76, gNoise(root * .13) * .68 + gNoise(root * .41 + 17.) * .32);
+        // some blades are seed stalks in the dry patches, some carry a flower where a drift of one colour blooms
+        float dry = smoothstep(.45, .8, gNoise(root * .19 + 41.)), bloom = gNoise(root * .24 + 73.);
+        float seed = step(.92 - .07 * dry, q.w) * step(.3, drift), flower = step(q.w, .12) * smoothstep(.66, .74, bloom);
+        float tall = mix(.12, .36, drift) * mix(.55, 1.3, q.z) * (.82 + .36 * r.z) * grown;
+        tall *= 1. + seed * .35;
+        tall = mix(tall, mix(.17, .34, q.z) * (.7 + .6 * drift) * grown, flower);
+        // round the hero the sward stays under a jaguar's knee, so foes and companion read
+        if (uHero.w > 0.) tall = min(tall, mix(.15, .8, smoothstep(2.5, 7., distance(root, uHero.xz))) * (.75 + .5 * q.w));
+        float yaw = turn + blade.z, bend = mix(.25, .95, q.x) * (1. - .7 * max(flower, seed * .5));
         vec2 lean = vec2(cos(yaw), sin(yaw));
-        // gusts run over the meadow in fronts; each blade adds its own quick shiver
-        float front = sin(grassClock * 1.25 + root.x * .31 + root.y * .24) * .5 + .5, gust = (.25 + .75 * front * front) * (.45 + .4 * grassWind);
-        vec2 blow = vec2(.86, .5) * gust * .55 + lean * sin(grassClock * 5.2 + q.x * 40.) * .06;
+        // gusts roll over the meadow in long fronts; each blade adds its own quick shiver
+        float roll = root.x * .30 + root.y * .21 + gNoise(root * .11) * 4. - grassClock * 1.7;
+        float front = pow(.5 + .5 * sin(roll), 3.), gust = (.18 + .95 * front) * (.45 + .4 * grassWind);
+        vec2 blow = vec2(.82, .57) * gust * .66 + lean * sin(grassClock * 5.2 + q.x * 40.) * .06;
         vec2 rel = root - uHero.xz; float dd = length(rel) + .001;
-        float press = uHero.w > 0. ? (1. - smoothstep(.12, .78, dd)) * (1. - smoothstep(.9, 1.8, abs(land.r - uHero.y))) : 0.;
-        vec2 arc = (lean * bend * .62 + blow) * t * t * tall + rel / dd * press * .30 * t;
-        float eyeD = distance(vec3(root.x, land.r, root.y), cameraPosition);
+        float press = uHero.w > 0. ? (1. - smoothstep(.18, .95, dd)) * (1. - smoothstep(.9, 1.8, abs(land.r - uHero.y))) : 0.;
+                float eyeD = distance(vec3(root.x, land.r, root.y), cameraPosition);
         vec2 look = normalize(cameraPosition.xz - root + 1e-4), wide = normalize(vec2(-lean.y, lean.x) + vec2(-look.y, look.x) * 1.1);
-        float thick = mix(.0042, .0085, q.y) * (1. + eyeD * .13) * step(.02, tall);
-        vec3 grassP = vec3(root.x + arc.x + wide.x * position.x * thick, land.r - .015 + t * tall * (1. - .30 * bend * t) * (1. - .62 * press), root.y + arc.y + wide.y * position.x * thick);
+        // the third ring of points is where a seed head or a flower swells
+        float head = step(.5, t) * step(t, .9), top = step(.9, t);
+        float thick = mix(.0050, .0096, q.y) * (1. + eyeD * .13) * step(.02, tall);
+        float swell = mix(1., mix(.45, 1.7, head), seed) * mix(1., mix(.3, 2.1, head), flower);
+        // a flower's top three points close up into a small round head on its stalk
+        float rise = mix(t, step(.1, t) + (top - step(.1, t) * step(t, .5)) * .013 / max(tall, .05), flower);
+        vec2 arc = (lean * bend * .62 + blow) * rise * rise * tall + rel / dd * press * .42 * rise;
+        float side = position.x * thick * swell;
+        grassP = vec3(root.x + arc.x + wide.x * side, land.r - .015 + rise * tall * (1. - .30 * bend * rise) * (1. - .62 * press), root.y + arc.y + wide.y * side);
         // lit as part of the sward, a little by its own face
-        vec3 objectNormal = normalize(landN * .8 + vec3(lean.x, .15, lean.y) * .34 + vec3(0., .25, 0.));
-        vec3 lush = mix(vec3(.070, .128, .022), vec3(.150, .215, .044), q.x), straw = mix(vec3(.25, .215, .085), vec3(.36, .29, .13), q.y);
-        vGrass = mix(lush, straw, clamp(smoothstep(.5, .95, 1. - drift) * .5 + step(.86, q.w) * .8, 0., 1.)) * mix(.5, 1.36, t) * (.84 + .32 * fine);
+        objectNormal = normalize(landN * .8 + vec3(lean.x, .15, lean.y) * .34 + vec3(0., .25, 0.));
+        float tone = gNoise(root * .33 + 9.);
+        vec3 lush = mix(vec3(.052, .112, .020), vec3(.158, .232, .038), clamp(tone * 1.5 - .25 + (q.x - .5) * .5, 0., 1.)), straw = mix(vec3(.20, .175, .056), vec3(.30, .255, .10), q.y);
+        vGrass = mix(lush, straw, clamp(dry * .42 + step(.9, q.z) * .55, 0., 1.)) * mix(.46, 1.28, t) * (.86 + .28 * fine);
+        // sun-bleached tips, seed heads, and the pale underside a passing gust turns up
+        vGrass = mix(vGrass, straw * 1.2, smoothstep(.55, 1., t) * (.1 + .5 * dry));
+        vGrass = mix(vGrass, straw * 1.12, seed * step(.5, t));
+        float kind = gNoise(root * .07 + 131.);
+        vec3 petal = kind < .46 ? vec3(.72, .70, .56) : kind < .62 ? vec3(.80, .52, .045) : kind < .72 ? vec3(.62, .13, .09) : vec3(.30, .20, .55);
+        vGrass = mix(vGrass, petal * (.85 + .3 * q.y), flower * step(.5, t));
+        vGrass *= 1. + .26 * front * t * (1. - flower);
+        }
         vUp = t;
       `)
       .replace('#include <begin_vertex>', 'vec3 transformed = grassP;')
@@ -123,7 +152,7 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
           reflectedLight.directDiffuse += reflectedLight.directDiffuse * vec3(1.5, 1.35, .45) * through * smoothstep(.1, 1., vUp) * 1.4;
         #endif`)
   }
-  mat.customProgramCacheKey = () => `grass-field-${side}`
+  mat.customProgramCacheKey = () => `grass-field31-${side}`
   const mesh = new T.Mesh(geo, mat)
   mesh.frustumCulled = false
   mesh.receiveShadow = true

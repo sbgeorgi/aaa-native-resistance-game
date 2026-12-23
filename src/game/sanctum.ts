@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glowTexture } from './assets'
+import { flame } from './flame'
 import { clamp, ground, step, type Point } from './world'
 
 /**
@@ -85,16 +86,6 @@ function igniteMaterials(textures: TextureSet): Materials {
       roughness: 0.72,
       envMapIntensity: 0.5,
     }),
-    CourtFlame: new T.MeshStandardMaterial({
-      color: 0xffa654,
-      emissive: 0xff6a18,
-      emissiveIntensity: 2.25,
-      roughness: 0.55,
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false,
-      side: T.DoubleSide,
-    }),
   }
 }
 
@@ -114,8 +105,10 @@ export function dressCourtProp(source: T.Group, textures: TextureSet): T.Group {
   source.updateMatrixWorld(true)
   const materials = igniteMaterials(textures)
   const buckets = new Map<string, T.BufferGeometry[]>()
+  const spikes = new T.Box3() // the model's cone flames only say where the fire stands
   source.traverse((node) => {
     if (!(node instanceof T.Mesh)) return
+    if (node.material instanceof T.Material && node.material.name === 'CourtFlame') return void spikes.expandByObject(node)
     const key = node.material instanceof T.Material && materials[node.material.name] ? node.material.name : 'CourtStone'
     const geometry = node.geometry.clone()
     geometry.applyMatrix4(node.matrixWorld)
@@ -139,13 +132,20 @@ export function dressCourtProp(source: T.Group, textures: TextureSet): T.Group {
     const merged = mergeGeometries(list, false)
     list.forEach((g) => g.dispose())
     if (!merged) continue
+    // the model's ember bed is wider than its bowl and showed through the bronze as a flat orange band: draw it in, up by the rim
+    if (key === 'CourtEmber') merged.scale(0.76, 1, 0.76).translate(0, 0.12, 0)
     merged.computeBoundingSphere()
     const mesh = new T.Mesh(merged, materials[key])
     mesh.name = key
     mesh.receiveShadow = true
-    mesh.castShadow = key !== 'CourtFlame' && key !== 'CourtEmber'
-    if (key === 'CourtFlame' || key === 'CourtEmber') mesh.renderOrder = 4
+    mesh.castShadow = key !== 'CourtEmber'
+    if (key === 'CourtEmber') mesh.renderOrder = 4
     group.add(mesh)
+  }
+  if (!spikes.isEmpty()) {
+    const size = spikes.getSize(new T.Vector3()), fire = flame(new T.Vector3(), Math.max(size.x, size.z) * 1.35, size.y * 1.4)
+    spikes.getCenter(fire.position).y = spikes.min.y - 0.04
+    group.add(fire)
   }
   return group
 }
@@ -212,6 +212,89 @@ function alignToGround(object: T.Object3D, p: Point, yaw: number, lift = 0.05) {
   object.rotateY(yaw)
 }
 
+// Moss in some of the joints and short grass out toward the rim, never on the ground where people fight
+function mossCourt(root: T.Group, paving: T.MeshStandardMaterial, center: Point, ao: T.Texture) {
+  paving.onBeforeCompile = (shader) => {
+    for (const chunk of ['map_fragment', 'roughnessmap_fragment']) if (!shader.fragmentShader.includes(`#include <${chunk}>`)) throw new Error('court moss: no ' + chunk)
+    shader.uniforms.courtC = { value: new T.Vector2(center.x, center.z) }
+    shader.vertexShader = 'varying vec2 courtP;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ncourtP = position.xz;')
+    shader.fragmentShader = `uniform vec2 courtC; varying vec2 courtP; float moss = 0.;
+      float mossN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec4 h = fract(sin(vec4(0., 1., 57., 58.) + dot(i, vec2(1., 57.))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+      ` + shader.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float r = length(courtP - courtC), rim = smoothstep(9., ${RADIUS.toFixed(1)}, r);
+          float patchy = mossN(courtP * .55) * .68 + mossN(courtP * 2.1) * .32, fine = mossN(courtP * 19.);
+          float joint = smoothstep(.02, .24, 1. - texture2D(aoMap, vAoMapUv).g + (fine - .5) * .34 * rim);
+          moss = joint * smoothstep(.5, .68, patchy + rim * .2) * smoothstep(5., 8.5, r);
+          // at the very edge it creeps over the stone in soft cushions
+          moss = max(moss, smoothstep(.66, .86, patchy * .75 + fine * .25) * smoothstep(12.4, 14.1, r) * .8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.032, .062, .012), vec3(.12, .17, .03), fine), moss * .92);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .97, moss);')
+  }
+  paving.customProgramCacheKey = () => 'court-moss-30'
+
+  const img = ao.image as CanvasImageSource & { width: number; height: number }
+  if (typeof document === 'undefined' || !img?.width) return
+  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 })
+  const c2d = canvas.getContext('2d', { willReadFrequently: true })
+  if (!c2d) return
+  c2d.drawImage(img, 0, 0, 256, 256)
+  const px = c2d.getImageData(0, 0, 256, 256).data, frac = (v: number) => v - Math.floor(v)
+  const inJoint = (x: number, z: number) => px[(Math.min(255, Math.floor((1 - frac(z / PAVING)) * 256)) * 256 + Math.floor(frac(x / PAVING) * 256)) * 4 + 1] < 215
+  let seed = 7
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+
+  // one tuft: nine bent blades, lit as the ground they grow from so none of them flickers
+  const pos: number[] = [], col: number[] = [], nor: number[] = [], idx: number[] = []
+  for (let b = 0; b < 9; b++) {
+    const a = rand() * Math.PI * 2, out = 0.02 + rand() * 0.05, h = 0.12 + rand() * 0.14, lean = 0.05 + rand() * 0.09, w = 0.012 + rand() * 0.009
+    const dx = Math.cos(a), dz = Math.sin(a), at = pos.length / 3
+    for (const [t, wide] of [[0, 1], [0.6, 0.7], [1, 0]]) {
+      const x = dx * (out * 0.4 + lean * t * t), z = dz * (out * 0.4 + lean * t * t), y = h * t * (1 - 0.18 * t)
+      for (const side of [-1, 1]) {
+        pos.push(x - dz * w * wide * side, y, z + dx * w * wide * side)
+        nor.push(dx * 0.25, 0.94, dz * 0.25)
+        col.push(0.035 + 0.17 * t, 0.075 + 0.24 * t, 0.012 + 0.03 * t)
+      }
+    }
+    for (const q of [0, 2]) {
+      const [p, r, s, u] = [at + q, at + q + 1, at + q + 2, at + q + 3]
+      idx.push(p, r, s, r, u, s, p, s, r, r, s, u) // both windings, one normal
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geometry.setAttribute('normal', new T.Float32BufferAttribute(nor, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(col, 3))
+  geometry.setIndex(idx)
+  const tufts = new T.InstancedMesh(geometry, new T.MeshLambertMaterial({ vertexColors: true }), 150)
+  const dummy = new T.Object3D(), tint = new T.Color()
+  let n = 0
+  // a few clumps, each a handful of tufts along one joint
+  for (let clump = 0; clump < 46 && n < 150; clump++) {
+    const a = rand() * Math.PI * 2, r = clump < 30 ? 12.2 + rand() * 2 : 9 + rand() * 3.2
+    const home = step(center, a, r)
+    let placed = 0
+    for (let tries = 0; tries < 60 && placed < (clump < 30 ? 4 : 2) && n < 150; tries++) {
+      const x = home.x + (rand() - 0.5) * 0.9, z = home.z + (rand() - 0.5) * 0.9
+      if (!inJoint(x, z) || Math.hypot(x - center.x, z - center.z) > RADIUS - 0.15) continue
+      dummy.position.set(x, ground({ x, z }) + STAGE_LIFT - 0.008, z)
+      dummy.rotation.y = rand() * Math.PI * 2
+      dummy.scale.setScalar(0.65 + rand() * (r > 12.2 ? 0.8 : 0.35))
+      dummy.updateMatrix()
+      tufts.setMatrixAt(n, dummy.matrix)
+      tufts.setColorAt(n++, tint.setRGB(0.85 + rand() * 0.45, 0.9 + rand() * 0.25, 0.8 + rand() * 0.3))
+      placed++
+    }
+  }
+  tufts.count = n
+  tufts.name = 'CourtTufts'
+  tufts.receiveShadow = true
+  root.add(tufts)
+}
+
 export type Court = { root: T.Group; update(t: number): void; barriers: { x: number; z: number; r: number; h: number }[]; douse(p: { x: number; z: number }, r: number, t: number): number }
 
 export function buildCourt(
@@ -242,6 +325,7 @@ export function buildCourt(
   paving.name = 'CourtPaving'
   paving.receiveShadow = true
   root.add(paving)
+  if (!low) mossCourt(root, paving.material, center, textures['court-ao'])
 
   // ---------------------------------------------------------------- bronze medallion
   const bronze = new T.MeshPhysicalMaterial({
@@ -305,7 +389,7 @@ export function buildCourt(
   const brazier = dressCourtProp(props.brazier, textures)
   const stele = dressCourtProp(props.stele, textures)
   const braziers = low ? 4 : 8
-  const flames: { mesh: T.Mesh; phase: number; base: T.Vector3; fire: number }[] = []
+  const flames: { mesh: T.Mesh; phase: number; fire: number }[] = []
   const firePoints: { x: number; y: number; z: number; scale: number; out: number }[] = [] // out: the time a doused fire relights
   const lights: T.PointLight[] = [], lightFire: number[] = []
   const barriers: { x: number; z: number; r: number; h: number }[] = [] // the bowls are solid
@@ -317,8 +401,8 @@ export function buildCourt(
     copy.scale.setScalar(scale)
     alignToGround(copy, p, -a + Math.PI + 0.12 * Math.sin(i * 3.7), 0.03)
     root.add(copy)
-    const flame = copy.getObjectByName('CourtFlame') as T.Mesh | undefined
-    if (flame) flames.push({ mesh: flame, phase: i * 1.37, base: flame.position.clone(), fire: i })
+    const fire = copy.getObjectByName('CourtFlame') as T.Mesh | undefined
+    if (fire) flames.push({ mesh: fire, phase: i * 1.37, fire: i })
     firePoints.push({ x: p.x, y: ground(p) + 2.05 * scale, z: p.z, scale, out: 0 })
     barriers.push({ x: p.x, z: p.z, r: 0.5 * scale, h: 99 })
     // Point lights add a cost to every lit shader in the scene: two fires carry the glow (one on low)
@@ -366,10 +450,8 @@ export function buildCourt(
   embers.renderOrder = 5
   root.add(embers)
 
-  const flameMat = flames[0]?.mesh.material as T.MeshStandardMaterial | undefined
   const emberMat = (brazier.getObjectByName('CourtEmber') as T.Mesh | undefined)?.material as T.MeshStandardMaterial | undefined
   const emberBase = emberMat?.emissiveIntensity ?? 3
-  const flameBase = flameMat?.emissiveIntensity ?? 3.4
 
   return {
     root,
@@ -381,14 +463,11 @@ export function buildCourt(
       return n
     },
     update(t: number) {
-      // Flame sway + a shared emissive pulse (one material drives every brazier's fire)
+      // the fire moves in its shader; here it only rises and falls
       for (const f of flames) {
         f.mesh.visible = firePoints[f.fire].out <= t
-        f.mesh.rotation.y = 0.16 * Math.sin(t * 0.9 + f.phase) + 0.05 * Math.sin(t * 2.7 + f.phase * 2)
-        f.mesh.scale.set(1 + 0.035 * Math.sin(t * 5.1 + f.phase), 1 + 0.06 * Math.sin(t * 3.3 + f.phase * 1.7), 1 + 0.035 * Math.cos(t * 4.4 + f.phase))
+        f.mesh.scale.set(1, 1 + 0.06 * Math.sin(t * 3.3 + f.phase * 1.7), 1)
       }
-      const breath = 1 + 0.075 * Math.sin(t * 5.3) + 0.045 * Math.sin(t * 9.1 + 1.3)
-      if (flameMat) flameMat.emissiveIntensity = flameBase * breath
       if (emberMat) emberMat.emissiveIntensity = emberBase * (1 + 0.09 * Math.sin(t * 3.7 + 0.6))
       lights.forEach((l, i) => {
         l.intensity = firePoints[lightFire[i]].out > t ? 0 : 16 * (0.86 + 0.12 * Math.sin(t * 7.1 + i * 2.2) + 0.06 * Math.sin(t * 13.3 + i))

@@ -490,7 +490,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
       trails.push({ mesh: flash, age: 0, span: 0.16, start: flash.position.clone(), radius: Math.min(1.3, radius * 0.7), style: 'spark', angle, tilt: 0 })
     }
 
-    const n = kind === 'step' ? 5 : arc ? 26 : ranged ? 20 : rain ? 420 : kind === 'burst' ? 190 : kind === 'spark' ? 42 : 48
+    const n = kind === 'step' ? 5 : arc ? 26 : ranged ? 20 : rain ? 420 : kind === 'burst' ? 110 : kind === 'spark' ? 22 : 48
     for (let i = 0; i < n; i++) {
       const a = random() * tau,
         rainY = rain ? random() * 15 : 0,

@@ -94,14 +94,19 @@ float zAt(vec2 uv){ vec3 s = textureLod(tShape, uv, 0.0).rgb; return s.r + s.b; 
 float hash(vec2 p){ p = fract(mod(p, 289.0) * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+1.0), f.x), f.y); }
 // the calmest of the four corners round a pixel: flat dabs of colour with firm edges
+// the corners share their middle row and column, so 25 reads do the work of 36
+void calmest(vec3 m, vec3 v, inout vec3 best, inout float low){ m /= 9.0; v = abs(v/9.0 - m*m); float e = v.r + v.g + v.b; if (e < low){ low = e; best = m; } }
 vec3 brush(vec2 uv, float r){
-  vec3 best = textureLod(tDiffuse, uv, 0.0).rgb; float low = 1e9;
-  for (int q = 0; q < 4; q++){
-    vec2 s = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0); vec3 m = vec3(0), v = vec3(0);
-    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++){ vec3 c = textureLod(tDiffuse, uv + s * vec2(float(i), float(k)) * uPixel * r, 0.0).rgb; m += c; v += c*c; }
-    m /= 9.0; v = abs(v/9.0 - m*m); float e = v.r + v.g + v.b;
-    if (e < low){ low = e; best = m; }
+  vec3 m0 = vec3(0), m1 = vec3(0), m2 = vec3(0), m3 = vec3(0), v0 = vec3(0), v1 = vec3(0), v2 = vec3(0), v3 = vec3(0);
+  for (int i = -2; i < 3; i++) for (int k = -2; k < 3; k++){
+    vec3 c = textureLod(tDiffuse, uv + vec2(float(i), float(k)) * uPixel * r, 0.0).rgb, cc = c*c;
+    if (i <= 0 && k <= 0){ m0 += c; v0 += cc; }
+    if (i >= 0 && k <= 0){ m1 += c; v1 += cc; }
+    if (i <= 0 && k >= 0){ m2 += c; v2 += cc; }
+    if (i >= 0 && k >= 0){ m3 += c; v3 += cc; }
   }
+  vec3 best = m0; float low = 1e9;
+  calmest(m0, v0, best, low); calmest(m1, v1, best, low); calmest(m2, v2, best, low); calmest(m3, v3, best, low);
   return best;
 }
 // second difference of depth over distance: silhouettes and creases ink, slopes do not
@@ -135,7 +140,8 @@ void main(){
   vec2 px = vUv / uPixel;
   float z = zAt(vUv), still = 1.0 - textureLod(tShape, vUv, 0.0).g;
   vec3 c = texture2D(tDiffuse, vUv).rgb;
-  if (uBrush > 0.0) c = mix(c, brush(vUv, uBrush * uScale), 0.85 * smoothstep(5.0, 12.0, z) * mix(1.0, still, uDab));   // the hero and whoever fights them stay sharp
+  float soft = uBrush > 0.0 ? 0.85 * smoothstep(5.0, 12.0, z) * mix(1.0, still, uDab) : 0.0;   // the hero and whoever fights them stay sharp
+  if (soft > 0.0) c = mix(c, brush(vUv, uBrush * uScale), soft);
   // where this pixel lies in the world, laid flat on the wall, the floor or the sky it belongs to
   vec3 ray = rayAt(vUv);
   bool sky = z > 160.0;   // or so far off that it is painted with the sky
@@ -146,6 +152,7 @@ void main(){
   float hand = uDab + uCut + uLeaf > 0.0 ? 1.0 - uDeep * smoothstep(8.0, 34.0, z) : 0.0; hand *= still;   // lost in the haze under water; nothing slides over a body that moves through the marks
   if (hand > 0.0) for (int i = 0; i < ${BODIES}; i++) if (at.y > uBody[i].y + 0.07 + (i == 0 && uFloat > 0.5 ? 0.12 : 0.8) * distance(at.xz, uBody[i].xz) && at.y < uBody[i].y + 3.0 * uBody[i].w + 0.4) hand *= smoothstep(uBody[i].w * 0.85, uBody[i].w, distance(at.xz, uBody[i].xz));
   vec2 qx = sky ? dFdx(q) : level ? ax.xz : side ? ax.zy : ax.xy, qy = sky ? dFdy(q) : level ? ay.xz : side ? ay.zy : ay.xy;
+  float flat_ = level && !sky ? 0.45 + 0.55 * smoothstep(10.0, 40.0, z) : 1.0;   // on near ground and shallows full dabs read as pebbles
   if (uDab > 0.0){
     // dabs of paint, long and overlapping; the sky takes broad level ones
     float s = size * (sky ? 3.0 : 0.3);
@@ -162,11 +169,11 @@ void main(){
     if (length(to) < 90.0 * uScale && d.w < 1.0){
       vec3 load = brush(there, uBrush * uScale);
       calm *= (1.0 - smoothstep(0.1, 0.24, length(load - c))) * (1.0 - smoothstep(0.85, 1.0, c.r) * smoothstep(0.2, 0.4, c.r - c.b));   // nor across a hard edge, nor over fire
-      c = mix(c, load, 0.85 * (sky ? 1.0 : 1.0 - 0.65 * off) * uDab * hand * calm * step(abs(zAt(there) - z), 0.12 * z + 0.2));
+      c = mix(c, load, 0.85 * flat_ * (sky ? 1.0 : 1.0 - 0.65 * off) * uDab * hand * calm * step(abs(zAt(there) - z), 0.12 * z + 0.2));
     }
     // each is a little bluer, rosier or lighter than its neighbour, and its ridge catches the light
     float warm = smoothstep(-0.08, 0.08, c.r - c.b), pale = smoothstep(0.45, 0.8, dot(c, L)), hue = smoothstep(0.2, 0.8, fract(d.z * 13.0));   // pale sand stays rosy and pale water blue, or the shore is lost
-    k *= 1.0 - 0.5 * pale;
+    k *= (1.0 - 0.5 * pale) * flat_;
     c *= 1.0 + k * (0.36 * (d.z - 0.5) + 0.26 * bristle + 0.16 * up);
     c += k * dot(c, L) * mix(vec3(-0.06, 0.0, 0.15), vec3(0.18, 0.02, -0.06), mix(hue, mix(0.25 * hue, 0.75 + 0.25 * hue, warm), pale));
   }
@@ -177,7 +184,8 @@ void main(){
     c *= mix(1.0, (b * 0.92 + 0.07) / l, uBand * smoothstep(0.06, 0.2, l) * (1.0 - smoothstep(80.0, 260.0, z)));   // not the sky: steps in a smooth gradient look like a broken video
   }
   l = dot(c, L);
-  float cool = sky ? 0.0 : smoothstep(0.02, 0.2, c.b - c.r) * (1.0 - smoothstep(60.0, 160.0, z));   // open water, before the light is graded
+  bool shallow = level && uLeaf > 0.0 && abs(at.y) < 0.2;
+  float cool = sky ? 0.0 : smoothstep(shallow ? -0.16 : 0.02, shallow ? 0.06 : 0.2, c.b - c.r) * (1.0 - smoothstep(60.0, 160.0, z));   // open water, before the light is graded
   c = mix(c, c * vec3(0.86, 0.96, 1.18) + vec3(0.010, 0.008, 0.034), uGrade * (1.0 - smoothstep(0.04, 0.34, l)));
   // only light that is already warm turns gold; sky and sea keep their blue and gain a little turquoise
   float warm = smoothstep(-0.03, 0.10, c.r - c.b);
@@ -190,7 +198,7 @@ void main(){
     float keep = max(smoothstep(0.12, 0.28, c.r - max(c.g, c.b)), smoothstep(0.45, 0.68, top - low) * smoothstep(0.75, 0.95, top));   // glow is bright: open water is only blue
     keep *= 1.0 - min(1.0, uLeaf + uCut) * cool * step(8.0, z);
     p = mix(p, dot(p, L) * vec3(0.85, 0.8, 1.35), 0.7 * cool * uLeaf);   // silver sea beside golden sand
-    c = mix(c, p, uDye * (1.0 - keep) * (1.0 - 0.7 * cool * uDab * (1.0 - uDeep)) * mix(1.0, mix(0.7, 1.0, smoothstep(0.03, 0.2, g)), uLeaf));
+    c = mix(c, p, uDye * (1.0 - keep) * mix(mix(0.68, 0.45, uLeaf), 1.0, still) * (1.0 - 0.7 * cool * uDab * (1.0 - uDeep)) * mix(1.0, mix(0.7, 1.0, smoothstep(0.03, 0.2, g)), uLeaf));
     hand *= 1.0 - keep;
   }
   l = dot(c, L);
@@ -199,9 +207,10 @@ void main(){
     float u = dot(q, vec2(0.55, 0.83)) * 13.0, du = 13.0 * (abs(dot(qx, vec2(0.55, 0.83))) + abs(dot(qy, vec2(0.55, 0.83)))), shade = 0.85 * (1.0 - smoothstep(0.12, 0.5, l)), on = 0.0, ink = 0.0;
     for (int o = 1; o < 3; o++){   // two sizes of line, one fading into the other with distance
       float s = size * float(o), w = du / s, t = abs(fract(u / s + 1.6 * noise(q / s * 1.3)) - 0.5) * 2.0, much = (o == 1 ? 1.0 - blend : blend) * (1.0 - smoothstep(0.2, 0.45, w));
+      much *= smoothstep(0.42, 0.62, noise(vec2(dot(q, vec2(0.83, -0.55)) / s * 3.0, u / s * 0.9))) * smoothstep(0.3, 0.65, noise(q / s * 0.5));   // short gouges: endless stripes read as corrugated iron
       on += much; ink += much * smoothstep(1.0 - shade - w, 1.0 - shade + w, t);
     }
-    c += 0.7 * uCut * hand * (sky ? 0.0 : 1.0) * (ink * uInks[0] + (on - ink) * c * 1.25 - on * c);
+    c += (level ? 0.34 : 0.8) * uCut * hand * (sky ? 0.0 : 1.0) * (ink * uInks[0] + (on - ink) * c * 1.25 - on * c);
     c *= 1.0 - uCut * 0.06 * noise(px / uScale * vec2(0.7, 0.16)) - uCut * 0.06 * hash(floor(px / uScale));   // paper
   }
   if (uLeaf > 0.0){
@@ -218,9 +227,15 @@ void main(){
   }
   if (uInk > 0.0){
     float w = (0.9 + 1.0 * noise(px * 0.012 / uScale)) * uScale * mix(1.0, 1.8, 1.0 - smoothstep(2.0, 14.0, z));
-    float near = (1.0 - smoothstep(9.0, 30.0, z)) * smoothstep(0.5, 1.6, z);   // far foliage is all edges: ink there only makes it black
+    float near = (1.0 - smoothstep(mix(9.0, 6.0, still), mix(30.0, 22.0, still), z)) * smoothstep(0.5, 1.6, z);   // far foliage is all edges: ink there only makes it black
     // both widths must agree: leaves that fade out in dots would otherwise be ringed one dot at a time
     float e = min(line(vUv, z, w), line(vUv, z, 2.0 * w)) * near;
+    // leaves and blades have open air on several sides, and a ring round each is noise. Bodies keep their line
+    if (e > 0.0 && still > 0.5) {
+      vec2 o = uPixel * 8.0 * uScale; float behind = z * 1.01 + 0.08;
+      float open = step(behind, zAt(vUv - vec2(o.x, 0))) + step(behind, zAt(vUv + vec2(o.x, 0))) + step(behind, zAt(vUv - vec2(0, o.y))) + step(behind, zAt(vUv + vec2(0, o.y)));
+      e *= (1.0 - 0.85 * smoothstep(0.0, 2.0, open)) * (1.0 - 0.45 * uLeaf);
+    }
     c = mix(c, uLine + c * 0.12, e * uInk);
   }
   if (uHit > 0.0) c = mix(c, mix(vec3(0.06, 0.07, 0.12), vec3(1.0, 0.86, 0.60), smoothstep(0.40, 0.46, dot(c, L))), uHit * 0.5);

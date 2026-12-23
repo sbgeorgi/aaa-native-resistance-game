@@ -56,7 +56,7 @@ export function fieldJourney(mode: ScenarioId, quality: LabQuality): Journey {
   if (mode === 'duel' || mode === 'gauntlet' || BESTIARY[mode]) { j.weapon = 1; j.level = 2 }
   if (mode === 'magic') { p = court(5); yaw = 0; j.weapon = 0 }
   if (mode === 'glide') { const view = cliff(); p = view.p; yaw = view.toward }
-  if (mode === 'wilds') { p = place(2, 34, 75); yaw = 2.18 }
+  if (mode === 'wilds') { p = inlandSpot(2) ?? place(2, 34, 75); yaw = angle(p, islands[2]) + Math.PI / 2 } // open ground: the old start had a rock pressing the camera into her back
   if (mode === 'falls') { p = step(step(islands[1], .28, 91), 1.78, 18); yaw = -1.25 }
   if (mode === 'volcano') { p = step(islands[6], 3.02, 99); yaw = angle(p, islands[6]) }
   // Sanctum Gold (0.13): the duelling courts are lit at golden hour instead of flat noon

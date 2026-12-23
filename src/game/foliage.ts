@@ -147,9 +147,11 @@ export function sprays(ratio: number) {
       for (const x of [-0.5, 0.5]) {
         vertices.push(ca * x * ratio + sa * bend, y * (1 - 0.04 * y), sa * x * ratio - ca * bend)
         uv.push(x + 0.5, y)
-        normals.push(sa * 0.28, 0.92, -ca * 0.28)
-        const shade = 0.26 + 0.82 * Math.pow(y, 0.85)
-        colors.push(shade * 0.96, shade * 1.03, shade * 0.88)
+        // rounded: the crossed cards shade as one soft mass, not as three flat sheets
+        const nx = ca * x * 1.7, ny = 0.55 + (y - 0.5) * 0.9, nz = sa * x * 1.7, l = Math.hypot(nx, ny, nz)
+        normals.push(nx / l, ny / l, nz / l)
+        const shade = 0.3 + 0.82 * Math.pow(y, 0.85)
+        colors.push(shade * (0.93 + y * 0.1), shade * 1.03, shade * 0.86)
       }
     }
     index.push(base, base + 1, base + 2, base + 2, base + 1, base + 3)
@@ -182,6 +184,19 @@ export function wildStone() {
   return g
 }
 
+// The jungle wall is one picture thousands of times over: each tree plate gets its own size and green, in drifts, a few standing tall.
+// From its place alone, so nothing else in the scatter moves.
+const WALL_GREENS = [[0.34, 0.5, 0.48], [0.44, 0.7, 0.92], [0.92, 0.95, 0.86], [0.94, 0.76, 0.4]] // deep, blue, leaf, olive
+export function wallLook(x: number, z: number) {
+  const hash = (k: number) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s) }
+  const tall = hash(1) < 0.07, size = 0.66 + 0.46 * hash(2)
+  const drift = noise(x * 0.055, z * 0.055) * 0.75 + hash(3) * 0.25
+  const young = hash(4) < 0.07
+  const tone = young ? [1.4, 1.24, 0.42] : WALL_GREENS[drift < 0.36 ? 0 : drift < 0.5 ? 1 : drift < 0.62 ? 2 : 3]
+  const light = 0.86 + 0.28 * hash(5)
+  return { w: tall ? 0.8 : size * (0.9 + 0.3 * hash(6)), h: tall ? 1.6 + 0.45 * hash(7) : size, tint: [tone[0] * light, tone[1] * light, tone[2] * light] as const }
+}
+
 export function grove(
   parent: T.Group,
   geometry: T.BufferGeometry,
@@ -193,15 +208,17 @@ export function grove(
   const obj = new T.InstancedMesh(geometry, material, points.length)
   const transform = new T.Object3D(),
     color = new T.Color()
+  const looks = material.userData.wall ? points.map((p) => wallLook(p.x, p.z)) : null
   points.forEach(({ x, y, z, scale, yaw, light }, i) => {
+    const look = looks?.[i], w = look?.w ?? 1, t = look?.tint
     transform.position.set(x, y, z)
     transform.rotation.y = yaw
-    transform.scale.setScalar(scale)
+    transform.scale.set(scale * w, scale * (look?.h ?? 1), scale * w)
     transform.updateMatrix()
     obj.setMatrixAt(i, transform.matrix)
     obj.setColorAt(
       i,
-      color.setRGB(light * (0.91 + Math.abs(Math.sin(yaw)) * 0.12), light * 1.01, light * 0.92),
+      color.setRGB(light * (0.91 + Math.abs(Math.sin(yaw)) * 0.12) * (t?.[0] ?? 1), light * 1.01 * (t?.[1] ?? 1), light * 0.92 * (t?.[2] ?? 1)),
     )
   })
   obj.castShadow = shadows
@@ -219,12 +236,12 @@ export function grove(
   const bakeBounds = () => {
     const mw = parent.matrixWorld
     for (let j = 0; j < points.length; j++) {
-      const p = points[j]
-      sphere.center.set(p.x, p.y + bounds.center.y * p.scale, p.z).applyMatrix4(mw)
+      const p = points[j], tall = looks?.[j].h ?? 1
+      sphere.center.set(p.x, p.y + bounds.center.y * p.scale * tall, p.z).applyMatrix4(mw)
       worldSpheres[j * 4] = sphere.center.x
       worldSpheres[j * 4 + 1] = sphere.center.y
       worldSpheres[j * 4 + 2] = sphere.center.z
-      worldSpheres[j * 4 + 3] = (bounds.radius + Math.abs(bounds.center.x)) * p.scale + 0.3
+      worldSpheres[j * 4 + 3] = (bounds.radius + Math.abs(bounds.center.x)) * p.scale * Math.max(1, tall, looks?.[j].w ?? 1) + 0.3
     }
     bakedParent = true
   }
@@ -328,6 +345,9 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
     metalness: 0.0,
     envMapIntensity: 0.65,
   })
+  // tree plates start their fade at the lens; the banana plates' starts farther out
+  const wall = !!near && near.value < 2
+  material.userData.wall = wall
   material.onBeforeCompile = (shader) => {
     shader.uniforms.clock = clock
     shader.uniforms.strength = { value: speed }
@@ -347,27 +367,38 @@ export function canopy(map: T.Texture, clock: T.IUniform<number>, speed: number,
       transformed.x += (sin(sway) * (0.7 + 0.6 * gust) + flutter) * w;
       transformed.y += sin(sway * 1.42) * w * 0.58;
       transformed.z += cos(sway * 0.92) * w * 0.42;
-    ` + (bend ? touchGlsl('uv.y * uv.y', 'clock', bend > 1) : ''),
+    ` + (bend ? touchGlsl('uv.y * uv.y', 'clock', bend > 1) : '')
+      // the lawn stands low round the hero: a fight and its beasts read over it
+      + (bend > 1 ? 'if (uHero.w > 0.0) transformed.y *= mix(0.5, 1.0, smoothstep(2.0, 6.5, distance((modelMatrix * vec4(instPos, 1.0)).xz, uHero.xz)));' : ''),
       )
-    // DoubleSide already flips back-face normals in three's normal_fragment_begin; a second flip lit leaf undersides backwards
+    // half the wall is mirrored, two in five show the crown alone (no trunk, another outline), and every plate sinks into shade low down
+    if (wall) shader.vertexShader = shader.vertexShader
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+      float pick = fract(sin(dot(instanceMatrix[3].xz, vec2(41.3, 289.1))) * 4375.85);
+      if (fract(pick * 7.0) > 0.5) vMapUv.x = 1.0 - vMapUv.x;
+      if (pick < 0.4) vMapUv.y = 0.3 + vMapUv.y * 0.7;`)
+      .replace('#include <color_vertex>', '#include <color_vertex>\n      vColor.rgb *= mix(0.26, 1.14, smoothstep(0.1, 0.82, uv.y));')
+    for (const chunk of ['lights_physical_fragment', 'normal_fragment_begin', 'lights_fragment_end']) if (!shader.fragmentShader.includes(`#include <${chunk}>`)) throw new Error('canopy: no ' + chunk)
     shader.fragmentShader = (near ? 'uniform float plateNear;\n' : '') + clearLens(shader.fragmentShader, near ? 'plateNear' : 1.58)
       // a card seen edge-on is all Fresnel: uncapped it mirrors the sky and turns white
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n      material.specularF90 = 0.12;')
+      // a leaf keeps its soft normal on both faces: flipped, a rounded card went black seen from behind
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = gl_FrontFacing ? 1.0 : -1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
       .replace(
         '#include <lights_fragment_end>',
         `
       #include <lights_fragment_end>
-      // Warm tropical backlit leaf subsurface scattering (SSS)
-      vec3 viewDir = normalize(vViewPosition);
-      float sssRim = pow(1.0 - max(0.0, abs(dot(normalize(normal), viewDir))), 2.2);
-      float leafSun = 1.0;
+      // light coming through the leaves: a little everywhere, a golden flare looking against the sun
+      float sssRim = pow(1.0 - max(0.0, abs(dot(normal, normalize(vViewPosition)))), 2.2);
       #if NUM_DIR_LIGHTS > 0
-        leafSun = clamp(directionalLights[0].color.g / 2.6, 0.1, 1.0); // the sun behind the leaf: by night there is little to let through
+        float through = pow(clamp(dot(normalize(vViewPosition), -directionalLights[0].direction) * 0.5 + 0.5, 0.0, 1.0), 4.0);
+        float leafSun = clamp(directionalLights[0].color.g / 2.6, 0.1, 1.0); // by night there is little to let through
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.32, 0.48) * (0.09 + 0.2 * sssRim) * leafSun;
+        reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * vec3(1.3, 1.22, 0.36) * through * (0.17 + 0.16 * sssRim);
       #endif
-      reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.18, 1.32, 0.48) * (0.12 + 0.28 * sssRim) * leafSun;
     `,
       )
   }
-  material.customProgramCacheKey = () => `canopy-sss-${speed.toFixed(2)}-${bend}-${near ? 1 : 0}`
+  material.customProgramCacheKey = () => `canopy31-${speed.toFixed(2)}-${bend}-${near ? 1 : 0}-${wall ? 1 : 0}`
   return material
 }

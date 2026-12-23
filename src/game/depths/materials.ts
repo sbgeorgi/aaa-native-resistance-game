@@ -114,7 +114,7 @@ export function stone(set: StoneSet, o: StoneOptions) {
   }
   // above the torches the walls fade into the dark instead of glowing to the top
   const defined = mat as unknown as { defines: Record<string, string> }
-  defined.defines = { ...defined.defines, FIELD_STONE: '', FIELD_RISE: '(1. / (1. + pow(max(0., vRise - 2.3) * .45, 2.)))', ...(o.low ? {} : { STONE_POM: '' }) }
+  defined.defines = { ...defined.defines, FIELD_STONE: '', FIELD_PUDDLE: '', FIELD_RISE: '(1. / (1. + pow(max(0., vRise - 1.9) * .5, 2.)))', ...(o.low ? {} : { STONE_POM: '' }) }
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, own, glow)
     shader.vertexShader = 'attribute float rise; varying float vRise; varying vec3 vWP; varying vec3 vWN;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

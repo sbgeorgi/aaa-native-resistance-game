@@ -3,6 +3,7 @@
 import * as T from 'three'
 import type { Barrier, Pulse, Simulation } from './simulation'
 import { moving } from './look'
+import { soften } from './materials'
 import { berth } from './places'
 import { perIsland } from './wildlife'
 import { clamp, dist, ground, islands, nearSite, rand, step, tau, type Point } from './world'
@@ -675,6 +676,7 @@ function fromScene(scene: T.Object3D, kind: Kind): Model | null {
       for (let p: T.Object3D | null = mesh; p && p !== node; p = p.parent) if (taken.has(p.name)) return
       if (!mesh.isMesh) return
       material ??= mesh.material as T.Material
+      soften(mesh.geometry)
       const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry
       if (!keys.length) keys = Object.entries(g.attributes).map(([k, a]) => [k, a.itemSize])
       const clean = new T.BufferGeometry()

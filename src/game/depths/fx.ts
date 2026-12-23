@@ -7,6 +7,7 @@ import type { Dungeon } from '../dungeon'
 import type { Gate, Trap } from '../dungeon-plan'
 import type { DepthAssets, PropPart } from './assets'
 import { fieldLit } from './light'
+import { flame } from '../flame'
 import { KEG } from '../delve/traps'
 import { Pool, block, metric, plaque, puck, puffMaterial, rayMaterial, turned } from './fx-pool'
 import { telegraphs, type Telegraphs } from './fx-telegraph'
@@ -52,6 +53,8 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
     return p
   }
   const flat = (g: T.BufferGeometry) => own(g.rotateX(-Math.PI / 2))
+  const card = flame(new T.Vector3(), 0.9, 1.35), hearths = pool(own(card.geometry), own(card.material as T.Material), 12)
+  hearths.mesh.renderOrder = card.renderOrder
   /** A GLB part squeezed into a unit box standing on the origin */
   const unit = (part: PropPart, width = true) => {
     part.geometry.computeBoundingBox()
@@ -175,13 +178,9 @@ function makeKit(hall: T.Object3D, depth: DepthAssets, low: boolean) {
         kit.dust.put(x + (hash(seed + i + 31) - 0.5) * w, y + u * 0.9, z + (hash(seed + i + 67) - 0.5) * d, 0, 0.35 + u * 0.9, alpha * (1 - u), 1, 0x9a8a74)
       }
     },
-    /** a small fire: tongues climbing and cooling over a hot heart */
-    fire(x: number, y: number, z: number, t: number, size: number, seed: number) {
-      for (let i = 0; i < (low ? 6 : 11); i++) {
-        const u = cycle(t * 1.5 + hash(seed + i))
-        kit.glow.put(x + (hash(seed + i + 5) - 0.5) * size * 0.55 * (1 - u), y + 0.06 + u * size * 1.25, z + (hash(seed + i + 9) - 0.5) * size * 0.55 * (1 - u), 0, size * (0.46 - u * 0.32), 0.85 * (1 - u), 2.1, u < 0.3 ? 0xffc24a : u < 0.65 ? 0xff7a20 : 0xc8300c)
-      }
-      kit.glow.put(x, y + size * 0.22, z, 0, size * 0.34, 0.9, 1.5, 0xffe9b0)
+    /** a small fire: the game's one flame over a faint warm halo */
+    fire(x: number, y: number, z: number, size: number) {
+      hearths.put(x, y - 0.04, z, 0, size)
       kit.glow.put(x, y + size * 0.4, z, 0, size * 1.5, 0.13, 1, 0xff8a30)
     },
     end() {

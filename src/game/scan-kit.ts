@@ -33,6 +33,45 @@ export function lighten(geometry: T.BufferGeometry, keep: number, flags?: 'LockB
 let ready = false
 void MeshoptSimplifier.ready.then(() => (ready = true))
 
+/** Shore stone instead of tan clay: cooler grey with close-up grain, moss on the shoulders, a dark wet foot. Ceniza's clones stay bare. */
+export function dressStone<M extends T.MeshStandardMaterial>(m: M, ground = 0.28) {
+  const before = m.onBeforeCompile, key = m.customProgramCacheKey()
+  m.onBeforeCompile = (s, renderer) => {
+    before.call(m, s, renderer)
+    const hook = '#include <roughnessmap_fragment>'
+    if (!s.fragmentShader.includes(hook) || !s.vertexShader.includes('#include <project_vertex>')) return console.error('stone shader chunk missing')
+    const vary = 'varying vec3 rockAt; varying float rockUp; varying float rockFoot;\n'
+    s.vertexShader = vary + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 rockP = vec4(transformed, 1.0); vec3 rockN = objectNormal;
+      #ifdef USE_INSTANCING
+        rockP = instanceMatrix * rockP; rockN = mat3(instanceMatrix) * rockN;
+      #endif
+      rockAt = (modelMatrix * rockP).xyz; rockUp = normalize(mat3(modelMatrix) * rockN).y; rockFoot = transformed.y;`)
+    s.fragmentShader = vary + `float rockNoise(vec3 p) {
+        vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        float n = dot(i, vec3(1.0, 57.0, 113.0));
+        vec4 a = fract(sin(vec4(n, n + 1.0, n + 57.0, n + 58.0)) * 43758.5453), b = fract(sin(vec4(n + 113.0, n + 114.0, n + 170.0, n + 171.0)) * 43758.5453);
+        vec4 c = mix(a, b, f.z); vec2 d = mix(c.xz, c.yw, f.x); return mix(d.x, d.y, f.y);
+      }\n` + s.fragmentShader.replace(hook, `
+      float r1 = rockNoise(rockAt * 0.85), r2 = rockNoise(rockAt * 3.1), r3 = rockNoise(rockAt * 13.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.93, 0.97, 1.0), 0.6);
+      #ifdef USE_MAP
+        // the same scan six times smaller: pits and grain the big picture cannot hold
+        float fine = dot(texture2D(map, vMapUv * 6.0).rgb, vec3(0.333)) / max(0.02, dot(textureLod(map, vec2(0.5), 12.0).rgb, vec3(0.333)));
+        diffuseColor.rgb *= clamp(mix(1.0, fine, 0.6), 0.5, 1.6);
+      #endif
+      diffuseColor.rgb *= (0.72 + 0.56 * r1) * (0.84 + 0.32 * r3);
+      float wetFoot = max(1.0 - smoothstep(${(ground + 0.02).toFixed(2)}, ${(ground + 0.34).toFixed(2)}, rockFoot + (r2 - 0.5) * 0.3), 1.0 - smoothstep(0.1, 1.15, rockAt.y + (r1 - 0.5) * 0.7));
+      float moss = smoothstep(0.55, 0.76, rockUp * 0.72 + (r1 - 0.5) * 0.8 + (r2 - 0.5) * 0.45 + 0.05) * smoothstep(0.8, 1.7, rockAt.y) * (1.0 - wetFoot * 0.7);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.40, 0.39, 0.34), wetFoot);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.022, 0.040, 0.008), vec3(0.135, 0.175, 0.030), r3 * 0.6 + r2 * 0.4), moss * 0.94);
+      ${hook}
+      roughnessFactor = mix(mix(roughnessFactor, 0.26, wetFoot * 0.85), 0.96, moss);`)
+  }
+  m.customProgramCacheKey = () => `shore-stone-1|${ground}|${key}`
+  return m
+}
+
 export function bakeScan(source: T.Object3D, name: ScanName): Scan {
   source.updateMatrixWorld(true)
   const parts: T.BufferGeometry[] = []
@@ -66,6 +105,7 @@ export function bakeScan(source: T.Object3D, name: ScanName): Scan {
     geometry.scale(s, sy, sz).translate(0, 0.28 - high * 0.18, 0) // y 0.28 is where a boulder's ground is
   }
   if (name === 'root_cluster_01') material.color.setRGB(0.6, 0.68, 0.62) // the scan's red earth shouts on jungle grass
+  if (!wood(name)) dressStone(material)
   geometry.computeBoundingSphere()
   geometry.userData.sharedAsset = true
   // the scree set is 10 000 triangles of pebbles

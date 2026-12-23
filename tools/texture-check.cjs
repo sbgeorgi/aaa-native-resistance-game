@@ -16,8 +16,8 @@ ok(/clamp\(fineD \* [\d.]+, -0\.5, 0\.6\)/.test(terrain), 'the fine layer can ne
 ok(/float rip = mix\(0\.3, 1\.0, tWet\)/.test(terrain), 'wind ripples fade on the wet strand')
 
 // Leaves and gear use the same rule: brightness against the photo's average
-ok(/flutter\(leaf, \.195, !compact, compact \? undefined : wood\?\.leaf\)/.test(flora), 'phones skip the leaf detail')
-ok(/leaf: tx\.grass \}\)/.test(village), 'the island hands the leaf photo to the flora pack')
+ok(/pack\(habitat, !compact\)/.test(flora) && /\.\.\.\(compact \? \{\} : \{ normalMap: art\.normal/.test(flora), 'phones skip the leaf detail')
+ok(/load\.load\('\/flora\/leaves\.webp'\)/.test(flora), 'the flora pack lays its own leaf atlas')
 
 // Worn gear (0.27): one procedural surface array by material name (gear-surface.ts). Every layer tiles, and every item material is covered.
 const ts = require('typescript')

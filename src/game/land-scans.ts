@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
-// The ground's photoscans (0.29), packed by tools/scans/pack-scans.py from CC0 Poly Haven surfaces. Ten materials share two array
+// The ground's photoscans (0.30), packed by tools/scans/pack-scans.py from CC0 Poly Haven surfaces. Ten materials share two array
 // textures, so the whole land costs two samplers: `colour` holds albedo + height, `detail` normal.xy + roughness + occlusion.
 export const LAYERS = ['sand', 'wetsand', 'shore', 'grass', 'litter', 'soil', 'cliff', 'coral', 'moss', 'basalt'] as const
 export type Layer = (typeof LAYERS)[number]
@@ -30,10 +30,10 @@ async function picture(url: string, size: number, srgb: boolean) {
   return { t, free: () => { t.dispose(); bitmap.close() } }
 }
 
-/** fine: 2048 px colour (Cinematic); else 1024 px, which already is one texel a pixel at the camera's distance on a 1440p screen */
+/** fine: 1536 px colour (Cinematic); else 1024 px, which already is one texel a pixel at the camera's distance on a 1440p screen */
 export function loadLandScans(gl: T.WebGLRenderer, fine: boolean, progress: (n: number) => void = () => {}) {
   if (cached?.gl === gl && cached.fine === fine) return cached.scans
-  const size = fine ? 2048 : 1024, small = 1024
+  const size = fine ? 1536 : 1024, small = 1024
   const make = (s: number, srgb: boolean) => {
     const rt = new T.WebGLArrayRenderTarget(s, s, LAYERS.length, { depthBuffer: false, type: T.UnsignedByteType, format: T.RGBAFormat })
     const t = rt.texture

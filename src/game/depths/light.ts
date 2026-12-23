@@ -76,6 +76,9 @@ if (uFieldOn > .5) {
   float flick = .93 + .07 * sin(uNow * 11. + fw.x * .7) * sin(uNow * 7.3 + fw.z * .9);
   vec3 lit = fc * uGain * flick * (FIELD_RISE);
   lit /= 1. + dot(lit, LW) * .22; // a wall right under its torch keeps its stone
+  #ifdef FIELD_STONE
+  lit *= mix(.46, 1.04, smoothstep(.04, .55, l0)); // the bays between flames fall dark, so each pool reads as a pool
+  #endif
   float hd = distance(fw.xz, uHero.xz);
   directLight.direction = normalize((viewMatrix * vec4(fl, 0.)).xyz);
   directLight.color = lit * 1.9;
@@ -110,6 +113,11 @@ if (uFieldOn > .5) {
       shine *= flat_ * flick * mix(.14, .5, gloss);
       reflectedLight.directSpecular += shine / (1. + dot(shine, LW) * 2.2);
     }
+    #ifdef FIELD_PUDDLE
+    // standing water also holds the pale openings overhead, strongest toward the far end of the room
+    float graze = pow(1. - saturate(dot(normalize(cameraPosition - fw), fn)), 3.);
+    reflectedLight.directSpecular += uFieldRim * smoothstep(.85, .97, fn.y) * smoothstep(.65, .2, material.roughness) * (.004 + .07 * graze);
+    #endif
   #endif
   #if defined( RE_IndirectSpecular )
     // the env map is a studio room: mirrored in puddles its lamps read as grey blobs and an outline round limbs
@@ -195,7 +203,7 @@ export type Lamp = { x: number; y: number; z: number; color: T.Color; power: num
 export type Field = { map: T.DataTexture; box: T.Vector4; rim: T.Color; lamps: Lamp[]; dispose(): void }
 export type FieldPlan = Pick<Plan, 'grid' | 'high' | 'torches' | 'pillars'> & Partial<Pick<Plan, 'boss' | 'font' | 'altar' | 'rooms'>>
 
-const TORCH = { wall: [1.8, 10.5], brazier: [2.4, 13], candles: [0.55, 4.5] } as const // [power, range]: tight pools, dark bays between
+const TORCH = { wall: [1.9, 9], brazier: [2.7, 10.5], candles: [0.55, 4.5] } as const // [power, range]: tight pools, dark bays between
 const RES = 0.5 // metres per texel
 
 /** Bakes the temple's flames; call once per temple entry. Only lit torches count. */
@@ -218,7 +226,7 @@ export function bakeField(plan: FieldPlan, theme: DepthTheme): Field {
     },
     floorAt = (x: number, z: number) => plan.high[Math.floor(z - OZ) * W + Math.floor(x - OX)] || 0
   type Source = { x: number; y: number; z: number; color: number; flame?: number; power: number; range: number; soft: number; warm: number }
-  const sources: Source[] = plan.torches.filter((t) => t.lit).map((t) => ({ x: t.x, y: t.y, z: t.z, color: theme.cast ?? theme.fire, flame: theme.fire, power: TORCH[t.kind][0] * theme.power, range: TORCH[t.kind][1], soft: 0.26, warm: 0.12 }))
+  const sources: Source[] = plan.torches.filter((t) => t.lit).map((t) => ({ x: t.x, y: t.y, z: t.z, color: theme.cast ?? theme.fire, flame: theme.fire, power: TORCH[t.kind][0] * theme.power, range: TORCH[t.kind][1], soft: 0.34, warm: 0.06 }))
   const shaft = (p: { x: number; z: number } | undefined, color: number, power: number, range: number) => {
     if (p) sources.push({ x: p.x, y: floorAt(p.x, p.z) + 4, z: p.z, color, power, range, soft: 0.05, warm: 0.08 })
   }
@@ -226,7 +234,8 @@ export function bakeField(plan: FieldPlan, theme: DepthTheme): Field {
   shaft(plan.font, theme.moon, 0.9, 8)
   shaft(plan.altar, theme.accent, 0.8, 9)
   // a pool over the middle of every room, so the floor and who stands on it read
-  if (theme.key) for (const r of plan.rooms ?? []) if (r.kind !== 'entry' && r.kind !== 'boss') shaft(r, theme.key, 1.5, Math.min(14, Math.max(r.w, r.d) * 0.8))
+  if (theme.key) for (const r of plan.rooms ?? []) if (r.kind !== 'entry' && r.kind !== 'boss') shaft(r, theme.key, 1.25, Math.min(14, Math.max(r.w, r.d) * 0.8))
+  shaft(plan.rooms?.[0], theme.moon, 0.9, 9) // the light from the way in, cool between the first fires
   // the drop under a lava temple glows: one source per 4 x 4 patch of pit
   if (theme.lava) for (let k = k0 + 2; k < k1; k += 4) for (let i = i0 + 2; i < i1; i += 4)
     if (grid[k * W + i] === PIT) sources.push({ x: OX + i + 0.5, y: plan.high[k * W + i] - 2, z: OZ + k + 0.5, color: 0xff4a10, power: 0.4 * theme.lava, range: 6, soft: 0.13, warm: 0 })

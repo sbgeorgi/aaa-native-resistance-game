@@ -7,19 +7,119 @@ import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
-type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number } // crown: where the leaves start above the ground
+type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number; palm: boolean } // crown: where the leaves start above the ground
 type Twin = { x: number; z: number; crown: boolean; hide: () => void }
 // Forest sight lines (0.20): leaves start this high on an inland tree, and tree plates closer than PLATE_NEAR (view depth) fade over their last 10 m
 export const CROWN_BASE = 4.4, PLATE_NEAR = 30
-const packs = new Map<Habit, Promise<Plant[]>>()
+const packs = new Map<string, Promise<Plant[]>>()
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 function asFloat(attr: T.BufferAttribute | T.InterleavedBufferAttribute) {
   const points = new Float32Array(attr.count * 3)
   for (let i = 0; i < attr.count; i++) { points[i*3] = attr.getX(i); points[i*3+1] = attr.getY(i); points[i*3+2] = attr.getZ(i) }
   return new T.BufferAttribute(points, 3)
 }
-function pack(habitat: Habit) {
-  if (!packs.has(habitat)) packs.set(habitat, loader.loadAsync(`/flora/pack-${habitat}.glb`).then(({ scene }) => {
+// Atlas tiles [u0, v0, u1, v1]: leaf twigs, a palmate twig, single long leaves, a pinnate frond
+type Tile = readonly [number, number, number, number]
+const TWIGS: Tile[] = [[.013, .502, .485, .998], [.037, .012, .43, .484]], PALMATE: Tile = [.5, .502, .998, .998]
+const LONG: Tile[] = [[.507, .004, .618, .496], [.758, .004, .867, .496]], FROND: Tile = [.632, .006, .743, .49]
+// The packs carry no leaf uv, so every card sampled one flat green texel and read as a paddle. The cards are rebuilt here:
+// broad-leaf crowns become crossed twig clusters, palms, ferns and herbs keep their blades with a leaf laid on.
+function dress(source: T.BufferGeometry, species: string) {
+  const at = source.attributes.position, nor = source.attributes.normal, col = source.attributes.color, ix = source.index
+  if (!ix || !nor || !col) return source
+  const root = Array.from({ length: at.count }, (_, i) => i), find = (i: number) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i }
+  for (let i = 0; i < ix.count; i += 3) { root[find(ix.getX(i))] = find(ix.getX(i + 1)); root[find(ix.getX(i + 1))] = find(ix.getX(i + 2)) }
+  const parts = new Map<number, { ids: number[]; tris: number[] }>()
+  for (let i = 0; i < at.count; i++) { const r = find(i); (parts.get(r) ?? parts.set(r, { ids: [], tris: [] }).get(r)!).ids.push(i) }
+  for (let i = 0; i < ix.count; i += 3) parts.get(find(ix.getX(i)))!.tris.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2))
+  const leafy = /palm|fern|cycad|heliconia|ginger|anthurium|vine|airplant|star|bromeliad|orchid|sobralia|pitcairnia|lavender|dropseed|paspalum|agave|cactus|pear|glory|bean/.test(species)
+  const tiles = /ceiba|fig|almond|earpod/.test(species) ? [PALMATE, TWIGS[0]] : TWIGS
+  const rng = rand([...species].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 999983, 7))
+  const mean = (ids: number[], a: T.BufferAttribute | T.InterleavedBufferAttribute) => ids.reduce((v, i) => v.add(new T.Vector3(a.getX(i), a.getY(i), a.getZ(i))), new T.Vector3()).divideScalar(ids.length)
+  // a blade is five rows of three points; stems, petals and flower hearts are something else and keep their shape
+  const list = [...parts.values()].map((p) => { const hue = mean(p.ids, col); return { ...p, hue, petal: hue.x > hue.y * 1.02, blade: p.ids.length === 15, mid: mean(p.ids, at) } })
+  const leaves = list.filter((p) => p.blade && !p.petal)
+  if (!leaves.length) return source
+  const crown = leaves.reduce((v, p) => v.add(p.mid), new T.Vector3()).divideScalar(leaves.length)
+  const radius = Math.max(.25, leaves.map((p) => p.mid.distanceTo(crown)).sort((a, b) => a - b)[Math.floor(leaves.length * .9)])
+  let low = Infinity, high = -Infinity
+  for (const p of leaves) { low = Math.min(low, p.mid.y); high = Math.max(high, p.mid.y) }
+  const out = { position: [] as number[], normal: [] as number[], color: [] as number[], uv: [] as number[] }, index: number[] = []
+  const n = new T.Vector3(), q = new T.Vector3()
+  const vertex = (p: T.Vector3, normal: T.Vector3, r: number, g: number, b: number, u: number, v: number) => {
+    out.position.push(p.x, p.y, p.z); out.normal.push(normal.x, normal.y, normal.z); out.color.push(r, g, b); out.uv.push(u, v)
+    return out.position.length / 3 - 1
+  }
+  // one soft rounded normal over the whole crown, a darker heart and a lighter top
+  // bent well upwards: seen from below, a crown still catches the sky instead of turning its back to it
+  const round = (p: T.Vector3) => { n.copy(p).sub(crown).divideScalar(radius); n.y = n.y * .6 + .7; return n.normalize() }
+  const rise = (p: T.Vector3) => T.MathUtils.clamp((p.y - low) / Math.max(.2, high - low), 0, 1)
+  const depth = (p: T.Vector3) => (.74 + .46 * smooth(.15, 1.05, p.distanceTo(crown) / radius)) * (.88 + .28 * rise(p))
+  for (const part of list) {
+    if (!part.blade || part.petal) {
+      const seat = new Map<number, number>(), uv = part.petal ? [.94, .25] : [.002, .002]
+      for (const i of part.ids) seat.set(i, vertex(q.fromBufferAttribute(at, i), n.fromBufferAttribute(nor, i), col.getX(i), col.getY(i), col.getZ(i), uv[0], uv[1]))
+      for (const i of part.tris) index.push(seat.get(i)!)
+      continue
+    }
+    // the blade's long and cross axes (power iteration on its points)
+    const pts = part.ids.map((i) => new T.Vector3().fromBufferAttribute(at, i).sub(part.mid))
+    const axis = (skip?: T.Vector3) => {
+      const v = new T.Vector3(.53, .31, .79)
+      for (let k = 0; k < 12; k++) {
+        const sum = new T.Vector3()
+        for (const p of pts) sum.addScaledVector(p, p.dot(v))
+        if (skip) sum.addScaledVector(skip, -sum.dot(skip))
+        if (sum.lengthSq() < 1e-16) break
+        v.copy(sum.normalize())
+      }
+      return v
+    }
+    const along = axis(), side = axis(along)
+    let from = 0, to = 0, half = 1e-4
+    for (const p of pts) { from = Math.min(from, p.dot(along)); to = Math.max(to, p.dot(along)); half = Math.max(half, Math.abs(p.dot(side))) }
+    const long = to - from, base = part.mid.clone().addScaledVector(along, from), tip = part.mid.clone().addScaledVector(along, to)
+    if (Math.hypot(base.x, base.z) > Math.hypot(tip.x, tip.z)) { along.negate(); [from, to] = [-to, -from] }
+    const shade = .84 + rng() * .36, warm = rng() - .5, r = part.hue.x * shade * (1 + warm * .42), g = part.hue.y * shade, b = part.hue.z * shade * (1 - warm * .3)
+    if (leafy) {
+      const tile = /fern|cycad/.test(species) ? FROND : LONG[rng() < .5 ? 0 : 1], wide = /fern|cycad|palm/.test(species) ? 1.45 : 1.12
+      const seat = new Map<number, number>()
+      for (const i of part.ids) {
+        const p = q.fromBufferAttribute(at, i).sub(part.mid), t = T.MathUtils.clamp((p.dot(along) - from) / long, 0, 1), x = p.dot(side)
+        p.addScaledVector(side, x * (wide - 1)).add(part.mid)
+        const own = new T.Vector3().fromBufferAttribute(nor, i)
+        if (own.y < 0) own.negate()
+        own.addScaledVector(round(p), .8).normalize()
+        const lit = (.72 + .4 * t) * (.8 + .2 * depth(p))
+        seat.set(i, vertex(p, own, r * lit, g * lit, b * lit, (tile[0] + tile[2]) / 2 + (x / half) * (tile[2] - tile[0]) * .5, tile[1] + t * (tile[3] - tile[1])))
+      }
+      for (const i of part.tris) index.push(seat.get(i)!)
+      continue
+    }
+    const flat = new T.Vector3().crossVectors(along, side)
+    for (let k = 0; k < 2; k++) {
+      const size = long * (1.42 + rng() * .5) * (k ? .86 : 1), turn = k * 1.45 + (rng() - .5) * .8, tile = tiles[rng() < .5 ? 0 : 1]
+      const up = along.clone().addScaledVector(flat, (rng() - .5) * .5).normalize(), across = side.clone().multiplyScalar(Math.cos(turn)).addScaledVector(flat, Math.sin(turn))
+      const foot = part.mid.clone().addScaledVector(up, -size * .5)
+      if (k) { foot.x += (rng() - .5) * long * .9; foot.y += (rng() - .5) * long * .6; foot.z += (rng() - .5) * long * .9 }
+      const corner = [0, 1, 2, 3].map((c) => {
+        const t = c >> 1, s = (c & 1) - .5, p = foot.clone().addScaledVector(up, size * t).addScaledVector(across, size * .94 * s), d = depth(p)
+        const young = .3 * rise(p) * t // the upper tips are the new leaves: yellower
+        return vertex(p, round(p), r * d * (1 + young), g * d * (1 + young * .6), b * d * (1 - young * .4), tile[0] + (s + .5) * (tile[2] - tile[0]), tile[1] + t * (tile[3] - tile[1]))
+      })
+      index.push(corner[0], corner[1], corner[2], corner[2], corner[1], corner[3])
+    }
+  }
+  const made = new T.BufferGeometry()
+  for (const [name, data] of Object.entries(out)) made.setAttribute(name, new T.Float32BufferAttribute(data, name === 'uv' ? 2 : 3))
+  made.setIndex(index)
+  made.computeBoundingBox(); made.computeBoundingSphere()
+  made.userData.sharedAsset = true
+  return made
+}
+function pack(habitat: Habit, rich: boolean) {
+  const key = `${habitat}${rich ? 1 : 0}`
+  if (!packs.has(key)) packs.set(key, loader.loadAsync(`/flora/pack-${habitat}.glb`).then(({ scene }) => {
     scene.updateMatrixWorld(true)
     return scene.children.map((node) => {
       let height = 0, trunk = 0, crown = 99
@@ -34,7 +134,7 @@ function pack(habitat: Habit) {
         geometry.userData.sharedAsset = true
         height = Math.max(height, geometry.boundingBox?.max.y ?? 0)
         const bark = !Array.isArray(m.material) && m.material.name.includes('Bark')
-        // kiln writes the leaf atlas coordinates as _LEAF (0.29): they become the uv of the leaf cards
+        // kiln writes the leaf atlas coordinates as _LEAF (0.30): they become the uv of the leaf cards
         const cell = geometry.getAttribute('_leaf')
         if (cell) {
           const uv = new Float32Array(cell.count * 2)
@@ -45,12 +145,13 @@ function pack(habitat: Habit) {
         // the trunk's footprint (bark within a metre of the ground), so the collision circle can match the model
         if (bark) { for (let v = 0, p = geometry.attributes.position; v < p.count; v++) if (p.getY(v) < 1) trunk = Math.max(trunk, Math.hypot(p.getX(v), p.getZ(v))) }
         else crown = Math.min(crown, geometry.boundingBox?.min.y ?? 0)
-        meshes.push({ geometry, bark })
+        // phones keep the plain cards
+        meshes.push({ geometry: rich && !bark && !cell ? dress(geometry, node.name.replace(/__.*/, '')) : geometry, bark })
       })
-      return { meshes, height, trunk: Math.min(1.6, trunk * 0.8), crown }
+      return { meshes, height, trunk: Math.min(1.6, trunk * 0.8), crown, palm: /palm/.test(node.name) }
     }).filter((p) => p.meshes.length)
-  }).catch((error) => { packs.delete(habitat); throw error }))
-  return packs.get(habitat)!
+  }).catch((error) => { packs.delete(key); throw error }))
+  return packs.get(key)!
 }
 // The leaf atlas: scanned leaves composed into twigs (tools/scans/pack-leaves.py), shared by every island
 let atlas: { map: T.Texture; normal: T.Texture } | undefined
@@ -85,7 +186,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
   const rng = rand(7177 + island.id * 1777)
   function start() {
     loaded = true
-    pack(habitat).then((models) => {
+    pack(habitat, !compact).then((models) => {
       if (!alive || !models.length) return
       const art = leafAtlas()
       const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .6, metalness: 0.0, envMapIntensity: 0.55, map: art.map, alphaTest: .42,
@@ -107,19 +208,19 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             transformed.z+=flex*.42*cos(floraclock*1.24+offset.z*.093);
           ${bend ? touchGlsl('smoothstep(.1,1.2,height)', 'floraclock', false) : ''}`)
           if (gain > 0.18) {
-            // Scanned leaves (0.29): the atlas gives the picture, the plant's own colour only leans it towards its species. Cards thin out
+            // Scanned leaves (0.30): the atlas gives the picture, the plant's own colour only leans it towards its species. Cards thin out
             // in the small mips, so their cut-out grows with distance; the light that comes through a leaf is warmer than the light off it.
             shader.fragmentShader = clearLens(shader.fragmentShader, 5.5)
               .replace('#include <map_fragment>', `
                 vec4 leafTex = texture2D(map, vMapUv);
                 float mipLeaf = max(0., .5 * log2(max(dot(dFdx(vMapUv), dFdx(vMapUv)), dot(dFdy(vMapUv), dFdy(vMapUv))) * 4194304.));
-                diffuseColor.a = leafTex.a * (1. + mipLeaf * .22);
+                diffuseColor.a = leafTex.a * (1. + mipLeaf * .14); // boosted harder, a far card closes into a hard-edged board
               `)
               .replace('#include <color_fragment>', `
                 float leafLum = dot(vColor.rgb, vec3(.2126, .7152, .0722));
                 vec3 leafHue = vColor.rgb / max(leafLum, .02);
                 bool petal = vMapUv.x > .9 && vMapUv.y < .5;
-                diffuseColor.rgb = petal ? vColor.rgb : leafTex.rgb * mix(vec3(1.), leafHue, .42) * clamp(leafLum * 5.2, .38, 1.7);
+                diffuseColor.rgb = petal ? vColor.rgb : leafTex.rgb * mix(vec3(1.), leafHue, .42) * clamp(leafLum * 5.6, .72, 1.75);
               `)
               .replace('#include <normal_fragment_begin>', `
                 float faceDirection = gl_FrontFacing ? 1.0 : -1.0; // the crown's own soft normal holds for both faces of a card
@@ -134,13 +235,16 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
                 #include <lights_fragment_end>
                 #if NUM_DIR_LIGHTS > 0
                   float through = pow(clamp(dot(normalize(vViewPosition), -directionalLights[0].direction) * .5 + .5, 0., 1.), 3.) + .22;
-                  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.35, 1.2, .42) * directionalLights[0].color * through * .30 * leafShade;
+                  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.35, 1.2, .42) * directionalLights[0].color * through * .34 * mix(.3, 1., leafShade);
+                  // light scattered down through the crown: no side of it goes black
+                  float leafRim = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.);
+                  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.3, .55) * (.14 + .22 * leafRim) * clamp(directionalLights[0].color.g / 2.6, .1, 1.);
                 #endif
               `)
               .replace('void main() {', 'float leafShade = 1.;\nvoid main() {')
               .replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace(
                 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;',
-                'float leafSh = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0; directLight.color *= leafSh; leafShade = min(leafShade, leafSh);'))
+                'float leafSh = ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0; directLight.color *= mix(.34, 1., leafSh); leafShade = min(leafShade, leafSh);'))
           } else if (grain) {
             // The models carry no UVs: the bark texture is laid on from three sides, in the tree's own space so the wind does not slide it.
             // A trunk between the lens and the hero thins out (the camera boom passes forest trunks).
@@ -156,7 +260,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
             `)
           }
         }
-        material.customProgramCacheKey = () => `flora29-${gain}-${bend}-${grain ? 1 : 0}`
+        material.customProgramCacheKey = () => `flora30-${gain}-${bend}-${grain ? 1 : 0}`
       }
       flutter(leaf, .195, !compact); flutter(bark, .16, false, wood ? trunkBark() : undefined) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
@@ -182,8 +286,11 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
       // trunk < .8 leaves out the buttressed giants and the mangroves: their roots reach 2-5 m out at head height, across the view and past the collision circle
       const tall = list.filter((entry) => entry.model.height > 2.82 && entry.model.crown > 1.7 && entry.model.crown < 99 && entry.model.trunk < .8), rooted = new Set<Scatter>()
       if (tall.length && wood) for (const p of wood.spots) {
-        const entry = tall[Math.floor(rng() * tall.length)]
-        const scale = Math.min(9, Math.max(.55, CROWN_BASE / entry.model.crown)) * (.95 + rng() * .3)
+        const drawn = tall[Math.floor(rng() * tall.length)]
+        // one in ten stands above the line, a palm when the pack dealt one (by place, so the draws above stay as they were)
+        const high = Math.abs(Math.sin(p.x * 7.13 + p.z * 3.77)) < .16
+        const entry = (high && tall.find((e) => e.model.palm)) || drawn
+        const scale = Math.min(9, Math.max(.55, CROWN_BASE / entry.model.crown)) * (.95 + rng() * .3) * (high ? 1.35 : 1)
         const tree: Scatter = { x: p.x, z: p.z, y: p.y - .055, yaw: p.yaw, scale, light: .79 + rng() * .27, reach: compact ? 60 : 90 }
         entry.points.push(tree); rooted.add(tree)
         if (p.bar) p.bar.r = Math.max(.34, entry.model.trunk * scale)
