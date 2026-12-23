@@ -56,6 +56,7 @@ const wall = (g, ahead, h, r = 0.5) => { const w = { ...step(g.s.j, g.s.facing, 
 { // a slide into a jump goes further than a running jump
   const go = (slide) => { const g = start(), { s, i } = g; sprint(g); if (slide) { i.down('crouch'); run(g, 8) } const at = { x: s.j.x, z: s.j.z }; i.press.add('jump'); run(g, 3); let f = 0; while (s.air > 0 && f++ < 120) run(g, 1); return dist(at, s.j) }
   assert.ok(go(true) > go(false) * 1.05, `long jump ${go(true)} against ${go(false)}`)
+  const g = start(); sprint(g); g.i.down('crouch'); run(g, 8); const was = g.s.speed; g.i.press.add('jump'); let low = was; run(g, 12, () => (low = Math.min(low, g.s.speed))); assert.ok(low > was - 0.5, `crouch still held at take-off: ${was} -> ${low}`)
 }
 { // vault: over a low wall at a sprint and down behind it, never through a tall one or onto another
   const g = start(), { s } = g; sprint(g); const w = wall(g, 4, 1)
@@ -93,8 +94,84 @@ const wall = (g, ahead, h, r = 0.5) => { const w = { ...step(g.s.j, g.s.facing, 
   const at = s.j.stamina; s.link('Vault'); s.link('Vault'); assert.ok(s.flow.n === 2 && s.j.stamina === at)
   s.time += 3; s.link('Roll'); assert.equal(s.flow.n, 1)
 }
-for (const id of ['roll', 'side', 'back', 'spring', 'vault', 'slide', 'kick', 'smash', 'skid', 'flip', 'dash', 'plunge']) assert.ok(CLIPS[id], `${id} has a pose`)
+{ // a long fall hurts whatever is pressed on the way down; only the break-fall softens it, and that press costs nothing
+  const fall = (mode) => {
+    const g = start(), { s, i } = g; s.y = 33; s.air = 0.3; const hp = s.j.hp
+    let done = false, spent = 0
+    if (mode === 'strike') { run(g, 6); i.release.add('attack'); run(g, 1) }
+    if (mode === 'dodge') { run(g, 4); i.down('dodge'); run(g, 1); i.up('dodge') }
+    run(g, 300, () => { if (mode === 'roll' && !done && s.y - 3 < 1.4) { done = true; const had = s.j.stamina; i.down('dodge'); s.update(H); i.clean(); spent = had - s.j.stamina; i.up('dodge') } })
+    return { lost: hp - s.j.hp, seen: g.seen, spent }
+  }
+  const none = fall('none'), strike = fall('strike'), dodge = fall('dodge'), roll = fall('roll')
+  for (const [name, f] of Object.entries({ none, strike, dodge })) assert.ok(f.lost > 10, `30 m with ${name}: ${f.lost} hp`)
+  assert.ok(roll.lost < none.lost && roll.seen.has('roll') && !roll.seen.has('dash') && roll.spent <= 0, `break-fall ${roll.lost} of ${none.lost}, spent ${roll.spent}`)
+}
+{ // two posts are not a ladder, and a fall has one air dash in it
+  const g = start(), { s, i } = g, j = s.j, a = step(j, s.facing, 1), b = step(j, s.facing, -1)
+  s.barriers = [{ ...a, r: 0.4, h: 99 }, { ...b, r: 0.4, h: 99 }]
+  i.down('jump'); run(g, 1); i.up('jump')
+  let kicks = 0, n = 0, peak = 0, was = -1
+  run(g, 420, (f) => { if (f % 10 === 9) i.press.add('jump'); peak = Math.max(peak, s.y - 3); if (s.air === 0) n = 0; if (s.act?.id === 'kick' && s.act.t0 !== was) { was = s.act.t0; kicks = Math.max(kicks, ++n) } })
+  assert.ok(kicks <= 2 && peak < 4, `${kicks} kicks in one airtime, ${peak} m`)
+  const h = start(); h.s.y = 20; h.s.air = 0.3; h.i.down('dodge'); run(h, 1); h.i.up('dodge'); assert.equal(h.s.act?.id, 'dash'); run(h, 30)
+  const stamina = h.s.j.stamina; h.i.down('dodge'); run(h, 1); assert.ok(h.s.act?.id !== 'dash' && h.s.j.stamina >= stamina && h.s.combat.dodge <= 0, 'one air dash')
+}
+{ // the plunge needs height and breath
+  const jump = (frames, stamina) => { const g = start(), { s, i } = g; s.j.stamina = stamina; i.press.add('jump'); run(g, frames); const had = s.j.stamina; i.release.add('attack'); run(g, 1); return { act: s.act?.id, cost: had - s.j.stamina } }
+  assert.equal(jump(17, 100).act, 'plunge'); assert.ok(Math.abs(jump(17, 100).cost - 14) < 1.5, `plunge costs ${jump(17, 100).cost}`)
+  assert.notEqual(jump(17, 0).act, 'plunge'); assert.notEqual(jump(4, 100).act, 'plunge')
+  const g = start(); g.s.j.flags.push('echoes_heard'); g.i.down('jump'); run(g, 18); g.i.release.add('attack'); run(g, 4); assert.equal(g.s.act?.id, 'plunge', 'a held jump must not glide out of the plunge')
+}
+{ // a press just before landing, or just after the ledge, still jumps; a tap hops lower than a held press
+  const g = start(); g.s.y = 3.35; g.s.air = 0.3; g.s.vy = -4; g.i.press.add('jump'); let up = 0; run(g, 20, () => (up = Math.max(up, g.s.vy))); assert.ok(up > 5, `buffered ${up}`)
+  const ledge = (frames) => { const c = start(); let h = 3; c.s.floor = () => h; run(c, 5); h = 0.5; run(c, frames); c.i.press.add('jump'); run(c, 1); return c.s.vy }
+  assert.ok(ledge(5) > 5.9, `coyote ${ledge(5)}`); assert.ok(ledge(12) < 0, 'too late')
+  const apex = (tap) => { const c = start(); c.i.down('jump'); let top = 0; run(c, 1); if (tap) c.i.up('jump'); run(c, 80, () => (top = Math.max(top, c.s.y - 3))); return top }
+  assert.ok(apex(true) < 0.8 && apex(false) > 1.15 && apex(false) < 1.35, `tap ${apex(true)}, held ${apex(false)}`)
+}
+{ // toggle mode: two taps at a sprint are two slides, and nobody is left crouched
+  const g = start(), { s, i } = g; s.j.settings.toggle = true
+  const tap = () => { if (i.holding('crouch')) i.up('crouch'); else i.down('crouch') }
+  for (const n of [1, 2]) { s.j.stamina = 100; sprint(g); tap(); run(g, 1); assert.equal(s.act?.id, 'slide', `slide ${n}`); run(g, 150); assert.ok(!s.crouch, 'left crouched') }
+}
+{ // a slide costs breath; an elite only stumbles, a wall protects, and one slide hits a body once
+  const slide = (rank, walled) => {
+    const g = start(), { s, i, foe } = g; sprint(g); s.j.stamina = 50
+    Object.assign(foe, step(s.j, s.facing, 2.5), { rank, hp: 9999, max: 9999, stun: 0, staggered: 0 })
+    s.combat.mobs = [foe]; Object.defineProperty(s, 'inBattle', { value: true, configurable: true })
+    if (walled) s.blocked = () => true
+    let hits = 0; const smite = s.combat.smite.bind(s.combat); s.combat.smite = (...a) => (hits++, smite(...a))
+    s.combat.update = () => {}
+    const had = s.j.stamina; i.down('crouch'); run(g, 1); const cost = had - s.j.stamina
+    let stun = 0, stagger = 0; run(g, 40, () => { stun = Math.max(stun, foe.stun); stagger = Math.max(stagger, foe.staggered) })
+    return { hits, stun, stagger, cost }
+  }
+  const plain = slide(undefined), elite = slide('champion'), hidden = slide(undefined, true)
+  assert.ok(Math.abs(plain.cost - 8) < 1 && plain.hits === 1 && plain.stun > 1, JSON.stringify(plain))
+  assert.ok(elite.hits === 1 && elite.stun > 0 && elite.stun <= 0.6 && !elite.stagger, JSON.stringify(elite))
+  assert.equal(hidden.hits, 0)
+  const g = start(); sprint(g); g.s.j.stamina = 2; g.i.down('crouch'); run(g, 1); assert.notEqual(g.s.act?.id, 'slide', 'no breath, no slide')
+}
+{ // head-on into a wall at a sprint staggers; a glancing touch does not
+  const hit = (off) => { const g = start(), { s } = g; sprint(g); const w = wall(g, 3, 3, 1); if (off) Object.assign(w, step(w, s.j.yaw + Math.PI / 2, off)); g.i.keys.delete('sprint'); g.i.keys.add('sprint'); run(g, 40); return g.seen.has('stagger') }
+  assert.ok(hit(0), 'head on'); assert.ok(!hit(1.25), 'glancing')
+}
+{ // a swing or a guard is never hidden by a running leap; a tap still clears a ground hazard
+  const g = start(); sprint(g); g.i.down('jump'); run(g, 9); assert.equal(g.s.act?.id, 'leap'); g.s.combat.strike = 1; run(g, 1); assert.notEqual(g.s.act?.id, 'leap', 'the swing is seen')
+  const t = start(); t.i.down('jump'); run(t, 1); t.i.up('jump'); let air = 0; run(t, 80, () => (air = Math.max(air, t.s.air))); assert.ok(air > 0.55, `a tap is ${air} s of air; hazards are cleared past 0.35`)
+  const q = start(); q.i.down('jump'); q.i.up('jump'); let top = 0; run(q, 80, () => (top = Math.max(top, q.s.y - 3))); assert.ok(top < 0.9, `pressed and let go in one step hops ${top}`)
+}
+{ // toggle: a second tap ends the slide and leaves her standing
+  const g = start(); g.s.j.settings.toggle = true; sprint(g); g.i.down('crouch'); run(g, 6); assert.equal(g.s.act?.id, 'slide'); g.i.down('crouch'); run(g, 2); assert.ok(g.s.act?.id !== 'slide' && !g.s.crouch, 'still sliding')
+}
+{ // no dodge in a vault, no plunge out of a guard, no rescue dash out of a long fall
+  const v = start(); sprint(v); wall(v, 4, 1); for (let f = 0; f < 60 && v.s.act?.id !== 'vault'; f++) run(v, 1); v.i.down('dodge'); run(v, 1); assert.equal(v.s.act?.id, 'vault')
+  const p = start(); p.s.y = 8; p.s.air = 0.4; p.s.combat.guard = true; assert.equal(p.s.plunge(), false, 'guard holds')
+  const d = start(); d.s.y = 30; d.s.air = 0.6; d.s.vy = -12; d.i.down('dodge'); run(d, 1); assert.ok(d.s.vy < -12, `dash lifted her to ${d.s.vy}`)
+}
+for (const id of ['roll', 'side', 'back', 'spring', 'vault', 'slide', 'kick', 'smash', 'skid', 'flip', 'dash', 'plunge', 'leap', 'cartwheel', 'stagger']) assert.ok(CLIPS[id], `${id} has a pose`)
 { // a new place starts at rest
   const g = start(); sprint(g); g.i.z = 0; g.s.warp({ x: g.s.j.x, z: g.s.j.z }, 0); assert.ok(!g.s.vx && !g.s.vz && !g.s.act)
 }
-console.log('Moves: weight, walls, slide, long jump, vault, wall kick, somersault, dash, plunge, break-fall, dodge shapes, flow.')
+console.log('Moves: weight, walls, slide, long jump, vault, wall kick, somersault, dash, plunge, break-fall, jump timing, limits, stagger, dodge shapes, flow.')

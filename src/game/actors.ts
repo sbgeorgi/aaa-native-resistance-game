@@ -189,6 +189,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   back.position.set(0.2, 0.5, 0.1)
   back.rotation.set(-1.5, 0.6, 0)
   hero.figure.getObjectByName('Torso')!.add(back)
+  // swimming and climbing it lies flat along the spine, head at the shoulders: the diagonal carry stood up like a mast, its crystal over the hips
+  const ashore = { p: back.position.clone(), q: back.quaternion.clone() },
+    afloat = { p: new T.Vector3(0.06, -0.2, -0.1), q: new T.Quaternion().setFromEuler(new T.Euler(Math.PI / 2, 0.12, 0)) }
   let draw = 1 // 1 in the hand, 0 on the back; moves over 0.25 s
   let capeK = 1 // the cape scales out over 0.2 s in water
   let clock = 0 // runs while the sim is paused, for a speaker's gestures
@@ -1048,6 +1051,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }))
   const trail = new T.Mesh(new T.SphereGeometry(0.116, 12, 8), new T.MeshBasicMaterial({ color: 0xf75926 }))
   let heroYaw = 0
+  let cling = 0
   let wornMap: object | undefined, wornVersion: number | undefined, wornWeapon = -1
   return (s: Simulation, dt: number, keels: T.Vector4[]) => {
     const j = s.j,
@@ -1092,6 +1096,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const gk = clamp((t - s.slideT0) / s.slideDur),
       gl = s.slideFrom && gk < 1 ? 1 - (1 - gk) * (1 - gk) : 1
     hero.root.position.set(s.slideFrom ? mix(s.slideFrom.x, j.x, gl) : j.x, s.y + (gl < 1 ? s.slideArc * Math.sin(gk * Math.PI) + s.slideDrop * (1 - gk * gk) : 0), s.slideFrom ? mix(s.slideFrom.z, j.z, gl) : j.z)
+    // Climbing, she hangs a little out from the face: the root sits on the slope, so bent knees went into the rock
+    cling = mix(cling, s.climb ? 0.15 : 0, 1 - Math.exp(-dt * 12))
+    hero.root.position.x -= Math.sin(s.facing) * cling
+    hero.root.position.z += Math.cos(s.facing) * cling
     // Eased toward the sim facing, which snaps on lunges and strikes
     heroYaw = s.first ? -s.facing : heroYaw + delta(heroYaw, -s.facing) * clamp(dt * 18)
     hero.root.rotation.y = heroYaw
@@ -1128,9 +1136,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       flash: c.flash,
       brace: c.guard,
       shield: false, // the ward is a ring at her feet (below): a lit-up body read as a missing texture
-      move: s.act ? { id: s.act.id, k: s.act.id === 'plunge' ? Math.min(0.5, (t - s.act.t0) / 0.5) : clamp((t - s.act.t0) / Math.min(s.act.dur, s.act.id === 'slide' ? 0.7 : 9)), side: s.act.side } : undefined,
+      move: s.act ? { id: s.act.id, k: s.act.id === 'plunge' ? Math.min(1, (t - s.act.t0) / 0.42) : clamp((t - s.act.t0) / Math.min(s.act.dur, s.act.id === 'slide' ? 0.7 : 9)), side: s.act.side, at: s.act.hand } : undefined,
       flow: t < s.flow.until ? clamp(s.flow.n / 6) : 0,
       wet: s.wet,
+      high: s.air > 0.05 ? s.y - s.floor(j) : 0, // how far down the ground is: knees come up before it
       floor: aboard || water || s.air > 0.05 || (s.slideFrom && gk < 1) ? undefined : floorAt,
       solids,
       armed: !stowed && j.weapon !== 3,
@@ -1161,6 +1170,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     })
     capeK = clamp(capeK + (water ? -dt : dt) / 0.2)
     mantle.visible = capeK > 0.01
+    const lay = Math.max(1 - capeK, clamp(cling / 0.15))
+    back.position.lerpVectors(ashore.p, afloat.p, lay)
+    back.quaternion.slerpQuaternions(ashore.q, afloat.q, lay)
     mantle.scale.set(0.856 * capeK, 0.86 * capeK, 0.96 * capeK)
     shawl.step(dt, hero.velocity, s.swell)
     locks.step(dt, hero.velocity, s.swell, water ? 0.12 : 1) // hair floats

@@ -7,7 +7,7 @@ import { G, Inertia, Ragdoll, Spring, Strand, clamp, damp, ease, frame, mix, rea
 export type Floor = (x: number, z: number) => number
 export type Solid = { x: number; z: number; r: number; h: number }
 // A manoeuvre the simulation is running: its clip, how far in it is (0..1) and the side it goes to
-export type Move = { id: string; k: number; side?: number }
+export type Move = { id: string; k: number; side?: number; at?: { x: number; y: number; z: number } }
 export type PoseOptions = {
   flash?: number; toSea?: number; swim?: boolean; submerged?: boolean; diveVelocity?: number; glideBank?: number; jump?: number; boat?: boolean; rowing?: number
   // Falling: 0..1, and the direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face)
@@ -18,7 +18,7 @@ export type PoseOptions = {
   inBattle?: boolean; stun?: number; heavy?: boolean; parry?: number; wind?: number; lookYaw?: number; lookPitch?: number; fatigue?: number
   zone?: Zone; guardZone?: Zone; guarding?: boolean; hitZone?: Zone; blockFx?: number; vy?: number
   down?: number; reach?: number; reachYaw?: number; climbRate?: number; hang?: boolean; helm?: boolean; steer?: number; cast?: number; bite?: boolean; reel?: number; talking?: boolean
-  move?: Move; act?: string; floor?: Floor; solids?: Solid[]; armed?: boolean; bow?: boolean; carry?: number; wet?: number; near?: boolean; flow?: number
+  move?: Move; act?: string; floor?: Floor; solids?: Solid[]; armed?: boolean; bow?: boolean; carry?: number; wet?: number; near?: boolean; flow?: number; high?: number
   // Raising a crossbow or a gun to the shoulder (0..1), a piece held in both hands, a drum at the hip, how far a corpse has sunk,
   // and this person's own way of standing (-0.5..0.5)
   aim?: number; both?: boolean; drum?: boolean; sink?: number; own?: number
@@ -80,6 +80,7 @@ export class Actor {
   private stroke = 0
   private climbPhase = 0
   private drop = 0
+  private pins = [0, 1].map(() => ({ at: new T.Vector3(), w: 0, want: 0 })) // a palm put on something in the world: left, right
   private land = new Spring()
   private hit = [new Spring(), new Spring(), new Spring()] // pitch, twist, tip
   private lag = [new Spring(-0.13), new Spring()]
@@ -267,21 +268,31 @@ export class Actor {
       const flap = Math.sin(t * 13) * dn * clamp((-vy - 9) / 8) * 0.35
       c.set([mix(0.35, 1.7, up) + dn * 0.7 + flap, 0.35 + 0.95 * dn + 0.3 * hang, 0, 0.7 - 0.3 * dn], ARM_L)
       c.set([mix(0.1, -0.35, up) + dn * 1.1 - flap, 0.4 + 0.95 * dn + 0.3 * hang, 0, 0.8 - 0.35 * dn], ARM_R)
+      const fly = span(2.5, 8, -vy), ready = fly * (1 - span(0.1, 0.26, (o.high ?? 9) / Math.max(1, -vy))), live = fly * (1 - ready)
+      c[ROT] -= span(7, 17, -vy) * 0.4 * (1 - ready)
+      for (const i of [0, 1]) {
+        const arm = i ? ARM_R : ARM_L, leg = i ? LEG_R : LEG_L, a = t * 7.5 + this.seed + i * Math.PI, b = t * 6 + this.seed + i * Math.PI
+        c[arm] += Math.sin(a) * 0.9 * live; c[arm + 1] += Math.cos(a) * 0.45 * live
+        c[leg] = mix(c[leg] + ((i ? -0.45 : 0.45) + Math.sin(b) * 0.7) * live, 1.15, ready); c[leg + 2] = mix(c[leg + 2] + (0.3 + Math.cos(b) * 0.65) * live, 1.4, ready)
+      }
       layer(w); key = 'air'
     }
-    if (o.glide) {
-      const bf = Math.sin(t * 6.4) * 0.03 + Math.cos(t * 9.7) * 0.02, bk = o.glideBank ?? 0
-      c.fill(0); c[ROT] = -1.02 + bf; c[ROT + 2] = -bk * 1.5; c[HIP + 1] = -0.1; c[SPINE] = 0.16; c[HEAD] = 0.62; c[HEAD + 2] = bk * 0.7
-      c.set([0.1 - bk, 1.45 + bf, 0, 0.16], ARM_L); c.set([0.1 + bk, 1.45 - bf, 0, 0.16], ARM_R); c.set([-0.05 + bf, 0.12, 0.25, -0.8], LEG_L); c.set([-0.12 - bf, 0.12, 0.35, -0.8], LEG_R)
+    if (o.glide) { // laid out on the air, arms swept back; the wind never lets her hang still
+      const bf = Math.sin(t * 6.4) * 0.03 + Math.cos(t * 9.7) * 0.02, bk = o.glideBank ?? 0, sw = Math.sin(t * 1.3 + this.seed), drift = Math.sin(t * 2.4), trim = Math.sin(t * 3.7) * 0.08 + Math.sin(t * 5.9) * 0.05
+      c.fill(0); c[ROT] = -1.38 + bf + sw * 0.05; c[ROT + 1] = sw * 0.08; c[ROT + 2] = -bk * 1.5 + drift * 0.06; c[HIP + 1] = -0.1; c[SPINE] = 0.14; c[HEAD] = 0.8; c[HEAD + 2] = bk * 0.7
+      c.set([-0.95 - bk + trim, 0.42 + bf + sw * 0.14, -0.2, 0.18], ARM_L); c.set([-0.95 + bk - trim, 0.42 - bf - sw * 0.14, -0.2, 0.18], ARM_R)
+      c.set([-0.05 + drift * 0.25, 0.16, 0.3 + Math.max(0, sw) * 0.6, -0.8], LEG_L); c.set([-0.12 - drift * 0.25, 0.16, 0.3 + Math.max(0, -sw) * 0.6, -0.8], LEG_R)
       layer(1); key = 'glide'
     }
     if (o.climb) {
       const rate = o.climbRate ?? 0
       this.climbPhase += h * Math.min(3.8, Math.abs(rate)) * 2.2
       const s = Math.sin(this.climbPhase), hang = o.hang ? 1 : 0, sway = Math.sin(t * 2.1) * 0.08 * hang
-      c.fill(0); c[ROT] = -0.16; c[ROT + 2] = s * 0.1 + sway; c[SPINE + 2] = -s * 0.14; c[HEAD] = 0.5; c[HIP + 1] = -0.05 - hang * 0.06
-      c.set([mix(2.25 - s * 0.6, 2.95, hang), 0.22, 0, mix(1.0 + s * 0.65, 0.12, hang)], ARM_L); c.set([mix(2.25 + s * 0.6, 2.95, hang), 0.22, 0, mix(1.0 - s * 0.65, 0.12, hang)], ARM_R)
-      c.set([mix(0.95 + s * 0.6, 0.1, hang), 0.32, mix(1.5 + s * 0.6, 0.25, hang), -0.25], LEG_L); c.set([mix(0.95 - s * 0.6, 0.05, hang), 0.32, mix(1.5 - s * 0.6, 0.3, hang), -0.25], LEG_R)
+      // she lies to the slope of the face: how much farther off it is at the shoulders than at the shins
+      const lie = clamp(Math.atan2(this.face(floor, S, 0, root.position.y + 1.4 * S) - this.face(floor, S, 0, root.position.y + 0.4 * S), 1), 0, 0.8)
+      c.fill(0); c[ROT] = -0.12 - lie * 0.85; c[ROT + 1] = s * 0.16; c[ROT + 2] = s * 0.12 + sway; c[SPINE + 2] = -s * 0.2; c[HEAD] = 0.5 + lie * 0.6; c[HIP] = s * 0.07 * (1 - hang); c[HIP + 1] = -0.05 - hang * 0.06 + Math.abs(s) * 0.05
+      c.set([mix(2.25 - s * 0.7, 2.95, hang), 0.22, 0, mix(1.0 + s * 0.65, 0.12, hang)], ARM_L); c.set([mix(2.25 + s * 0.7, 2.95, hang), 0.22, 0, mix(1.0 - s * 0.65, 0.12, hang)], ARM_R)
+      c.set([mix(0.95 + s * 0.85, 0.1, hang), mix(0.45, 0.32, hang), mix(1.45 + s * 0.85, 0.25, hang), -0.25], LEG_L); c.set([mix(0.95 - s * 0.85, 0.05, hang), mix(0.45, 0.32, hang), mix(1.45 - s * 0.85, 0.3, hang), -0.25], LEG_R)
       layer(1); key = 'climb'
     } else if (this.mantle > 0 && !swim && airNow < 0.1) { CLIPS.mantle(1 - this.mantle / 0.5, c); layer(1); key = 'mantle' }
     if (this.water > 0.004) {
@@ -368,6 +379,19 @@ export class Actor {
     this.key = key; this.strikeWas = strike
     const out = this.inertia.solve(p, cutNow, this.fresh ? 0.001 : quick ? 0.035 : 0.085, h)
     this.fresh = false
+    // palms that belong on something: the top of a vault, the ground in a slide or skid, the rock face in a climb
+    for (const pin of this.pins) pin.want = 0
+    const [left] = this.pins, face = root.rotation.y, down = (x: number, z: number, w: number) => { left.at.set(root.position.x + (x * Math.cos(face) + z * Math.sin(face)) * S, 0, root.position.z + (-x * Math.sin(face) + z * Math.cos(face)) * S); left.at.y = floor(left.at.x, left.at.z) + 0.05; left.want = w }
+    if (m && !swim && !boat) {
+      if (m.id === 'vault' && m.at) { left.at.set(m.at.x, m.at.y + 0.04, m.at.z); left.want = span(0.05, 0.22, m.k) * (1 - span(0.6, 0.8, m.k)) }
+      else if (m.id === 'slide') down(-0.55, 0.42, span(0.08, 0.3, m.k))
+      else if (m.id === 'skid') down(-0.42, 0.34, span(0.08, 0.3, m.k) * (1 - span(0.65, 0.9, m.k)))
+    }
+    if (o.climb) this.pins.forEach((pin, i) => {
+      const side = i ? 1 : -1, y = root.position.y + (1.45 - side * Math.sin(this.climbPhase) * (o.hang ? 0 : 0.27)) * S, d = this.face(floor, S, side * 0.22, y)
+      if (d < 1.1) { pin.at.set(root.position.x + (side * 0.22 * Math.cos(face) - (d - 0.02) * Math.sin(face)) * S, y, root.position.z + (-side * 0.22 * Math.sin(face) - (d - 0.02) * Math.cos(face)) * S); pin.want = 1 }
+    })
+    for (const pin of this.pins) pin.w = damp(pin.w, pin.want, 0.04, h)
     this.apply(out, S, floor, h, o.carry ?? -0.55)
     if (this.blend > 0) { // out of the ragdoll: from where the body lay into the first frames of getting up
       this.blend = Math.max(0, this.blend - h / 0.34)
@@ -378,6 +402,13 @@ export class Actor {
     this.finish(h, t, o, S, hurt, 0)
   }
 
+  // How far ahead the rock face is at this height, in body units; 1.2 where there is none within reach
+  private face(floor: Floor, S: number, side: number, y: number) {
+    const a = this.root.rotation.y, p = this.root.position, c = Math.cos(a), s = Math.sin(a)
+    let d = -0.2
+    while (d < 1.2 && floor(p.x + (side * c - d * s) * S, p.z + (-side * s - d * c) * S) < y) d += 0.05
+    return d
+  }
   // Where a foot wants to be: under its hip, wider and staggered in a fighting stance
   private home(f: Foot, bt: number, out: T.Vector3, S: number, yaw = this.root.rotation.y) {
     const x = f.side * (0.098 + 0.075 * bt), z = (f.side < 0 ? -0.19 : 0.2) * bt, c = Math.cos(yaw), s = Math.sin(yaw)
@@ -515,6 +546,18 @@ export class Actor {
         ve.copy(vd).addScaledVector(vf, -vd.dot(vf)).normalize().negate()
         vf.negate(); vg.crossVectors(ve, vf)
         palm.quaternion.slerp(foQ.invert().multiply(qb.setFromRotationMatrix(basis.makeBasis(vg, ve, vf))), grip)
+      }
+      const pin = this.pins[s < 0 ? 0 : 1]
+      if (pin.w > 0.01) {
+        this.world(`Clav${n}`, 'Chest'); this.world(`UpperArm${n}`, `Clav${n}`); this.world(`Forearm${n}`, `UpperArm${n}`); this.world(`Palm${n}`, `Forearm${n}`)
+        const shoulder = wp[`UpperArm${n}`], mid = wp[`Forearm${n}`], end = wp[`Palm${n}`], x = (pin.at.x - root.position.x) / S, z = (pin.at.z - root.position.z) / S
+        ve.set(x * cy - z * sy, (pin.at.y - root.position.y) / S, x * sy + z * cy)
+        vg.set(s * 0.8, -0.2, 0.6)
+        reach(shoulder, ve, vg, fore.position.length(), palm.position.length(), mid, end)
+        vg.negate()
+        const upQ = frame(vc.copy(mid).sub(shoulder), vg, qc).multiply(this.restInv[`UpperArm${n}`]), foQ = frame(vd.copy(end).sub(mid).normalize(), vg, qd).multiply(this.restInv[`Forearm${n}`])
+        up.quaternion.slerp(qb.copy(wq[`Clav${n}`]).invert().multiply(upQ), pin.w)
+        fore.quaternion.slerp(qb.copy(upQ).invert().multiply(foQ), pin.w)
       }
       if (this.tumble) { // a hand that would pass through the ground presses on it instead
         this.world(`Clav${n}`, 'Chest'); this.world(`UpperArm${n}`, `Clav${n}`); this.world(`Forearm${n}`, `UpperArm${n}`); this.world(`Palm${n}`, `Forearm${n}`)
