@@ -14,10 +14,13 @@ function model() {
   return g
 }
 const run = (opts, speed, frames = 300, dt = 1 / 60) => {
-  const a = new Actor(model(), new T.Scene(), new T.Texture(), 1); a.phase = 0; a.idleSeed = 1
-  let t = 0; for (let i = 0; i < frames; i++) { a.pose(dt, t, speed, 0, opts); t += dt }
+  const a = new Actor(model(), new T.Scene(), new T.Texture(), 1); a.seed = 1
+  let t = 0; for (let i = 0; i < frames; i++) { a.root.position.z -= speed * dt; a.pose(dt, t, speed, 0, opts); t += dt }
   return a
 }
+// the trunk's lean forward and the hand's height, read from where the joints are
+const spot = (a, n) => { a.root.updateMatrixWorld(true); return a.root.getObjectByName(n).getWorldPosition(new T.Vector3()) }
+const fold = (a) => { const d = spot(a, 'Skull').sub(spot(a, 'Hips')); return Math.atan2(-d.z, d.y) }
 const snap = (a) => { const v = []; a.root.traverse((o) => v.push(o.position.x, o.position.y, o.position.z, o.rotation.x, o.rotation.y, o.rotation.z)); return v }
 let fail = 0
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ }
@@ -26,16 +29,16 @@ for (const [name, opts, speed] of [['idle', {}, 0], ['guard', { brace: true, gua
   ok(base.every((v, i) => v === zero[i]), `${name}: fatigue 0 leaves the pose untouched`)
   const tired = run({ ...opts, fatigue: 1 }, speed), fresh = run(opts, speed)
   ok(snap(tired).every(Number.isFinite), `${name}: fatigue 1 stays finite`)
-  const bend = fresh.root.getObjectByName('Torso').rotation.x - tired.root.getObjectByName('Torso').rotation.x
+  const bend = fold(tired) - fold(fresh)
   ok(bend > 0.05, `${name}: torso folds forward when tired (${bend.toFixed(3)} rad)`)
 }
-const armUp = (f) => run({ brace: true, guardZone: 'right', fatigue: f }, 0).root.getObjectByName('ArmR').rotation.x
-ok(armUp(1) < armUp(0) - 0.1, `raised guard sags when tired (${armUp(0).toFixed(2)} -> ${armUp(1).toFixed(2)})`)
+const armUp = (f) => spot(run({ brace: true, guardZone: 'right', fatigue: f }, 0), 'PalmR').y
+ok(armUp(1) < armUp(0) - 0.04, `raised guard sags when tired (${armUp(0).toFixed(2)} -> ${armUp(1).toFixed(2)} m)`)
 ok(snap(run({ fatigue: 1, brace: true }, 3, 20, 5)).every(Number.isFinite), 'a 5 s frame (tab switch) stays finite')
 // Tiring mid-fight at a late clock (t = 900 s) must not make the breath flicker: chest pitch moves smoothly frame to frame
 {
-  const a = new Actor(model(), new T.Scene(), new T.Texture(), 1); a.phase = 0; a.idleSeed = 1
-  const chest = a.root.getObjectByName('Chest'); let t = 900, prev = null, worst = 0
+  const a = new Actor(model(), new T.Scene(), new T.Texture(), 1); a.seed = 1
+  const chest = a.root.getObjectByName('Ribs'); let t = 900, prev = null, worst = 0
   for (let i = 0; i < 240; i++) { a.pose(1 / 60, t, 0, 0, { fatigue: i < 60 ? 0 : 1 }); t += 1 / 60; if (prev !== null && i > 1) worst = Math.max(worst, Math.abs(chest.rotation.x - prev)); prev = chest.rotation.x }
   ok(worst < 0.01, `breath stays smooth while tiring at a late clock (max step ${worst.toFixed(4)} rad)`)
 }

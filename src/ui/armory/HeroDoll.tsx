@@ -89,7 +89,7 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
       mantle.scale.set(0.856, 0.86, 0.96)
       mantle.position.y = 0.061
       hair.scale.set(0.97, 1, 1.04)
-      hero.root.scale.set(0.91, 1.025, 0.97)
+      hero.root.scale.setScalar(0.97)
       hair.traverse((o) => {
         if (o instanceof T.Mesh) o.material.roughness = 0.73
       })
@@ -111,8 +111,8 @@ export function HeroDoll({ equipped, weapon, className }: { equipped: Equipped; 
         g.name = 'Weapon' + i
         if (i === 1 || i === 3) {
           const o = a.craft.getObjectByName(i === 1 ? 'CarvedClub' : 'IslandBow')!.clone()
-          if (i === 1) o.position.y = 0.172
-          else o.rotation.x = -0.19
+          o.rotation.x = -Math.PI / 2 // as gear() in actors.ts
+          o.position.set(i === 1 ? 0 : -0.02, -0.275, i === 1 ? -0.265 : 0)
           g.add(o)
         } else if (i === 0) stick(g, wood, 0.05, 0.026, 1.84)
         else {

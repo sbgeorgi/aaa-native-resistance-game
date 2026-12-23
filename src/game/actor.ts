@@ -1,961 +1,648 @@
 import * as T from 'three'
-import { clamp, mix } from './world'
-import { bindFigure } from './rig'
+import { BRAID, bindFigure, type Joint } from './rig'
 import type { Zone } from './zones'
-// Each zone is its own body motion, in the swinger's own frame (left = from its own left).
-// Arc: coil pose (also the foe's readable wind-up) -> release pose, as
-// [torsoY, chestY, torsoX, swordArmX, swordArmZ, swordElbow, figY, figZ]
-type Arc = [number, number, number, number, number, number, number, number]
-const ZONE_ARC: Record<Zone, { from: Arc; to: Arc }> = {
-  // Overhead cleave: blade high behind the head, chops straight down with a forward fold
-  top: { from: [-0.08, -0.04, 0.24, 2.85, 0.12, 1.0, 0.04, 0.04], to: [0.08, 0.04, -0.44, 0.45, -0.14, 0.2, -0.1, -0.3] },
-  // Forehand: drawn back on the own right at shoulder height, cuts flat across to the left
-  right: { from: [-0.78, -0.52, -0.06, 1.6, 1.12, 0.9, -0.02, 0.02], to: [0.74, 0.55, -0.12, 1.32, -0.9, 0.15, -0.04, -0.24] },
-  // Backhand: cocked across the chest to the own left, whips out to the right
-  left: { from: [0.72, 0.5, -0.06, 1.38, -0.98, 1.35, -0.02, 0.02], to: [-0.8, -0.6, -0.12, 1.62, 1.08, 0.2, -0.04, -0.24] },
-  // Low sweep: deep crouch, blade low behind the hip, scythes along the shins
-  low: { from: [-0.52, -0.32, -0.3, 0.35, 0.95, 0.5, -0.2, 0.02], to: [0.62, 0.42, -0.4, 0.15, -0.62, 0.1, -0.22, -0.26] },
-  // Thrust: point chambered at the waist with the elbow bent, drives straight out in a long lunge
-  thrust: { from: [-0.42, -0.3, 0.06, 1.25, 0.25, 1.75, -0.04, 0.12], to: [0.12, 0.1, -0.22, 1.6, 0.02, 0.0, -0.08, -0.58] },
-}
-// Guard stance per covered zone: [torsoY, torsoX, swordArmX, swordArmZ, swordElbow, offArmX, figY]
-const ZONE_GUARD: Record<Zone, [number, number, number, number, number, number, number]> = {
-  top: [-0.12, -0.12, 2.3, -0.55, 1.2, 1.9, -0.03], // blade flat over the head, off hand braced under it
-  right: [-0.42, -0.16, 1.12, 0.58, 1.45, 0.9, -0.06], // blade upright beside the own right shoulder
-  left: [0.42, -0.16, 1.25, -0.98, 1.62, 0.8, -0.06], // blade carried across to the own left
-  low: [-0.1, -0.34, 0.55, -0.28, 0.55, 0.7, -0.15], // knees bent, point down to cover the legs
-  thrust: [-0.16, -0.1, 1.38, -0.32, 1.78, 1.0, -0.05], // blade upright on the centre line
-}
+import { ACTS, ARM_L, ARM_R, BLADE, CHANNELS, CHEST, CLIPS, CUTS, GRIP, GUARDS, HAND, HEAD, HIP, IDLES, LEG_L, LEG_R, MIRROR_SIDE, PLANT, READY, ROT, SPINE, TWO, hold, swimPose, swing } from './moves'
+import { G, Inertia, Ragdoll, Spring, Strand, clamp, damp, ease, frame, mix, reach, span, wrap } from './physics'
 
-// Smooth cubic ease helpers for mocap-like anticipation, snap & follow-through curves
-const smooth01 = (x: number) => {
-  const t = clamp(x)
-  return t * t * (3 - 2 * t)
+export type Floor = (x: number, z: number) => number
+export type Solid = { x: number; z: number; r: number; h: number }
+// A manoeuvre the simulation is running: its clip, how far in it is (0..1) and the side it goes to
+export type Move = { id: string; k: number; side?: number }
+export type PoseOptions = {
+  flash?: number; toSea?: number; swim?: boolean; submerged?: boolean; diveVelocity?: number; glideBank?: number; jump?: number; boat?: boolean; rowing?: number
+  // Falling: 0..1, and the direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face)
+  dead?: number; fall?: number
+  brace?: boolean; shield?: boolean; attack?: boolean; combo?: number; sneak?: boolean; glide?: boolean; climb?: boolean
+  // Holding a strike back (0..1 of the wind-up), and a long charge
+  coil?: number; charge?: number
+  inBattle?: boolean; stun?: number; heavy?: boolean; parry?: number; wind?: number; lookYaw?: number; lookPitch?: number; fatigue?: number
+  zone?: Zone; guardZone?: Zone; guarding?: boolean; hitZone?: Zone; blockFx?: number; vy?: number
+  down?: number; reach?: number; reachYaw?: number; climbRate?: number; hang?: boolean; helm?: boolean; steer?: number; cast?: number; bite?: boolean; reel?: number; talking?: boolean
+  move?: Move; act?: string; floor?: Floor; solids?: Solid[]; armed?: boolean; bow?: boolean; carry?: number; wet?: number; near?: boolean; flow?: number
+  // Raising a crossbow or a gun to the shoulder (0..1), a piece held in both hands, a drum at the hip, how far a corpse has sunk,
+  // and this person's own way of standing (-0.5..0.5)
+  aim?: number; both?: boolean; drum?: boolean; sink?: number; own?: number
 }
-// Pelvis height standing and lying (model units), and scratch values for the fall
-const HIP = 0.943,
-  REST = 0.17,
-  FALL = new T.Quaternion(),
-  AXIS = new T.Vector3(),
-  PIVOT = new T.Vector3()
-const easeOutCubic = (x: number) => 1 - Math.pow(1 - clamp(x), 3)
-const easeInOutQuint = (x: number) => {
-  const t = clamp(x)
-  return t < 0.5 ? 16 * t ** 5 : 1 - Math.pow(-2 * t + 2, 5) / 2
-}
+type Foot = { at: T.Vector3; from: T.Vector3; to: T.Vector3; yaw: number; fromYaw: number; toYaw: number; s: number; pitch: number; tilt: T.Vector3; side: number }
 
-// Critically-damped exponential lerp (frame-rate independent)
-const damp = (cur: number, target: number, lambda: number, dt: number) =>
-  mix(cur, target, 1 - Math.exp(-lambda * dt))
-
-// Leg angles for a gait cycle position (0..1). The swing opens at the stance's toe-off knee and ankle
-// pose and fades the knee bend out, so the stance->swing hand-off has no one-frame pop.
-export function legGait(cyc: number, spr: number) {
-  const stanceFrac = mix(0.60, 0.38, spr)
-  const reach = mix(0.46, 0.78, spr)
-  const trail = mix(-0.44, -0.82, spr)
-  if (cyc < stanceFrac) {
-    const u = cyc / stanceFrac // 0=heel strike, 0.5=mid-stance, 1=toe-off
-    // Subtle shock-absorption knee bend at loading response, then extend to push off
-    const loadBend = Math.sin(clamp(u / 0.45) * Math.PI) * mix(0.22, 0.42, spr)
-    const pushBend = smooth01((u - 0.78) / 0.22) * mix(0.28, 0.55, spr)
-    // Ankle: dorsiflex at heel strike -> flat -> plantarflex push-off
-    const ankleX = u < 0.2
-      ? mix(0.24, -0.04, u / 0.2)
-      : u < 0.72
-        ? mix(-0.04, 0.08, (u - 0.2) / 0.52)
-        : mix(0.08, -0.46 * (1 + spr * 0.4), (u - 0.72) / 0.28)
-    return { hipX: mix(reach, trail, u), kneeX: -(loadBend + pushBend), ankleX }
-  }
-  const u = (cyc - stanceFrac) / (1 - stanceFrac) // 0=toe-off, 0.5=mid-swing, 1=heel-strike
-  // High knee fold for ground clearance (much higher in sprint); the toe-off knee bend carries in and fades
-  const fold = Math.sin(Math.pow(u, 0.78) * Math.PI)
-  const carry = mix(0.28, 0.55, spr) * (1 - smooth01(u / 0.3))
-  return {
-    hipX: mix(trail, reach, easeInOutQuint(u)),
-    kneeX: -fold * mix(0.82, 1.48, spr) - carry,
-    // Foot leaves at the toe-off ankle angle and tilts heel-first for contact
-    ankleX: mix(-0.46 * (1 + spr * 0.4), 0.24, smooth01(u)),
-  }
-}
+// A stock at the shoulder, muzzle level, the off hand under the barrel
+const AIM = { fist: [0.1, 0.16, -0.3], blade: [-0.02, 0.02, -1], body: [-0.06, -0.3, -0.02, -0.2, -0.06, 0.02], two: 1 }
+const V = () => new T.Vector3(), Q = () => new T.Quaternion()
+const va = V(), vb = V(), vc = V(), vd = V(), ve = V(), vf = V(), vg = V(), qa = Q(), qb = Q(), qc = Q(), qd = Q(), eu = new T.Euler(), I = Q(), UP = new T.Vector3(0, 1, 0), AHEAD = new T.Vector3(0, 0, -1), basis = new T.Matrix4()
+const L1 = 0.409, L2 = 0.389 // thigh and shin
+const turn = (x: number, y: number, z: number, out: T.Quaternion, order: T.EulerOrder = 'XYZ') => out.setFromEuler(eu.set(x, y, z, order))
 
 export class Actor {
-  readonly root: T.Group
+  readonly root = new T.Group()
   readonly figure: T.Group
-  private readonly torso: T.Object3D
-  private readonly chest: T.Object3D
-  private readonly head: T.Object3D
-  private readonly braid?: T.Object3D
-  private readonly sides: {
-    arm: T.Object3D
-    hand: T.Object3D
-    elbow: T.Object3D
-    knee: T.Object3D
-    leg: T.Object3D
-    foot: T.Object3D
-    sign: number
-  }[]
+  readonly mesh: T.SkinnedMesh
+  // Springy lag of whatever hangs off the body (hair, shawl, capes)
+  inertiaPitch = -0.13
+  inertiaRoll = 0
   private readonly material: T.MeshStandardMaterial
   private readonly shadow: T.Mesh
-
-  // Continuous biomechanical & spring-damper state
-  private phase = Math.random() * Math.PI * 2
-  private idleSeed = Math.random() * 100
-  private stride = 0
-  private sprintBlend = 0
-  private combatBlend = 0
-  private sneakBlend = 0
-  private guardBlend = 0
-  private lookYaw = 0
-  private lookPitch = 0
-  private fatigueBlend = 0
-  private pant = 0
-  private swimBlend = 0
-  private diveBlend = 0
-  private glideBlend = 0
-  private climbBlend = 0
-  private stunBlend = 0
-  private stroke = 0
-  private prevSpeed = 0
-  private accelLean = 0
-  private prevYaw = 0
-  private turnBank = 0
-  private prevAir = 0
-  private landSquash = 0
-  private lastVy: number | undefined
+  private readonly b: Record<Joint, T.Bone>
+  private readonly rest: Map<string, T.Vector3>
+  private readonly restInv: Record<string, T.Quaternion> = {}
+  private readonly braid: T.Bone[] = []
+  private readonly strand?: Strand
+  private readonly guide: T.Vector3[] = []
+  private readonly braidRest: T.Vector3[]
+  private readonly pose_ = new Float32Array(CHANNELS)
+  private readonly clip_ = new Float32Array(CHANNELS)
+  private readonly inertia = new Inertia(CHANNELS)
+  private readonly feet: Foot[]
+  private readonly seed = Math.random() * 100
+  private phase = Math.random()
+  private moving = false
+  private fresh = true
+  private readonly last = V()
+  private readonly vel = V()
+  private readonly acc = V()
+  private lastYaw = 0
+  private yawRate = 0
+  private crouch = 0
+  private battle = 0
+  private guard = 0
+  private sprint = 0
   private slashBlend = 0
-  private hardLand = 0
-  private downBlend = 0
+  private water = 0
+  private deep = 0
+  private tired = 0
+  private breath = 0
+  private brace = 0 // seconds left of the deep crouch after a fall that hurts
+  private tumble = false
+  private talk = 0
+  private air = 0
+  private helm = 0
+  private lookX = 0
+  private lookY = 0
+  private stroke = 0
   private climbPhase = 0
+  private drop = 0
+  private land = new Spring()
+  private hit = [new Spring(), new Spring(), new Spring()] // pitch, twist, tip
+  private lag = [new Spring(-0.13), new Spring()]
+  private fall = 0
+  private key = ''
+  private strikeWas = 0
+  private flashWas = 0
+  private wasClimb = false
   private mantle = 0
-  private prevClimb = false
-  private turnPhase = 0
-  private turnBlend = 0
-  private plunge = 0
-  private prevSwim = false
-  private helmBlend = 0
-  private talkBlend = 0
-  // Ground rise under the left and right foot in metres (set by slope() before pose())
-  private legLift: [number, number] = [0, 0]
-  private slopePitch = 0
-  private slopeRoll = 0
-  // Secondary spring-damper physics for braid/hair inertia
-  private braidX = -0.13
-  private braidVX = 0
-  private braidZ = 0
-  private braidVZ = 0
+  private readonly rag = new Ragdoll()
+  private limp = false
+  private rise = -1
+  private riseFront = false
+  private blend = 0
+  private readonly held: { q: T.Quaternion[]; hips: T.Vector3 } = { q: [], hips: V() }
+  private readonly drift = V()
+  private readonly points = Array.from({ length: 15 }, V)
   private readonly height: number
   private stature = 1
   private shade = 0
-  // Exposed inertia values for external attachments (Hairfall, Shawl)
-  inertiaPitch = 0
-  inertiaRoll = 0
-
-  tint(color: number, shade: number) {
-    this.material.color.setHex(color)
-    this.shade = shade
-  }
-  uniform(captain: boolean, site: number) {
-    this.stature = captain ? 1.11 : 1
-    this.material.color.setHex(
-      captain ? [0xe3ccb6, 0xebaa98, 0xb6c7c1, 0xd6c494, 0xa3afb5, 0xe3cb8c][site] : 0xffffff,
-    )
-  }
+  private readonly goalL = V()
+  private readonly goalR = V()
+  private readonly wq: Record<string, T.Quaternion> = {}
+  private readonly wp: Record<string, T.Vector3> = {}
 
   constructor(model: T.Group, scene: T.Scene, shadowMap: T.Texture, height = 1) {
     this.height = height
-    this.root = new T.Group()
     const rig = bindFigure(model)
     this.figure = rig.figure
-    const part = (name: string) => this.figure.getObjectByName(name) as T.Object3D
-    this.torso = part('Torso')
-    this.chest = part('Chest') ?? this.torso
-    this.head = part('Head')
-    this.braid = part('Braid')
+    this.mesh = rig.mesh
     this.material = rig.material
-    this.sides = ['L', 'R'].map((label, i) => {
-      const arm = part('Arm' + label),
-        hand = part('Hand' + label),
-        leg = part('Leg' + label),
-        foot = part('Foot' + label),
-        elbow = part('Elbow' + label),
-        knee = part('Knee' + label)
-      ;(elbow ?? arm).attach(hand)
-      ;(knee ?? leg).attach(foot)
-      this.chest.attach(arm)
-      return { arm, hand, elbow, knee, leg, foot, sign: i === 0 ? -1 : 1 }
-    })
-    this.chest.attach(this.head)
-    if (this.braid) this.head.attach(this.braid)
+    this.rest = rig.rest
+    this.b = Object.fromEntries(rig.bones) as Record<Joint, T.Bone>
+    for (const n of rig.bones.keys()) { this.wq[n] = Q(); this.wp[n] = V() }
+    for (const [n, c] of [['ThighL', 'ShinL'], ['ThighR', 'ShinR'], ['ShinL', 'AnkleL'], ['ShinR', 'AnkleR'], ['UpperArmL', 'ForearmL'], ['UpperArmR', 'ForearmR'], ['ForearmL', 'PalmL'], ['ForearmR', 'PalmR']] as [Joint, Joint][]) this.restInv[n] = frame(this.b[c].position, AHEAD, Q()).invert()
+    this.braidRest = rig.braid
+    if (rig.braid.length) {
+      for (let i = 0; i < BRAID; i++) this.braid.push(rig.bones.get(i ? `Braid${i}` : 'Braid')!)
+      this.strand = new Strand(rig.braid.slice(1).map((p, i) => p.distanceTo(rig.braid[i])), { stiff: 0.035, drag: 2.4 })
+      this.guide = rig.braid.map(V)
+    }
+    this.feet = [-1, 1].map((side) => ({ at: V(), from: V(), to: V(), yaw: 0, fromYaw: 0, toYaw: 0, s: 1, pitch: 0, tilt: V().set(0, 1, 0), side }))
     this.figure.scale.setScalar(height)
     this.root.add(this.figure)
-    this.shadow = new T.Mesh(
-      new T.PlaneGeometry(1.18, 1.29),
-      new T.MeshBasicMaterial({
-        map: shadowMap,
-        transparent: true,
-        color: 0x18100e,
-        opacity: 0.56,
-        depthWrite: false,
-      }),
-    )
+    this.shadow = new T.Mesh(new T.PlaneGeometry(1.1, 1.1), new T.MeshBasicMaterial({ map: shadowMap, transparent: true, color: 0x18100e, opacity: 0.5, depthWrite: false }))
     this.shadow.rotation.x = -Math.PI / 2
-    this.shadow.position.set(-0.04, 0.055, 0.02)
+    this.shadow.position.y = 0.05
     this.root.add(this.shadow)
     scene.add(this.root)
   }
-
-  // 0..1 how far into a wind-up or swing it is (a foe's blade then lines up with the slash ribbon)
-  get slash() {
-    return this.slashBlend
+  tint(color: number, shade: number) { this.material.color.setHex(color); this.shade = shade }
+  uniform(captain: boolean, site: number) {
+    this.stature = captain ? 1.11 : 1
+    this.material.color.setHex(captain ? [0xe3ccb6, 0xebaa98, 0xb6c7c1, 0xd6c494, 0xa3afb5, 0xe3cb8c][site] : 0xffffff)
   }
-  // 0..1 how far into the fighting stance it is (foe weapons blend their carry with it)
-  get fight() {
-    return this.combatBlend
+  // Forget the last body this figure played (figures are pooled)
+  reset() {
+    this.fresh = true; this.limp = false; this.rise = -1; this.blend = 0; this.drift.set(0, 0, 0); this.key = ''; this.hit.forEach((s) => s.set(0)); this.land.set(0); this.strikeWas = this.flashWas = 0
+    this.battle = this.guard = this.water = this.crouch = this.air = 0
+  }
+  get slash() { return this.slashBlend }
+  get fight() { return this.battle }
+  get ragdoll() { return this.limp }
+  get velocity() { return this.vel }
+  // Where the body is, which is not where its marker is while it tumbles
+  center(out: T.Vector3) { return this.limp ? out.copy(this.rag.p[0]) : out.copy(this.root.position) }
+  slope(dx: number, dz: number) {
+    const a = this.root.rotation.y, u = dx * Math.cos(a) - dz * Math.sin(a), v = dx * Math.sin(a) + dz * Math.cos(a)
+    this.shadow.rotation.set(-Math.PI / 2 - clamp(Math.atan(v), -0.48, 0.48), 0, clamp(Math.atan(u), -0.42, 0.42), 'ZXY')
+  }
+  // Knock the body from outside: springs on the trunk, or the ragdoll itself when it is already limp
+  shove(x: number, z: number, power: number) {
+    const a = this.root.rotation.y, u = x * Math.cos(a) - z * Math.sin(a), v = x * Math.sin(a) + z * Math.cos(a)
+    if (this.limp) this.rag.punch(this.rag.p[1], va.set(x, 0.35, z).multiplyScalar(power * 60))
+    else { this.hit[0].kick(v * power * 5); this.hit[2].kick(-u * power * 5) }
   }
 
-  slope(dx: number, dz: number, left = 0, right = 0) {
-    this.legLift[0] = left
-    this.legLift[1] = right
-    const a = this.root.rotation.y,
-      u = dx * Math.cos(a) - dz * Math.sin(a),
-      v = dx * Math.sin(a) + dz * Math.cos(a)
-    this.slopePitch = clamp(Math.atan(v), -0.48, 0.48)
-    this.slopeRoll = clamp(Math.atan(u), -0.42, 0.42)
-    this.shadow.rotation.set(-Math.PI / 2 - this.slopePitch, 0, this.slopeRoll, 'ZXY')
+  pose(dt: number, t: number, speed: number, strike: number, o: PoseOptions = {}) {
+    const h = clamp(dt, 0.001, 0.08), root = this.root, size = this.height * this.stature, S = root.scale.x * size
+    const flat: Floor = () => root.position.y, floor = o.floor ?? flat
+    // ---- what the body is really doing, measured from its own path: velocity, acceleration, turn rate
+    if (this.fresh || this.last.distanceToSquared(root.position) > 9) {
+      this.last.copy(root.position); this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.lastYaw = root.rotation.y; this.moving = false
+      for (const f of this.feet) { this.home(f, 0, f.at, S); f.at.y = floor(f.at.x, f.at.z); f.s = 1; f.yaw = root.rotation.y; f.pitch = 0 }
+    }
+    va.copy(root.position).sub(this.last).divideScalar(h); va.y = 0
+    if (va.lengthSq() > 260) va.setLength(16)
+    this.last.copy(root.position)
+    vb.copy(this.vel)
+    this.vel.lerp(va, 1 - Math.pow(0.5, h / 0.032))
+    vb.sub(this.vel).divideScalar(-h)
+    this.acc.lerp(vb.clampLength(0, 34), 1 - Math.pow(0.5, h / 0.07))
+    this.yawRate = damp(this.yawRate, clamp(wrap(root.rotation.y - this.lastYaw) / h, -12, 12), 0.05, h)
+    this.lastYaw = root.rotation.y
+    const yaw = root.rotation.y, cy = Math.cos(yaw), sy = Math.sin(yaw), local = (x: number, z: number): [number, number] => [x * cy - z * sy, x * sy + z * cy]
+    const [vx, vz] = local(this.vel.x, this.vel.z), sp = Math.hypot(vx, vz), [ax, az] = local(this.acc.x, this.acc.z), ahead = sp > 0.2 ? -vz / sp : 1
+
+    // ---- smooth state weights
+    const airNow = clamp(o.jump ?? 0), swim = !!o.swim, boat = !!o.boat, dead = clamp(o.dead ?? 0), hurt = clamp(o.flash ?? 0)
+    this.air = damp(this.air, airNow > 0.02 ? 1 : 0, airNow > 0.02 ? 0.035 : 0.05, h)
+    this.crouch = damp(this.crouch, o.sneak ? 1 : 0, 0.07, h)
+    this.battle = damp(this.battle, o.inBattle ? 1 : 0, 0.1, h)
+    this.guard = damp(this.guard, o.brace && (o.guarding || !o.attack) ? 1 : 0, 0.045, h)
+    this.sprint = damp(this.sprint, span(5.6, 8.4, sp), 0.12, h)
+    this.slashBlend = damp(this.slashBlend, (o.attack && o.brace && !o.guarding) || strike > 0.005 ? 1 : 0, 0.05, h)
+    this.water = damp(this.water, swim ? 1 : 0, 0.1, h)
+    this.deep = damp(this.deep, o.submerged ? 1 : 0, 0.14, h)
+    this.tired = damp(this.tired, clamp(o.fatigue ?? 0), 0.35, h)
+    this.breath += h * mix(1.7, 3.6, Math.max(this.battle * 0.5, this.tired)) // its own clock, so a change of rate never jumps
+    this.talk = damp(this.talk, o.talking ? 1 : 0, 0.14, h)
+    this.helm = damp(this.helm, o.helm ? 1 : 0, 0.12, h)
+    if (airNow > 0.05 && o.vy !== undefined) this.fall = o.vy
+    if (airNow < 0.02 && this.fall < -1) { this.land.kick(clamp(-this.fall * 0.45, 0, 7)); if (this.fall < -14) this.brace = 0.45; this.fall = 0 }
+    const squash = clamp(this.land.step((this.brace = Math.max(0, this.brace - h)) > 0 ? 0.34 : 0, 2.6, 0.62, h), -0.05, 0.42)
+    if (this.wasClimb && !o.climb) this.mantle = 0.5
+    this.wasClimb = !!o.climb
+    this.mantle = Math.max(0, this.mantle - h)
+    if (hurt > this.flashWas + 0.06) this.struck(o.hitZone, o.fall)
+    this.flashWas = hurt
+
+    // ---- a killing or felling blow hands the body to physics; standing up takes it back
+    const downNow = o.down ?? 0, limp = dead > 0 || downNow > 0.62
+    if (limp && !this.limp) this.collapse(o, S)
+    if (!limp && this.limp) this.recover(S)
+    this.limp = limp
+    if (limp) {
+      root.position.add(this.drift)
+      this.rag.step(h, floor, o.solids ?? [])
+      this.wear(S)
+      this.finish(h, t, o, S, hurt, 1)
+      return
+    }
+    if (this.drift.lengthSq() > 1e-6) { this.drift.multiplyScalar(Math.pow(0.5, h / 0.3)); root.position.add(this.drift) }
+
+    // ---- the pose, layer by layer
+    const p = this.pose_, idle = 1 - span(0.15, 1.1, sp), run = span(2.1, 3.7, sp), spr = this.sprint, bt = this.battle, breathe = Math.sin(this.breath + this.seed) * (1 + this.tired * 1.8)
+    p.fill(0)
+    p[PLANT] = 1
+    const armed = o.armed !== false
+    const shift = Math.sin(t * 0.47 + this.seed) * idle * (1 - bt)
+    // weight and momentum: a body leans by atan(a / g), into the push, against the brake, and into the curve
+    const lean = clamp(Math.atan2(-az, G) * 0.5, -0.36, 0.42), bank = clamp(Math.atan2(ax, G) * 0.52, -0.42, 0.42)
+    p[HIP] = shift * 0.032; p[HIP + 1] = -0.014 - this.crouch * 0.27 - bt * 0.045 * (1 - run) - squash * 0.75 + breathe * 0.002
+    p[ROT] = -lean * 0.62 - ahead * (run * 0.05 + spr * 0.1); p[ROT + 2] = -bank * 0.75 + shift * 0.05
+    p[SPINE] = -0.03 - lean * 0.45 - ahead * (run * 0.09 + spr * 0.12) - this.crouch * 0.42 - squash * 0.9 - this.tired * 0.16 + breathe * 0.008; p[SPINE + 2] = -bank * 0.4 - shift * 0.06
+    p[CHEST] = -run * 0.05 - this.crouch * 0.14 + breathe * 0.02 - this.tired * 0.08 * (1 + Math.max(0, breathe) * 0.4)
+    p[HEAD] = 0.02 + lean * 0.8 + ahead * (run * 0.13 + spr * 0.2) + this.crouch * 0.5 + squash * 0.7 - this.tired * 0.04; p[HEAD + 2] = bank * 0.75
+    p[HEAD + 1] = Math.sin(t * 0.6 + this.seed * 2) * Math.max(0, Math.sin(t * 0.23 + this.seed)) * 0.5 * idle * (1 - bt)
+
+    // the stride: feet are planted in the world and the rest of the body follows them
+    this.gait(h, S, floor, vx, vz, sp, bt, o)
+    const [fl, fr] = this.feet.map((f) => { const [x, z] = local(f.at.x - root.position.x, f.at.z - root.position.z); return [x / S, -z / S] }), go = 1 - idle, split = clamp((fr[1] - fl[1]) / 0.9, -1, 1)
+    const cyc = this.phase * Math.PI * 4
+    p[HIP + 1] += go * mix(Math.cos(cyc - 1.9) * 0.019, -0.03 - Math.cos(cyc - mix(0.36, 0.23, spr) * Math.PI * 2) * 0.042, run)
+    p[HIP] += -Math.cos(this.phase * Math.PI * 2 - 1.9) * mix(0.03, 0.012, run) * go
+    p[ROT + 1] += split * mix(0.16, 0.3, run) * go; p[ROT + 2] += Math.sin(this.phase * Math.PI * 2 + 0.6) * 0.045 * go
+    p[SPINE + 1] -= split * mix(0.2, 0.42, run) * go; p[CHEST + 1] -= split * mix(0.16, 0.34, run) * go; p[HEAD + 1] += split * mix(0.19, 0.44, run) * go
+    // arms swing against the legs, bent and driving in a run
+    for (const right of [0, 1]) {
+      const a = right ? ARM_R : ARM_L, s = (right ? -split : split) * go * ahead, drive = Math.max(0, s)
+      p[a] = mix(0.02 + breathe * 0.01, -0.06, run) + s * mix(0.62, 1.12, run) + this.crouch * 0.35
+      p[a + 1] = 0.09 + breathe * 0.012 + run * 0.12 + Math.abs(bank) * 0.45 + this.crouch * 0.14 + this.tired * Math.max(0, breathe) * 0.05
+      p[a + 2] = -run * 0.3 * drive
+      p[a + 3] = mix(0.24 + drive * 0.4, 1.4 + drive * 0.45 - Math.max(0, -s) * 0.35, run) + this.crouch * 0.4
+    }
+    if (armed) p[ARM_R] = mix(p[ARM_R], p[ARM_R] * 0.55, 0.6) // the blade's weight quiets that arm
+
+    let key = 'move'
+    const c = this.clip_, layer = (w: number) => { for (let i = 0; i < CHANNELS; i++) p[i] = mix(p[i], c[i], w) }
+    // everyday life: small idles for the people who are only standing, and whatever their day has them doing
+    const act = this.talk > 0.4 ? 'talk' : o.act, calm = idle * (1 - bt) * (1 - this.air) * (1 - this.water)
+    if (act && ACTS[act]) { ACTS[act](t, this.seed, p); key = 'act' + act }
+    else if (calm > 0.9 && !boat && !o.climb && !o.move && !o.glide && !this.crouch) {
+      const slot = t * 0.075 + this.seed, n = Math.floor(slot), k = slot - n
+      if (k < 0.42 && n % 2 === 0) { ACTS[IDLES[(n >> 1) % IDLES.length]](t, this.seed, p); key = 'idle' + n }
+    }
+
+    // airborne: tuck on the way up, reach for the ground on the way down
+    if (this.air > 0.01 && !swim && !o.glide && !o.climb) {
+      const vy = o.vy ?? 0, up = clamp(vy / 6), dn = clamp(-vy / 9), hang = 1 - Math.max(up, dn), w = this.air, far = span(3, 8, sp)
+      c.set(p); c[PLANT] = 0
+      c[ROT] = -0.12 * up + 0.1 * dn - far * 0.1; c[SPINE] = -0.12 - 0.22 * hang - 0.08 * up; c[HEAD] = 0.1 - 0.25 * dn
+      c.set([mix(0.55, 1.45, up) + far * 0.35 - dn * 0.4, 0.06, 0.5 + 1.0 * up + 0.35 * hang - dn * 0.3, -0.35 + dn * 0.5], LEG_L)
+      c.set([mix(0.15, -0.35, up) - far * 0.45 + dn * 0.25, 0.06, 0.55 + 0.35 * up + hang * 0.75 - dn * 0.3, -0.6 + dn * 0.7], LEG_R)
+      const flap = Math.sin(t * 13) * dn * clamp((-vy - 9) / 8) * 0.35
+      c.set([mix(0.35, 1.7, up) + dn * 0.7 + flap, 0.35 + 0.95 * dn + 0.3 * hang, 0, 0.7 - 0.3 * dn], ARM_L)
+      c.set([mix(0.1, -0.35, up) + dn * 1.1 - flap, 0.4 + 0.95 * dn + 0.3 * hang, 0, 0.8 - 0.35 * dn], ARM_R)
+      layer(w); key = 'air'
+    }
+    if (o.glide) {
+      const bf = Math.sin(t * 6.4) * 0.03 + Math.cos(t * 9.7) * 0.02, bk = o.glideBank ?? 0
+      c.fill(0); c[ROT] = -1.02 + bf; c[ROT + 2] = -bk * 1.5; c[HIP + 1] = -0.1; c[SPINE] = 0.16; c[HEAD] = 0.62; c[HEAD + 2] = bk * 0.7
+      c.set([0.1 - bk, 1.45 + bf, 0, 0.16], ARM_L); c.set([0.1 + bk, 1.45 - bf, 0, 0.16], ARM_R); c.set([-0.05 + bf, 0.12, 0.25, -0.8], LEG_L); c.set([-0.12 - bf, 0.12, 0.35, -0.8], LEG_R)
+      layer(1); key = 'glide'
+    }
+    if (o.climb) {
+      const rate = o.climbRate ?? 0
+      this.climbPhase += h * Math.min(3.8, Math.abs(rate)) * 2.2
+      const s = Math.sin(this.climbPhase), hang = o.hang ? 1 : 0, sway = Math.sin(t * 2.1) * 0.08 * hang
+      c.fill(0); c[ROT] = -0.16; c[ROT + 2] = s * 0.1 + sway; c[SPINE + 2] = -s * 0.14; c[HEAD] = 0.5; c[HIP + 1] = -0.05 - hang * 0.06
+      c.set([mix(2.25 - s * 0.6, 2.95, hang), 0.22, 0, mix(1.0 + s * 0.65, 0.12, hang)], ARM_L); c.set([mix(2.25 + s * 0.6, 2.95, hang), 0.22, 0, mix(1.0 - s * 0.65, 0.12, hang)], ARM_R)
+      c.set([mix(0.95 + s * 0.6, 0.1, hang), 0.32, mix(1.5 + s * 0.6, 0.25, hang), -0.25], LEG_L); c.set([mix(0.95 - s * 0.6, 0.05, hang), 0.32, mix(1.5 - s * 0.6, 0.3, hang), -0.25], LEG_R)
+      layer(1); key = 'climb'
+    } else if (this.mantle > 0 && !swim && airNow < 0.1) { CLIPS.mantle(1 - this.mantle / 0.5, c); layer(1); key = 'mantle' }
+    if (this.water > 0.004) {
+      this.stroke = (this.stroke + h * (0.42 + clamp(speed, 0, 5) * 0.13)) % 1
+      swimPose(this.stroke, speed, this.deep, o.diveVelocity ?? 0, c); layer(this.water)
+    }
+    if (boat) {
+      const r = o.rowing ?? 0
+      c.fill(0); c[HIP + 1] = -0.52; c[SPINE] = -0.12 - r * 0.34; c[SPINE + 1] = r * 0.12; c[HEAD] = 0.12 + r * 0.2
+      c.set([0.95 + r * 0.55, 0.1, 0, 0.75 - r * 0.45], ARM_L); c.set([1.05 + r * 0.55, 0.05, 0, 0.8 - r * 0.45], ARM_R); c.set([1.42, 0.2, 1.05, 0], LEG_L); c.set([1.42, 0.2, 1.05, 0], LEG_R)
+      layer(1); key = 'boat'
+    }
+    if (this.helm > 0.01) { const a = clamp(o.steer ?? 0, -1, 1); p.set([mix(p[ARM_R], 0.8, this.helm), mix(p[ARM_R + 1], 0.2 + a * 0.35, this.helm), 0, mix(p[ARM_R + 3], 0.9, this.helm)], ARM_R); p[SPINE + 1] -= a * 0.28 * this.helm }
+    const cast = o.cast ?? 0, reel = o.reel ?? 0
+    if (!swim && (cast > 0 || o.bite || reel > 0)) {
+      const whip = cast > 0 && cast < 1 ? mix(2.6, 0.75, ease(cast * 1.6)) : 0.85, wind = Math.sin(t * 8) * reel
+      p.set([whip + (o.bite ? Math.max(0, Math.sin(t * 18)) * 0.4 : 0) + reel * 0.35, 0.05, 0, 0.85], ARM_R); p.set([0.95 + wind * 0.22, -0.05, 0, 1.2 + Math.cos(t * 8) * 0.25 * reel], ARM_L); p[SPINE] += reel * 0.26
+    }
+    if (o.reach) { const r = Math.sin(clamp(o.reach) * Math.PI); p[HIP + 1] -= 0.36 * r; p[SPINE] -= 0.62 * r; p[SPINE + 1] += (o.reachYaw ?? 0) * 0.5 * r; p[ARM_R] = mix(p[ARM_R], 1.05, r); p[ARM_R + 3] = mix(p[ARM_R + 3], 0.18, r); p[ARM_L] = mix(p[ARM_L], 0.2, r) }
+
+    // a named manoeuvre owns the whole body while it runs
+    const m = o.move
+    if (m && CLIPS[m.id] && !swim && !boat) { CLIPS[m.id](m.k, c); if ((m.side ?? 1) < 0) MIRROR_SIDE(c); layer(1); key = m.id + (m.side ?? '') }
+    this.tumble = !!m && !!CLIPS[m.id] && !swim && !boat && m.id !== 'slide'
+
+    // ---- fighting: ready stance, guards, wind-ups and cuts, all as paths of the blade
+    const zone = o.zone ?? 'top', free = (1 - this.water) * (boat || o.climb || o.glide ? 0 : 1) * (m && m.id !== 'slide' ? 0.15 : 1), power = o.heavy ? 1.22 : 1
+    if (free > 0.01 && armed) {
+      const jog = 1 - run * 0.85, bob = Math.sin(t * 3.4 + this.seed) * 0.012
+      if (bt > 0.01) { hold(READY, p, bt * free * jog); p[HAND + 1] += bob; p[HIP + 1] += bob * 0.6 * idle * bt; p[ARM_L] = mix(p[ARM_L], 0.75, bt * jog * free); p[ARM_L + 1] = mix(p[ARM_L + 1], 0.3, bt * jog * free); p[ARM_L + 3] = mix(p[ARM_L + 3], 1.35, bt * jog * free) }
+      if (this.guard > 0.01) {
+        hold(GUARDS[o.guardZone ?? 'top'], p, this.guard * free)
+        const jolt = Math.sin(clamp((o.blockFx ?? 0) / 0.35) * Math.PI)
+        p[HAND + 2] += jolt * 0.14; p[HAND + 1] -= jolt * 0.06; p[SPINE] += jolt * 0.2; p[HIP + 2] += jolt * 0.07
+        p[ARM_L] = mix(p[ARM_L], 1.0, this.guard * free); p[ARM_L + 3] = mix(p[ARM_L + 3], 1.5, this.guard * free)
+        key += 'g' + (o.guardZone ?? 'top')
+      }
+      const wind = o.attack && o.brace && !o.guarding ? 1 : clamp(Math.max((o.coil ?? 0) * 1.6, (o.charge ?? 0) * 2.2))
+      if (wind > 0.01) { hold(CUTS[zone][0], p, wind * free, power * (1 + 0.12 * clamp(o.charge ?? 0))); key += 'w' + zone }
+      if (strike > 0.005) {
+        const k = 1 - clamp(strike), combo = (o.combo ?? 0) % 4
+        swing(zone, k, p, free * (1 - span(0.72, 1, k)), power)
+        key += 's' + zone
+        // third light: the cut carries on into a full turn; fourth: the arc rides a leap
+        if (combo === 2 && !o.attack && (zone === 'left' || zone === 'right')) { p[ROT + 1] += (zone === 'right' ? 1 : -1) * Math.PI * 2 * ease(k / 0.62); p[PLANT] *= 1 - Math.sin(clamp(k / 0.62) * Math.PI); p.set([0.35, 0.1, 0.7, 0], LEG_L); p.set([0.1, 0.1, 0.8, -0.2], LEG_R) }
+        if (combo === 3 && !o.attack) { const u = Math.sin(clamp(k / 0.42) * Math.PI); p[HIP + 1] += u * 0.42; p[PLANT] *= 1 - clamp(u * 2.2); p.set([1.1, 0.1, 1.3, -0.3], LEG_L); p.set([-0.35, 0.05, 1.1, -0.5], LEG_R) }
+      }
+      const pf = Math.sin(clamp(o.parry ?? 0) * Math.PI)
+      if (pf > 0.01) { p[CHEST + 1] += 0.5 * pf; p[HAND] += 0.22 * pf; p[HAND + 1] += 0.14 * pf; p[BLADE] += 0.8 * pf }
+    }
+    const worn = this.tired * Math.max(bt, this.guard) * free // a tired fighter folds, the guard sags, the breath shows in the stance too
+    p[SPINE] -= worn * (0.16 + breathe * 0.012); p[HAND + 1] -= worn * 0.1; p[HIP + 1] -= worn * 0.03
+    if (o.bow && free > 0.01 && (bt > 0.3 || strike > 0.005 || o.coil || o.charge)) { // side on to the target, string hand to the jaw, loosed on the strike
+      const w = free * Math.max(bt * 0.75, strike, clamp((o.coil ?? 0) + (o.charge ?? 0) * 2)), pull = strike > 0.005 ? 0.25 : clamp(0.35 + (o.coil ?? 0) + (o.charge ?? 0) * 1.4)
+      p[SPINE + 1] = mix(p[SPINE + 1], -0.55, w); p[CHEST + 1] = mix(p[CHEST + 1], -0.45, w); p[HEAD + 1] = mix(p[HEAD + 1], 0.95, w)
+      for (const [i, v] of [[ARM_L, 1.5], [ARM_L + 1, 0.95], [ARM_L + 2, 0], [ARM_L + 3, 0.06], [ARM_R, 1.42], [ARM_R + 1, mix(-0.5, 0.75, pull)], [ARM_R + 2, 0], [ARM_R + 3, mix(0.5, 2.35, pull)]] as const) p[i] = mix(p[i], v, w)
+      key += 'bow'
+    }
+    if (o.aim && free > 0.01) { hold(AIM, p, clamp(o.aim) * free); key += 'aim' }
+    if (o.both) p[TWO] = Math.max(p[TWO], p[GRIP])
+    if (o.drum) { const beat = Math.max(0, Math.sin(t * 9 + this.seed)) * 0.35; p.set([0.55 + beat, 0.12, 0, 1.25 - beat], ARM_L); p.set([0.75 - beat, 0.1, 0, 1.15 + beat], ARM_R); p[GRIP] = p[TWO] = 0 }
+    if (o.own) { p[ARM_L] += o.own * 0.5; p[ARM_L + 1] += o.own * 0.25; p[ARM_L + 3] += Math.abs(o.own) * 0.4; p[ROT + 1] += o.own * 0.4; p[HEAD + 1] -= o.own * 0.4 }
+    if ((o.stun ?? 0) > 0.02 && this.rise < 0) { // staggered: knees go, arms hang, the head rolls
+      const w = clamp((o.stun ?? 0) * 3), r = Math.sin(t * 7 + this.seed)
+      p[HIP + 1] -= 0.15 * w; p[HIP] += r * 0.05 * w; p[SPINE] = mix(p[SPINE], -0.42 + r * 0.06, w); p[ROT + 2] += r * 0.09 * w; p[HEAD] = mix(p[HEAD], -0.35, w); p[HEAD + 2] += Math.cos(t * 5) * 0.18 * w
+      p[GRIP] *= 1 - w; for (const a of [ARM_L, ARM_R]) { p[a] = mix(p[a], 0.35 + r * 0.12, w); p[a + 1] = mix(p[a + 1], 0.4, w); p[a + 3] = mix(p[a + 3], 0.5, w) }
+      key += 'stun'
+    }
+    // recoil from blows
+    const [hx, hy, hz] = this.hit.map((s, i) => clamp(s.step(0, 2.3, i ? 0.42 : 0.5, h), -0.75, 0.75))
+    p[SPINE] += hx * 0.55; p[CHEST] += hx * 0.5; p[HEAD] -= hx * 0.45; p[HIP + 2] += hx * 0.1; p[SPINE + 1] += hy * 0.6; p[CHEST + 1] += hy * 0.5; p[ROT + 2] += hz * 0.35; p[SPINE + 2] += hz * 0.5; p[HEAD + 2] -= hz * 0.6
+    if (this.rise >= 0) {
+      this.rise += h / 0.62
+      if (this.rise >= 1) this.rise = -1
+      else { (this.riseFront ? CLIPS.riseFront : CLIPS.riseBack)(this.rise, c); layer(1 - span(0.85, 1, this.rise)); key = 'rise' }
+    }
+    // gaze leads the body
+    this.lookX = damp(this.lookX, clamp(o.lookYaw ?? 0, -1.15, 1.15), 0.09, h); this.lookY = damp(this.lookY, clamp(o.lookPitch ?? 0, -0.5, 0.45), 0.09, h)
+    const live = m || this.water > 0.3 || this.rise >= 0 ? 0 : 1
+    p[HEAD + 1] += this.lookX * 0.75 * live; p[CHEST + 1] += this.lookX * 0.2 * live; p[HEAD] += this.lookY * live
+
+    const cutNow = key !== this.key || strike > this.strikeWas + 0.4, quick = /s(top|left|right|low|thrust)$/.test(key)
+    if (cutNow) for (const i of [ROT, ROT + 1, ROT + 2]) { const lap = Math.round((this.inertia.out[i] - p[i]) / (Math.PI * 2)) * Math.PI * 2; if (lap) this.inertia.shift(i, lap) }
+    this.key = key; this.strikeWas = strike
+    const out = this.inertia.solve(p, cutNow, this.fresh ? 0.001 : quick ? 0.035 : 0.085, h)
+    this.fresh = false
+    this.apply(out, S, floor, h, o.carry ?? -0.55)
+    if (this.blend > 0) { // out of the ragdoll: from where the body lay into the first frames of getting up
+      this.blend = Math.max(0, this.blend - h / 0.34)
+      const w = ease(this.blend)
+      this.each((bone, i) => bone.quaternion.slerp(this.held.q[i], w))
+      this.b.Hips.position.lerp(this.held.hips, w)
+    }
+    this.finish(h, t, o, S, hurt, 0)
   }
 
-  pose(
-    dt: number,
-    t: number,
-    speed: number,
-    strike: number,
-    options: {
-      flash?: number
-      toSea?: number
-      swim?: boolean
-      submerged?: boolean
-      diveVelocity?: number
-      glideBank?: number
-      jump?: number
-      boat?: boolean
-      rowing?: number
-      dead?: number
-      // Fall direction in the figure's frame: 0 onto the back, PI/2 toward its right, PI onto the face
-      fall?: number
-      brace?: boolean
-      shield?: boolean
-      attack?: boolean
-      combo?: number
-      roll?: number
-      sneak?: boolean
-      glide?: boolean
-      climb?: boolean
-      charge?: number
-      inBattle?: boolean
-      stun?: number
-      heavy?: boolean
-      parry?: number
-      wind?: number
-      lookYaw?: number
-      lookPitch?: number
-      fatigue?: number
-      zone?: Zone
-      guardZone?: Zone
-      guarding?: boolean
-      hitZone?: Zone
-      blockFx?: number
-      // Vertical speed (m/s): tuck when rising, reach when falling, landing squash by impact
-      vy?: number
-      // Seconds of knockdown left (lies, then pushes up over the last 0.4 s); `fall` gives the direction
-      down?: number
-      // Gather progress 0..1 and the bearing of the object in the figure's frame
-      reach?: number
-      reachYaw?: number
-      // Real vertical speed on a wall (m/s) and a hang at zero stamina
-      climbRate?: number
-      hang?: boolean
-      // Standing at the tiller, and the rudder (-1..1)
-      helm?: boolean
-      steer?: number
-      // Fishing from the boat: cast progress 0..1, a bite jerk, line tension while reeling
-      cast?: number
-      bite?: boolean
-      reel?: number
-      talking?: boolean
-    } = {},
-  ) {
-    const safeDt = Math.min(0.08, Math.max(0.001, dt))
-    const { swim, boat, brace } = options
-    const air = options.jump || 0,
-      dead = clamp(options.dead || 0),
-      hurt = clamp(options.flash || 0),
-      parry = clamp(options.parry || 0),
-      wind = options.wind ?? 1
-
-    // 1. Track acceleration & angular yaw rate for inertial lean & centrifugal banking
-    const rawAccel = clamp((speed - this.prevSpeed) / safeDt, -14, 14)
-    this.prevSpeed = speed
-    this.accelLean = damp(this.accelLean, rawAccel * 0.016, 8.5, safeDt)
-
-    let dYaw = this.root.rotation.y - this.prevYaw
-    if (dYaw > Math.PI) dYaw -= Math.PI * 2
-    if (dYaw < -Math.PI) dYaw += Math.PI * 2
-    this.prevYaw = this.root.rotation.y
-    const yawRate = clamp(dYaw / safeDt, -6, 6)
-    this.turnBank = damp(this.turnBank, yawRate * clamp(speed / 5.5) * 0.045, 7.5, safeDt)
-
-    // Landing compression spring: scaled by impact speed (-vy/17) when the caller reports it; past the damage threshold a 0.5 s crouch
-    const vy = options.vy
-    if (air > 0.05 && vy !== undefined) this.lastVy = vy
-    if (this.prevAir > 0.18 && air < 0.05) {
-      this.landSquash = this.lastVy === undefined ? Math.min(1, this.prevAir * 0.95) : clamp(-this.lastVy / 17)
-      if ((this.lastVy ?? 0) < -17) this.hardLand = 0.5
-    }
-    this.prevAir = air
-    this.landSquash = damp(this.landSquash, 0, 10.5, safeDt)
-    this.hardLand = Math.max(0, this.hardLand - safeDt)
-    const hl = smooth01(this.hardLand / 0.5)
-    // Knockdown: topples fast, lies for the stun, rises linearly over its last 0.4 s
-    const downNow = options.down ?? 0
-    this.downBlend = downNow > 0 ? Math.min(damp(this.downBlend, 1, 10, safeDt), clamp(downNow / 0.4)) : damp(this.downBlend, 0, 10, safeDt)
-    const lying = Math.max(dead, this.downBlend)
-    const rise = downNow > 0 && downNow < 0.4 ? Math.sin((1 - downNow / 0.4) * Math.PI) : 0
-    if (swim && !this.prevSwim) this.plunge = 0.4
-    this.prevSwim = !!swim
-    this.plunge = Math.max(0, this.plunge - safeDt)
-    const rc = options.reach ? Math.sin(clamp(options.reach) * Math.PI) : 0
-
-    // 2. Smooth state blend weights
-    const moveTarget = clamp(speed / 3.1)
-    const sprintTarget = clamp((speed - 4.2) / 3.4)
-    this.stride = damp(this.stride, moveTarget, 11.5, safeDt)
-    this.sprintBlend = damp(this.sprintBlend, sprintTarget, 8.0, safeDt)
-    this.combatBlend = damp(this.combatBlend, options.inBattle || options.attack ? 1 : 0, 6.5, safeDt)
-    this.slashBlend = damp(this.slashBlend, options.attack || strike > 0.005 ? 1 : 0, 12, safeDt)
-    this.sneakBlend = damp(this.sneakBlend, options.sneak ? 1 : 0, 9.0, safeDt)
-    this.guardBlend = damp(this.guardBlend, brace ? 1 : 0, 14.0, safeDt)
-    this.swimBlend = damp(this.swimBlend, swim ? 1 : 0, 6.6, safeDt)
-    this.diveBlend = damp(this.diveBlend, options.submerged ? 1 : 0, 4.8, safeDt)
-    this.glideBlend = damp(this.glideBlend, options.glide ? 1 : 0, 4.5, safeDt)
-    this.climbBlend = damp(this.climbBlend, options.climb ? 1 : 0, 8.0, safeDt)
-    this.stunBlend = damp(this.stunBlend, (options.stun ?? 0) > 0.02 ? 1 : 0, 11.0, safeDt)
-    // Top-out mantle after a climb ends
-    if (this.prevClimb && !options.climb && this.climbBlend > 0.4) this.mantle = 0.55
-    this.prevClimb = !!options.climb
-    this.mantle = Math.max(0, this.mantle - safeDt)
-    this.helmBlend = damp(this.helmBlend, options.helm ? 1 : 0, 6, safeDt)
-    this.talkBlend = damp(this.talkBlend, options.talking ? 1 : 0, 5, safeDt)
-
-    // Cadence scales naturally from leisurely walk -> brisk jog -> explosive sprint
-    const cadence = mix(2.8 + speed * 1.48, 3.6 + speed * 1.72, this.sprintBlend)
-    this.phase += safeDt * Math.min(16.2, cadence) * (0.15 + 0.85 * this.stride)
-    this.fatigueBlend = damp(this.fatigueBlend, clamp(options.fatigue ?? 0), 2.2, safeDt)
-    const tired = this.fatigueBlend
-    this.pant = (this.pant + safeDt * 1.9 * tired) % (Math.PI * 2) // accumulated, so the breath quickens without a phase jump
-    this.stroke = (this.stroke + safeDt * (0.54 + Math.min(5, speed) * 0.115)) % 1
-
-    const loc = this.stride
-    const spr = this.sprintBlend
-    const idle = 1 - loc
-    const aquatic = this.swimBlend
-    const deep = Math.max(this.diveBlend, smooth01(this.plunge / 0.4) * 0.9)
-    const airborne = this.glideBlend
-    const propulsion = clamp(speed / 1.8)
-    const swimCycle = this.stroke * Math.PI * 2
-    const bodyRoll = Math.cos(swimCycle) * 0.28 * propulsion * (1 - 0.55 * deep)
-    // Turn-in-place: alternating small steps when it pivots while standing (never in the 0.13 stance)
-    this.turnBlend = damp(this.turnBlend, !boat && !swim && air < 0.08 && lying < 0.01 ? clamp(Math.abs(yawRate) / 2.4) * idle * (1 - clamp(this.combatBlend / 0.3)) : 0, 9, safeDt)
-    this.turnPhase += safeDt * 6.5 * this.turnBlend
-
-    // 3. Living idle: diaphragmatic breathing, contrapposto hip shift & periodic glances
-    const breathRate = mix(2.1, 3.8, this.combatBlend * 0.6 + spr * 0.4)
-    const breathe = Math.sin(t * breathRate + this.idleSeed + this.pant) * (1 + tired * 1.6)
-    const weightShift = Math.sin(t * 0.52 + this.idleSeed) * idle * (1 - this.combatBlend * 0.6)
-    const glance = Math.sin(t * 0.78 + this.idleSeed * 2.1) * Math.max(0, Math.sin(t * 0.29 + this.idleSeed)) * idle * (1 - this.combatBlend)
-
-    // 4. Biomechanical bipedal gait (walk 60/40 stance/swing -> sprint flight phase)
-    const p = this.phase
-    const strideSin = Math.sin(p)
-    const strideCos = Math.cos(p)
-    // Double-frequency vertical CoM bob: dip on mid-stance contact, rise at push-off
-    const walkBob = -Math.cos(p * 2) * 0.036 + 0.018
-    const runBob = Math.max(0, Math.sin(p * 2 - 0.4)) * 0.095 - 0.024
-    const comBob = mix(walkBob, runBob, spr) * loc
-    // Subtle lateral pelvis sway over the stance foot
-    // Live footwork in the fighting stance (0.13 Sanctum): a slow weight shuttle and an occasional ball-of-foot tap
-    const planted = !boat && !swim && air < 0.08 ? this.combatBlend * idle : 0
-    const shuttle = Math.sin(t * 1.42 + this.idleSeed) * planted
-    const toeTap = Math.pow(Math.max(0, Math.sin(t * 5.7 + this.idleSeed * 2.3)), 10) * planted
-    const hipSway = strideCos * mix(0.032, 0.018, spr) * loc + weightShift * 0.028 + shuttle * 0.045
-    // Pelvic drop (Trendelenburg) & axial yaw opposing the ribcage
-    const pelvisDrop = strideCos * mix(0.055, 0.085, spr) * loc + weightShift * 0.042
-    const pelvisYaw = strideCos * mix(0.11, 0.19, spr) * loc
-
-    // Combat stance lowers CoM with athletic bounce
-    const combatBounce = Math.sin(t * 4.8 + this.idleSeed) * 0.014 * this.combatBlend * idle
-    const combatDrop = 0.09 * this.combatBlend * (1 - spr * 0.7)
-
-    // Slope-adaptive pelvis drop (analytic ground-IK offset prevents floating uphill foot)
-    const slopeAmt = (!boat && !swim && air < 0.08) ? 1 : 0
-    const slopeDrop = (Math.abs(this.slopePitch) + Math.abs(this.slopeRoll)) * 0.14 * slopeAmt
-
-    // Base root/figure placement
-    let figY = comBob + 0.008 * breathe * idle - combatDrop + combatBounce - slopeDrop - this.landSquash * 0.18 - hl * 0.28 - rc * 0.2 - toeTap * 0.012 - (boat ? 0.34 : 0)
-    let figZ = 0
-    let figRotX = -this.accelLean * (1 - aquatic) - this.slopePitch * 0.22 * slopeAmt
-    let figRotY = pelvisYaw
-    let figRotZ = this.turnBank * (1 - aquatic) + pelvisDrop * 0.55
-
-    // Torso (lower spine/waist) & Chest (upper ribcage) counter-rotation
-    let torsoX = -0.04 - mix(0.11, 0.28, spr) * loc - this.accelLean * 0.8 + breathe * 0.014 + hurt * 0.26 - this.landSquash * 0.22 - hl * 0.38 - rc * 0.4 - this.slopePitch * 0.35 * slopeAmt
-    let torsoY = -pelvisYaw * 0.55 + this.combatBlend * idle * -0.22 - Math.sign(yawRate) * 0.1 * this.turnBlend + (options.reachYaw ?? 0) * 0.5 * rc
-    let torsoZ = -pelvisDrop * 0.75 + this.turnBank * 0.45
-
-    let chestX = -0.02 - mix(0.05, 0.12, spr) * loc + breathe * 0.022 - this.combatBlend * 0.08 + hurt * 0.16
-    let chestY = -pelvisYaw * 1.15 + this.combatBlend * idle * -0.18
-    let chestZ = -pelvisDrop * 0.35 + weightShift * -0.03
-
-    let headX = 0.04 + mix(0.06, 0.18, spr) * loc - breathe * 0.012 + hurt * -0.22 + this.slopePitch * 0.28 * slopeAmt
-    let headY = pelvisYaw * 0.55 + glance * 0.34 + this.combatBlend * idle * 0.34
-    let headZ = -this.turnBank * 0.5 + weightShift * -0.025
-
-    // 5. Per-limb mocap-style kinematics (heel-strike -> flat -> toe-off -> swing knee clearance)
-    for (const { arm, hand, elbow, knee, leg, foot, sign: s } of this.sides) {
-      const lp = p + (s > 0 ? 0 : Math.PI)
-      const cyc = ((lp / (Math.PI * 2)) % 1 + 1) % 1 // 0..1 gait cycle
-      const { hipX, kneeX, ankleX } = legGait(cyc, spr)
-      const hipZ = s * 0.048
-
-      // Blend idle contrapposto & athletic combat staggered stance
-      const idleHipX = (s > 0 ? 0.06 : -0.05) * weightShift + this.combatBlend * (s > 0 ? -0.26 : 0.28)
-      const idleKneeX = -Math.max(0, s * weightShift) * 0.16 - this.combatBlend * 0.28 - this.landSquash * 0.58
-      const idleHipZ = s * (0.048 + 0.095 * this.combatBlend) + weightShift * 0.03
-
-      leg.rotation.x = mix(idleHipX, hipX, loc) + this.landSquash * 0.34
-      leg.rotation.z = mix(idleHipZ, hipZ, loc) - pelvisDrop * 0.35
-      if (knee) knee.rotation.x = mix(idleKneeX, kneeX, loc)
-      foot.rotation.x = mix(-idleHipX * 0.65 - this.slopePitch * 0.65 * slopeAmt, ankleX - this.slopePitch * 0.45 * slopeAmt, loc)
-      foot.rotation.z = -this.slopeRoll * 0.5 * slopeAmt
-
-      // Airborne jump/fall pose (dynamic split-stride, arms spread for balance)
-      if (air > 0.01) {
-        const aAmt = clamp(air * 1.4)
-        leg.rotation.x = mix(leg.rotation.x, s === 1 ? 0.52 : 1.08, aAmt)
-        if (knee) knee.rotation.x = mix(knee.rotation.x, s === 1 ? -0.65 : -1.22, aAmt)
-        foot.rotation.x = mix(foot.rotation.x, -0.58, aAmt)
-        if (vy !== undefined) {
-          const up = clamp(vy / 6) * aAmt, dn = clamp(-vy / 9) * aAmt
-          leg.rotation.x = mix(mix(leg.rotation.x, 1.2, up), 0.3 + (s > 0 ? 0.1 : 0), dn)
-          if (knee) knee.rotation.x = mix(mix(knee.rotation.x, -1.5, up), -0.2, dn)
-          foot.rotation.x = mix(mix(foot.rotation.x, -0.3, up), 0.3, dn)
-        }
-      }
-      const lift = clamp(this.legLift[s > 0 ? 1 : 0] * slopeAmt, -0.3, 0.45) // the ground rises under this foot: lift the knee, or reach down
-      if (lift) {
-        leg.rotation.x += lift > 0 ? lift * 1.1 : lift * 0.4
-        if (knee) knee.rotation.x -= Math.max(0, lift) * 1.9
-        foot.rotation.x -= lift * 0.3
-      }
-      if (this.turnBlend > 0.01) {
-        const sw = Math.max(0, Math.sin(this.turnPhase + (s > 0 ? 0 : Math.PI))) * this.turnBlend
-        leg.rotation.x += 0.34 * sw
-        if (knee) knee.rotation.x -= 0.5 * sw
-        foot.rotation.x += 0.12 * sw
-      }
-      if (hl > 0.01 || rc > 0.01) {
-        leg.rotation.x += 0.7 * hl + 0.45 * rc
-        if (knee) knee.rotation.x -= 1.1 * hl + 0.75 * rc
-        foot.rotation.x -= 0.25 * hl
-      }
-      if (planted > 0.01 && s < 0) {
-        leg.rotation.x += 0.05 * shuttle + 0.035 * toeTap
-        if (knee) knee.rotation.x -= 0.06 * toeTap
-        foot.rotation.x += 0.1 * toeTap
-      }
-
-      // Arms: natural counter-swing with bent elbows (tighter high-drive pump in sprint!)
-      const armSwing = -Math.cos(lp) * mix(0.46, 0.92, spr) * loc
-      const idleArmX = -0.10 + breathe * 0.025 + this.combatBlend * (s > 0 ? 0.52 : 0.38)
-      const idleArmZ = s * (0.095 + breathe * 0.02 + this.combatBlend * (s > 0 ? 0.24 : 0.32))
-      const idleElbow = 0.22 + this.combatBlend * (s > 0 ? 0.72 : 0.58)
-      arm.rotation.x = mix(idleArmX, -0.14 + armSwing, loc * (1 - this.combatBlend * 0.45))
-      arm.rotation.z = mix(idleArmZ, s * (0.10 + spr * 0.14 + air * 0.68), loc) + s * air * 0.55
-      arm.rotation.y = s * (this.combatBlend * -0.18 + spr * 0.12 * loc)
-      if (elbow) {
-        const runElbow = mix(0.28 + 0.34 * Math.max(0, -armSwing), 1.05 + 0.35 * Math.max(0, -armSwing), spr)
-        elbow.rotation.x = mix(idleElbow, runElbow, loc * (1 - this.combatBlend * 0.35)) + air * 0.24
-      }
-      hand.rotation.x = 0.14 + loc * 0.18 + breathe * 0.03 + this.combatBlend * 0.22
-      hand.rotation.z = s * -0.05
-      if (vy !== undefined && air > 0.01) {
-        const aA = clamp(air * 1.4), up = clamp(vy / 6) * aA, dn = clamp(-vy / 9) * aA
-        arm.rotation.x = mix(mix(arm.rotation.x, 1.0, up), 1.9, dn)
-        arm.rotation.z += s * 0.35 * dn
-        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.3, dn)
-      }
-      if (hl > 0.01) {
-        arm.rotation.x = mix(arm.rotation.x, 0.55, hl)
-        arm.rotation.z = mix(arm.rotation.z, s * 0.5, hl)
-        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.3, hl)
-      }
-
-      // Aquatic freestyle / dive / treading water
-      if (aquatic > 0.01) {
-        const ph = (this.stroke + (s < 0 ? 0.5 : 0)) % 1
-        const pull = smooth01((ph - 0.14) / 0.44)
-        const recover = smooth01((ph - 0.62) / 0.38)
-        const freestyle = mix(mix(-2.78, 0.72, pull), -2.78, recover)
-        const lift = Math.sin(Math.PI * recover)
-        const sweep = Math.sin(swimCycle * 2 - s * 0.4)
-        arm.rotation.x = mix(arm.rotation.x, mix(-0.62 + Math.sin(swimCycle + s) * 0.14, mix(freestyle, -1.68 + 0.62 * sweep, deep), propulsion), aquatic)
-        arm.rotation.z = mix(arm.rotation.z, s * (0.48 + (1 - propulsion) * (0.32 + 0.3 * Math.sin(swimCycle * 2)) + propulsion * (0.16 + lift * 0.64)) * (1 - deep * 0.12), aquatic)
-        hand.rotation.x = mix(hand.rotation.x, 0.12 + pull * 0.34, aquatic)
-        leg.rotation.x = mix(leg.rotation.x, s * Math.sin(swimCycle * 3 + 0.49) * (0.24 * propulsion + 0.34 * (1 - propulsion)) + deep * 0.09, aquatic) // still, it treads water
-        foot.rotation.x = mix(foot.rotation.x, 0.42 + s * Math.sin(swimCycle * 3) * 0.22 * propulsion, aquatic)
-        if (elbow) elbow.rotation.x = mix(elbow.rotation.x, 0.28 + 0.78 * Math.sin(pull * Math.PI) + 0.68 * lift, aquatic)
-        if (knee) knee.rotation.x = mix(knee.rotation.x, -0.16 - 0.44 * Math.max(0, s * Math.sin(swimCycle * 3 - 0.72)) * (1 + 0.5 * (1 - propulsion)), aquatic)
-      }
-
-      // Seated rowing / sailing
-      if (boat) {
-        const row = options.rowing ?? 0
-        leg.rotation.x = 1.44; leg.rotation.z = s * 0.30; foot.rotation.x = -1.22
-        if (knee) knee.rotation.x = -0.82
-        arm.rotation.x = 0.68 + s * 0.22 + row * 0.58
-        arm.rotation.z = -0.34 * s
-        hand.rotation.x = 0.78
-        if (elbow) elbow.rotation.x = 0.54 + Math.max(0, -row) * 0.42
-      }
-      // Fishing (seated in the boat or standing on the caravel deck): a sweeping cast, a jerk on the bite, hand-over-hand reeling by line tension
-      const cast = options.cast ?? 0, reel = options.reel ?? 0
-      if (!swim && (cast > 0 || options.bite || reel > 0)) {
-        const sweep = cast > 0 && cast < 1 ? mix(2.3, 0.45, easeOutCubic(cast)) : 0.55
-        const cycle = Math.sin(t * 7 + (s > 0 ? 0 : Math.PI)) * 0.4 * reel
-        arm.rotation.x = s > 0 ? sweep + cycle + (options.bite ? Math.max(0, Math.sin(t * 18)) * 0.4 : 0) : 0.85 - cycle
-        arm.rotation.z = -0.25 * s
-        if (elbow) elbow.rotation.x = 0.9 + (s > 0 ? 0 : 0.2) + reel * 0.3
-      }
-    }
-
-    // 6. Active guard & enemy wind-up telegraph
-    if (this.guardBlend > 0.01) {
-      const g = this.guardBlend
-      const R = this.sides[1], L = this.sides[0]
-      if (options.attack && !options.guarding) {
-        // Enemy wind-up telegraph: coils into the start of its zone's arc, so the side it will strike from reads on the body
-        const hv = options.heavy ? 1.3 : 1.0
-        const [tY, cY, tX, aX, aZ, el, fY, fZ] = ZONE_ARC[options.zone ?? 'top'].from
-        torsoY = mix(torsoY, tY * hv, g)
-        chestY = mix(chestY, cY * hv, g)
-        torsoX = mix(torsoX, tX + (options.heavy ? 0.12 : 0), g)
-        R.arm.rotation.x = mix(R.arm.rotation.x, Math.min(3.0, aX * (options.heavy ? 1.1 : 1)), g)
-        R.arm.rotation.z = mix(R.arm.rotation.z, aZ * hv, g)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, el, g)
-        L.arm.rotation.x = mix(L.arm.rotation.x, options.zone === 'top' ? 2.4 : 0.55, g)
-        figY += (fY - 0.06) * g
-        figZ += fZ * g
-      } else {
-        // Raised-blade guard shaped by the covered zone
-        const [tY, tX, aX, aZ, el, oX, fY] = ZONE_GUARD[options.guardZone ?? 'top']
-        torsoX = mix(torsoX, tX, g)
-        torsoY = mix(torsoY, tY, g)
-        chestY = mix(chestY, tY * 0.6, g)
-        figY += fY * g
-        R.arm.rotation.x = mix(R.arm.rotation.x, aX, g)
-        R.arm.rotation.z = mix(R.arm.rotation.z, aZ, g)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, el, g)
-        L.arm.rotation.x = mix(L.arm.rotation.x, oX, g)
-        L.arm.rotation.z = mix(L.arm.rotation.z, -0.42, g)
-        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 1.15, g)
-        if (options.guardZone === 'low')
-          for (const s of this.sides) {
-            s.leg.rotation.x += 0.32 * g
-            if (s.knee) s.knee.rotation.x -= 0.5 * g
-          }
-        // Blocked blow: the guard is knocked back and the body gives a step
-        const bf = Math.sin(clamp((options.blockFx ?? 0) / 0.35) * Math.PI)
-        if (bf > 0) {
-          torsoX += 0.22 * bf
-          figZ += 0.16 * bf
-          R.arm.rotation.x -= 0.32 * bf
-          headX -= 0.12 * bf
-        }
-      }
-    }
-
-    // 7. Charged heavy attack anticipation coil
-    const chg = clamp((options.charge ?? 0) * 2.1)
-    if (chg > 0.01) {
-      const c = easeOutCubic(chg)
-      torsoY -= 0.58 * c
-      chestY -= 0.42 * c
-      torsoX += 0.14 * c
-      figY -= 0.09 * c
-      this.sides[1].arm.rotation.x = mix(this.sides[1].arm.rotation.x, 2.48, c)
-      this.sides[1].arm.rotation.z = mix(this.sides[1].arm.rotation.z, 0.78, c)
-      if (this.sides[1].elbow) this.sides[1].elbow.rotation.x = mix(this.sides[1].elbow.rotation.x, 0.85, c)
-      this.sides[0].arm.rotation.x = mix(this.sides[0].arm.rotation.x, 0.95, c)
-      this.sides[0].arm.rotation.z = mix(this.sides[0].arm.rotation.z, -0.48, c)
-    }
-
-    // 8. 4-hit mocap-inspired melee combo choreography (anticipation -> snap -> follow-through)
-    if (strike > 0.005) {
-      const prog = 1 - clamp(strike) // 0 -> 1 over swing lifetime
-      // Fast whip snap around 0.22..0.48, smooth damped recovery 0.48..1.0
-      const snap = prog < 0.36 ? easeOutCubic(prog / 0.36) : 1 - smooth01((prog - 0.36) / 0.64) * 0.68
-      const follow = Math.sin(clamp(strike) * Math.PI)
-      const combo = (options.combo ?? 0) % 4
-      const R = this.sides[1], L = this.sides[0]
-
-      const zone = options.zone ?? 'top'
-      const { from: A, to: B } = ZONE_ARC[zone]
-      const at = (k: number) => mix(A[k], B[k], snap)
-      torsoY += at(0) * follow
-      chestY += at(1) * follow
-      torsoX += at(2) * follow
-      figY += at(6) * follow
-      figZ += at(7) * follow
-      R.arm.rotation.x = mix(R.arm.rotation.x, at(3), follow)
-      R.arm.rotation.z = mix(R.arm.rotation.z, at(4), follow)
-      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, at(5), follow)
-      // Off hand: joins the hilt on a cleave, counter-swings on flat cuts, reaches forward on a thrust
-      if (zone === 'top') {
-        L.arm.rotation.x = mix(L.arm.rotation.x, mix(2.5, 0.6, snap), follow)
-        if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 0.3, follow)
-      } else if (zone === 'thrust') {
-        L.arm.rotation.x = mix(L.arm.rotation.x, 0.9, follow)
-        L.arm.rotation.z -= 0.3 * follow
-      } else {
-        L.arm.rotation.z -= 0.55 * follow
-        L.arm.rotation.x -= 0.3 * follow
-      }
-      if (zone === 'low')
-        for (const s of this.sides) {
-          s.leg.rotation.x += 0.42 * follow
-          if (s.knee) s.knee.rotation.x -= 0.62 * follow
-        }
-      // Third light: a flat cut becomes the spinning crescent
-      if (combo === 2 && (zone === 'left' || zone === 'right')) figRotY += (1 - clamp(strike)) * Math.PI * 2 * (options.attack ? 0 : 1)
-      // Fourth light (finisher): the whole arc rides a leap
-      if (combo === 3) {
-        const leap = Math.sin(clamp(prog / 0.62) * Math.PI)
-        figY += leap * 0.36 - smooth01((prog - 0.55) / 0.45) * 0.14
-        figZ -= 0.16 * follow
-      }
-      headY -= torsoY * 0.45 // eyes stay locked on target during torso whip!
-    }
-
-    // Perfect parry sweeping deflection snap
-    if (parry > 0.01) {
-      const pf = Math.sin(parry * Math.PI)
-      chestY += 0.62 * pf
-      this.sides[1].arm.rotation.x += 0.85 * pf
-      this.sides[1].arm.rotation.z += 0.92 * pf
-    }
-
-    // 9. Sneak / crouch
-    if (this.sneakBlend > 0.01) {
-      const sn = this.sneakBlend
-      figY -= 0.26 * sn
-      torsoX -= 0.38 * sn
-      chestX -= 0.16 * sn
-      headX += 0.32 * sn
-      for (const s of this.sides) {
-        s.leg.rotation.x += 0.68 * sn
-        if (s.knee) s.knee.rotation.x -= 0.92 * sn
-        s.foot.rotation.x += 0.24 * sn
-      }
-    }
-
-    // 10. Glide with wind-buffet micro-oscillation & dynamic wing bank
-    if (airborne > 0.01) {
-      const buffet = Math.sin(t * 6.4) * 0.035 + Math.cos(t * 9.7) * 0.02
-      torsoX = mix(torsoX, -0.52 + buffet, airborne)
-      figRotX = mix(figRotX, -0.40, airborne)
-      figRotZ = mix(figRotZ, (options.glideBank ?? 0) * 1.15, airborne)
-      for (const limb of this.sides) {
-        limb.arm.rotation.z = mix(limb.arm.rotation.z, limb.sign * (1.44 + buffet), airborne)
-        limb.arm.rotation.x = mix(limb.arm.rotation.x, -0.30 + limb.sign * (options.glideBank ?? 0), airborne)
-        if (limb.elbow) limb.elbow.rotation.x = mix(limb.elbow.rotation.x, 0.22, airborne)
-        limb.leg.rotation.x = mix(limb.leg.rotation.x, -0.22 + limb.sign * 0.08 * Math.sin(t * 2.5), airborne)
-        if (limb.knee) limb.knee.rotation.x = mix(limb.knee.rotation.x, -0.28, airborne)
-      }
-    }
-
-    // 11. Climb (alternating 3-point reach & pull, head angled up)
-    if (this.climbBlend > 0.01) {
-      const cb = this.climbBlend,
-        rate = options.climbRate
-      // Real vertical rate drives the reach cycle (stops at zero); a hang at zero stamina dangles and sways
-      if (rate !== undefined) this.climbPhase += safeDt * Math.min(3.5, Math.abs(rate)) * 2.4
-      const hang = options.hang ? 1 : 0,
-        cs = rate === undefined ? strideSin * loc : Math.sin(this.climbPhase) * clamp(Math.abs(rate) / 1.2)
-      headX = mix(headX, 0.42, cb)
-      torsoX = mix(torsoX, -0.18, cb)
-      figRotX -= this.slopePitch * 0.45 * cb
-      figRotZ += hang * Math.sin(t * 2.1) * 0.05 * cb
-      figY -= hang * 0.05 * (0.5 + 0.5 * Math.sin(t * 3.4)) * cb
-      for (const s of this.sides) {
-        s.arm.rotation.x = mix(s.arm.rotation.x, 2.52 + s.sign * cs * 0.72, cb)
-        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.65 - s.sign * cs * 0.45, cb)
-        s.hand.rotation.x = mix(s.hand.rotation.x, 0.42, cb)
-        s.leg.rotation.x = mix(s.leg.rotation.x, 0.48 - s.sign * cs * 0.85, cb)
-        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + s.sign * cs * 0.42, cb)
-        s.foot.rotation.x = mix(s.foot.rotation.x, -0.52, cb)
-        if (hang) {
-          s.arm.rotation.x = mix(s.arm.rotation.x, 2.9, cb * hang)
-          if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.1, cb * hang)
-          s.leg.rotation.x = mix(s.leg.rotation.x, 0.12 + s.sign * Math.sin(t * 1.7) * 0.1, cb * hang)
-          if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.2, cb * hang)
-        }
-      }
-    }
-    // Mantle at the top: hands press down on the ledge while one knee comes up and the body folds over it
-    if (this.mantle > 0) {
-      const mp = Math.sin((1 - this.mantle / 0.55) * Math.PI)
-      torsoX -= 0.45 * mp
-      figY += 0.06 * mp
-      for (const s of this.sides) {
-        s.arm.rotation.x = mix(s.arm.rotation.x, 0.5, mp)
-        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.9, mp)
-      }
-      this.sides[1].leg.rotation.x += 0.9 * mp
-      if (this.sides[1].knee) this.sides[1].knee.rotation.x -= 1.1 * mp
-    }
-
-    // Hit reaction from the struck side: flat cuts twist and tip the body away, a cleave buckles it,
-    // a sweep takes the legs, a thrust drives it back
-    const hz = options.hitZone
-    const hr = hz ? Math.sin(clamp(hurt / 0.31) * Math.PI * 0.5) : 0
-    if (hr > 0.01) {
-      if (hz === 'left' || hz === 'right') {
-        const side = hz === 'right' ? 1 : -1
-        torsoY += 0.34 * side * hr
-        chestY += 0.22 * side * hr
-        torsoZ -= 0.2 * side * hr
-        headZ += 0.16 * side * hr
-      } else if (hz === 'top') {
-        figY -= 0.12 * hr
-        headX += 0.3 * hr
-        torsoX -= 0.18 * hr
-        for (const s of this.sides) if (s.knee) s.knee.rotation.x -= 0.4 * hr
-      } else if (hz === 'low') {
-        figY -= 0.1 * hr
-        torsoX -= 0.22 * hr
-        this.sides[0].leg.rotation.x -= 0.4 * hr
-        if (this.sides[1].knee) this.sides[1].knee.rotation.x -= 0.7 * hr
-      } else {
-        figZ += 0.22 * hr
-        chestX += 0.22 * hr
-        torsoX += 0.12 * hr
-      }
-    }
-
-    // 12. Poise-break stagger (buckled knees, hunched swaying torso)
-    if (this.stunBlend > 0.01) {
-      const st = this.stunBlend
-      const wobble = Math.sin(t * 11.0 + this.idleSeed)
-      figY -= 0.18 * st
-      torsoX = mix(torsoX, -0.42 + wobble * 0.08, st)
-      chestZ = mix(chestZ, wobble * 0.18, st)
-      headX = mix(headX, -0.35, st)
-      for (const s of this.sides) {
-        s.leg.rotation.x = mix(s.leg.rotation.x, 0.42, st)
-        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.78, st)
-        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 0.52, st)
-      }
-    }
-
-    // 13. Tactical tucked shoulder-roll dodge
-    const roll = clamp((options.roll ?? 0) / 0.36)
-    if (roll > 0.005) {
-      const bend = Math.sin(Math.PI * roll)
-      figRotX = roll * Math.PI * 2
-      figRotZ += 0.24 * bend // slight diagonal shoulder-roll realism
-      figY += 0.075 * (1 - Math.cos(roll * Math.PI * 2)) - 0.4 * bend // a 0.15 m hop; the roll turns about the pelvis (see the commit)
-      torsoX -= 0.56 * bend
-      chestX -= 0.32 * bend
-      headX -= 0.42 * bend
-      for (const s of this.sides) {
-        s.leg.rotation.x += 1.48 * bend
-        if (s.knee) s.knee.rotation.x -= 1.32 * bend
-        s.foot.rotation.x -= 0.65 * bend
-        s.arm.rotation.x += 1.05 * bend
-        if (s.elbow) s.elbow.rotation.x += 0.92 * bend
-      }
-    }
-
-    // 14. Aquatic body pitch & roll blend
-    if (aquatic > 0.005) {
-      figY = mix(figY, (0.30 - 0.8 * (1 - propulsion) * (1 - deep) + Math.sin(swimCycle * 2) * 0.036 * propulsion) * (1 - deep * 0.28), aquatic)
-      figRotX = mix(figRotX, mix(-0.36, -1.26, propulsion) + clamp((options.diveVelocity ?? 0) * 0.25, -0.7, 0.7) - smooth01(this.plunge / 0.4) * 0.5, aquatic)
-      figRotY = mix(figRotY, bodyRoll * 0.27, aquatic)
-      figRotZ = mix(figRotZ, bodyRoll, aquatic)
-      torsoZ = mix(torsoZ, bodyRoll * 0.8, aquatic)
-      headX = mix(headX, 0.26 + 0.16 * propulsion - deep * 0.18, aquatic)
-      headY += aquatic * (1 - deep) * propulsion * Math.pow(Math.max(0, Math.cos(swimCycle)), 4) * 0.72
-    }
-
-    // 15. Defeat: the knees buckle, then the body topples about the pelvis away from the blow and comes to rest on the ground
-    const buckle = smooth01(lying / 0.45),
-      topple = Math.pow(clamp((lying - 0.3) / 0.7), 2)
-    if (lying > 0.001) {
-      const df = easeOutCubic(lying)
-      torsoX = mix(torsoX, 0.28 * (1 - topple), df)
-      for (const s of this.sides) {
-        // the arm on the side it lies on folds in so it does not end under the body; the upper one rests along the flank, not raised
-        const fs = s.sign * Math.sin(options.fall ?? 0)
-        s.arm.rotation.z = mix(s.arm.rotation.z, s.sign * 1.15 * (1 - 0.85 * topple * Math.max(0, fs) - 1.0 * topple * Math.max(0, -fs)), df)
-        // the stance arm (raised blade) goes slack on the ground
-        s.arm.rotation.x = mix(s.arm.rotation.x, 0.12, topple)
-        if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.35, topple)
-        if (s.knee) s.knee.rotation.x = mix(s.knee.rotation.x, -0.95 + 0.6 * topple, buckle)
-        // pushing up: the hands plant on the ground
-        if (rise > 0) {
-          s.arm.rotation.x = mix(s.arm.rotation.x, 1.15, rise)
-          if (s.elbow) s.elbow.rotation.x = mix(s.elbow.rotation.x, 0.3, rise)
-        }
-      }
-    }
-
-    // Reach: the near arm goes out toward what it gathers
-    if (rc > 0.01) {
-      const R = this.sides[1]
-      R.arm.rotation.x = mix(R.arm.rotation.x, 1.25, rc)
-      R.arm.rotation.z = mix(R.arm.rotation.z, 0.25, rc)
-      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.35, rc)
-      headX -= 0.2 * rc
-    }
-    // Helm: stands planted with the right hand on the tiller and the body leaning with the rudder
-    if (this.helmBlend > 0.01) {
-      const hb = this.helmBlend, R = this.sides[1], L = this.sides[0]
-      torsoY += (options.steer ?? 0) * 0.28 * hb
-      R.arm.rotation.x = mix(R.arm.rotation.x, 0.95, hb)
-      R.arm.rotation.z = mix(R.arm.rotation.z, 0.12, hb)
-      if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 0.75, hb)
-      L.arm.rotation.x = mix(L.arm.rotation.x, 0.15, hb)
-      L.arm.rotation.z = mix(L.arm.rotation.z, -0.42, hb)
-      if (L.elbow) L.elbow.rotation.x = mix(L.elbow.rotation.x, 1.2, hb)
-      for (const side of this.sides) {
-        side.leg.rotation.x = mix(side.leg.rotation.x, 0.08 * side.sign, hb)
-        side.leg.rotation.z = mix(side.leg.rotation.z, side.sign * 0.14, hb)
-        if (side.knee) side.knee.rotation.x = mix(side.knee.rotation.x, -0.12, hb)
-      }
-    }
-    // Idle layers (a hand on the hip, folded arms, rubbing the neck, a look at the horizon, a shifted foot), one at a time on slow timers, and speaking gestures
-    const calm = idle * (1 - clamp(this.combatBlend / 0.2)) * (boat || swim || air > 0.05 || lying > 0.01 ? 0 : 1) * (1 - this.climbBlend) * (1 - this.helmBlend)
-    if (calm > 0.01) {
-      const cyc = t * 0.09 + this.idleSeed * 0.37,
-        kind = Math.floor(cyc) % 5,
-        fr = cyc - Math.floor(cyc),
-        w = (fr < 0.4 ? smooth01(Math.sin((Math.PI * fr) / 0.4)) : 0) * calm * (1 - this.talkBlend),
-        R = this.sides[1],
-        L = this.sides[0]
-      if (w > 0.005) {
-        if (kind === 0) {
-          R.arm.rotation.z = mix(R.arm.rotation.z, 0.62, w)
-          R.arm.rotation.x = mix(R.arm.rotation.x, -0.12, w)
-          if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 1.7, w)
-        } else if (kind === 1) {
-          for (const side of this.sides) {
-            side.arm.rotation.x = mix(side.arm.rotation.x, 0.95, w)
-            side.arm.rotation.z = mix(side.arm.rotation.z, -side.sign * 0.2, w)
-            if (side.elbow) side.elbow.rotation.x = mix(side.elbow.rotation.x, 2.1, w)
-          }
-        } else if (kind === 2) {
-          R.arm.rotation.x = mix(R.arm.rotation.x, 2.35, w)
-          R.arm.rotation.z = mix(R.arm.rotation.z, 0.1, w)
-          if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 2.0, w)
-          headZ += 0.1 * w
-        } else if (kind === 3) {
-          headX -= 0.12 * w
-          headY += Math.sin(t * 0.7 + this.idleSeed) * 0.4 * w
+  // Where a foot wants to be: under its hip, wider and staggered in a fighting stance
+  private home(f: Foot, bt: number, out: T.Vector3, S: number, yaw = this.root.rotation.y) {
+    const x = f.side * (0.098 + 0.075 * bt), z = (f.side < 0 ? -0.19 : 0.2) * bt, c = Math.cos(yaw), s = Math.sin(yaw)
+    return out.set(this.root.position.x + (x * c + z * s) * S, 0, this.root.position.z + (-x * s + z * c) * S)
+  }
+  // Footfalls. Moving: each foot is locked to the ground for its share of the stride and then swings to where the body will be. Standing:
+  // it stays put until the body has shifted or turned too far, then takes a corrective step. Any direction works: ahead, back, sideways.
+  private gait(h: number, S: number, floor: Floor, vx: number, vz: number, sp: number, bt: number, o: PoseOptions) {
+    const run = span(2.1, 3.7, sp), spr = span(5.6, 8.8, sp), pace = sp / Math.max(0.6, S)
+    const freq = Math.min(2.35, pace < 1 ? 0.66 + 0.33 * pace : 0.85 + 0.142 * pace) * (1 + this.crouch * 0.18), duty = mix(mix(0.64, 0.57, span(0.6, 2, sp)), mix(0.35, 0.22, spr), run)
+    const off = this.air > 0.5 || this.water > 0.5 || !!o.boat || !!o.climb
+    if (!this.moving && sp > 0.34) { // lead with the foot that is furthest behind
+      this.moving = true
+      const d = this.feet.map((f) => (f.at.x - this.root.position.x) * this.vel.x + (f.at.z - this.root.position.z) * this.vel.z)
+      this.phase = d[0] < d[1] ? duty : duty + 0.5
+    } else if (this.moving && sp < 0.16) { this.moving = false; for (const f of this.feet) if (f.s < 1) { f.from.copy(f.at); f.fromYaw = f.yaw; f.s = 0.3; this.home(f, bt, f.to, S); f.toYaw = this.root.rotation.y } }
+    if (this.moving) this.phase = (this.phase + freq * h) % 1
+    this.feet.forEach((f, i) => {
+      const yaw = this.root.rotation.y + (bt > 0.5 && !this.moving ? -f.side * 0.42 * bt : 0) - f.side * 0.08
+      if (off) { this.home(f, bt, f.at, S); f.at.y = this.root.position.y; f.s = 1; f.yaw = yaw; f.pitch = 0; return }
+      const ahead = sp > 0.2 ? clamp(-vz / sp, -1, 1) : 1
+      if (this.moving) {
+        const ph = (this.phase + i * 0.5) % 1
+        if (ph < duty) {
+          if (f.s < 1) { f.s = 1; f.at.y = floor(f.at.x, f.at.z) }
+          const u = ph / duty
+          // heel strike, flat, then the heel peels off and the toe pushes
+          f.pitch = ahead > 0 ? (mix(0.32, 0.12, run) * (1 - span(0, 0.18, u)) - span(mix(0.62, 0.42, run), 1, u) * mix(0.62, 1.0, run)) * ahead : -span(0.7, 1, u) * 0.25 - (1 - span(0, 0.25, u)) * 0.3
         } else {
-          R.leg.rotation.x += 0.12 * w
-          if (R.knee) R.knee.rotation.x -= 0.14 * w
-          figY -= 0.012 * w
+          if (f.s >= 1) { f.from.copy(f.at); f.fromYaw = f.yaw; f.s = 0 }
+          f.s = clamp((ph - duty) / (1 - duty), 0, 0.999)
+          const left = ((1 - f.s) * (1 - duty)) / freq, lead = left + (duty / freq) * 0.46
+          this.home(f, bt * (1 - run) * 0.6, f.to, S, this.root.rotation.y + clamp(this.yawRate * left, -0.6, 0.6))
+          f.to.x += this.vel.x * lead; f.to.z += this.vel.z * lead
+          const e = ease(clamp(f.s * 1.06 - 0.03)), y0 = f.from.y, y1 = floor(f.to.x, f.to.z), rise = mix(0.075, 0.2 + spr * 0.13, run) * S * (1 + this.crouch * 0.4)
+          f.at.set(mix(f.from.x, f.to.x, e), Math.max(mix(y0, y1, e), floor(f.at.x, f.at.z) - 0.02) + Math.sin(Math.PI * Math.pow(f.s, mix(0.8, 0.62, run))) * rise, mix(f.from.z, f.to.z, e))
+          f.yaw = f.fromYaw + wrap(yaw - f.fromYaw) * e
+          f.pitch = ahead > 0 ? mix(-mix(0.62, 1.25, run), mix(0.32, 0.14, run), span(0.12, 0.92, f.s)) * ahead : -0.25
+          return
+        }
+        f.yaw += wrap(yaw - f.yaw) * (1 - Math.exp(-h * 2))
+      } else {
+        const other = this.feet[1 - i]
+        if (f.s < 1) {
+          f.s = Math.min(1, f.s + h / 0.24)
+          this.home(f, bt, f.to, S)
+          const e = ease(f.s)
+          f.at.set(mix(f.from.x, f.to.x, e), mix(f.from.y, floor(f.to.x, f.to.z), e) + Math.sin(f.s * Math.PI) * 0.06 * S, mix(f.from.z, f.to.z, e)); f.yaw = f.fromYaw + wrap(yaw - f.fromYaw) * e; f.pitch = -Math.sin(f.s * Math.PI) * 0.35
+          if (f.s >= 1) f.pitch = 0
+        } else {
+          f.pitch = damp(f.pitch, 0, 0.05, h)
+          this.home(f, bt, va, S)
+          const d = Math.hypot(va.x - f.at.x, va.z - f.at.z), a = Math.abs(wrap(yaw - f.yaw))
+          if ((d > 0.1 * S || a > 0.42) && other.s >= 1 && (d > 0.2 * S || Math.hypot(other.at.x - this.home(other, bt, vb, S).x, other.at.z - vb.z) <= d + 0.02)) { f.from.copy(f.at); f.fromYaw = f.yaw; f.s = 0 }
+          f.at.y = damp(f.at.y, floor(f.at.x, f.at.z), 0.03, h)
         }
       }
-      const tk = this.talkBlend * calm
-      if (tk > 0.01) {
-        headX += Math.sin(t * 3.3 + this.idleSeed) * 0.05 * tk
-        headY += Math.sin(t * 1.3 + this.idleSeed) * 0.1 * tk
-        R.arm.rotation.x = mix(R.arm.rotation.x, 1.0 + Math.sin(t * 2.6 + this.idleSeed) * 0.4, tk * 0.8)
-        if (R.elbow) R.elbow.rotation.x = mix(R.elbow.rotation.x, 1.1 + Math.sin(t * 2.6 + 1) * 0.35, tk * 0.8)
-        L.arm.rotation.x = mix(L.arm.rotation.x, 0.5 + Math.sin(t * 2.1 + 2) * 0.25, tk * 0.5)
+      // a planted foot never trails further than the leg can reach
+      this.home(f, 0, va, S)
+      const dx = f.at.x - va.x, dz = f.at.z - va.z, d = Math.hypot(dx, dz), far = 0.66 * S
+      if (d > far) { f.at.x = va.x + (dx * far) / d; f.at.z = va.z + (dz * far) / d; f.at.y = floor(f.at.x, f.at.z) }
+    })
+    for (const f of this.feet) if (o.near !== false) { const e = 0.12, y = floor(f.at.x, f.at.z); f.tilt.lerp(va.set(clamp((y - floor(f.at.x + e, f.at.z)) / e, -0.8, 0.8), 1, clamp((y - floor(f.at.x, f.at.z + e)) / e, -0.8, 0.8)).normalize(), 1 - Math.exp(-h * 18)) }
+  }
+
+  // Channels to bones: trunk first, then legs reach for the planted feet and the sword arm for its path
+  private apply(p: Float32Array, S: number, floor: Floor, h: number, carry: number) {
+    const { b, wq, wp, root } = this, yaw = root.rotation.y, cy = Math.cos(yaw), sy = Math.sin(yaw), base = this.rest.get('Hips')!, plant = clamp(p[PLANT])
+    const goals = this.feet.map((f, i) => {
+      const x = (f.at.x - root.position.x) / S, z = (f.at.z - root.position.z) / S, y = (f.at.y - root.position.y) / S, a = wrap(f.yaw - yaw)
+      const g = i ? this.goalR : this.goalL, tilt = i ? vd : vc
+      tilt.set(f.tilt.x * cy - f.tilt.z * sy, f.tilt.y, f.tilt.x * sy + f.tilt.z * cy)
+      const q = i ? qb : qa
+      q.setFromUnitVectors(UP, tilt).multiply(turn(f.pitch, a, 0, qc, 'YXZ'))
+      // the ankle over the sole, turned about the ball when the heel is up and about the heel when the toe is
+      const pivot = f.pitch < 0 ? -0.13 : 0.06
+      ve.set(0, 0.088, -pivot).applyQuaternion(q)
+      const ca = Math.cos(a), sa = Math.sin(a)
+      g.set(x * cy - z * sy + pivot * sa + ve.x, y + ve.y + (f.pitch < 0 ? 0 : 0.004), x * sy + z * cy + pivot * ca + ve.z)
+      return { g, q, a }
+    })
+    // the hips sink until both legs can reach the ground under them
+    let need = 0
+    if (plant > 0.05) goals.forEach(({ g }, i) => { if (this.feet[i].s < 1 && this.moving) return; const hx = (i ? 0.095 : -0.095) + p[HIP], flat = Math.hypot(g.x - hx, g.z - p[HIP + 2]), top = g.y + Math.sqrt(Math.max(0.05, 0.785 * 0.785 - flat * flat)); need = Math.max(need, base.y - 0.047 + p[HIP + 1] - top) })
+    this.drop = need > this.drop ? damp(this.drop, need, 0.018, h) : damp(this.drop, need, 0.06, h)
+    b.Hips.position.set(base.x + p[HIP], base.y + p[HIP + 1] - this.drop * plant, base.z + p[HIP + 2])
+    turn(p[ROT], p[ROT + 1], p[ROT + 2], b.Hips.quaternion, 'YXZ')
+    turn(p[SPINE], p[SPINE + 1], p[SPINE + 2], b.Spine.quaternion, 'YXZ')
+    turn(p[CHEST], p[CHEST + 1], p[CHEST + 2], b.Chest.quaternion, 'YXZ')
+    turn(p[HEAD] * 0.42, p[HEAD + 1] * 0.42, p[HEAD + 2] * 0.42, b.Neck.quaternion, 'YXZ')
+    turn(p[HEAD] * 0.58, p[HEAD + 1] * 0.58, p[HEAD + 2] * 0.58, b.Skull.quaternion, 'YXZ')
+    this.world('Hips'); this.world('Spine', 'Hips'); this.world('Chest', 'Spine')
+    const ground = (floor(root.position.x, root.position.z) - root.position.y) / S
+    if (this.tumble) { // head, shoulders and back roll over the ground, never through it
+      let low = wp.Hips.y - 0.13
+      this.world('Neck', 'Chest'); this.world('Skull', 'Neck')
+      low = Math.min(low, wp.Skull.y + va.set(0, 0.1, 0).applyQuaternion(wq.Skull).y - 0.12, wp.Skull.y - 0.12, wp.Chest.y - 0.14)
+      for (const n of ['L', 'R'] as const) { this.world(`Clav${n}`, 'Chest'); this.world(`UpperArm${n}`, `Clav${n}`); low = Math.min(low, wp[`UpperArm${n}`].y - 0.07) }
+      const up = Math.max(0, ground - low)
+      b.Hips.position.y += up; for (const n of ['Hips', 'Spine', 'Chest'] as const) wp[n].y += up
+    }
+    for (const s of [-1, 1]) {
+      const n = s < 0 ? 'L' : 'R', a = s < 0 ? ARM_L : ARM_R, clav = b[`Clav${n}`], up = b[`UpperArm${n}`], fore = b[`Forearm${n}`], palm = b[`Palm${n}`], lift = span(1.2, 2.9, p[a]) * 0.4 + clamp(p[a + 1] - 0.6, 0, 1) * 0.25
+      turn(0, s * clamp(p[a] - 0.6, 0, 1.2) * 0.16, s * lift, clav.quaternion)
+      turn(p[a], p[a + 2] * s, p[a + 1] * s, up.quaternion, 'XYZ')
+      turn(p[a + 3], 0, 0, fore.quaternion)
+      turn(s > 0 ? carry * (1 - p[GRIP]) : -0.08, 0, 0, palm.quaternion)
+      const grip = s > 0 ? clamp(p[GRIP]) : clamp(p[GRIP] * p[TWO])
+      if (grip > 0.004) {
+        this.world(`Clav${n}`, 'Chest'); this.world(`UpperArm${n}`, `Clav${n}`)
+        const chest = wq.Chest
+        ve.set(p[HAND], p[HAND + 1], p[HAND + 2]); vf.set(p[BLADE], p[BLADE + 1], p[BLADE + 2]).normalize()
+        if (s < 0) ve.addScaledVector(vf, 0.17).x -= 0.02 // the off hand joins the hilt
+        ve.applyQuaternion(chest).add(wp.Chest)
+        vf.applyQuaternion(chest)
+        // elbows hang down and back for a low hand, and point out and forward when the hands are overhead
+        const shoulder = wp[`UpperArm${n}`], high = span(-0.05, 0.4, va.copy(ve).sub(shoulder).applyQuaternion(qb.copy(chest).invert()).y)
+        vg.set(s * mix(0.55, 1, high), mix(-0.72, -0.12, high), mix(0.42, -0.75, high)).applyQuaternion(chest)
+        // blend where the hand goes and where the elbow points, then solve once: blending rotations could take the arm the long way round
+        const mid = wp[`Forearm${n}`], end = wp[`Palm${n}`], fkU = wq[`UpperArm${n}`], full = clamp(grip * 6)
+        mid.copy(fore.position).applyQuaternion(fkU).add(shoulder)
+        end.copy(palm.position).applyQuaternion(qb.copy(fkU).multiply(fore.quaternion)).add(mid)
+        ve.lerpVectors(end, ve, grip)
+        va.copy(shoulder).add(end).multiplyScalar(0.5); va.subVectors(mid, va)
+        if (va.lengthSq() < 0.0009) va.set(0, 0, 1).applyQuaternion(fkU)
+        vg.normalize().multiplyScalar(grip).addScaledVector(va.normalize(), 1 - grip)
+        reach(shoulder, ve, vg, fore.position.length(), palm.position.length(), mid, end)
+        vg.negate()
+        const upQ = frame(vc.copy(mid).sub(shoulder), vg, qc).multiply(this.restInv[`UpperArm${n}`]), foQ = frame(vd.copy(end).sub(mid).normalize(), vg, qd).multiply(this.restInv[`Forearm${n}`])
+        up.quaternion.slerp(qb.copy(wq[`Clav${n}`]).invert().multiply(upQ), full)
+        fore.quaternion.slerp(qb.copy(upQ).invert().multiply(foQ), full)
+        // the wrist turns the blade where it should point, within what a wrist can do
+        const d = clamp(vf.dot(vd), -0.55, 0.86)
+        vf.addScaledVector(vd, -vf.dot(vd)).normalize().multiplyScalar(Math.sqrt(1 - d * d)).addScaledVector(vd, d)
+        ve.copy(vd).addScaledVector(vf, -vd.dot(vf)).normalize().negate()
+        vf.negate(); vg.crossVectors(ve, vf)
+        palm.quaternion.slerp(foQ.invert().multiply(qb.setFromRotationMatrix(basis.makeBasis(vg, ve, vf))), grip)
+      }
+      if (this.tumble) { // a hand that would pass through the ground presses on it instead
+        this.world(`Clav${n}`, 'Chest'); this.world(`UpperArm${n}`, `Clav${n}`); this.world(`Forearm${n}`, `UpperArm${n}`); this.world(`Palm${n}`, `Forearm${n}`)
+        const shoulder = wp[`UpperArm${n}`], mid = wp[`Forearm${n}`], end = wp[`Palm${n}`]
+        if (end.y < ground + 0.05 || mid.y < ground + 0.06) {
+          ve.copy(end).y = Math.max(end.y, ground + 0.05)
+          vg.set(s * 0.6, 1, 0.3)
+          reach(shoulder, ve, vg, fore.position.length(), palm.position.length(), mid, end)
+          vg.negate()
+          const upQ = frame(vc.copy(mid).sub(shoulder), vg, qc).multiply(this.restInv[`UpperArm${n}`]), foQ = frame(vd.copy(end).sub(mid), vg, qd).multiply(this.restInv[`Forearm${n}`])
+          up.quaternion.copy(qb.copy(wq[`Clav${n}`]).invert().multiply(upQ))
+          fore.quaternion.copy(qb.copy(upQ).invert().multiply(foQ))
+        }
       }
     }
+    goals.forEach(({ g, a }, i) => {
+      const n = i ? 'R' : 'L', s = i ? 1 : -1, l = i ? LEG_R : LEG_L, thigh = b[`Thigh${n}`], shin = b[`Shin${n}`], ankle = b[`Ankle${n}`], toe = b[`Toe${n}`], f = this.feet[i]
+      const goal = i ? vf.set(0, 0, 0).copy(g) : ve.set(0, 0, 0).copy(g), foot = i ? qd : qc
+      if (i) { va.set(f.tilt.x * cy - f.tilt.z * sy, f.tilt.y, f.tilt.x * sy + f.tilt.z * cy) } else va.set(f.tilt.x * cy - f.tilt.z * sy, f.tilt.y, f.tilt.x * sy + f.tilt.z * cy)
+      foot.setFromUnitVectors(UP, va).multiply(turn(f.pitch, a, 0, qb, 'YXZ'))
+      turn(p[l], 0, p[l + 1] * s, thigh.quaternion, 'XYZ'); turn(-p[l + 2], 0, 0, shin.quaternion); turn(p[l + 3], 0, 0, ankle.quaternion)
+      let bend = -Math.min(0, p[l + 3]) * 0.3
+      if (plant > 0.004) {
+        const hip = wp[`Thigh${n}`].copy(thigh.position).applyQuaternion(wq.Hips).add(b.Hips.position), knee = wp[`Shin${n}`], end = wp[`Ankle${n}`]
+        vg.set(-Math.sin(a) * 0.8 + s * 0.12, 0, -Math.cos(a)).addScaledVector(vc.set(0, 0, -1).applyQuaternion(wq.Hips), 0.5)
+        reach(hip, goal, vg, L1, L2, knee, end)
+        const thQ = frame(vc.copy(knee).sub(hip), vg, Q()).multiply(this.restInv[`Thigh${n}`]), shQ = frame(vd.copy(end).sub(knee), vg, Q()).multiply(this.restInv[`Shin${n}`])
+        thigh.quaternion.slerp(qb.copy(wq.Hips).invert().multiply(thQ), plant)
+        shin.quaternion.slerp(qb.copy(thQ).invert().multiply(shQ), plant)
+        ankle.quaternion.slerp(shQ.invert().multiply(foot), plant)
+        bend = mix(bend, Math.max(0, -f.pitch) * 0.9, plant)
+      }
+      turn(bend, 0, 0, toe.quaternion)
+    })
+  }
+  private world(n: Joint, parent?: Joint) {
+    const bone = this.b[n]
+    if (!parent) { this.wq[n].copy(bone.quaternion); this.wp[n].copy(bone.position); return }
+    this.wp[n].copy(bone.position).applyQuaternion(this.wq[parent]).add(this.wp[parent])
+    this.wq[n].copy(this.wq[parent]).multiply(bone.quaternion)
+  }
+  private each(fn: (bone: T.Bone, i: number) => void) { let i = 0; for (const n of Object.keys(this.b)) if (!n.startsWith('Braid')) fn(this.b[n as Joint], i++) }
 
-    // Fatigue (0.14): spine rounds, head hangs, a raised guard sags and the shoulders heave with each laboured breath
-    if (tired > 0.01) {
-      torsoX -= 0.13 * tired
-      chestX -= 0.06 * tired + Math.max(0, breathe) * 0.03 * tired
-      headX -= 0.08 * tired
-      figY -= 0.025 * tired
-      for (const side of this.sides) {
-        side.arm.rotation.x -= 0.22 * tired * this.guardBlend
-        side.arm.rotation.z += side.sign * Math.max(0, breathe) * 0.035 * tired
-        if (side.elbow) side.elbow.rotation.x -= 0.18 * tired * this.guardBlend
+  // A blow on a standing body: which way it is thrown depends on where it landed
+  private struck(zone?: Zone, fall?: number) {
+    const [pitch, twist, tip] = this.hit, k = 1
+    if (zone === 'right') { twist.kick(6 * k); tip.kick(5 * k) } else if (zone === 'left') { twist.kick(-6 * k); tip.kick(-5 * k) } else if (zone === 'top') { pitch.kick(-7 * k); this.land.kick(1.5) } else if (zone === 'low') { pitch.kick(-5 * k); this.land.kick(2.2); tip.kick(2.5) } else pitch.kick(7.5 * k)
+    if (fall !== undefined && !zone) { pitch.kick(Math.cos(fall) * 3); tip.kick(-Math.sin(fall) * 3) }
+  }
+  private joints(out: T.Vector3[]) {
+    this.root.updateMatrixWorld(true)
+    const b = this.b, at = (n: Joint, i: number) => b[n].getWorldPosition(out[i])
+    at('Hips', 0); at('Neck', 1); at('Skull', 2); out[2].add(va.set(0, 0.1, 0).applyQuaternion(b.Skull.getWorldQuaternion(qa)))
+    at('UpperArmL', 3); at('ForearmL', 4); at('PalmL', 5); at('UpperArmR', 6); at('ForearmR', 7); at('PalmR', 8); at('ThighL', 9); at('ShinL', 10); at('AnkleL', 11); at('ThighR', 12); at('ShinR', 13); at('AnkleR', 14)
+  }
+  private collapse(o: PoseOptions, S: number) {
+    this.joints(this.points)
+    const v = this.points.map(() => V().copy(this.vel).multiplyScalar(0.9))
+    this.rag.begin(this.points, v, S)
+    const a = this.root.rotation.y, f = o.fall ?? 0, x = Math.sin(f), z = Math.cos(f), wx = x * Math.cos(a) + z * Math.sin(a), wz = -x * Math.sin(a) + z * Math.cos(a), low = o.hitZone === 'low', top = o.hitZone === 'top'
+    const kick = (o.heavy ? 125 : 84) * S
+    this.rag.punch(this.rag.p[low ? 10 : top ? 2 : 1], va.set(wx * kick * (low ? -0.5 : 1), top ? -kick * 0.35 : kick * 0.3, wz * kick * (low ? -0.5 : 1)))
+    if (low) this.rag.punch(this.rag.p[2], va.set(wx * kick * 0.5, 0, wz * kick * 0.5))
+    this.drift.set(0, 0, 0); this.rise = -1
+  }
+  // Bones laid along the ragdoll's limbs
+  private wear(S: number) {
+    const { b, rag, root } = this, inv = 1 / S, yaw = root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw)
+    const P = this.points, turnIn = (v: T.Vector3, o: T.Vector3) => o.set((v.x - root.position.x) * c - (v.z - root.position.z) * s, v.y - root.position.y, (v.x - root.position.x) * s + (v.z - root.position.z) * c).multiplyScalar(inv)
+    for (let i = 0; i < 15; i++) turnIn(rag.p[i], P[i])
+    const trunk = (up: T.Vector3, right: T.Vector3, q: T.Quaternion) => { va.copy(up).normalize(); vb.copy(right).addScaledVector(va, -right.dot(va)).normalize(); vc.crossVectors(vb, va); return q.setFromRotationMatrix(basis.makeBasis(vb, va, vc)) }
+    const hips = trunk(vd.copy(P[1]).sub(P[0]), ve.copy(P[12]).sub(P[9]), Q()), chest = trunk(vd.copy(P[1]).sub(P[0]), ve.copy(P[6]).sub(P[3]), Q()), skull = trunk(vd.copy(P[2]).sub(P[1]), ve.copy(P[6]).sub(P[3]), Q())
+    b.Hips.position.copy(P[0]); b.Hips.quaternion.copy(hips)
+    const spine = Q().copy(hips).slerp(chest, 0.5), neck = Q().copy(chest).slerp(skull, 0.5)
+    b.Spine.quaternion.copy(hips).invert().multiply(spine); b.Chest.quaternion.copy(spine).invert().multiply(chest); b.Neck.quaternion.copy(chest).invert().multiply(neck); b.Skull.quaternion.copy(neck).invert().multiply(skull)
+    const limb = (n: [Joint, Joint], i: number, parent: T.Quaternion, sign: number) => {
+      va.copy(P[i]).add(P[i + 2]).multiplyScalar(0.5); ve.copy(P[i + 1]).sub(va) // the way the joint bulges
+      vf.set(0, 0, -1).applyQuaternion(parent)
+      if (sign < 0) { ve.negate(); }
+      ve.normalize().multiplyScalar(clamp(P[i + 1].distanceTo(va) * 14, 0, 1)).addScaledVector(vf, 0.35)
+      const hi = frame(vg.copy(P[i + 1]).sub(P[i]), ve, Q()).multiply(this.restInv[n[0]]), lo = frame(vg.copy(P[i + 2]).sub(P[i + 1]), ve, Q()).multiply(this.restInv[n[1]])
+      b[n[0]].quaternion.copy(parent).invert().multiply(hi); b[n[1]].quaternion.copy(hi).invert().multiply(lo)
+    }
+    b.ClavL.quaternion.identity(); b.ClavR.quaternion.identity()
+    limb(['UpperArmL', 'ForearmL'], 3, chest, -1); limb(['UpperArmR', 'ForearmR'], 6, chest, -1); limb(['ThighL', 'ShinL'], 9, hips, 1); limb(['ThighR', 'ShinR'], 12, hips, 1)
+    for (const n of ['L', 'R'] as const) { b[`Ankle${n}`].quaternion.slerp(turn(-0.55, 0, 0, qa), 0.12); b[`Toe${n}`].quaternion.slerp(I, 0.1); b[`Palm${n}`].quaternion.slerp(turn(0.25, 0, 0, qa), 0.1) }
+  }
+  private recover(S: number) {
+    // the root goes to where the body came to rest and eases back to its marker while it stands up
+    const p = this.rag.p[0], root = this.root
+    this.rag.facing(va)
+    this.riseFront = va.y < 0
+    this.held.q = []
+    vb.set(p.x - root.position.x, 0, p.z - root.position.z).clampLength(0, 2.4)
+    this.drift.copy(vb)
+    const yaw = root.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw)
+    this.held.hips.copy(this.b.Hips.position).sub(vc.set((vb.x * c - vb.z * s) / S, 0, (vb.x * s + vb.z * c) / S))
+    this.each((bone) => this.held.q.push(bone.quaternion.clone()))
+    this.last.copy(root.position).add(vb); this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); this.moving = false
+    for (const f of this.feet) { this.home(f, 0, f.at, S); f.at.add(vb); f.at.y = p.y - 0.12 * S; f.s = 1; f.yaw = yaw; f.pitch = 0 }
+    this.rise = 0; this.blend = 1; this.key = 'rise'; this.hit.forEach((x) => x.set(0))
+  }
+
+  private finish(h: number, t: number, o: PoseOptions, S: number, hurt: number, lying: number) {
+    const size = this.height * this.stature, wind = o.wind ?? 1
+    this.figure.scale.setScalar(size); this.figure.position.set(0, -(o.sink ?? 0) / Math.max(0.01, this.root.scale.y), 0); this.figure.rotation.set(0, 0, 0)
+    const [, az] = [0, this.acc.x * Math.sin(this.root.rotation.y) + this.acc.z * Math.cos(this.root.rotation.y)], sp = Math.hypot(this.vel.x, this.vel.z), ax = this.acc.x * Math.cos(this.root.rotation.y) - this.acc.z * Math.sin(this.root.rotation.y)
+    this.inertiaPitch = clamp(this.lag[0].step(-0.1 - sp * 0.075 + az * 0.018 - (o.vy ?? 0) * 0.03 * this.air + Math.sin(t * 2.7 + this.seed) * 0.035 * wind, 1.5, 0.42, h), -1.35, 0.35)
+    this.inertiaRoll = clamp(this.lag[1].step(-ax * 0.022 - this.yawRate * 0.05 + Math.sin(t * 2.1 + this.seed) * 0.03 * wind, 1.5, 0.4, h), -0.7, 0.7)
+    if (this.strand) { // the braid hangs, swings and lands on the back by itself
+      this.root.updateMatrixWorld(true)
+      const skull = this.b.Skull, anchor = this.rest.get('Skull')!
+      this.braidRest.forEach((r, i) => skull.localToWorld(this.guide[i].copy(r).sub(anchor)))
+      const chest = this.b.Chest.localToWorld(va.set(0, 0.08, 0.0)).clone(), neck = this.b.Neck.localToWorld(vb.set(0, 0.03, 0)).clone(), hips = this.b.Hips.localToWorld(vc.set(0, 0.04, 0)).clone()
+      this.strand.step(h, this.guide, vd.set(Math.sin(t * 0.7) * wind - this.vel.x * 0.35, 0, Math.cos(t * 0.5) * wind * 0.6 - this.vel.z * 0.35), [{ c: chest, r: 0.17 * S }, { c: neck, r: 0.075 * S }, { c: hips, r: 0.155 * S }], this.root.position.y)
+      let parent = skull.getWorldQuaternion(Q())
+      for (let i = 0; i < BRAID; i++) {
+        va.copy(this.guide[i + 1]).sub(this.guide[i]).normalize(); vb.copy(this.strand.p[i + 1]).sub(this.strand.p[i]).normalize()
+        const world = Q().setFromUnitVectors(va, vb).multiply(skull.getWorldQuaternion(qa))
+        this.braid[i].quaternion.copy(parent.invert().multiply(world))
+        parent = world
       }
     }
-
-    // Gaze lead (0.13 Sanctum): the head finds the threat before the torso finishes turning
-    this.lookYaw = damp(this.lookYaw, clamp(options.lookYaw ?? 0, -1.15, 1.15), 8.0, safeDt)
-    this.lookPitch = damp(this.lookPitch, clamp(options.lookPitch ?? 0, -0.5, 0.45), 8.0, safeDt)
-    const gazeLive = (1 - lying) * (1 - this.stunBlend * 0.75) * (1 - airborne) * (1 - clamp(aquatic)) * (1 - clamp((options.roll ?? 0) * 2))
-    headY += this.lookYaw * gazeLive
-    headX += this.lookPitch * gazeLive
-
-    // Commit transforms
-    const size = this.height * this.stature
-    this.figure.position.set(hipSway * (1 - aquatic), figY, figZ)
-    this.figure.rotation.set(figRotX, figRotY, figRotZ)
-    if (lying > 0.001) {
-      // Rotate about a horizontal axis perpendicular to the fall, then re-seat the pelvis so the torso ends on the terrain, not under it
-      const fx = Math.sin(options.fall ?? 0),
-        fz = Math.cos(options.fall ?? 0),
-        settle = Math.sin(clamp((dead - 0.82) / 0.18) * Math.PI) * 0.03
-      this.figure.quaternion.premultiply(FALL.setFromAxisAngle(AXIS.set(fz, 0, -fx), topple * Math.PI * 0.5))
-      const pelvis = mix(mix(HIP, HIP * 0.66, buckle), REST + 0.2 * Math.abs(fx), topple) + settle
-      this.figure.position.set(fx * 0.3 * topple * size, pelvis * size, fz * 0.3 * topple * size).sub(PIVOT.set(0, HIP * size, 0).applyQuaternion(this.figure.quaternion))
-    }
-    // Swim and roll turn about the pelvis, not the feet: the swimmer stays under the root, the roller stays low
-    if (aquatic > 0.005 && lying < 0.001) this.figure.position.z -= aquatic * PIVOT.set(0, HIP * size, 0).applyEuler(this.figure.rotation).z
-    if (roll > 0.005 && lying < 0.001) {
-      PIVOT.set(0, HIP * size, 0)
-      this.figure.position.y += HIP * size
-      this.figure.position.sub(PIVOT.applyEuler(this.figure.rotation))
-    }
-    this.figure.scale.setScalar(size)
-    this.torso.rotation.set(torsoX, torsoY, torsoZ)
-    this.chest.rotation.set(chestX, chestY, chestZ)
-    this.head.rotation.set(headX, headY, headZ)
-
-    // 16. Secondary spring-damper physics on braid (reacts to speed, accel, turns, wind, jumps)
-    const targetBX = -0.14 - speed * 0.055 - this.accelLean * 1.6 - air * 0.45 + Math.sin(t * 3.1 + this.idleSeed) * 0.04 * wind
-    const targetBZ = -this.turnBank * 2.4 + strideCos * 0.18 * loc + Math.sin(t * 2.2 + this.idleSeed) * 0.06 * wind
-    const stiff = 62, dampK = 9.5
-    this.braidVX += ((targetBX - this.braidX) * stiff - this.braidVX * dampK) * safeDt
-    this.braidVZ += ((targetBZ - this.braidZ) * stiff - this.braidVZ * dampK) * safeDt
-    this.braidX += this.braidVX * safeDt
-    this.braidZ += this.braidVZ * safeDt
-    this.inertiaPitch = this.braidX
-    this.inertiaRoll = this.braidZ
-    if (this.braid) {
-      this.braid.rotation.x = this.braidX
-      this.braid.rotation.z = this.braidZ
-    }
-
-    // Emissive telegraph / hit flash / spirit shield / parry glow
-    const warn = brace && options.attack && !options.guarding ? (options.heavy ? 0.58 : 0.30) : 0
-    this.material.emissive.setRGB(
-      hurt * 0.92 + warn + parry * 0.85,
-      hurt * 0.24 + (options.heavy && brace && !options.guarding ? 0.08 : warn * 0.68) + (options.shield ? 0.24 : 0) + parry * 0.65,
-      hurt * 0.06 + (options.shield ? 0.38 : 0) + parry * 0.22,
-    )
+    const wet = this.material.userData.wet as { value: number } | undefined
+    if (wet) wet.value = damp(wet.value, o.swim ? 1 : clamp(o.wet ?? 0), o.swim ? 0.15 : 5, h)
+    const parry = clamp(o.parry ?? 0), warn = o.brace && o.attack && !o.guarding ? (o.heavy ? 0.3 : 0.09) : 0, flow = clamp(o.flow ?? 0) * 0.05
+    this.material.emissive.setRGB(hurt * 0.7 + warn + parry * 0.7 + flow, hurt * 0.16 + (o.heavy && warn ? 0.06 : warn * 0.6) + (o.shield ? 0.2 : 0) + parry * 0.52 + flow * 1.3, hurt * 0.05 + (o.shield ? 0.32 : 0) + parry * 0.18 + flow * 1.1)
     if (this.shade && !hurt) this.material.emissive.setHex(this.shade)
-    this.shadow.visible = !boat && !swim && air < 0.32 && (options.toSea ?? 1) > 0
-    ;(this.shadow.material as T.MeshBasicMaterial).opacity = 0.56 * (1 - 0.8 * topple)
+    this.shadow.visible = !o.boat && !o.swim && (o.jump ?? 0) < 0.32 && (o.toSea ?? 1) > 0 && !lying
   }
 }

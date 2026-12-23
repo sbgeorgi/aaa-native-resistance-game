@@ -136,6 +136,10 @@ const killAll = (s) => { for (const m of s.combat.mobs) s.combat.hit(m, 1e6, 2, 
     const toward = (head.x - hip.x) * Math.sin(fall) + (head.z - hip.z) * Math.cos(fall)
     assert(toward > 0.4, `head lands toward the fall direction ${fall}`)
   }
-  assert(at(lie(0, 0.3), 'Head').y > 0.8, 'mid-fall is still upright-ish')
+  // a body takes time to fall: still well up a sixth of a second in, down before the first second is out (above)
+  const drop = new Actor(model(), new T.Scene(), new T.Texture(), 1); let clock = 0
+  for (let n = 0; n < 10; n++) { drop.pose(1 / 60, clock, 0, 0, { dead: Math.min(1, (n + 1) / 27), fall: 0, attack: true, inBattle: true }); clock += 1 / 60 }
+  drop.root.updateMatrixWorld(true)
+  assert(at(drop, 'Head').y > 0.8, `mid-fall is still upright-ish (${at(drop, 'Head').y.toFixed(2)})`)
 }
 console.log('Bodies stay 25 s then sink, wrecks stay 60 s, caps and distance sink them, falls follow the blow and lie on the ground.')

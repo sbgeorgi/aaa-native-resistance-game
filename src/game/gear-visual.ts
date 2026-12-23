@@ -64,11 +64,11 @@ export function requestForged(key: string): T.Group | 'loading' | 'failed' {
 type Mount = { p: [number, number, number]; r: [number, number, number]; s: number }
 const GRIP: Mount['r'] = [-Math.PI / 2, 0, 0] // model +Y (tip) to -Z
 const MOUNT: Record<string, Mount> = {
-  'macana-obsidian': { p: [0, 0.23, 0], r: [0, 0, 0], s: 0.7 }, // upright like the CarvedClub it replaces (hand y -0.15..0.71)
+  'macana-obsidian': { p: [0, -0.275, -0.32], r: GRIP, s: 0.7 },
   'tidecall-staff': { p: [0.026, -0.26, -0.05], r: GRIP, s: 0.92 },
   'azagaya-harpoon': { p: [0.026, -0.26, -0.3], r: GRIP, s: 0.92 },
   'sovereign-glaive': { p: [0.026, -0.26, -0.3], r: GRIP, s: 0.92 },
-  'guayacan-bow': { p: [0.05, -0.04, 0], r: [-0.19, Math.PI, 0], s: 0.92 }, // as the IslandBow: limbs on Y, nocked arrow to -Z
+  'guayacan-bow': { p: [-0.02, -0.275, 0], r: [-Math.PI / 2, Math.PI, 0], s: 0.92 }, // as the IslandBow: limbs across the fist, nocked arrow along the arm
   'pedernal-dagger': { p: [0.026, -0.26, -0.1], r: GRIP, s: 0.85 },
   'sunfire-atlatl': { p: [0.026, -0.26, -0.12], r: GRIP, s: 0.95 },
   'toledo-sabre': { p: [0.026, -0.26, -0.12], r: GRIP, s: 0.95 },
@@ -697,7 +697,7 @@ function mountsOf(slot: Slot, weapon: number, school: number | undefined): Mount
         { bones: ['FootR', 'LegR'], side: 1, part: 1 },
         { bones: ['LegL'], side: -1, part: 0 },
         { bones: ['FootL', 'LegL'], side: -1, part: 1 },
-        { bones: ['Torso'], side: 0, part: 2 },
+        { bones: ['Waist', 'Torso'], side: 0, part: 2 },
       ]
     case 'boots':
       return [

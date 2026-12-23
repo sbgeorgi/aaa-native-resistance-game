@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { Actor } from './actor'
+import { Actor, type Floor, type Solid } from './actor'
+import { Drape, clothClock } from './drape'
 import { type Assets, glowTexture, wetTimber } from './assets'
 import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, type Point } from './world'
@@ -38,8 +39,9 @@ function gear(a: Assets, id: number) {
   }
   if (id === 1 || id === 3) {
     const o = a.craft.getObjectByName(id === 1 ? 'CarvedClub' : 'IslandBow')!.clone()
-    if (id === 1) o.position.y = 0.172
-    else o.rotation.x = -0.19
+    // both were modelled standing up; in the fist a club points where the knuckles do and a bow crosses the arm
+    o.rotation.x = -Math.PI / 2
+    o.position.set(id === 1 ? 0 : -0.02, -0.275, id === 1 ? -0.265 : 0)
     g.add(o)
   } else if (id === 0) {
     add(wood, 0.05, 0.026, 1.84)
@@ -64,13 +66,10 @@ function gear(a: Assets, id: number) {
 // at one grip for all three; relaxed, each has its own carry (blended by the actor's fight blend)
 const FOE_ARMS = ['FoeBlade', 'FoeSpear', 'FoeAxe'] as const
 const GRIP = new T.Vector3(0.01, -0.36, -0.07)
-// In a wind-up or swing the blade continues the raised forearm, so its tip rides the slash ribbon of every zone (tools/pose-check.cjs measures it)
-const FIGHT = new T.Quaternion().setFromEuler(new T.Euler(-2.03, 0.675, -3.2))
-const CARRY = [
-  { p: new T.Vector3(0.01, -0.36, -0.07), q: new T.Quaternion().setFromEuler(new T.Euler(-0.557, -0.051, 0.397)) },
-  { p: new T.Vector3(-0.019, -0.548, -0.008), q: new T.Quaternion().setFromEuler(new T.Euler(1.255, -0.146, 0.02)) },
-  { p: new T.Vector3(0.028, -0.336, -0.066), q: new T.Quaternion().setFromEuler(new T.Euler(-1.413, 0.625, 2.378)) },
-]
+// Where each weapon is gripped when nobody is fighting, and how the wrist lets it hang (sword down, spear upright, axe on the shoulder)
+const CARRY = [new T.Vector3(0.01, -0.36, -0.07), new T.Vector3(-0.005, -0.4, -0.05), new T.Vector3(0.01, -0.36, -0.07)]
+const HANG = [-0.75, 1.42, -0.95]
+const PALM = new T.Vector3(0, -0.085, -0.035) // the hero's own weapons were modelled at the wrist; the fist is a little further on
 // -1 carries nothing (the Cage Shade)
 export const armOf = (name: string, index: number, boss: boolean, shade: boolean) =>
   shade ? -1 : name === 'Ironclad' ? 2 : name === 'Marksman' ? 1 : boss || name === 'Officer' ? 0 : index % 2
@@ -91,10 +90,7 @@ const KIT_MOUNT: Record<KitPiece, [string, [number, number, number], [number, nu
 }
 const KIT_Q = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, , e]]) => [k, new T.Quaternion().setFromEuler(new T.Euler(...e))])) as Record<KitPiece, T.Quaternion>
 const KIT_P = Object.fromEntries(Object.entries(KIT_MOUNT).map(([k, [, p]]) => [k, new T.Vector3(...p)])) as Record<KitPiece, T.Vector3>
-// Two-handed kit hides the procedural shield and brings the left hand over (SPEC-AMEND 11): [armX, armZ, elbow] for ArmL after the pose,
-// solved on the pose-check rig so the left grip lands within 3 cm of the fore-grip (tiller 0.3 m, stock 0.42 m ahead; drumhead at the hip).
-// The Montante's left hand follows the right on the grip instead
-const FORE_GRIP: Partial<Record<KitPiece, [number, number, number]>> = { Crossbow: [1.6, 1.05, 0.6], Arquebus: [1.55, 0.8, 0.6], Drum: [-0.55, -0.15, 0.7] }
+// Two-handed kit hides the procedural shield; the actor brings the left hand over (`both`, `drum`)
 const TWO_HANDED: readonly KitPiece[] = ['Crossbow', 'Arquebus', 'Montante', 'Drum']
 const BACK = new T.Matrix4(),
   SLOT = new T.Vector3(),
@@ -115,10 +111,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   mantle.scale.set(0.856, 0.86, 0.96)
   mantle.position.y = 0.061
   hair.scale.set(0.97, 1, 1.04)
-  hero.root.scale.set(0.91, 1.025, 0.97)
+  hero.root.scale.setScalar(0.97)
   hair.traverse((o) => {
     if (o instanceof T.Mesh) o.material.roughness = 0.73
   })
+  const shawl = new Drape(mantle, 0.42, 0.6, 0.8),
+    locks = new Drape(hair, 0.05, 0.7)
   hero.figure.traverse((o) => {
     if (o instanceof T.Mesh) {
       o.castShadow = !fast
@@ -210,8 +208,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       return m
     }
-  const allies: Actor[] = [],
-    opponents: Actor[] = [],
+  // A figure belongs to one person for as long as they are on screen, so its feet, momentum and ragdoll stay theirs
+  const cast = new Map<string, { act: Actor; used: number }>(),
+    bench: Record<'ally' | 'foe', Actor[]> = { ally: [], foe: [] },
+    capes = new WeakMap<Actor, Drape>(),
     // One pool per hull design (the player's caravel and the far, simpler caravels apart), so a slot never changes design
     ships = new Map<string, T.Object3D[]>(),
     shipUse = new Map<string, number>(),
@@ -219,12 +219,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     used = new Map<string, number>(),
     attachments = new WeakMap<
       Actor,
-      { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; limbs: (T.Object3D | undefined)[]; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; still?: boolean }
+      { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; still?: boolean }
     >(),
     feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number }>(),
     drawAt: Point = { x: 0, z: 0 }
-  let citizens = 0,
-    foes = 0,
+  let floorAt: Floor = (x, z) => ground({ x, z }),
+    solids: Solid[] = [],
     boats = 0,
     frame = 0
   // 0.26 LOD: only bosses and the nearest few soldiers wear the full build (82k triangles), the rest the 1.8k one on the same bones,
@@ -302,15 +302,29 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       tint?: number
       size?: number
       calm?: boolean
+      // Whose body this is, frame after frame; what they are doing; where they look; and how far a corpse has sunk
+      key?: string
+      act?: string
+      look?: number
+      vy?: number
+      sink?: number
       // 0.28: the temple whose warden this is
       warden?: number
     } = {},
   ) => {
-    const pool = hostile ? opponents : allies,
-      idx = hostile ? foes++ : citizens++
-    if (!pool[idx]) {
+    const kind = hostile ? 'foe' : 'ally',
+      id = kind + (options.key ?? 'n' + index)
+    let slot = cast.get(id)
+    if (!slot) {
+      const old = bench[kind].pop()
+      if (old) {
+        old.reset()
+        cast.set(id, (slot = { act: old, used: frame }))
+      }
+    }
+    if (!slot) {
       const act = new Actor(hostile ? a.models.expedition : a.models.villager, scene, blob)
-      pool.push(act)
+      cast.set(id, (slot = { act, used: frame }))
       act.figure.traverse((o) => {
         if (o instanceof T.SkinnedMesh) o.castShadow = !fast
       })
@@ -331,7 +345,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       const arms = hostile ? FOE_ARMS.map((n) => a.arms.getObjectByName(n)!.clone()) : []
       for (const w of arms) act.figure.getObjectByName('HandR')?.add(w)
-      const limbs = ['ArmL', 'ElbowL', 'ArmR', 'ElbowR'].map((n) => act.figure.getObjectByName(n))
+      capes.set(act, new Drape(cape, 0.42, 0.62, 0.9))
       const skin = act.figure.getObjectByName('GuardianSurface') as T.SkinnedMesh
       // the shade's own material, so a pooled actor turns ghost and back without a recompile (cloned before the dressing hooks in)
       const own = skin.material as T.MeshStandardMaterial,
@@ -340,10 +354,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       ghost.customProgramCacheKey = own.customProgramCacheKey
       ghost.transparent = true
       ghost.forceSinglePass = true // the body is DoubleSide: two passes would draw its 80k triangles twice
-      attachments.set(act, { own, ghost, crest: cap, cape, guard, arms, kit: new Map(), limbs, skin, full: skin.geometry, lag: 0, posed: false })
+      attachments.set(act, { own, ghost, crest: cap, cape, guard, arms, kit: new Map(), skin, full: skin.geometry, lag: 0, posed: false })
       if (hostile && !liteAsked) askLite()
     }
-    const act = pool[idx],
+    slot.used = frame
+    const act = slot.act,
       extra = attachments.get(act)!,
       fresh = !act.root.visible || !extra.posed,
       away = hostile ? dist(p, me) : 0
@@ -363,8 +378,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     extra.arms.forEach((w, i) => {
       w.visible = i === pick
       if (i !== pick) return
-      w.position.lerpVectors(CARRY[i].p, GRIP, act.fight)
-      w.quaternion.slerpQuaternions(CARRY[i].q, SLOTQ.identity(), act.fight).slerp(FIGHT, act.slash)
+      w.position.lerpVectors(CARRY[i], GRIP, act.fight)
     })
     // The ground under it: two samples (and its own height) tilt a body standing on a slope; near ones only
     if (!options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) {
@@ -393,7 +407,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         else {
           // a blade (the Montante): carried on its mount, at the foe-arm grip in the fight, along the slash ribbon in a swing
           o.position.lerpVectors(KIT_P[name], GRIP, act.fight)
-          o.quaternion.slerpQuaternions(KIT_Q[name], SLOTQ.identity(), act.fight).slerp(FIGHT, act.slash)
+          o.quaternion.slerpQuaternions(KIT_Q[name], SLOTQ.identity(), act.fight)
         }
       }
     extra.crest.visible = !worn && !!options.boss || (!!options.elite && (index % 3 === 0 || !!options.crest))
@@ -444,13 +458,27 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (worn) extra.cape.scale.set(1.15, 1.2, 1.1)
     // Far foes move their limbs every other frame (the body still moves every frame); the skipped time is handed to the next pose
     extra.lag += dt
-    if (!fresh && away > 27 && (frame + idx) & 1) return act
+    if (!fresh && away > 27 && (frame + index) & 1) return act
     const elapsed = extra.lag
     extra.lag = 0
     extra.posed = true
     // each foe on its own clock and at its own speed, or four Officers raise their arms as one
     const own = hostile && !options.rowing ? (index * 0.618) % 1 : 0.5
-    act.pose(elapsed * (0.55 + own * 0.9), t + (hostile ? own * 7 : 0), move, strike, {
+    act.pose(elapsed, t + (hostile ? own * 7 : 0), move, strike, {
+      floor: options.rowing ? undefined : floorAt,
+      solids,
+      act: options.act,
+      vy: options.vy,
+      jump: options.vy ? 0.5 : 0,
+      lookYaw: options.look,
+      near: away < (fast ? 12 : 30),
+      armed: hostile && (pick >= 0 || !!troop?.right),
+      carry: pick >= 0 ? HANG[pick] : -0.1,
+      sink: options.sink,
+      aim: troop?.aim ? options.aim : 0,
+      both: !!twoHands && twoHands !== 'Drum',
+      drum: twoHands === 'Drum',
+      own: hostile && !options.boss ? own - 0.5 : 0,
       boat: options.rowing,
       rowing: Math.sin(options.rowPhase ?? t * 3.2 + 0.4) * clamp(move / 4),
       flash: options.hurt,
@@ -511,27 +539,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           else if (m.userData.gloom) o.material = o.userData.lit
         })
     extra.still = still
-    // The left hand comes over onto a two-handed piece (render only, after the procedural pose; not while falling or down)
-    const [armL, elbowL, armR, elbowR] = extra.limbs,
-      // a missile weapon is held two-handed as it comes up to aim; the drum and the Montante always
-      reach = !twoHands || options.death || options.down ? 0 : twoHands === troop?.right && troop.aim ? (options.aim ?? 0) : 1
-    // each foe stands a little turned and holds its off hand its own way, or a pack winding up together reads as clones
-    if (hostile && !options.boss && options.death === undefined) {
-      act.root.rotation.y += (own - 0.5) * 0.5
-      if (armL) (armL.rotation.x += (own - 0.5) * 1.1), (armL.rotation.z += (own - 0.5) * 0.5)
-      if (elbowL) elbowL.rotation.x += (own - 0.5) * 0.7
-    }
-    if (reach > 0 && armL && twoHands) {
-      const g = FORE_GRIP[twoHands]
-      armL.rotation.set(
-        mix(armL.rotation.x, g ? g[0] : (armR?.rotation.x ?? 0), reach),
-        mix(armL.rotation.y, 0, reach),
-        mix(armL.rotation.z, g ? g[1] : 0.35 - (armR?.rotation.z ?? 0), reach),
-      )
-      if (elbowL) elbowL.rotation.x = mix(elbowL.rotation.x, g ? g[2] : (elbowR?.rotation.x ?? 0), reach)
-    }
     // Capes and crests swing with the body's inertia, as the hero's shawl does
-    extra.cape.rotation.set(act.inertiaPitch * 0.62, act.inertiaRoll * 0.18, act.inertiaRoll * 0.48)
+    capes.get(act)?.step(elapsed, act.velocity)
     extra.crest.rotation.set(act.inertiaPitch * 0.3, 0, act.inertiaRoll * 0.3)
     return act
   }
@@ -880,7 +889,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       case 'guide':
       case 'chief':
         if (s.task?.speaker !== o.name || !s.goal || dist(s.goal, o) > 5)
-          npc(o, h, view, 0, 0, false, o.n, dt, t, { elite: o.kind === 'chief', small: o.name === 'Liani' })
+          npc(o, h, view, 0, 0, false, o.n, dt, t, { key: 'poi' + o.id, act: d < 5 ? undefined : o.kind === 'chief' ? 'hip' : 'shade', elite: o.kind === 'chief', small: o.name === 'Liani' })
         break
       case 'fire':
         light(o, h + 0.46, 2.2 + 0.58 * Math.sin(t * 7), 0xff6323)
@@ -916,7 +925,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         break
       case 'outpost':
         reuse('watchFlag', () => kit('Banner'), o, h, 0.31, 1.6)
-        if (!s.inBattle && d < 60) npc(step(o, view, 2.18), h, view, 0, 0, true, 1, dt, t)
+        if (!s.inBattle && d < 60) npc(step(o, view, 2.18), h, view, 0, 0, true, 1, dt, t, { key: 'watch' + o.id })
         break
       case 'bounty':
         if (!s.inBattle) sail(s, o, 1.8, 4)
@@ -1001,7 +1010,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (out >= 1 && s.delve) continue
       // a warden goes down in a burst of its temple's light as its regalia draws in
       if (b.boss && s.delve && age < 0.9) light(b, h + 1.3, 4.5 * (1 - age / 0.9), wardens[s.j.cave]?.accent ?? 0xffc060, 0.7)
-      npc(b, h - 0.8 * out - settle, b.yaw, 0, 0, true, b.index, dt, t, {
+      npc(b, h, b.yaw, 0, 0, true, b.index, dt, t, {
+        key: 'm' + b.index,
+        sink: 0.8 * out + settle,
         elite: !!sp?.elite,
         crest: !!sp?.elite,
         kit: sp?.kit,
@@ -1044,7 +1055,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       c = s.combat,
       water = s.swimming,
       aboard = s.sailing
-    citizens = foes = boats = troops.length = 0
+    boats = troops.length = 0
+    clothClock.value = t
+    floorAt = (x, z) => s.floor({ x, z })
+    solids = s.barriers
     below = !!s.delve
     stamp += dt
     frame++
@@ -1083,21 +1097,15 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     hero.root.rotation.y = heroYaw
     // Each foot samples its own ground (before the pose, so it is applied the same frame)
     if (!water && !s.below && !aboard && !s.glide) {
-      const h = ground(j),
-        fx = Math.cos(heroYaw) * 0.11,
-        fz = -Math.sin(heroYaw) * 0.11
-      hero.slope(
-        (ground({ x: j.x + 0.18, z: j.z }) - h) / 0.18,
-        (ground({ x: j.x, z: j.z + 0.18 }) - h) / 0.18,
-        ground({ x: j.x - fx, z: j.z - fz }) - h,
-        ground({ x: j.x + fx, z: j.z + fz }) - h,
-      )
+      const h = ground(j)
+      hero.slope((ground({ x: j.x + 0.18, z: j.z }) - h) / 0.18, (ground({ x: j.x, z: j.z + 0.18 }) - h) / 0.18)
     }
     // The hero stands amidships, about 10 m from the caravel Tiller (sterncastle): no steering pose, just a planted deck stance
     const deck = aboard && j.aboard >= 4,
       hook = s.marine.hook,
       gather = clamp((t - s.reachT0) / 0.45)
     herRim.value = s.delve && c.mobs.some((m) => m.boss && m.script) ? 1.1 : 0
+    const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
     hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
       vy: s.vy,
       dead: s.dying > 0 ? clamp((0.9 - s.dying) / 0.66) : 0,
@@ -1120,7 +1128,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       flash: c.flash,
       brace: c.guard,
       shield: false, // the ward is a ring at her feet (below): a lit-up body read as a missing texture
-      roll: c.dodge,
+      move: c.dodge > 0 ? { id: 'roll', k: 1 - c.dodge / 0.36 } : undefined,
+      floor: aboard || water || s.air > 0.05 || (s.slideFrom && gk < 1) ? undefined : floorAt,
+      solids,
+      armed: !stowed && j.weapon !== 3,
+      bow: !stowed && j.weapon === 3,
+      carry: j.weapon === 0 || j.weapon === 2 ? 1.36 : -0.7,
       climb: s.climb,
       sneak: s.crouch,
       charge: c.pending ? c.pending.heavy ? .36 : .16 : c.charge,
@@ -1147,19 +1160,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     capeK = clamp(capeK + (water ? -dt : dt) / 0.2)
     mantle.visible = capeK > 0.01
     mantle.scale.set(0.856 * capeK, 0.86 * capeK, 0.96 * capeK)
-    const gust = 0.7 + 0.35 * s.swell
-    mantle.rotation.set(
-      hero.inertiaPitch * 0.62 + Math.sin(t * 1.8) * 0.055 * gust,
-      hero.inertiaRoll * 0.18,
-      hero.inertiaRoll * 0.48 + Math.sin(t * 3.6) * 0.032 * gust,
-    )
-    hair.rotation.set(
-      hero.inertiaPitch * 0.85 + Math.cos(4.3 * t) * 0.036 * gust,
-      hero.inertiaRoll * 0.32 + Math.sin(t * 3.13) * 0.045,
-      hero.inertiaRoll * 0.72 + Math.sin(t * 2.2) * 0.042 * gust,
-    )
+    shawl.step(dt, hero.velocity, s.swell)
+    locks.step(dt, hero.velocity, s.swell, water ? 0.12 : 1) // hair floats
     // Draw and stow: the weapon travels between the hand grip and the back sheath over 0.25 s (it is never hidden); it rides the back while swimming, climbing, sailing and out of a club's battle
-    const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && c.charge <= 0 && c.strike <= 0)
     draw = clamp(draw + (stowed ? -dt : dt) / 0.25)
     if (draw < 1) hero.root.updateMatrixWorld(true)
     for (let i = 0; i < 7; i++) {
@@ -1167,13 +1170,13 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       w.visible = i === j.weapon
       if (!w.visible) continue
       if (draw >= 1) {
-        w.position.set(0, 0, 0)
+        w.position.copy(PALM)
         w.quaternion.identity()
         w.scale.set(1, 1, 1)
       } else {
         const k = 1 - draw * draw * (3 - 2 * draw)
         BACK.copy(w.parent!.matrixWorld).invert().multiply(back.matrixWorld).decompose(SLOT, SLOTQ, SLOTS)
-        w.position.copy(SLOT).multiplyScalar(k)
+        w.position.copy(PALM).lerp(SLOT, k)
         w.quaternion.identity().slerp(SLOTQ, k)
         w.scale.set(1, 1, 1).lerp(SLOTS, k)
       }
@@ -1238,6 +1241,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             if (ship.type >= 4 && large < 3) keels[large++].set(ship.x, ship.z, ship.yaw, ship.speed)
             if (ship.type <= 2 && dist(j, ship) < (fast ? 42 : 72))
               npc(ship, s.surface(ship) + 0.29, ship.yaw, ship.speed, 0, false, ship.index, dt, t, {
+                key: 'crew' + ship.index,
                 rowing: true,
                 rowPhase: ph,
               })
@@ -1273,7 +1277,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             }
             item.x = p.x
             item.z = p.z
-            npc(p, ground(p), item.yaw, item.speed, 0, current.id === 7 && !has(j, 'liani_free'), k, dt, t, { fade: item.fade })
+            npc(p, ground(p), item.yaw, item.speed, 0, current.id === 7 && !has(j, 'liani_free'), k, dt, t, { key: 'res' + k, fade: item.fade })
           }
         }
       }
@@ -1284,23 +1288,23 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           (has(j, 'sairo_ally') && !has(j, 'sairo_dead')))
       ) {
         const p = step(j, s.facing + 2.45, 2.9)
-        npc(p, Math.max(ground(p), -0.71), s.facing, s.speed, 0, false, 4, dt, t, { elite: true })
+        npc(p, Math.max(ground(p), -0.71), s.facing, s.speed, 0, false, 4, dt, t, { key: 'escort', elite: true })
       }
       if (aboard && task?.kind === 'race') {
         const ahead = rival(t - s.raceTime)
         if (ground(ahead) < 0.2) {
           sail(s, ahead, ahead.yaw, 0)
-          npc(ahead, s.surface(ahead) + 0.29, ahead.yaw, ahead.speed, 0, false, 2, dt, t, { rowing: true })
+          npc(ahead, s.surface(ahead) + 0.29, ahead.yaw, ahead.speed, 0, false, 2, dt, t, { key: 'guide', rowing: true })
         }
       }
     }
     for (const o of s.points) loose(o, s, dist(o, j), dt)
-    for (const p of s.events.captives) if (dist(p, j) < 73) npc(p, s.floor(p), p.yaw, p.speed, 0, false, p.index, dt, t + clock, { fade: p.fade })
+    for (const p of s.events.captives) if (dist(p, j) < 73) npc(p, s.floor(p), p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'cap' + p.index, fade: p.fade })
     // Side quests: the people, the sign over whoever has one or waits for you, and what is there to pick up or touch
     for (const p of s.errands.people) {
       const h = s.floor(p), d = dist(p, j), top = h + (p.small ? 2.15 : 2.65)
       if (d > 73) continue
-      npc(p, h, d < 9 ? angle(p, j) : p.yaw, p.speed, 0, false, p.index, dt, t + clock, { small: p.small, talking: s.paused && s.talking && d < 4.4 })
+      npc(p, h, d < 9 ? angle(p, j) : p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'who' + p.name, small: p.small, talking: s.paused && s.talking && d < 4.4 })
       if (!p.sign) continue
       reuse('glyph', () => kit('SunRelief'), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
       light(p, top, p.sign === 'offer' ? 1.3 + Math.sin(t * 3) * 0.12 : 0.8, 0xffd363)
@@ -1343,6 +1347,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       } else if (task.speaker) {
         const bad = /Ibarra|Vela|Valderrama/.test(task.speaker)
         npc(goal, y, toward, 0, 0, bad, campaign[j.mission]?.site ?? 0, dt, t + clock, {
+          key: 'goal' + j.mission,
           elite: true,
           boss: bad,
           small: task.speaker === 'Liani',
@@ -1468,6 +1473,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         const down = Math.max(0, f.until - t)
         const body = npc(drawAt, down > 0 ? lieHeight(s, mob, f.fall) : h, mob.yaw, mob.speed, mob.action, true, mob.index, dt, t, {
+          key: 'm' + mob.index,
           weapon: armOf(mob.name, mob.index, mob.boss, mob.name === 'Cage Shade'),
           elite: !!sp?.elite,
           crest: !!sp?.elite,
@@ -1580,8 +1586,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     ships.forEach((pool, kind) => {
       for (let k = shipUse.get(kind) ?? 0; k < pool.length; k++) pool[k].visible = false
     })
-    for (let i = citizens; i < allies.length; i++) allies[i].root.visible = false
-    for (let i = foes; i < opponents.length; i++) opponents[i].root.visible = false
+    for (const [id, slot] of cast)
+      if (slot.used !== frame) {
+        slot.act.root.visible = false
+        bench[id.startsWith('foe') ? 'foe' : 'ally'].push(slot.act)
+        cast.delete(id)
+      }
     if (lite) {
       fullBuilds(troops, below ? 2 : FULL_SOLDIERS) // a sealed hall's wave must stay inside the triangle budget
       for (const o of troops) o.skin.geometry = o.on ? o.full : lite

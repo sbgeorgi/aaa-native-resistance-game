@@ -219,7 +219,7 @@ ok(loop > 0 && loopNpc > loop && loopCreature >= 0, 'the mob loop routes creatur
 const lieAt = actors.indexOf('const lie = '),
   lieNpc = actors.indexOf('npc(b,', lieAt)
 ok(lieAt > 0 && lieNpc > lieAt && actors.slice(lieAt, lieNpc).search(/creature\(|isCreature\(|\.creature\b/) >= 0, 'lie() routes creature bodies before the soldier npc() call')
-ok(/const GRIP = new T\.Vector3\(/.test(actors) && /const FIGHT = new T\.Quaternion\(\)\.setFromEuler\(new T\.Euler\(/.test(actors) && /const CARRY = \[/.test(actors), 'GRIP, FIGHT and CARRY keep the form pose-check parses')
+ok(/const GRIP = new T\.Vector3\(/.test(actors) && /const CARRY = \[/.test(actors), 'GRIP and CARRY keep the form pose-check parses')
 ok(/const AIM = /.test(actors), 'actors.ts has the AIM hold for kit.aim weapons')
 const engine = src('src/game/engine.ts')
 ok(/creatureGate\.check = /.test(engine) && engine.includes('compileAsync'), 'engine.ts assigns creatureGate.check with a compileAsync warm-up')
