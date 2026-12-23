@@ -93,8 +93,12 @@ function fish(careful, lvl) {
 }
 // ballistics: the arc lands where it is laid
 for (const r of [30, 60, 100]) say(Math.abs(G.reach(G.elevate(r)) - r) < 0.6, `a gun laid for ${r} m reaches ${G.reach(G.elevate(r)).toFixed(1)} m`)
+const chance = Math.random
 // a hunt can be won by turning the broadside, and the corsairs hurt you while it lasts
 for (const [site, tier] of [[0, 1], [0, 2], [2, 3]]) {
+  // shot fall, holes and fires are chance: the same throws every run, or the check is a coin toss
+  let seed = 97 * tier + site
+  Math.random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
   const s = world((j) => { level(j, 'gunnery', 3); j.sea.trials[`hunt:${site}`] = { best: 1, medal: tier - 1, runs: 1 }; Object.assign(j, W.place(site, 0, -6)) }), p = s.input, w = s.water
   w.hunt(site)
   const hull = s.j.hull
@@ -109,6 +113,7 @@ for (const [site, tier] of [[0, 1], [0, 2], [2, 3]]) {
   }
   for (let k = 0; k < 120; k++) s.step()
   say((s.j.sea.trials[`hunt:${site}`]?.medal ?? 0) >= tier && low < hull, `corsair hunt ${tier} at ${W.islands[site].name}`, `${(n / 60).toFixed(0)} s, hull ${hull} to ${Math.round(low)}, ${w.guns.hits} hits, gunnery ${w.level('gunnery')}`)
+  Math.random = chance
 }
 // breath: resting first buys time, and a quiet diver outlasts a sprinting one
 {

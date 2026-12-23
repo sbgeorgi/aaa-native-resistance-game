@@ -16,7 +16,7 @@ import { DelveMap, roman } from './delve/DelveMap'
 import { BOON_GLYPH } from './delve/Boon'
 import { boonById, omenById } from '@/game/delve/rules'
 import { ZoneStar } from './ZoneStar'
-import { WaterHud } from './water/WaterHud'
+import { plain, seaClass, WaterHud } from './water/WaterHud'
 import { noteFind } from './delve/finds'
 import { header } from '@/game/places'
 import { LORE } from '@/game/delve/lore'
@@ -116,6 +116,61 @@ function Hold({
     </button>
   )
 }
+/** What the water asks of a thumb: the beat, the line, the ears and the two broadsides, on the same input names as the keys */
+function SeaButtons({ s }: { s: Engine['sim'] }) {
+  const w = s.water, input = s.input, small = s.sailing && s.j.aboard < 4, deck = s.sailing && s.j.aboard >= 4 && s.combat.live.some((m) => m.boat)
+  const fishing = w.angling.active, cast = small && !s.inBattle && !w.regatta.run && Math.abs(s.sailSpeed) <= 1.75
+  // in a race, on the line or with a rod or guns out, water.css puts the land buttons away: these are then all the thumb has
+  const busy = !!(w.regatta.run || w.line.dive || fishing || deck)
+  if (!small && !deck && !s.swimming && !fishing) return null
+  return (
+    <div className="sea-actions">
+      {(fishing || cast) && (
+        <Hold input={input} action="tidecall" label={fishing ? 'Cast or reel the line' : 'Take up a line'}>
+          {fishing ? 'Reel' : 'Fish'}
+        </Hold>
+      )}
+      {cast && !fishing && (
+        <Hold input={input} action="interact" label="Leave the boat">
+          Land
+        </Hold>
+      )}
+      {(small || s.swimming) && !fishing && (
+        <Hold input={input} action="sprint" label="Stroke on the beat">
+          {small ? 'Paddle' : s.diving ? 'Kick' : 'Stroke'}
+        </Hold>
+      )}
+      {busy && s.swimming && (
+        <Hold input={input} action="dive" label={s.diving ? 'Rise' : 'Dive'}>
+          {s.diving ? 'Rise' : 'Dive'}
+        </Hold>
+      )}
+      {w.line.dive && (
+        <Hold input={input} action="tidecall" label="Clear your ears">
+          Ears
+        </Hold>
+      )}
+      {busy && s.diving && (
+        <Hold input={input} action="dodge" label="Dash under water">
+          Dash
+        </Hold>
+      )}
+      {deck && (
+        <>
+          <Hold input={input} action="call" label="Lay and fire the starboard guns">
+            Stbd
+          </Hold>
+          <Hold input={input} action="sunburst" label="Lay and fire the port guns">
+            Port
+          </Hold>
+          <Hold input={input} action="jump" label="Brace">
+            Brace
+          </Hold>
+        </>
+      )}
+    </div>
+  )
+}
 export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: Frame; coached: () => void; seen: (tip: string) => void }) {
   const s = engine.sim,
     j = s.j,
@@ -148,10 +203,28 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       ? []
       : liftPlates(frame.labels.map((v) => (nameless(v) ? { ...v, name: '', tags: undefined } : v)), window.innerWidth, window.innerHeight)
   if (run) noteFind(run, s.life.drop, s.time)
+  const afloat = (s.swimming || s.sailing) && !s.below && s.dying <= 0
+  // a swimmer in mid-stroke is not offered the boat: it comes back the moment the arms rest
+  const offered = !!s.prompt && !s.paused && !(s.swimming && s.prompt.label === 'Call your vessel' && (s.input.z > 0.1 || !!s.water.regatta.run))
+  const prompt = offered && s.prompt && (
+    s.prompt.hold ? (
+      <div className="use-prompt">
+        <Key>{s.prompt.key}</Key>
+        {s.prompt.label}
+      </div>
+    ) : (
+      <button className="use-prompt" onClick={s.prompt.use}>
+        <Key>{s.prompt.key}</Key>
+        {s.prompt.label}
+      </button>
+    )
+  )
   const note = s.notice.time > 0 ? s.notice.title : '',
     // the boss bar already names the warden
     echo = !!boss && (note === (boss.title ?? boss.name) || note.startsWith(`${boss.title ?? boss.name} · Level`)),
-    leash = note.startsWith('They will not leave this room')
+    leash = note.startsWith('They will not leave this room'),
+    // a captain's own words say more than the encounter line, which the gun line's hint already carries
+    hailed = note.startsWith('Sea encounter') && !!s.life.banner
   // the gauntlet's warning is said once a run
   const [warned, setWarned] = useState<{ run: unknown; id: number } | null>(null)
   if (leash && run && warned?.run !== run) setWarned({ run, id: s.notice.id })
@@ -208,7 +281,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         (s.inBattle ? ' fighting' : '') +
         (c.vision > 0 ? ' spirit-view' : '') +
         (s.y < -1.72 ? ' underwater' : '') +
-        (j.settings.motion ? '' : ' still')
+        (j.settings.motion ? '' : ' still') +
+        (afloat ? ' afloat' : '') +
+        seaClass(s)
       }
     >
       <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
@@ -340,7 +415,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <i style={{ scale: 1 + clamp(c.charge) }} />
         </div>
       )}
-      <WaterHud sim={s} />
+      {/* afloat, the prompt is a line of the water's own column, so nothing lies on it */}
+      <WaterHud sim={s}>{afloat && prompt}</WaterHud>
       {s.inBattle && !s.sailing && <ZoneStar c={c} />}
       <BossBar sim={s} />
       <Banner
@@ -534,29 +610,17 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
         <Orb kind="spirit" name="Spirit" value={j.spirit} max={maxSpirit(j)} still={!j.settings.motion} />
       </div>
-      {s.prompt && !s.paused && (
-        s.prompt.hold ? (
-          <div className="use-prompt">
-            <Key>{s.prompt.key}</Key>
-            {s.prompt.label}
-          </div>
-        ) : (
-          <button className="use-prompt" onClick={s.prompt.use}>
-            <Key>{s.prompt.key}</Key>
-            {s.prompt.label}
-          </button>
-        )
-      )}
+      {!afloat && prompt}
       {t?.kind === 'race' && (
         <div className="race-timer">
           <span>First Catch</span>
           <b>{(s.time - s.raceTime).toFixed(1)} s</b>
         </div>
       )}
-      {note && !echo && !repeat && (
+      {note && !echo && !repeat && !hailed && (
         // a temple's own name on arrival is already under the floor chart
         <div className={'game-toast' + (floor && note === s.landName ? ' arrival' : '') + (leash ? ' coach-line' : '') + (s.notice.title.startsWith('“') ? ' spoken' : '')} key={s.notice.id} role="status" aria-live="polite">
-          {note}
+          {plain(s, note)}
         </div>
       )}
       {tip && <div className="hints tip" role="status">{tip.text}</div>}
@@ -658,6 +722,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             <Art skill={weaponArt} />
           </Hold>
         </div>
+        <SeaButtons s={s} />
         {s.inBattle && (
           <Hold input={input} action="lock" label="Focus" className="touch-focus">
             <Crosshair />

@@ -1,11 +1,12 @@
-export const VERSION = '0.29.0'
-export const BUILD_NAME = 'Living Bodies'
+export const VERSION = '0.30.0'
+export const BUILD_NAME = 'Light and Tide'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
   'd22c643 Replace the four iterations with two Tideborn: Sovereign Isles builds',
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.30.0: light and tide: the isles are redrawn. Photographed skies and ground, clear shallows with a breaking line on the beach, standing flames, sun shafts, dense meadows, broad-leaved forests, villages of carved wood and woven cloth, temples with moss in their joints, and new faces, hair, cloth and hide. And the sea is a place to play: every harbour has a board with a canoe dash, a tour of its island, a swim, a dive, a deep line, fishing asks, side quests and corsair hunts. Twelve kinds of fish, each with its own fight; ship guns laid by hand, with shot for hull, sails or deck; and five sea crafts that grow as you use them.',
   '0.29.0: living bodies: people, foes and animals move with weight. Slides, long jumps, wall kicks, somersaults, dives and break-falls flow into each other, a front kick (O or the middle mouse button) opens a guard, and foes are knocked down, thrown into walls and fall as they are hit. Coatis, tapirs, iguanas, crabs, macaws and sandpipers live on the islands and dolphins ride your bow. Villagers have jobs, daily rounds, faces of their own and react to danger and to a win. Four art styles, Painted, Oil brush, Storm print and Gilded ink, open with the first four acts of the story; Settings switches between the open ones and Natural.',
   '0.28.0: depths: the eight temples are dungeons built from a seed, with rites, wardens, omens and deeper descents.',
   '0.27.0: relics of the isles: every screen is rebuilt in carved stone and bronze, with liquid life and spirit orbs, painted skills and supplies, a boss health bar and a loot feed. Floating damage numbers, and fallen gear that flies from the foe, lands under a light pillar and shows its own picture; beaten ships leave loot, and up to 40 drops survive a save. The hero stands in a stone alcove among framed slots, tooltips give a damage and toughness verdict, and Best gear fills every slot in one click. The forge shows before and after, salvage returns gems and glyphs, and the trader sells sealed bundles. 25 new uniques with their own models, the set The Cowrie Tally among them, a collection page for every relic and set, and worn gear with real surface detail.',

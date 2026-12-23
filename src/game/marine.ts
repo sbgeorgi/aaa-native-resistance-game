@@ -6,14 +6,22 @@ export function tradeWind(p: Point, time: number, storm: boolean) {
   return { from, strength }
 }
 
-/** Gusts that cross the sea as dark patches: about -0.3..0.6 of the trade wind at this spot and moment */
+/** The same field in the sea shader, so a gust is felt where its cat's paw is seen: -1..1 */
+export const GUST_GLSL = `float gustField(vec2 p, float t) {
+  float u = dot(p, vec2(-0.771, 0.637)) - 5.0 * t, v = dot(p, vec2(0.637, 0.771));
+  return clamp(1.5 * sin(u * 0.055 + 1.3 * sin(v * 0.031)) * sin(v * 0.07 + 1.1 * sin(u * 0.023 + 2.0)), -1.0, 1.0);
+}`
+
+/** Gusts that drift down the wind as dark patches: about -0.3..0.6 of the trade wind at this spot and moment */
 export function gustAt(p: Point, time: number) {
-  void p, void time
-  return 0
+  const u = -.771 * p.x + .637 * p.z - 5 * time, v = .637 * p.x + .771 * p.z
+  const g = clamp(1.5 * Math.sin(u * .055 + 1.3 * Math.sin(v * .031)) * Math.sin(v * .07 + 1.1 * Math.sin(u * .023 + 2)), -1, 1)
+  return g * (g > 0 ? .6 : .3)
 }
 
 export function windAt(p: Point, time: number, storm: boolean, heading: number, velocity: number) {
   const trueWind = tradeWind(p, time, storm)
+  trueWind.strength *= 1 + gustAt(p, time)
   const dx = -Math.sin(trueWind.from) * trueWind.strength - Math.sin(heading) * velocity
   const dz = Math.cos(trueWind.from) * trueWind.strength + Math.cos(heading) * velocity
   const from = Math.atan2(-dx, dz)

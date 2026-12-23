@@ -444,7 +444,7 @@ export class Simulation {
   }
   /** The Tidecall key belongs to the fishing line: from the first cast to the stowed rod, and on any deck lying still */
   get fishingMode() {
-    return this.water.angling.active || (this.sailing && this.water.angling.ready().ok)
+    return this.water.angling.active || !!this.water.line.dive || (this.sailing && this.water.angling.ready().ok)
   }
   fish(dt: number) {
     this.marine.tick(dt)
@@ -537,6 +537,7 @@ export class Simulation {
     this.refresh()
   }
   warp(p: Point, yaw: number, cave = -1) {
+    this.water.angling.stop() // a line cannot follow you to another island
     if (cave < 0 && this.delve) this.combat.reset()
     const left = cave !== this.j.cave
     Object.assign(this.j, { x: p.x, z: p.z, yaw, cave, aboard: -1, pin: null })
@@ -657,7 +658,7 @@ export class Simulation {
     this.sailSpeed = 0
     this.dockTimer = 0.4
     // Off the pier the ship stays where you left it (saved), riding the swell until you board it again
-    j.moored = (a.id < 8 && d <= 24) || this.water.lent ? null : hull // a harbour's ship goes home by herself
+    j.moored = this.water.lent ? j.moored : a.id < 8 && d <= 24 ? null : hull // a harbour's ship goes home by herself
     if (a.id < 8 && d <= 24) {
       j.x = dock.x
       j.z = dock.z
@@ -1165,11 +1166,6 @@ export class Simulation {
       if (this.water.angling.phase !== 'fight') this.prompt = { label: 'Stow the line', key: this.key('interact'), use: () => this.water.angling.stop() }
       return
     }
-    const again = this.water.regatta.result && this.water.prompt()
-    if (again && !this.combat.mobs.length) {
-      offer(again.label, again.use)
-      return
-    }
     // rite parts and kegs stay usable with foes standing
     const hand = this.delve?.prompt()
     if (hand && (hand.fight || !this.combat.mobs.length)) {
@@ -1272,18 +1268,29 @@ export class Simulation {
       }
     }
     if (this.sailing) {
-      if (this.fishingMode && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
+      const line = this.water.line.prompt()
+      if (line) {
+        offer(line.label, line.use)
+        return
+      }
+      const pier = dist(j, place(this.location, 0, -11)) <= 24, again = this.water.again()
+      // "again" only out over swimming water: at a pier or a beach the same key still steps ashore
+      if (again && !pier && this.floor(j) < -1.5) {
+        offer(again.label, again.use)
+        return
+      }
+      if (!pier && this.fishingMode && Math.abs(this.sailSpeed) < 1.5 && !this.input.press.has('interact')) {
         offer('Take up the fishing line', () => {}, 'tidecall', true)
         return
       }
       if (this.dockTimer <= 0 && t?.kind !== 'race')
-        offer(dist(j, place(this.location, 0, -11)) <= 24 ? 'Step onto the pier' : 'Disembark', () =>
+        offer(pier ? 'Step onto the pier' : 'Disembark', () =>
           this.leave(),
         )
       return
     }
     const m = j.moored
-    if (m && !this.below && !this.drowning && !this.diving && this.dockTimer <= 0 && dist(j, m) < 8) {
+    if (m && !this.below && !this.drowning && !this.diving && this.dockTimer <= 0 && dist(j, m) < 8 && !(this.water.shore() && Math.abs(delta(j.yaw, angle(j, m))) > 0.8)) {
       offer('Board ' + (m.type === 4 ? j.ship.name : vessels[m.type].name), () => this.board(m.type, m, m.yaw, true))
       return
     }
@@ -1346,6 +1353,11 @@ export class Simulation {
     const wild = this.deep.prompt() ?? this.props.prompt() ?? this.events.prompt() ?? this.wilds.prompt()
     if (wild) {
       offer(wild.label, wild.use)
+      return
+    }
+    const again = this.water.again()
+    if (again) {
+      offer(again.label, again.use)
       return
     }
     if (this.water.shore()) {
@@ -1498,9 +1510,10 @@ export class Simulation {
       seaHeight = this.surface(j),
       water = !this.below && floor < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
     this.swimming = water
-    if (!water) this.dove = this.gasped = false
+    const line = this.water.line
+    if (!water || line.dive) this.dove = this.gasped = false
     else if (i.hit('dive') && this.breath > 0) this.dove = !this.dove
-    this.diving = water && (this.dove || i.holding('dive') || this.drowning)
+    this.diving = water && (line.dive ? line.turn(i.hit('dive')) : this.dove || i.holding('dive') || this.drowning)
     if (!this.diving) this.lift = 0
     if (!prevWater && water) {
       sound.play('water')
@@ -1614,16 +1627,27 @@ export class Simulation {
     if (water) {
       const roof = seaHeight - 1.9
       if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6 * this.water.line.sink) * (1 + (i.holding('jump') ? 0.22 : -0.22) * this.water.buoyancy()) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
+      const before = this.y
       const desired = this.drowning ? -3.5 : this.diving ? Math.min(roof, under + .9 + this.lift) : seaHeight - .74
       const ascent = clamp((desired - this.y) * 2.8, this.diving ? -3.6 : -2.9, this.diving ? 5 : 4.3)
       this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))
       this.y = Math.max(under, this.y + this.vy * dt)
+      const roped = line.under, kick = norm > 0 || i.holding('jump') // on the deep line the body moves by its own lungs
+      if (roped) (this.y = line.swim(dt, before, seaHeight, under, kick)), (this.vy = -line.dive!.vy), (this.vx = this.vz = 0), (this.speed = kick ? 1.6 : 0.55) // finning, or hanging still
       this.air = 0
       if (this.y >= -1.72 || this.drowning) {
         this.breath = this.maxBreath
         this.gasped = false
-      } else if (!this.deep.endless && !this.deep.air) this.breath = Math.max(0, this.breath - this.water.breathe(dt, sprint && norm > 0))
-      if (!this.breath) {
+      } else if (!this.deep.endless && !this.deep.air) this.breath = Math.max(0, this.breath - this.water.breathe(dt, sprint && norm > 0, roped ? (kick ? 1.4 : 0) : undefined))
+      if (!this.breath && line.dive) {
+        line.blackout() // the line brings you up: no harm on top of it
+        this.y = this.surface(j) - 0.74
+        this.vy = 0
+        this.dove = this.diving = false
+        this.breath = this.maxBreath * 0.3
+        i.up('dive')
+      }
+      else if (!this.breath) {
         this.dove = false
         i.up('dive')
         if (!this.gasped) {

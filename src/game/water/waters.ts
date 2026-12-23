@@ -3,8 +3,9 @@
 import { ownsPin } from './board'
 import type { Pin } from '../living'
 import { sound } from '../sound'
+import { add } from '../journey'
 import type { Simulation } from '../simulation'
-import { angle, clamp, dist, ground, islands, mix, onPier, place, step, tau, type Point } from '../world'
+import { angle, clamp, dist, ground, islands, mix, place, step, tau, tide, type Point } from '../world'
 import { Angling } from './angling'
 import { Gunnery } from './gunnery'
 import { jobsOf, type Deed } from './jobs'
@@ -18,11 +19,15 @@ export type Ask = { fish: Fish; kg: number; gold: number; n: number }
 export const HUNTS = ['Two corsair launches', 'A corsair nao', 'A nao and her escort'] as const
 export const MASTER_GOLD = 120
 
+/** A spark of this colour is a paddle's puddle on the water (sea.ts) */
+export const PADDLE_SWIRL = 0xd6efee
+
 export class Waters {
   readonly angling = new Angling(this)
   readonly regatta = new Regatta(this)
   readonly guns = new Gunnery(this)
   readonly stroke = new Stroke()
+  private hand = 1
   readonly line = new DeepLine(this)
   /** 0..1: how rested the lungs are at the surface; seconds of extra air held and how many there were at the start of the dive */
   calm = 0
@@ -30,6 +35,18 @@ export class Waters {
   airMax = 0
   /** Push of the swell on the hull, m/s² (+ down its face) */
   surf = 0
+  /** Body surfing: how hard the face of a wave under a swimmer lifts him his way (0..1), and how much of the ride he has (0..1) */
+  face = 0
+  ride = 0
+  riding = false
+  private rode = 0
+  private grace = 0
+  private foam = 0
+  /** Porpoising: seconds the rhythm is held after breaking the surface at speed */
+  leap = 0
+  private held = 0
+  private dipped = false
+  private pearls = -1
   /** Height of the sea the moment asks for; the swell eases to it so no wave jumps */
   sea = 1
   /** The last gain of craft XP, for the HUD */
@@ -115,6 +132,11 @@ export class Waters {
     return Math.min(0.3, 0.15 + (this.sim.sailing ? wide * 0.35 : wide))
   }
 
+  /** Fine droplets thrown up at a spot: no mist ball, no ring. `sink` starts them under the sea, so only the quick ones show */
+  drops(p: Point, sink = 0.6, color = 0xeafcff) {
+    const s = this.sim
+    s.emit({ kind: 'spark', span: 0, radius: 0.22, p, y: s.surface(p) - 0.96 - sink, color, angle: 0 })
+  }
   // ---- Paddle, wave and arm ----
   /** The next speed of a paddled hull: power comes in strokes, water takes it back, and the swell pushes or drags */
   paddle(dt: number, v: number, cap: number, fwd: number, sprint: boolean, turn: number) {
@@ -126,7 +148,11 @@ export class Waters {
       if (q >= 0) {
         j.stamina = Math.max(0, j.stamina - 1.1)
         sound.play('oar')
-        for (const side of [-1, 1]) s.emit({ kind: 'spray', p: step(step(j, yaw, 1.2), yaw + (side * Math.PI) / 2, 1.15), y: s.surface(j) + 0.1, radius: 0.5 + q * 0.5, color: 0xeafcff, angle: yaw })
+        for (const side of [-1, 1]) {
+          const at = step(step(j, yaw, 1.2), yaw + (side * Math.PI) / 2, 1.15)
+          this.drops(at, 0.75 - q * 0.25)
+          s.emit({ kind: 'spark', span: 0, radius: 0, p: at, y: s.surface(at) - 3, color: PADDLE_SWIRL, angle: yaw })
+        }
       } else {
         v *= 0.9
         sound.play('water')
@@ -138,7 +164,7 @@ export class Waters {
     // the little sail helps down the wind and drags against it
     const breeze = 1 - 0.07 * Math.cos(s.marine.wind.relative), r = this.regatta
     const drive = fwd < 0 ? 0.5 : 0.93 + 0.25 * k.rhythm + 0.07 * k.drive + (sprint ? 0.14 * (1 - k.rhythm) : 0)
-    const top = fwd * cap * drive * breeze * (1 + 0.01 * this.level('helm')) * (r.boost > 0 ? 1.2 : 1) * (1 + (r.run?.draft ?? 0) * (this.perk('draft') ? 0.15 : 0.1))
+    const top = fwd * cap * drive * breeze * (1 + 0.01 * this.level('helm')) * (r.boost > 0 ? 1.2 : 1) * (1 + (r.run?.draft ?? 0) * (this.perk('draft') ? 0.15 : 0.1)) * r.air
     v = mix(v, top, 1 - Math.exp(-dt * (going ? 1.5 : fwd < 0 ? 1.4 : 0.62)))
     if (!this.perk('carve')) v -= Math.abs(turn) * Math.abs(v) * 0.075 * dt * Math.sign(v)
     return v + this.surf * dt
@@ -146,27 +172,78 @@ export class Waters {
   /** What a swimmer's stroke makes of his speed this tick */
   stride(dt: number, going: boolean, under: boolean) {
     const s = this.sim, k = this.stroke
-    k.update(dt, (under ? 1.2 : 1.04) - 0.14 * k.rhythm)
+    this.porpoise(dt, under)
+    k.update(dt, (under ? 1.2 : 1.04) - 0.14 * k.rhythm, this.leap > 0 || this.riding ? this.held : 0)
     if (!going) k.rhythm = Math.max(0, k.rhythm - dt * 0.3)
+    let caught = -1
     if (s.input.hit('sprint') && going) {
-      const q = k.tap(this.window)
-      if (q >= 0) {
+      caught = k.tap(this.window)
+      if (caught >= 0) {
         if (!this.perk('seal')) s.j.stamina = Math.max(0, s.j.stamina - 1.3)
         sound.play('oar')
-        if (!under) s.pulse('wave', 1.4, s.j, 0xdff8ff)
+        this.hand = -this.hand
+        if (!under) this.drops(step(step(s.j, s.facing, 0.8), s.facing + (this.hand * Math.PI) / 2, 0.45), 0.7)
       }
     }
+    this.surfing(dt, going && !under, caught >= 0)
     const pull = 0.5 + 0.5 * Math.cos(k.phase * tau) // the catch drives, the glide coasts
     const near = !under && this.perk('body_surf') ? 1 + clamp((s.surface(step(s.j, s.facing, -2)) - s.surface(step(s.j, s.facing, 2))) * 1.8, -0.05, 0.2) : 1
-    return (0.9 + 0.17 * pull) * (1 + 0.012 * this.level('swim')) * (1 + (under && this.perk('monofin') ? 0.36 : 0.23) * k.rhythm + 0.1 * k.drive) * near * (this.regatta.boost > 0 ? 1.15 : 1)
+    return (0.85 + 0.16 * pull + 0.14 * k.drive) * (1 + 0.012 * this.level('swim')) * (1 + (under && this.perk('monofin') ? 0.36 : 0.23) * k.rhythm) * near *
+      (1 + this.ride * (this.perk('body_surf') ? 0.9 : 0.7)) * (this.leap > 1.4 ? 1.3 : 1) * (this.regatta.boost > 0 ? 1.15 : 1)
+  }
+  /** A wave is caught on a stroke while its face lifts you the way you head, and held only as long as you stay on it */
+  private surfing(dt: number, can: boolean, stroke: boolean) {
+    const s = this.sim, j = s.j, easy = this.perk('body_surf'), yaw = s.facing
+    // higher water behind and rising under you: a face, coming your way
+    const slope = (s.surface(step(j, yaw, -5)) - s.surface(step(j, yaw, 5))) / 10
+    const rising = tide(j.x, j.z, s.time + 0.4, s.swell) > tide(j.x, j.z, s.time, s.swell)
+    this.face = can && rising && ground(j) < -2 ? clamp((slope - (easy ? 0.005 : 0.0075)) / 0.008) : 0
+    if (!this.riding && this.face > 0 && stroke && s.speed > 2.4) {
+      this.riding = true
+      this.rode = 0
+      this.held = Math.max(0.55, this.stroke.rhythm)
+      s.brief('Riding the wave · hold your line', 1.6)
+      this.drops(j, 0.45)
+      sound.play('water')
+    }
+    if (this.riding) {
+      this.rode += dt
+      this.grace = this.face > 0 ? (easy ? 1.3 : 0.6) : this.grace - dt
+      if ((this.foam -= dt) <= 0) {
+        this.foam = 0.3
+        for (const side of [-1, 1]) this.drops(step(step(j, yaw, 0.5), yaw + (side * Math.PI) / 2, 0.55), 0.95 - this.ride * 0.3)
+      }
+      if (!can || this.grace <= 0) {
+        this.riding = false
+        if (this.rode > 1.5) {
+          this.gain('swim', Math.round(2 + this.rode * 1.5), true)
+          s.brief(`The wave runs on · ${this.rode.toFixed(1)} s ride`, 1.8)
+        }
+      }
+    }
+    this.ride = clamp(this.ride + (this.riding ? dt * 1.8 : -dt * 1.6))
+  }
+  /** Porpoising: going in or out through the surface at speed keeps the rhythm, with a kick of spray and pace */
+  private porpoise(dt: number, under: boolean) {
+    const s = this.sim
+    this.leap = Math.max(0, this.leap - dt)
+    if (under !== this.dipped && s.swimming && s.speed > 2.5 && this.perk('porpoise') && this.stroke.rhythm > 0.15) {
+      this.held = this.stroke.rhythm
+      this.leap = 2
+      this.drops(s.j, 0.3)
+      this.drops(step(s.j, s.facing, -0.7), 0.6)
+      if (!under) s.brief('Porpoising', 1)
+      sound.play('water')
+    }
+    this.dipped = under
   }
   /** What effort costs a swimmer */
   get effort() {
     return (1 - 0.015 * this.level('swim')) * (this.perk('seal') && this.stroke.rhythm > 0.4 ? 0.2 : 1)
   }
   /** Seconds of breath this tick takes: work spends it, a slow heart saves it, squeezed lungs waste it */
-  breathe(dt: number, sprint: boolean) {
-    const s = this.sim, deep = -s.y, work = clamp(s.speed / 5.5, 0, 1.4)
+  breathe(dt: number, sprint: boolean, effort?: number) {
+    const s = this.sim, deep = -s.y, work = effort ?? clamp(s.speed / 5.5, 0, 1.4)
     let rate = 0.68 + 0.34 * work * work + (sprint ? 0.42 : 0)
     if (deep > 10 && !this.perk('equalise')) rate *= 1.28
     if (deep > 6 && this.perk('reflex')) rate *= 0.75
@@ -280,9 +357,19 @@ export class Waters {
 
   // ---- The tick ----
   update(dt: number) {
-    const s = this.sim, j = s.j, want = s.storm ? 1 : this.regatta.run && !s.swimming ? 1.8 : s.inBattle && s.sailing && j.aboard >= 4 ? 1.9 : s.sailing && ground(j) < -9 ? 1.45 : 1.12
+    const s = this.sim, j = s.j, want = s.storm ? 1 : this.regatta.run && !s.swimming ? 1.8 : s.inBattle && s.sailing && j.aboard >= 4 ? 1.9 : s.sailing && ground(j) < -9 ? 1.45
+      : s.swimming && !s.diving && !this.line.dive && !this.regatta.run && ground(j) < -6 ? 1.7 : 1.12 // open water under a swimmer: a swell worth riding
     this.sea += clamp(want - this.sea, -dt * 0.22, dt * 0.22)
     if (!s.sailing) this.lent = false
+    if (!s.swimming) (this.riding = false), (this.ride = this.face = this.leap = 0)
+    // a practised diver's eye: now and then a shell gives up a second pearl
+    let pearls = j.inventory.pearl ?? 0
+    if (this.pearls >= 0 && pearls > this.pearls && s.diving && Math.random() < 0.04 * (this.level('dive') - 1)) {
+      add(j.inventory, 'pearl', 1)
+      pearls++
+      s.brief('A second pearl · your eye for the deep', 2.2, true)
+    }
+    this.pearls = pearls
     if (this.save.lent && !this.lent) {
       // left the lent ship, or loaded a save made aboard her: she goes home and your own hull is under you
       delete this.saveNow.lent
@@ -333,9 +420,13 @@ export class Waters {
     this.was = under
   }
   /** E at the harbour board, or a race again */
-  prompt(): { label: string; d: number; use: () => void } | null {
+  /** The race just finished, offered once more: only where nothing else wants the key */
+  again() {
     const s = this.sim, r = this.regatta.result
-    if (r && s.time - r.t > 0.8 && !s.inBattle) return { label: `${r.trial.name} · again`, d: 0.5, use: () => this.regatta.begin(r.trial.id) }
+    return r && s.time - r.t > 0.8 && !s.inBattle ? { label: `${r.trial.name} · again`, use: () => this.regatta.begin(r.trial.id) } : null
+  }
+  prompt(): { label: string; d: number; use: () => void } | null {
+    const s = this.sim
     const line = this.line.prompt()
     if (line) return line
     if (s.below || s.location >= 8 || s.swimming) return null
@@ -345,10 +436,12 @@ export class Waters {
   /** A line from the shore: only where the sea is right in front of you */
   shore() {
     const s = this.sim
-    return !s.sailing && !s.swimming && !s.below && (onPier(s.j) || s.shoreAhead) && this.angling.ready().ok
+    return !s.sailing && !s.swimming && !s.below && this.angling.ready().ok
   }
   pins(r = 120, site?: number): Pin[] {
     const s = this.sim, out: Pin[] = [], id = site ?? s.location
+    const line = id < 8 && !s.below ? this.line.spot(id) : null
+    if (line && (site !== undefined || dist(s.j, line.at) < r)) out.push({ x: line.at.x, z: line.at.z, id: `line:${id}`, kind: 'reef', label: 'The deep line · freedive', state: 'ready', color: '#6db4ff', site: id })
     if (id < 8 && !s.below) {
       const b = this.board(id)
       if (site !== undefined || dist(s.j, b) < r) out.push({ ...b, id: `harbour:${id}`, kind: ownsPin, label: 'Harbour board · races, fishing, dives, hunts', state: 'ready', color: '#7fe0d6', site: id })

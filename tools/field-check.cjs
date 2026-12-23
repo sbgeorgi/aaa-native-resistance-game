@@ -82,7 +82,7 @@ tick(naval.s,2.4);assert.ok(ship.hp<ship.max,'a laid broadside hits')
   c.hit=(m,d,...rest)=>{ dealt.push(d); return hit(m,d,...rest) }; b.s.emit=(e)=>seen.push(e)
   b.i.press.add('call');tick(b.s,.6)
   assert.equal(seen.filter((e)=>e.kind==='gun').length,6,'six muzzle blasts'); assert.ok(b.s.water.guns.balls.length+dealt.length>0,'six balls in the air')
-  tick(b.s,3); assert.ok(b.s.water.guns.balls.length===0,'and every one comes down'); assert.ok(dealt.length>0) }
+  tick(b.s,3); assert.ok(!b.s.water.guns.balls.some((o)=>!o.by),'and every one comes down') /* ours: the foe fires back when she likes */; assert.ok(dealt.length>0) }
 // 0.23: each gun logs its own shot, so the refit hull's guns kick in the same stern-to-bow ripple and the idle bank stays run out
 { const b=create('broadside'), m=b.s.marine; b.i.press.add('call'); tick(b.s,.55)
   const port=m.fired.slice(0,6), sb=m.fired.slice(6)

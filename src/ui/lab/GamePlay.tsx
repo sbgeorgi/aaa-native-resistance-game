@@ -162,12 +162,12 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
     {ready && !chart && engine && <WaterHud sim={engine.sim} />}
     {pop && <button className="lab-game-toast" onClick={() => setPop('')}>{pop} · Dismiss</button>}
     {ready && r && <>
-      <aside className="lab-objective">
+      {!engine?.sim.water.busy && <aside className="lab-objective">
         <span className="lab-eyebrow"><i />{r.done ? 'OBJECTIVE COMPLETE' : 'FIELD OBJECTIVE'}</span>
         <strong>{r.done ? 'Trial complete' : r.objective || scenario.name}{r.distance !== null && !r.done && <b>{r.distance} m</b>}</strong>
         <p>{r.done ? 'Keep exploring or record this run from the pause menu.' : gameTips[mode]}</p>
         {r.done && <button className="lab-text-link" type="button" onClick={() => player.current?.pause('pause')}><Flag size={13} /> Field Report</button>}
-      </aside>
+      </aside>}
       <div className="lab-world-markers" aria-hidden="true">
         {frame.marker?.visible && <div className="lab-waypoint" style={{ left: `${frame.marker.x * 100}%`, top: `${frame.marker.y * 100}%` }}><i /><span>{r.distance !== null ? `${r.distance} m` : 'Waypoint'}</span></div>}
         {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.stunned ? 'STAGGERED · RIPOSTE' : n.warning ? n.heavy ? 'HEAVY · DODGE' : 'PARRY · WIND-UP' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}

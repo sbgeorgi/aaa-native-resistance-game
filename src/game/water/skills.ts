@@ -34,8 +34,8 @@ export const CRAFT_INFO: Record<Craft, CraftInfo> = {
     perks: [
       { id: 'long_stroke', level: 3, name: 'Long stroke', text: 'The stroke window is 40% wider, on the surface and under it.' },
       { id: 'second_wind', level: 6, name: 'Second wind', text: 'Stamina returns while you swim easy.' },
-      { id: 'body_surf', level: 10, name: 'Body surfing', text: 'Swell carries you shoreward and along.' },
-      { id: 'porpoise', level: 15, name: 'Porpoising', text: 'Breaking the surface at speed keeps your rhythm.' },
+      { id: 'body_surf', level: 10, name: 'Body surfing', text: 'Waves are easier to catch and hold, and carry you farther. Even a swell you miss pushes you along.' },
+      { id: 'porpoise', level: 15, name: 'Porpoising', text: 'Diving under or breaking the surface at speed keeps your rhythm and throws you forward.' },
       { id: 'seal', level: 20, name: 'Skin of the seal', text: 'Swimming in rhythm costs no stamina at all.' },
     ],
   },
@@ -43,7 +43,7 @@ export const CRAFT_INFO: Record<Craft, CraftInfo> = {
     name: 'Freediving', by: 'Go deep, open what lies there, win descents', per: '+1.4 s of breath a level', color: '#6db4ff',
     perks: [
       { id: 'breathe_up', level: 3, name: 'Breathe-up', text: 'Resting at the surface before a dive stores twice the extra air.' },
-      { id: 'equalise', level: 6, name: 'Equalise', text: 'Depth no longer squeezes: no extra air is spent below ten metres.' },
+      { id: 'equalise', level: 6, name: 'Equalise', text: 'Depth no longer squeezes: no extra air below ten metres, and your ears clear sooner.' },
       { id: 'reflex', level: 10, name: 'Dive reflex', text: 'Your heart slows with depth: a quarter less air spent below six metres.' },
       { id: 'monofin', level: 15, name: 'Dolphin kick', text: 'Rhythm under water drives you half again as hard.' },
       { id: 'blood_shift', level: 20, name: 'Blood shift', text: 'Once a dive, an empty chest finds eight more seconds.' },
@@ -130,7 +130,8 @@ export function mendSea(v: unknown): SeaSave | undefined {
     const part = from[k]
     if (part === undefined) continue
     take(out, k, part)
-    if (out[k] === part || !part || typeof part !== 'object') continue
+    // a list where a table belongs (or the reverse) holds nothing to read
+    if (out[k] === part || !part || typeof part !== 'object' || (k in out && Array.isArray(part) !== Array.isArray(out[k])) || (!(k in out) && Array.isArray(part))) continue
     if (Array.isArray(part)) for (const e of part) take(out, k, [...(out[k] as unknown[]), e])
     else {
       out[k] ??= {}

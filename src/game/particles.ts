@@ -599,7 +599,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
             aqua,
             4.8,
           )
-        if (random() < 0.45) {
+        if (j.aboard >= 4 && random() < 0.45) {
           puff(stern.x, s.surface(stern) + 0.22, stern.z, (random() - 0.5) * 0.8, 0.45, (random() - 0.5) * 0.8, 0.9, mistCol)
         }
       }

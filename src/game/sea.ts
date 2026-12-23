@@ -6,6 +6,8 @@ import { moving } from './look'
 import { ground, rand, tau } from './world'
 import { DOLPHIN_SPRAY } from './dolphin-pod'
 import { SKY_GLSL } from './sky-photo'
+import { GUST_GLSL } from './marine'
+import { PADDLE_SWIRL } from './water/waters'
 
 const skyFragment = `
   ${SKY_GLSL}
@@ -114,7 +116,8 @@ export function makeWake(compact: boolean) {
       if (t < last) trail.forEach((v) => v.set(0, 0, -99, 0)) // time went back: a restart, not a trail
       last = t
       const put = (px: number, pz: number, w: number) => trail[head++ % n].set(px, pz, t, w)
-      if (speed > 0.8) put(x, z, Math.min(1.2, speed * 0.12 + 0.2))
+      // past a cruise the trail narrows again: at race speed it was two white roads
+      if (speed > 0.8) put(x, z, speed > 8 ? Math.max(0.65, 1.16 - (speed - 8) * 0.14) : Math.min(1.2, speed * 0.12 + 0.2))
       if (compact || tick % 2) return
       const list = foes()
       if (!list.length) last3.clear() // no fight on: forget old hulls
@@ -143,8 +146,15 @@ export function makeWake(compact: boolean) {
         if (!e.far) for (let i = e.radius ? -1 : 1; i <= 1; i++) trail[n + (fin++ % fins)].set(e.p.x + Math.sin(e.angle) * i * (e.radius ? .7 : 0), e.p.z - Math.cos(e.angle) * i * (e.radius ? .7 : 0), t - 2, e.radius ? .18 : .2)
         return
       }
+      // a paddle's swirl takes a ring slot; below zero marks it for the shader
+      if (e.color === PADDLE_SWIRL && e.kind === 'spark') {
+        ripples[ring++ % RIPPLES].set(e.p.x, e.p.z, t, -1)
+        return
+      }
+      // a swimmer's own strokes ring the water many times a second: together they lay a white haze over it
+      if (swimming && e.kind === 'spray' && e.radius <= 1) return
       if ((e.kind === 'wave' || e.kind === 'spray' || e.kind === 'splash') && e.color !== 0xcbebec && (ground(e.p) < -0.4 || swimming))
-        ripples[ring++ % RIPPLES].set(e.p.x, e.p.z, t, e.kind === 'splash' ? 1 : Math.min(1.5, 0.35 + e.radius * 0.04))
+        ripples[ring++ % RIPPLES].set(e.p.x, e.p.z, t, e.kind === 'splash' ? 1 : e.kind === 'spray' && e.radius <= 1 ? 0.14 : Math.min(1.5, 0.35 + e.radius * 0.04))
     },
   }
 }
@@ -156,21 +166,31 @@ const wakeGlsl = (n: number, life: number) => `
       float age = (t - s.z) / ${life.toFixed(1)};
       if (s.w <= 0.0 || age < 0.0 || age >= 1.0) continue;
       vec2 rel = uv - s.xy;
-      float r = s.w * (2.0 + 3.2 * age);
+      // in her canoe the trails on the water are canoe-thin, and only bright close astern
+      float thin = uKeels[3].w > 0.0 ? 1.0 : 0.0;
+      float r = s.w * (2.0 + 3.2 * age) * (1.0 - 0.55 * thin);
       if (dot(rel, rel) > r * r) continue;
       float n = texture2D(uFoam, rel * 0.16 + s.xy * 0.07 + vec2(0.0, t * 0.05)).r;
       float body = 1.0 - smoothstep(0.15, 1.0, length(rel) / r);
-      float left = clamp(body * (1.0 - age) * 1.15, 0.0, 1.0);
+      float left = clamp(body * (1.0 - age) * (1.15 - 0.65 * age * thin), 0.0, 1.0);
       LAY(foamCol, smoothstep(1.0 - left, 1.35 - left, n + 0.2) * 0.9)
     }
     // Impact rings: a bright front that travels out and thins
     for (int i = 0; i < ${RIPPLES}; i++) {
       vec4 s = uRipple[i];
       float age = t - s.z;
-      if (s.w <= 0.0 || age < 0.0 || age > 3.2) continue;
+      if (s.w == 0.0 || age < 0.0 || age > 3.2) continue;
       float d = length(uv - s.xy), front = age * 5.5;
+      if (s.w < 0.0) { // a paddle's puddle: a small dark dimple in a thin broken rim, gone in a second
+        if (age >= 1.0 || d > 1.5) continue;
+        LAY(vec3(0.004, 0.05, 0.072), (1.0 - smoothstep(0.1, 0.42 + age * 0.3, d)) * (1.0 - age) * 0.65)
+        float rim = exp(-pow((d - 0.42 - age * 0.6) / 0.075, 2.0)) * smoothstep(0.2, 0.55, texture2D(uFoam, (uv - s.xy) * 0.7 + s.xy * 0.13).r);
+        LAY(foamCol, rim * (1.0 - age) * 0.75)
+        continue;
+      }
       if (abs(d - front) > 3.0) continue;
       float ring = exp(-pow((d - front) / (0.55 + age * 0.35), 2.0)) + 0.55 * exp(-pow((d - front * 0.62) / (0.5 + age * 0.3), 2.0));
+      ring *= 0.3 + 0.9 * smoothstep(0.25, 0.6, texture2D(uFoam, uv * 0.31).r); // torn, not a drawn circle
       LAY(foamCol, clamp(ring * s.w * (1.0 - age / 3.2) * 0.55, 0.0, 0.7))
     }
 `
@@ -197,6 +217,8 @@ const oceanFragment = `
   uniform float wind;
   varying vec3 vSurface;
   varying float vCrest;
+
+  ${GUST_GLSL}
 
   void main() {
     float t = clock;
@@ -241,6 +263,16 @@ const oceanFragment = `
     #endif
     // gusts roughen the water in patches and leave slicks between them
     ripple *= 0.7 + 0.6 * smoothstep(0.3, 0.7, texture2D(uCloud, uv * 0.0047 + t * 0.0021).g);
+    // cat's paws: where marine.ts blows harder, ragged streaks of fine ruffle drawn out down the wind, feathered at every edge
+    vec2 skin = vec2(0.0);
+    #ifdef FLOW
+      skin = texture2D(uSea, uv * vec2(0.29, 0.33) + vec2(0.11, -0.09) * t).rg + texture2D(uSea, uv.yx * vec2(0.53, 0.47) - vec2(0.13, -0.1) * t).gr - 1.0;
+    #endif
+    vec2 downwind = vec2(dot(uv, vec2(-0.771, 0.637)) - 5.0 * t, dot(uv, vec2(0.637, 0.771)));
+    float torn = texture2D(uCloud, downwind * vec2(0.0065, 0.019)).g;
+    float streak = smoothstep(0.34, 0.68, texture2D(uCloud, downwind * vec2(0.014, 0.096) + 0.31).g * 0.62 + texture2D(uCloud, downwind * vec2(0.045, 0.23) + 0.73).g * 0.38);
+    float paw = smoothstep(-0.25, 0.7, gustField(uv, t) + (torn - 0.5) * 1.5) * (0.3 + 0.7 * streak) * (1.0 - smoothstep(220.0, 520.0, distEye));
+    ripple += skin * paw * (0.07 + 0.15 * microFade);
     vec2 slope = ripple - 3.6 * swell;
     vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 
@@ -343,6 +375,7 @@ const oceanFragment = `
     float glint = (pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034) * (0.1 + 0.9 * road) * (1.0 - 0.7 * smoothstep(40.0, 240.0, distEye));
     vec3 specCol = mix(vec3(1.0, 0.92, 0.76), vec3(1.0, 0.64, 0.30), sunset);
     color += specCol * (glint + 0.07 * pow(rSun, 18.0) * (0.3 + 0.7 * road)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
+    LAY(color * vec3(0.40, 0.55, 0.71), paw * (0.95 + 0.6 * skin.y))
 
     // Surf: swells steepen over the shallows, break in a white line, and leave a sheet of foam that thins into lace as it drains.
     // foam.jpg R is a foam sheet with bubbles of every size: lowering its cover opens the holes one by one.
@@ -371,12 +404,26 @@ const oceanFragment = `
       if (dot(rel, rel) > 3900.0) continue;
       float cs = cos(boat.z), sn = sin(boat.z);
       vec2 along = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
-      float hull = length(along / vec2(4.4, 10.6));
+      // slots 0..2 are great ships; her own slot is below zero aboard one, above zero in a canoe
+      float big = (i < 3 || boat.w < 0.0) ? 1.0 : 0.0;
+      float hull = length(along / mix(vec2(1.35, 3.7), vec2(4.4, 10.6), big));
       float wakeNoise = texture2D(uFoam, along * vec2(0.14, 0.09) + vec2(0.0, t * 0.36)).r;
-      float shadow = length((along + vec2(cs * 3.0, sn * -3.0)) / vec2(6.4, 13.0));
+      float shadow = length((along + vec2(cs * 3.0, sn * -3.0) * mix(0.35, 1.0, big)) / mix(vec2(2.0, 4.6), vec2(6.4, 13.0), big));
       LAY(vec3(0.004, 0.042, 0.062), 0.62 * (1.0 - smoothstep(0.45, 1.55, shadow + wobble * 0.4)))
       float churn = 1.0 - smoothstep(0.04, 0.42, abs(hull - 0.94 + wobble * 0.18));
       float sail = clamp(abs(boat.w) * 0.13, 0.0, 1.0);
+      if (big < 0.5) {
+        // a canoe: thin torn arms off the bow and a short boil astern, bright close in; speed draws them longer
+        float tear = texture2D(uFoam, along * vec2(0.47, 0.21) - vec2(0.0, t * 0.8)).r;
+        float aft = max(0.0, along.y);
+        float arm = 1.0 - smoothstep(0.03, 0.34 + aft * 0.06, abs(abs(along.x) - max(0.0, along.y + 2.6) * 0.3 - 0.35 + (wakeNoise - 0.4) * 0.9));
+        arm *= smoothstep(-3.6, -2.0, along.y) * exp(-aft / (5.0 + 17.0 * sail));
+        float boil = (1.0 - smoothstep(0.15, 0.7 + aft * 0.07, abs(along.x) + (wakeNoise - 0.4) * 0.6)) * smoothstep(2.2, 3.4, along.y) * exp(-max(0.0, along.y - 3.2) / (2.5 + 9.0 * sail));
+        float froth = clamp(churn * 0.45 * smoothstep(-4.0, 3.0, along.y) + arm * 0.95 + boil, 0.0, 1.0) * sail;
+        LAY(waterBody * 1.6 + vec3(0.05, 0.12, 0.11), boil * sail * 0.45)
+        LAY(foamCol, smoothstep(1.0 - froth, 1.3 - froth, tear * 0.55 + wakeNoise * 0.3 + 0.16) * 0.92)
+        continue;
+      }
       // Kelvin V-arms (~19.5 deg half-angle)
       float spread = abs(along.x) - max(0.0, along.y + 7.5) * 0.31 - 1.75;
       float vArm = 1.0 - smoothstep(0.04, 1.55 + max(0.0, along.y) * 0.055, abs(spread + (wakeNoise - 0.5) * 2.2));

@@ -47,9 +47,10 @@ export class Input {
           menu(c)
           return
         }
-        if (settings().toggle && (c === 'crouch' || c === 'sprint') && this.keys.has(c))
+        if (settings().toggle && (c === 'crouch' || c === 'sprint') && this.keys.has(c)) {
           this.up(c)
-        else this.down(c)
+          if (c === 'sprint') this.press.add(c) // a letting-go tap is still a paddle stroke on the beat
+        } else this.down(c)
       },
       opt,
     )

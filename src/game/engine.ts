@@ -47,7 +47,7 @@ import { createReef } from './reef'
 import { target, type Journey } from './journey'
 import * as PLACES from './places'
 import * as WORLD from './world'
-import { clamp, daylight, digSite, dist, ground, islands, mix, nearSite, step, type Point } from './world'
+import { angle, clamp, daylight, delta, digSite, dist, ground, islands, mix, nearSite, step, type Point } from './world'
 import { approachCuts } from './temple-approach'
 import { campfire } from './places'
 import type { ScenarioId } from '@/lib/trials'
@@ -300,6 +300,10 @@ export class Engine {
   private quality = ''
   private anchor = new T.Vector3()
   private lookAhead = new T.Vector3()
+  // the sea-fight view: how far it has come round, how much of a fight there is, and to which side
+  private seaYaw = 0
+  private seaK = 0
+  private seaSide = 1
   private boom = 4.05 // the camera's distance and its shoulder, eased, so a fight's start does not jump the picture
   private reach = 1 // below ground: the share of that distance the stone leaves, how narrow it is
   private tight = 0
@@ -332,6 +336,7 @@ export class Engine {
   private _tmpCol = new T.Color()
   private _tmpV1 = new T.Vector3()
   private _tmpV2 = new T.Vector3()
+  private _tmpQ = new T.Quaternion()
   private _wakeBoats: { x: number; z: number }[] = []
   private _autoPause = true
   private _lastFrameMs = 0
@@ -1010,9 +1015,20 @@ export class Engine {
     const under = this.sim.diving || (this.sim.swimming && this.sim.y < this.sim.surface(this.sim.j) - 1.3)
     const s = this.sim,
       j = s.j,
-      eye = this.eye,
-      rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
+      eye = this.eye
+    let rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
       pitch = under ? clamp(s.pitch, -0.5, 0.24) : s.pitch
+    // a sea fight: round to the side of the nearest enemy, so your own canvas does not stand before her; your own look holds it
+    let foe: Point | undefined, near = 140
+    if (s.sailing && j.aboard >= 4 && !s.first) for (const m of s.combat.mobs) if (m.boat && m.hp > 0 && dist(j, m) < near) (foe = m), (near = dist(j, m))
+    this.seaK = mix(this.seaK, foe ? 1 : 0, clamp(dt * 1.5))
+    if (foe && s.time - s.lastLook > 1.5) {
+      const to = angle(j, foe), lean = delta(to, s.boatYaw)
+      if (Math.abs(lean) > 0.3) this.seaSide = lean > 0 ? 1 : -1
+      this.seaYaw += delta(this.seaYaw, delta(rad, to + this.seaSide * 0.62)) * clamp(dt * 1.4)
+    } else if (!foe) this.seaYaw = delta(0, this.seaYaw) * (1 - clamp(dt * 2))
+    rad += this.seaYaw
+    pitch += this.seaK * 0.08
     const aboard = s.sailing,
       swim = s.swimming,
       big = aboard && j.aboard >= 4,
@@ -1209,11 +1225,20 @@ export class Engine {
       this.camRoll,
       'YXZ',
     )
+    // a line out or a gun side laid: the angler's or the gunner's own camera, eased in and out
+    const shot = s.water.guns.cam.k > 0.001 ? s.water.guns.cam : s.water.angling.shot
+    if (shot.k > 0.001 && !person) {
+      eye.position.lerp(this._tmpV1.set(shot.x, shot.y, shot.z), shot.k)
+      this._tmpQ.copy(eye.quaternion)
+      eye.lookAt(shot.ax, shot.ay, shot.az)
+      eye.quaternion.slerp(this._tmpQ, 1 - shot.k)
+    }
 
     // Dynamic FOV: sprint expansion, guard/aim zoom, parry/heavy punch
     const punch = s.settings.motion ? clamp(s.combat.impact * 42, 0, 4.5) : 0
     const fov =
-      Math.max(wide, person ? 69 : this.w < this.h ? 68 : 53) +
+      Math.max(wide, person ? 69 : this.w < this.h ? 68 : 53) -
+      (person ? 0 : 5 * s.water.guns.cam.k) +
       (s.settings.motion && !person ? clamp((s.speed - 4.5) * 1.05, 0, 7.5) : 0) +
       (s.settings.motion && s.time < s.flow.until ? Math.min(3, s.flow.n * 0.5) : 0) - // a linked chain opens the view a little
       (s.combat.guard ? 5.5 : 0) -

@@ -777,7 +777,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       sz = slope(0, reach)
     return [Math.atan(sx * Math.sin(yaw) - sz * Math.cos(yaw)), Math.atan(sx * Math.cos(yaw) + sz * Math.sin(yaw))]
   }
-  const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number>; tear: T.IUniform<number>; furl: T.IUniform<number> }>()
+  const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number>; tear: T.IUniform<number>; furl: T.IUniform<number>; down?: T.IUniform<number> }>()
   const ropeGeo = new T.BufferGeometry()
   const ropePositions = new T.Float32BufferAttribute(new Float32Array(72), 3)
   ropePositions.setUsage(T.DynamicDrawUsage)
@@ -797,6 +797,23 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   // The refit rig. Linen is bent to its yards (uv v = 0 is the head) and fills by the same wind numbers as the old canvas; a battered hull tears it;
   // with nobody aboard it is gathered under the yards (_furl, baked per vertex, is the point on the yard above it). The guns are kept so each can kick.
   const gunsOf = new WeakMap<T.Object3D, { node: T.Object3D; x: number; i: number }[]>()
+  // your own canvas thins while a gun side is laid, so the target shows through it
+  const sailsOf = new WeakMap<T.Object3D, T.Material[]>(), rigThin = { value: 0 }, thinned = new WeakSet<T.Material>()
+  // shrouds and yards go to a screen-door ghost with the sails; the hull, the rails, the guns and the masts stay
+  const spars = new WeakMap<T.Object3D, T.Object3D[]>()
+  const thinRig = (mat: T.Material) => {
+    if (thinned.has(mat)) return
+    thinned.add(mat)
+    const was = mat.onBeforeCompile.bind(mat), key = mat.customProgramCacheKey()
+    mat.onBeforeCompile = (shader, renderer) => {
+      was(shader, renderer)
+      shader.uniforms.rigThin = rigThin
+      shader.vertexShader = 'varying vec3 rigAt;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nrigAt=position;')
+      shader.fragmentShader = 'uniform float rigThin; varying vec3 rigAt;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif(rigThin>0.&&rigAt.y>4.7&&abs(rigAt.x)>.55&&rigAt.z<7.5&&fract(dot(floor(gl_FragCoord.xy),vec2(.5,.25)))<rigThin*.75) discard;')
+    }
+    mat.customProgramCacheKey = () => key + 'thin'
+    mat.needsUpdate = true
+  }
   const dress = (obj: T.Object3D) => {
     const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 }, tear: { value: 0 }, furl: { value: 0 } },
       guns: { node: T.Object3D; x: number; i: number }[] = []
@@ -828,10 +845,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         `)
       }
       mat.customProgramCacheKey = () => 'tideborn-linen-2' + square
+      mat.transparent = true
+      mat.forceSinglePass = true // both faces in one pass, or a thinned sail counts twice
       node.material = mat
     })
   }
-  const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false, strength = 1, furled = false, own = main) => {
+  const sail = (s: Simulation, p: Point, yaw: number, type: number, main = false, strength = 1, furled = false, own = main, down = 0) => {
     const n = boats++,
       idx = (p as { index?: number }).index ?? n,
       t = s.time,
@@ -850,7 +869,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       scene.add(obj)
       if (refit) dress(obj)
       else if (design === 'caravel') {
-        const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 }, tear: { value: 0 }, furl: { value: 0 } }
+        const rig = { time: { value: 0 }, load: { value: .48 }, sheet: { value: 0 }, own: { value: 0 }, tear: { value: 0 }, furl: { value: 0 }, down: { value: 0 } }
         cloth.set(obj, rig)
         obj.traverse((node) => {
           if (!(node instanceof T.Mesh) || Array.isArray(node.material)) return
@@ -869,8 +888,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           })
           mat.onBeforeCompile = (shader) => {
             if (!fast) wetTimber(shader)
-            shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own; shader.uniforms.sailTear = rig.tear; shader.uniforms.sailFurl = rig.furl
-            shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; uniform float sailFurl; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+            shader.uniforms.sailTime = rig.time; shader.uniforms.sailLoad = rig.load; shader.uniforms.sailSheet = rig.sheet; shader.uniforms.ownShip = rig.own; shader.uniforms.sailTear = rig.tear; shader.uniforms.sailFurl = rig.furl; shader.uniforms.sailDown = rig.down
+            shader.vertexShader = 'uniform float sailTime; uniform float sailLoad; uniform float sailSheet; uniform float sailFurl; uniform float sailDown; varying vec3 sailPoint;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
               #include <begin_vertex>
               sailPoint = position;
               float high=smoothstep(4.75,8.5,position.y);
@@ -881,6 +900,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
               transformed.x+=high*edge*.061*sin(sailTime*4.+position.y*.58);
               // an unmanned ship lies with the canvas brailed up against the masts
               transformed.x=mix(transformed.x,sign(position.x)*(.4+(abs(position.x)-.4)*.16),high*edge*sailFurl*step(.4,abs(position.x)));
+              // masts shot away lie over the side: the foremast at a half, every one at a whole
+              if(sailDown>0.){
+                float gone=step(5.2,position.y)*max(step(.75,sailDown),step(position.z,-1.2));
+                float up=max(0.,position.y-5.2)*gone;
+                transformed.x+=(position.z<-1.2?1.:-1.)*up*.93; transformed.y-=up*.72; transformed.z+=up*.12;
+              }
             `)
             shader.fragmentShader = 'varying vec3 sailPoint; uniform float ownShip; uniform float sailTear;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
               #include <color_fragment>
@@ -899,11 +924,18 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
               diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.72,.61,.52)*grain,linen,upper)*seam;
             `)
           }
-          mat.customProgramCacheKey = () => 'tideborn-cloth-6'
+          mat.customProgramCacheKey = () => 'tideborn-cloth-7'
           node.material = mat
         })
       }
       moving(obj)
+      if (refit) { // after moving(): it swaps every material for its twin
+        const sails: T.Material[] = []
+        obj.traverse((q) => { if (q instanceof T.Mesh && q.name.startsWith('Sail_')) sails.push(q.material as T.Material) })
+        sailsOf.set(obj, sails)
+        const hull = obj.getObjectByName('Brisa')
+        if (hull instanceof T.Mesh) thinRig(hull.material as T.Material)
+      }
     }
     obj.visible = true
     const wave = s.hull(p, yaw, type >= 4), rig = cloth.get(obj)
@@ -912,6 +944,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     if (rig) { rig.tear.value = clamp((.65 - strength) / .65); rig.furl.value = furled ? 1 : 0; rig.time.value = t + idx * .4; rig.load.value = main ? s.marine.canvas : .7; rig.sheet.value = main ? Math.sign(s.marine.wind.relative) * s.marine.trim : .43; rig.own.value = main ? 1 : 0 }
     const guns = gunsOf.get(obj) // each gun runs inboard as it fires, then out again
     if (guns) for (const g of guns) g.node.position.x = g.x - Math.sign(g.x) * (main ? gunKick(t - s.marine.fired[g.i]) : 0)
+    if (rig?.down) rig.down.value = down
+    if (design === 'canoe') { // her mast comes out of its step while a line is over the side: it stood across the angler's view
+      let up = spars.get(obj)
+      if (!up) spars.set(obj, (up = obj.children.filter((q) => /^(Sail_|Mast|Lateen|Standing|Forestay)/.test(q.name))))
+      for (const q of up) q.visible = !main || s.water.angling.shot.k < 0.35
+    }
+    const thin = main ? s.water.guns.cam.k : 0
+    for (const m of (sailsOf.get(obj) ?? []) as T.MeshStandardMaterial[]) {
+      m.opacity = 1 - 0.68 * thin
+      m.depthWrite = thin < 0.5
+      m.color.copy((m.userData.tone ??= m.color.clone()) as T.Color).multiplyScalar(1 - 0.45 * thin) // or sunlit canvas lies over the target like milk
+    }
+    if (main) rigThin.value = thin
     obj.position.set(p.x, wave.level, p.z)
     obj.scale.setScalar(type === 5 ? 1.26 : type === 2 ? 1.35 : type === 1 ? 1.09 : 1)
     obj.rotation.set(-wave.pitch, -yaw, wave.roll + heel, 'YXZ')
@@ -1277,7 +1322,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       reach: gather < 1 && !aboard ? gather : 0,
       reachYaw: s.reachAt ? -clamp(delta(s.facing, angle(j, s.reachAt)), -1, 1) : 0,
       steer: s.marine.rudder,
-      cast: hook && aboard ? (hook.phase === 'waiting' ? clamp(hook.age / 0.6) : 1) : 0,
+      cast: hook ? (hook.phase === 'waiting' ? clamp(hook.age / 0.6) : 1) : 0,
       bite: !!hook && hook.phase === 'hooked' && hook.age < 0.5,
       reel: hook && hook.phase === 'hooked' ? hook.tension : 0,
       swim: water,
@@ -1352,7 +1397,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
     }
     if (aboard) {
-      const vessel = sail(s, j, s.boatYaw, j.aboard, true, hullOf(s, j.aboard))
+      const vessel = sail(s, j, s.boatYaw, j.aboard, true, hullOf(s, j.aboard), s.water.angling.active)
       drive(vessel, t * 3.22, s.speed / 4, s.marine.rudder)
       hero.root.rotation.z = vessel.rotation.z
       keels[3].set(j.x, j.z, s.boatYaw, j.aboard >= 4 ? -(s.speed + .1) : s.speed)
@@ -1401,6 +1446,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         if (dist(j, o) > (fast ? 110 : 240)) continue
         const swims = race.trial.kind === 'swim', ph = t * 3.6 + o.seed
         if (!swims) drive(sail(s, o, o.yaw, o.type), ph, o.v / 4)
+        // a rival swimming just behind her would pass through the lens
+        if (swims && (o.x - j.x) * Math.sin(j.yaw) - (o.z - j.z) * Math.cos(j.yaw) < -0.7 && dist(j, o) < 8) continue
         if (dist(j, o) < (fast ? 45 : 90)) npc(o, s.surface(o) + (swims ? -0.72 : 0.29), o.yaw, o.v, 0, false, o.index, dt, t, swims ? { swim: true } : { rowing: true, rowPhase: ph })
       }
     const current = nearSite(j)
@@ -1593,7 +1640,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (!mob.hp) continue // a kill moves to c.bodies, which draws it from the same frame
       if (mob.boat) {
         const ship = s.water.guns.ship(mob)
-        sail(s, mob, mob.yaw, ship.big ? 5 : 3, false, Math.min(mob.hp / mob.max, 0.35 + ship.sails * 0.65))
+        sail(s, mob, mob.yaw, ship.big ? 5 : 3, false, Math.min(mob.hp / mob.max, 0.35 + ship.sails * 0.65), ship.struck || ship.mast === 0, false, (2 - ship.mast) / 2)
         continue
       }
       const h = mob.y ?? Math.max(s.floor(mob), -0.72)

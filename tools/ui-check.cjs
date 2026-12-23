@@ -65,7 +65,8 @@ assert(Math.hypot(f.flick.x, f.flick.z) >= FLICK_PX && FLICK_PX === 22, 'a 30 px
 
 // Hold prompts are marked so the HUD does not draw a dead button
 const src = fs.readFileSync('src/game/simulation.ts', 'utf8')
-assert(/offer\('Press to dive'.*'dive', true\)/.test(src) && /offer\('Cast fishing line'.*'tidecall', true\)/.test(src))
+assert(/offer\('Press to dive'.*'dive', true\)/.test(src) && /offer\('Take up the fishing line'.*'tidecall', true\)/.test(src))
+assert(/offer\('Cast a line', \(\) => this\.water\.angling\.start\(\)\)/.test(src), 'casting is a pressed prompt')
 const hud = fs.readFileSync('src/ui/Hud.tsx', 'utf8')
 assert(/s\.prompt\.hold \?\s*\(\s*<div className="use-prompt">/.test(hud), 'hold prompts render as a div')
 assert(/role="meter"/.test(hud) && /role="status" aria-live="polite"/.test(hud))

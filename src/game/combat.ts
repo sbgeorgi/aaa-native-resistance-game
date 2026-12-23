@@ -861,14 +861,13 @@ export class Combat {
     s.brief('Tide Slip · Perfect dodge', 1.2)
   }
   canGrapple() {
-    const m = this.nearest
     // you board a ship that cannot stop you: a thinned crew, a sinking hull or struck colours
-    return !!m && m.boat && dist(this.sim.j, m) < (this.sim.j.tidePath.includes(15) ? 17 : 11.5) && this.sim.water.guns.boardable(m)
+    return !!this.sim.water.guns.alongside()
   }
   grapple() {
     const s = this.sim,
       j = s.j,
-      m = this.nearest
+      m = s.water.guns.alongside()
     if (!m) return
     const type = has(j, 'ship_caravel') ? 4 : 3
     m.claimed = true
@@ -885,6 +884,7 @@ export class Combat {
     }
     this.hit(m, m.max, 0, 0, true)
     s.brief('Vessel claimed · Crew joined you')
+    s.water.guns.prize(m)
     s.water.gain('gunnery', 30)
     j.ship.crew = Math.min(30, j.ship.crew + 4)
   }
@@ -967,7 +967,8 @@ export class Combat {
     if (!block) { this.pending = null; this.zoneHist = [] }
     const hp0 = j.hp
     if (s.sailing) {
-      j.hull -= Math.max(1, amount * (s.input.holding('jump') ? 0.45 : 1))
+      // the last hunt's guns go through a braced deck: cover helps there, but it does not halve them
+      j.hull -= Math.max(1, amount * (s.input.holding('jump') ? (s.water.huntTier > 2 ? 0.75 : 0.45) : 1))
       if (j.hull <= 0) {
         j.hull = 0
         // The hull goes down where it floated and stays as a wreck; nothing is left moored
@@ -976,6 +977,7 @@ export class Combat {
         s.leave()
         j.moored = null
         s.brief('Vessel lost · Call another from the water')
+        s.water.guns.beaten()
       }
     } else j.hp = Math.max(0, j.hp - amount)
     if (block && !s.sailing) this.heroFloat('block', amount, 'Blocked')
@@ -1245,6 +1247,7 @@ export class Combat {
       amount *= 1.35
     }
     if (s.field) s.field.hits++
+    if (m.boat) amount = s.water.guns.spare(m, amount)
     m.hp = Math.max(0, m.hp - amount)
     // 0.24 execute: a foot foe at or under this share of its life dies to the blow, an elite at half of it, a boss never; a boat is not a foe on foot
     if (S.execute > 0 && byPlayer && m.hp > 0 && kindOf(m) !== 'boss' && !m.boat) {
@@ -1325,7 +1328,7 @@ export class Combat {
       // a swarm would bury you in gear: only some of it carries any
       if (!m.boat && (!isFodder(m) || this.rng() < 0.4)) this.drop(m, kindOf(m), m.loot?.mf ?? S.magicFind)
       if (s.living && !m.boat) this.spoils(m)
-      if (m.boat) this.plunder(m, m.loot?.mf ?? S.magicFind)
+      if (m.boat) s.water.note({ kind: 'sunk' }), this.plunder(m, m.loot?.mf ?? S.magicFind)
       if (purse) s.mote(m, 0xffd45e)
       s.life.did('kill', m, { name: m.name, rank: m.rank ?? 'common', boss: m.boss, undersea: m.y !== undefined })
       if (m.unique) {

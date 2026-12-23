@@ -26,6 +26,8 @@ from the scans in `source/`. `health` in a check is information, not a failure: 
 | `deep/` giant-clam, pearl-oyster, conch-stone | `shells.py` | run |
 | `deep/` strongbox / stingray | `strongbox.py` / `stingray.py` | run |
 | `deep/` seagrass-kit | `grass.py` | run, then eval |
+| `water/` the 12 `fish-NAME`, `water/log/` | `fish.py` | first `python -I source/fish/prepare.py`, then run |
+| `water/` race-buoy, race-buoy-blue, swim-hoop, dive-plate, pearl-basket, fishing-rod, line-float, harbour-board | `water-gear.py` | run |
 | `deep/` ballcourt / sunken-plaza | `ballcourt.py` / `plaza.py` | run, then eval |
 | `deep/` grotto-arch, bluehole-rim / wreck-canoa, wreck-nao / reef-fish, whale-fall | `arches.py` / `wrecks.py` / `reef.py` | run, then eval |
 | `creatures/` alano, barracuda, dolphin, moray, octopus, oldtooth, shark | `NAME.py` | run, then eval |

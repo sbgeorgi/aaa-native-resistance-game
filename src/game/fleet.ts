@@ -1,4 +1,4 @@
-import { angle, clamp, dist, ground, place, step, type Point } from './world'
+import { angle, clamp, delta, dist, ground, place, step, type Point } from './world'
 import { ringPath, gate } from './missions'
 import { has, flag, add, earn, type Journey } from './journey'
 
@@ -46,6 +46,23 @@ export class Traffic {
   chartered = new Set<number>()
   private time = -1
   private island = -1
+  /** A trial is on: every harbour hull stays off the water */
+  holding = false
+  private away = new Set<number>()
+  clear() {
+    this.holding = true
+    for (const v of this.vessels) this.away.add(v.index)
+    this.vessels.length = 0
+  }
+  // afterwards each comes back once it can do so unseen: far out, or well off behind your shoulder
+  private keepOff(j: Journey) {
+    for (let k = this.vessels.length - 1; k >= 0; k--) {
+      const v = this.vessels[k], d = dist(j, v)
+      if (this.holding) this.away.add(v.index)
+      else if (d > 130 || (d > 45 && Math.abs(delta(j.yaw, angle(j, v))) > 1.8)) this.away.delete(v.index)
+      if (this.away.has(v.index)) this.vessels.splice(k, 1)
+    }
+  }
   // Claimed or defeated ships stay gone across reloads (the flags are saved); `chartered` covers the current session
   private gone = (j: Journey, index: number) => this.chartered.has(index) || has(j, `claimed_${index}`) || has(j, `bounty_${index + 20}`)
   update(j: Journey, site: number, t: number) {
@@ -98,6 +115,7 @@ export class Traffic {
         friendly: true,
       })
     }
+    this.keepOff(j)
   }
   nearby(j: Journey) {
     return this.vessels.find((ship) => dist(j, ship) < (ship.type >= 4 ? 11 : 5.2))

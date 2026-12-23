@@ -18,21 +18,21 @@ const trial = (k: TrialKind, medal: number) => (site: number) => (d: Deed) => +(
 
 const ANGLING: Row[] = [
   ['Breakfast for the Bohío', 'Yari of the nets', 'Land three yellowtail snapper. A hungry house is a loud house.', 'Listen. Quiet at last.', 3, fish('yellowtail')],
-  ['The Grey Ghost', 'Old Baní', 'Two bonefish, from the flats, while the sun is up. I only want to look at them once more.', 'There. The colour of nothing at all.', 2, fish('bonefish')],
+  ['The Grey Ghost', 'Old Baní', 'Two bonefish. They work the flats while the sun is up. I only want to look at them once more.', 'There. The colour of nothing at all.', 2, fish('bonefish')],
   ['Blue Lips', 'Caona the dyer', 'Two queen triggerfish. I need to see that blue again before I mix it.', 'No dye has ever kept that promise. I will try.', 2, fish('trigger')],
   ['A Wedding Table', 'Guaní', 'Two mutton snapper for my daughter’s wedding. Red ones, please. She is particular.', 'She cried. The good kind.', 2, fish('mutton')],
   ['The Ledge King', 'Maboya', 'A grouper of eight kilos or more. He took my hook and my father’s hook.', 'Give me the hooks. Both of them.', 1, fish('grouper', 8)],
   ['Teeth', 'Little Ana', 'Two great barracuda. Mind your fingers, I am counting them after.', 'Ten. Good.', 2, fish('barracuda')],
-  ['The Silver King', 'Hatuey the elder', 'One tarpon, by night. When it jumps, bow to it.', 'You bowed. I saw it from here.', 1, fish('tarpon')],
+  ['The Silver King', 'Hatuey the elder', 'One tarpon. They roll at dusk and dawn. When it jumps, bow to it.', 'You bowed. I saw it from here.', 1, fish('tarpon')],
   ['The Lance of Guabancex', 'The blind pilot', 'One blue marlin. Nobody alive has done it from a canoe.', 'Then somebody alive has. Tell me how it sounded.', 1, fish('marlin')],
 ]
 const HELM: Row[] = [
   ['First Across the Line', 'Sairo the paddler', 'Take any medal in our dash. I will be watching your wrists.', 'Your wrists are terrible. You won anyway.', 1, trial('sail', 1)],
   ['Weather Gauge', 'Captain Ledo', 'Win silver or better in this harbour’s dash.', 'You read the wind. Now read it earlier.', 1, trial('sail', 2)],
-  ['The Long Way Round', 'Yuisa', 'Any medal in the grand tour of this island.', 'You saw all of her, then. Most people never do.', 1, trial('tour', 1)],
+  ['The Long Way Round', 'Yuisa', 'Any medal in our grand tour: out under the cliffs, home by the open sea. Take silver in the dash first.', 'You saw her cliffs and her open water. Most people never do.', 1, trial('tour', 1)],
 ]
 const DIVE: Row[] = [
-  ['Hold the Plate', 'Keeper Iri', 'Touch the last plate on the deep line and come back up.', 'What did it sound like, down there?', 1, (site) => (d) => +(d.kind === 'line' && d.site === site && d.medal > 0)],
+  ['Hold the Plate', 'Keeper Iri', 'Touch the last plate on the deep line and come back up.', 'What did it sound like, down there?', 1, (site) => (d) => +(d.kind === 'line' && d.site === site && d.depth >= 12.75)], // the bottom plate, however slow
   ['Salt in the Lungs', 'Liani', 'Silver or better on this harbour’s swim. My brother says nobody can.', 'I told him. I told him!', 1, trial('swim', 2)],
 ]
 const GUNS: Row[] = [

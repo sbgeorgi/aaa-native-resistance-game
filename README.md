@@ -2,6 +2,16 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## Light and Tide (0.30)
+
+The world is redrawn, and the sea is a place to play. Thirteen visual runs and five water runs of the game were reviewed on film; the best ideas of each are in here.
+
+- **Light and ground**: photographed skies (`sky-photo.ts`), scanned ground for sand, soil, grass, rock and coral (`land-scans.ts`, `terrain.ts`), haze and sun shafts (`air-pass.ts`), soft contact shadows (`soft-shadow.ts`), standing flames (`flame.ts`), meadows (`grass-field.ts`), and a sea with clear shallows, foam and a breaking line (`sea.ts`).
+- **Villages, temples and people**: carved and woven props (`props-village.ts`), temple roads and courts with moss in the joints, and skin, hair, cloth, fur and hide (`materials.ts`, `actors.ts`). The art styles of 0.29 work on all of it.
+- **Water** (`src/game/water`, screens in `src/ui/water`): `waters.ts` is the hub, `s.water`. A board at every harbour starts races (`regatta.ts`), swims and dives, the deep line (`line.ts`), fishing asks (`angling.ts`, `species.ts`), corsair hunts (`gunnery.ts`) and side quests (`jobs.ts`). Five crafts grow with use (`skills.ts`). Progress is one optional field of the save, `sea`; older saves load as they are.
+- **Check it**: `node tools/water-check.cjs` plays every activity with a bot, without a picture.
+- **Models**: `public/water`, built with kiln (`fish.py`, `water-gear.py`). Sources: `public/textures/CREDITS.md`, `public/water/CREDITS.md`.
+
 ## Living Bodies (0.29)
 
 Everything that moves is posed by the game itself now, with weight, footing and falls, and each part of the story has its own art style.
