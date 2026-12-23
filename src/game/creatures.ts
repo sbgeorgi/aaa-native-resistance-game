@@ -4,7 +4,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { fieldLit, glow } from './depths/light'
-import { animRate, flash, jawOpen, leapLift, locoClip, scrubTime, timeScaleFor, topple, type AttackTiming, type Loco } from './creature-anim'
+import { animRate, flash, gaitScale, jawOpen, leapLift, locoClip, Motion, runAt, scrubTime, topple, type AttackTiming, type Loco, type MotionIn } from './creature-anim'
+import { legsOf, mirrored, plantLegs, RIGS, sampleLegs, turnBone, type Leg, type RigSpec } from './creature-rig'
 
 // 0.18 creature runtime (SPEC 5): one skinned GLB per model (public/creatures, written by T1's forge), loaded lazily on first request on
 // the gear-visual.ts requestForged pattern, never in the boot loader. The sidecar /creatures/creatures.json holds stride, attack timing
@@ -89,16 +90,17 @@ export function requestCreature(id: string, lod: boolean): CreatureModel | 'load
   return 'loading'
 }
 
-const X = new T.Vector3(1, 0, 0),
-  Y = new T.Vector3(0, 1, 0),
-  QA = new T.Quaternion(),
-  QB = new T.Quaternion(),
+const QA = new T.Quaternion(),
   AX = new T.Vector3()
+// The hit clip laid over whatever is playing, once per model
+const flinches = new WeakMap<T.AnimationClip, T.AnimationClip>()
+let born = 0
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
 export class CreatureActor {
   readonly root = new T.Group()
   private tilt = new T.Group()
+  private flex = new T.Group() // the body's own lean, crouch and knocks, over feet that stay put
   private body: T.Object3D
   private mesh: T.SkinnedMesh | undefined
   private bell: T.SkinnedMesh | undefined // the Old Tooth's, with its chain
@@ -107,7 +109,18 @@ export class CreatureActor {
   private actions = new Map<string, T.AnimationAction>()
   private current: T.AnimationAction | undefined
   private loco: Loco = 'idle'
-  private bones: { head?: T.Object3D; neck?: T.Object3D; jaw?: T.Object3D; spine?: T.Object3D }
+  private bones: { head?: T.Object3D; neck?: T.Object3D; jaw?: T.Object3D; spine: T.Object3D[] }
+  private hips: T.Object3D | undefined
+  private tail: T.Object3D[] = []
+  private legs: Leg[] = []
+  private moved: T.Object3D[] = [] // every bone the overlay turns, and its clip pose
+  private keep: T.Quaternion[] = []
+  private saved = false
+  private flinch: T.AnimationAction | undefined
+  private motion!: Motion
+  private input = {} as CreaturePose & MotionIn
+  private motionTime = 0
+  readonly spec: RigSpec | undefined
   private seen = true // drawn last frame (onBeforeRender), for animRate's off-screen rule
   private tick = 0
   private acc = 0
@@ -121,7 +134,8 @@ export class CreatureActor {
     this.meta = model.meta
     this.body = cloneSkinned(model.scene)
     this.body.rotation.y = Math.PI // the forge exports face +Z; the game's figures face -Z
-    this.tilt.add(this.body)
+    this.flex.add(this.body)
+    this.tilt.add(this.flex)
     this.root.add(this.tilt)
     this.body.traverse((o) => {
       if (o instanceof T.SkinnedMesh && o.name === 'bell') this.bell = o
@@ -137,9 +151,25 @@ export class CreatureActor {
     })
     const b = model.meta.bones,
       find = (n: string | null | undefined) => (n ? this.body.getObjectByName(n) : undefined)
-    this.bones = { head: find(b.head), neck: find(b.neck), jaw: find(b.jaw), spine: find(b.spine[b.spine.length - 1]) }
+    this.hips = find(b.root)
+    this.spec = RIGS[model.meta.file.replace('.glb', '')]
+    this.bones = { head: find(b.head), neck: find(b.neck), jaw: find(b.jaw), spine: b.spine.map(find).filter((o): o is T.Object3D => !!o && o !== this.hips) }
+    this.tail = (this.spec?.tail ?? []).map((n) => this.body.getObjectByName(n)).filter((o): o is T.Object3D => !!o)
+    this.legs = legsOf(this.body, this.spec, this.tilt)
+    const { head, neck, jaw, spine } = this.bones
+    this.moved = [...new Set([...spine, ...this.tail, ...this.legs.flatMap((l) => [l.a, l.b, l.c]), head, neck, jaw].filter((o): o is T.Object3D => !!o))]
+    this.keep = this.moved.map((o) => o.quaternion.clone())
     this.mixer = new T.AnimationMixer(this.body)
     for (const clip of model.clips) this.actions.set(clip.name, this.mixer.clipAction(clip))
+    const falls = this.actions.get('death')
+    if (falls && this.spec && !this.spec.swim) this.actions.set('death-other', this.mixer.clipAction(mirrored(model.scene, falls.getClip())))
+    const hit = model.clips.find((c) => c.name === 'hit')
+    if (hit) {
+      let add = flinches.get(hit)
+      if (!add) flinches.set(hit, (add = T.AnimationUtils.makeClipAdditive(hit.clone())))
+      this.flinch = this.mixer.clipAction(add).setLoop(T.LoopOnce, 1)
+    }
+    this.newMotion()
     this.fade('idle')
   }
 
@@ -158,9 +188,18 @@ export class CreatureActor {
     this.lastDash = -1
     this.loco = 'idle'
     this.tilt.rotation.set(0, 0, 0)
+    this.flex.position.set(0, 0, 0)
+    this.flex.rotation.set(0, 0, 0)
     this.mixer.stopAllAction()
+    this.saved = false
     this.current = undefined
+    this.newMotion()
     this.fade('idle')
+  }
+
+  private newMotion() {
+    for (const l of this.legs) (l.held = false), (l.w = 0)
+    this.motion = new Motion({ height: this.meta.height, swim: !!this.spec?.swim, knockable: this.actions.has('death') && !this.actions.has('stun'), seed: (born++ * 1.618) % 7, crouch: this.actions.has('attack') ? 0.6 : 1 })
   }
 
   private fade(name: string, time = -1) {
@@ -188,20 +227,39 @@ export class CreatureActor {
     this.seen = false
     this.acc += dt
     this.tick++
-    if (p.dead01 >= 0) {
-      // Death clip once, clamped on its last frame, else the topple above; settled, the mixer stops for good
-      const death = this.fade('death')
-      if (death) {
-        death.setLoop(T.LoopOnce, 1)
-        death.clampWhenFinished = true
-        death.timeScale = 1
-      }
-      this.mixer.update(this.acc)
-      this.acc = 0
-      if (death ? p.deadAge >= death.getClip().duration + 0.2 : p.dead01 >= 1) this.frozen = true
+    const dead = p.dead01 >= 0
+    if (!dead && (rate === 0 || (rate < 1 && this.tick % 2))) return
+    const step = Math.min(this.acc, 0.1)
+    this.acc = 0
+    // The mixer only writes a bone whose value changed, so what was laid over the last pose comes off first
+    if (this.saved) for (let i = 0; i < this.moved.length; i++) this.moved[i].quaternion.copy(this.keep[i])
+    const at = this.root.position,
+      // One object, refilled: a pose allocates nothing
+      m = this.motion.step(Object.assign(this.input, p, { dt: step, x: at.x, y: at.y, z: at.z, yaw: -this.root.rotation.y }))
+    if (m.hit) this.flinch?.reset().setEffectiveWeight(m.hit > 1 ? 1 : 0.7).play()
+    this.clips(p, m, dead)
+    this.mixer.update(step)
+    for (let i = 0; i < this.moved.length; i++) this.keep[i].copy(this.moved[i].quaternion)
+    this.saved = true
+    this.overlay(step, p, m, dead)
+    const death = this.actions.get('death')
+    if (dead && (death ? p.deadAge >= death.getClip().duration + 0.2 : p.dead01 >= 1)) this.frozen = true
+  }
+
+  // Which clip plays, and how fast
+  private clips(p: CreaturePose, m: Motion, dead: boolean) {
+    // The death clip rolls to one side: its mirror image drops the beast away from a blow from the other
+    const other = !!this.spec && m.side !== this.spec.falls && this.actions.has('death-other'),
+      death = dead ? this.fade(other ? 'death-other' : 'death') : undefined
+    if (death) {
+      // Once, clamped on its last frame
+      death.setLoop(T.LoopOnce, 1)
+      death.clampWhenFinished = true
+      death.timeScale = 1
+      this.recover = false
       return
     }
-    if (rate === 0 || (rate < 1 && this.tick % 2)) return
+    if (dead) return // no death clip: the topple above
     const attack = this.actions.get('attack'),
       timing = this.meta.attack,
       striking = p.dash01 >= 0 || p.wind01 >= 0
@@ -224,36 +282,70 @@ export class CreatureActor {
       attack.clampWhenFinished = true
     } else {
       this.recover = false
-      this.loco = locoClip(this.loco, p.speed)
+      // Timed to the ground it really covers; a turn on the spot still steps
+      const scale = this.root.scale.x,
+        round = Math.abs(m.turn) > 1.2 ? Math.abs(m.turn) * (this.spec?.reach ?? 0) * 0.6 * scale : 0,
+        speed = Math.max(Math.abs(m.vf), round),
+        up = runAt(this.meta.stride, scale)
+      this.loco = locoClip(this.loco, speed, up, up * 0.86)
       const a = this.fade(this.loco)
       if (a) {
         a.setLoop(T.LoopRepeat, Infinity)
-        a.timeScale = this.loco === 'idle' ? 1 : timeScaleFor(p.speed, this.meta.stride[this.loco])
+        a.timeScale = this.loco === 'idle' ? 1 : gaitScale(speed, this.meta.stride[this.loco] * scale) * (m.vf < -0.15 ? -1 : 1)
       }
     }
-    this.mixer.update(this.acc)
-    this.acc = 0
-    // Overlays on the sidecar bones, after the mixer wrote this frame's pose (every bone is keyed, so nothing accumulates)
-    const { head, neck, jaw, spine } = this.bones
-    const noClip = !attack
-    if (jaw) this.bend(jaw, X, jawOpen(p.wind01, p.dash01))
-    if (head && noClip) {
-      // The hog has no attack clip: the head drops in the tell and tosses up as the tusks land
-      const dip = p.wind01 >= 0 ? 0.35 * p.wind01 : 0,
-        toss = p.dash01 >= 0 ? -0.6 * Math.sin(Math.PI * clamp01((p.dash01 - 0.55) / 0.45)) : 0
-      this.bend(head, X, dip + toss)
-    }
-    if (neck && p.stun > 0) this.bend(neck, X, 0.4 * clamp01(p.stun / 0.3))
-    if (spine && p.hurt > 0) this.bend(spine, Y, -0.22 * clamp01(p.hurt) * Math.sign(Math.sin(p.hitDir) || 1))
   }
 
-  // Rotate a bone about an axis of the creature's own frame, through the bone's pivot
-  private bend(bone: T.Object3D, axis: T.Vector3, angle: number) {
-    if (!angle || !bone.parent) return
-    this.body.getWorldQuaternion(QA)
-    bone.parent.getWorldQuaternion(QB)
-    AX.copy(axis).applyQuaternion(QA).applyQuaternion(QB.invert())
-    bone.quaternion.premultiply(QA.setFromAxisAngle(AX, angle))
+  // Lean, bend, flinch, look and planted feet, over what the clip posed
+  private overlay(dt: number, p: CreaturePose, m: Motion, dead: boolean) {
+    const { head, neck, jaw, spine } = this.bones,
+      h = this.meta.height,
+      f = this.flex,
+      plant = this.legs.length > 0 && !dead && p.dash01 < 0 && p.dist < 25
+    this.motionTime += dt
+    f.position.set(0, 0, 0)
+    f.rotation.set(0, 0, 0)
+    f.scale.set(1, 1, 1)
+    if (plant) {
+      this.tilt.updateWorldMatrix(true, true)
+      sampleLegs(this.legs)
+    } else for (const l of this.legs) (l.held = false), (l.w = 0)
+    f.position.set(m.x * h, m.y * h, m.z * h)
+    // The hog has no waiting clip either: it paws the sand, then throws its head with a snort, its flanks heaving
+    const wait = !this.actions.has('attack') && !dead ? m.waiting : 0,
+      beat = (this.motionTime + m.kind.seed) % 3.4,
+      scrape = wait * clamp01((1.5 - beat) * 4) * clamp01(beat * 4),
+      fling = beat > 1.8 && beat < 2.6 ? wait * Math.sin(((beat - 1.8) / 0.8) * Math.PI) : 0,
+      heave = wait * Math.sin(this.motionTime * 5.5)
+    f.rotation.set(m.pitch + 0.1 * fling, -m.yaw, -m.roll, 'YXZ')
+    f.scale.set(1 + 0.05 * heave, 1 + 0.03 * heave, 1)
+    f.updateWorldMatrix(true, true)
+    const front = neck && neck !== head ? [...spine, neck] : spine
+    for (const b of front) turnBone(b, f, 0, 1, 0, -m.bend / front.length)
+    // The hog has no attack clip: the head drops in the tell and tosses up as the tusks land
+    const noClip = !this.actions.has('attack'),
+      toss = noClip && p.dash01 >= 0 ? -0.7 * Math.sin(Math.PI * clamp01((p.dash01 - 0.55) / 0.45)) : 0,
+      dip = m.dip + toss + 0.45 * scrape - 0.9 * fling + (noClip && p.wind01 >= 0 ? 0.25 * p.wind01 : 0) + (dead && !this.spec?.onBack ? 0.25 * clamp01(p.deadAge) : 0) // belly up, a drooped head would dig in
+    const shake = 0.35 * fling * Math.sin(this.motionTime * 24)
+    if (head && head !== this.hips) {
+      if (neck !== head) {
+        turnBone(neck, f, 0, 1, 0, -m.head * 0.45)
+        turnBone(neck, f, 1, 0, 0, -dip * 0.55)
+      }
+      turnBone(head, f, 0, 1, 0, -m.head * 0.6 + shake)
+      turnBone(head, f, 1, 0, 0, -dip * 0.5)
+    }
+    turnBone(jaw, f, 1, 0, 0, -(dead ? 0.22 : jawOpen(p.wind01, p.dash01)))
+    // The tail lags behind a turn; a swimmer's body beats as fast as it goes
+    const n = this.tail.length,
+      wave = this.spec?.swim && !dead ? (0.05 + 0.025 * Math.min(5, Math.abs(m.vf))) * (n > 8 ? 0.7 : 1) : 0
+    for (let i = 0; i < n; i++) turnBone(this.tail[i], f, 0, 1, 0, (-m.tail * 1.4) / n + wave * Math.sin(m.phase - i * (n > 8 ? 0.6 : 0.85)) * ((i + 1) / n))
+    if (plant) {
+      f.updateWorldMatrix(true, true)
+      const dig = Math.max(noClip ? m.crouch : 0, scrape),
+        paw = dig > 0.05 ? { k: dig, t: this.motionTime, back: AX.set(0, 0, 1).applyQuaternion(f.getWorldQuaternion(QA)) } : undefined
+      plantLegs(this.legs, this.tilt, h, dt, true, paw)
+    }
   }
 
   dispose() {

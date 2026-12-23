@@ -1,0 +1,155 @@
+// Animal behaviour on the real Simulation and island 0, without WebGL: stalking, fright, herd alarm, water, walls, leash, crabs.
+const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
+require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file)
+const { Simulation } = require('../src/game/simulation.ts')
+const { expedition, fresh } = require('../src/game/journey.ts')
+const { defaults } = require('../src/game/catalog.ts')
+const { islands, dist, ground, place, step, angle } = require('../src/game/world.ts')
+const { KIN, makeAnimal, thinkAnimal, makeCrab, thinkCrab } = require('../src/game/wildlife.ts')
+
+const settings = () => ({ ...defaults, binds: { ...defaults.binds } })
+const s = new Simulation(expedition(settings(), 0, false, fresh(settings())), { down: () => false, hit: () => false, press: new Set(), hold: new Set(), move: { x: 0, z: 0 }, look: { x: 0, y: 0 } }, () => {})
+s.barriers = []
+const dt = 1 / 60
+let t = 0
+function hero(p, speed = 0, crouch = false) { s.j.x = p.x; s.j.z = p.z; s.speed = speed; s.crouch = crouch }
+function run(herd, seconds, each) {
+  for (let f = 0; f < seconds / dt; f++) {
+    t += dt
+    for (const a of herd) thinkAnimal(a, s, herd, t, dt)
+    each?.()
+  }
+}
+// a flat dry meadow to stand in
+let meadow
+for (let x = -60; x <= 60 && !meadow; x += 8) for (let z = 40; z < 220; z += 8) {
+  const p = place(0, x, z)
+  if ([...Array(16).keys()].every((k) => [10, 20, 30].every((r) => { const h = ground(step(p, (k / 16) * Math.PI * 2, r)); return h > 3 && Math.abs(h - ground(p)) < r * 0.5 }))) { meadow = p; break }
+}
+assert.ok(meadow, 'a meadow')
+const troop = (species, n = 3) => [...Array(n).keys()].map((i) => makeAnimal(species, step(meadow, (i / n) * Math.PI * 2, 2.5), i + 1))
+
+// a crouched stalker gets close
+{
+  const [a] = troop('coati', 1)
+  a.state = 'graze'; a.until = 1e9; a.yaw = 0
+  hero(step(a.p, Math.PI, 20), 1.2, true)
+  run([a], 14, () => { const d = dist(a.p, s.j); if (d > 6) hero(step(s.j, angle(s.j, a.p), 1.2 * dt), 1.2, true); else s.speed = 0 })
+  assert.ok(a.state !== 'flee' && a.state !== 'hop', `crouched to ${dist(a.p, s.j).toFixed(1)} m without flight, was ${a.state}`)
+}
+// a sprint at 8 m: startled, then gone; the troop goes with it
+for (const species of ['coati', 'tapir']) {
+  const herd = troop(species), [a] = herd
+  hero(step(a.p, 0, 8), 7)
+  const from = { ...s.j }, start = herd.map((o) => dist(o.p, from))
+  const seen = new Set()
+  let top = 0
+  run([...herd], 3, () => { seen.add(a.state); top = Math.max(top, a.speed) })
+  assert.ok(seen.has('hop') || seen.has('flee'), `${species} takes fright`)
+  assert.ok(seen.has('flee'), `${species} flees: ${[...seen]}`)
+  assert.ok(herd.every((o, i) => dist(o.p, from) > start[i] + 3), `${species}: the whole troop runs`)
+  assert.ok(top <= KIN[species].top + 0.01, `${species}: no faster than its gallop`)
+}
+// only one of them can see it: the alarm still spreads
+{
+  const herd = troop('coati')
+  herd.forEach((o) => { o.state = 'graze'; o.until = t + 100 })
+  herd[0].fear = 1.5
+  hero(step(meadow, 0, 60))
+  run(herd, 0.2)
+  assert.ok(herd.every((o) => o.fear > 1), 'alarm runs through the troop')
+}
+// chased for a long time: stays on the leash, never in water, and walks home after
+{
+  const herd = troop('coati'), [a] = herd
+  let wet = 0, far = 0
+  hero(step(a.p, 1, 7), 7)
+  run(herd, 25, () => {
+    if (dist(a.p, s.j) > 6) hero(step(s.j, angle(s.j, a.p), 6.5 * dt), 7)
+    for (const o of herd) { wet += ground(o.p) < 0.05 ? 1 : 0; far = Math.max(far, dist(o.p, o.home)) }
+  })
+  assert.equal(wet, 0, 'none enters water')
+  assert.ok(far < KIN.coati.leash + 8, `leash: ${far.toFixed(1)} m`)
+  hero(step(meadow, 0, 300))
+  run(herd, 70)
+  assert.ok(herd.every((o) => dist(o.p, o.home) < 12), `home again: ${herd.map((o) => dist(o.p, o.home).toFixed(0))}`)
+}
+// chased straight at the sea, it turns aside
+{
+  let shore
+  for (let r = 20; r < 500 && !shore; r += 1) { const p = step(meadow, Math.PI, r); if (ground(p) < 0.05) shore = step(meadow, Math.PI, r - 5) }
+  if (shore) {
+    const a = makeAnimal('coati', shore, 9)
+    a.fear = 1.5; a.yaw = Math.PI
+    hero(step(shore, 0, 7), 7)
+    let wet = 0
+    run([a], 6, () => { wet += ground(a.p) < 0.05 ? 1 : 0; a.fear = 1.5 })
+    assert.equal(wet, 0, 'turns at the shore')
+  }
+}
+// a wall of trunks between it and safety: round, never through
+{
+  const a = makeAnimal('tapir', meadow, 3)
+  s.barriers = [...Array(9).keys()].map((k) => { const p = step(step(meadow, Math.PI, 5), Math.PI / 2, (k - 4) * 1.1); return { x: p.x, z: p.z, r: 0.7, h: 99 } })
+  a.yaw = Math.PI; a.fear = 1.5
+  hero(step(meadow, 0, 6), 7)
+  let inside = 0
+  run([a], 5, () => { for (const w of s.barriers) inside = Math.max(inside, w.r + KIN.tapir.body - dist(a.p, w)); a.fear = 1.5 })
+  assert.ok(inside < 0.02, `through a wall by ${inside.toFixed(2)} m`)
+  assert.ok(dist(a.p, meadow) > 6, 'gets away all the same')
+  s.barriers = []
+}
+// the iguana never strays from its spot
+{
+  const a = makeAnimal('iguana', meadow, 4)
+  hero(step(meadow, 0, 3), 3)
+  let far = 0, moved = 0
+  run([a], 12, () => { far = Math.max(far, dist(a.p, meadow)); moved = Math.max(moved, a.speed); if (dist(a.p, s.j) > 1.5) hero(step(s.j, angle(s.j, a.p), 2 * dt), 3); else s.speed = 0 })
+  assert.ok(moved > 1.5, 'it dashes')
+  assert.ok(far <= KIN.iguana.leash + 0.5, `iguana ${far.toFixed(1)} m from its place (reach 4.3 m)`)
+}
+// paused: nothing moves; same seed: same place
+{
+  const a = makeAnimal('coati', meadow, 7), b = makeAnimal('coati', meadow, 7)
+  hero(step(meadow, 0, 200))
+  run([a], 20)
+  t -= 20
+  run([b], 20)
+  assert.ok(dist(a.p, b.p) < 1e-6, 'repeatable')
+  const was = { ...a.p }
+  thinkAnimal(a, s, [a], t, 0)
+  assert.deepEqual(a.p, was, 'paused')
+}
+// crabs sit and scuttle in bursts, raise their claws, then run; never into a hut
+{
+  const land = islands[0]
+  let shore
+  for (let r = 0; r < land.rz * 1.4 && !shore; r += 2) { const p = step(land, Math.PI / 2, r); if (ground(p) < 0.8 && ground(p) > 0.3) shore = p }
+  assert.ok(shore, 'a beach')
+  const c = makeCrab(shore, 2)
+  hero(step(shore, 0, 100))
+  let still = 0, moving = 0
+  for (let f = 0; f < 1200; f++) { t += dt; thinkCrab(c, s, t, dt); if (c.speed) moving++; else still++ }
+  assert.ok(still > 200 && moving > 200, `bursts: ${moving} moving, ${still} still`)
+  hero(step(c.p, 0, 3.5))
+  for (let f = 0; f < 60; f++) { t += dt; thinkCrab(c, s, t, dt) }
+  assert.ok(c.threat > 0.9 && !c.speed, 'squares up')
+  hero(step(c.p, 0, 1.5))
+  const d = dist(c.p, s.j)
+  for (let f = 0; f < 12; f++) { t += dt; thinkCrab(c, s, t, dt) }
+  assert.ok(c.speed > 1 && c.threat < 0.5, 'runs')
+  for (let f = 0; f < 150; f++) { t += dt; thinkCrab(c, s, t, dt) }
+  assert.ok(dist(c.p, s.j) >= 3 && c.threat > 0.8, `clear of the foot, it squares up again (${dist(c.p, s.j).toFixed(1)} m from ${d.toFixed(1)})`)
+  // followed, it goes again: never stuck beside the hero, even with water on one side
+  for (let n = 0; n < 6; n++) {
+    hero(step(c.p, n, 2.2))
+    for (let f = 0; f < 90; f++) { t += dt; thinkCrab(c, s, t, dt) }
+    assert.ok(dist(c.p, s.j) > 2.6, `chase ${n}: still ${dist(c.p, s.j).toFixed(1)} m away`)
+  }
+  s.barriers = [{ x: c.p.x + 0.8, z: c.p.z, r: 0.6, h: 99 }]
+  hero(step(c.p, 0, 100))
+  let inside = 0
+  for (let f = 0; f < 1800; f++) { t += dt; thinkCrab(c, s, t, dt); inside = Math.max(inside, 0.6 - dist(c.p, s.barriers[0])) }
+  assert.ok(inside <= 0, `crab in the hut by ${inside.toFixed(2)}`)
+}
+console.log('wildlife-check ok')

@@ -17,6 +17,7 @@ import { phaseOf } from './delve/temples'
 import { sideOf } from './marine'
 import { ZONE_CONTROL } from './input'
 import { BESTIARY_ELITES, isCreature, SPECIES, SQUADS, type Dash } from './bestiary'
+import { isCritter } from './creature-anim'
 import { AFFIXES, type AffixId, type Rank, type Unique } from './packs'
 import { CHARM_IDS } from './satchel'
 import {
@@ -163,7 +164,7 @@ export type Mob = Point & {
   calls?: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
-export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number }
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number; y?: number }
 // A wreck of your own ship (keep) lies on the surface for the whole session
 export const bodyHold = (b: Body) => (b.keep ? Infinity : b.boat ? 60 : 25)
 // Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
@@ -974,7 +975,7 @@ export class Combat {
     if (hp0 >= max * 0.35 && j.hp < max * 0.35) this.event('lowLife')
   }
   // Leave the killing blow's body on the ground; the oldest held one sinks out when the cap is reached
-  bury(m: Mob, knockDir: number) {
+  bury(m: Mob, knockDir: number, knock = 0) {
     const t = this.sim.time,
       held = this.bodies.filter((b) => t - b.t0 < bodyHold(b))
     if (held.length >= this.bodyCap) this.sinkOut(held[0])
@@ -992,9 +993,10 @@ export class Combat {
           z = o.z + Math.sin(a) * 1.5
         }
       }
-    // A foe of the open world is thrown by the blow that kills it, fodder the farthest
-    const fling = !this.sim.living || m.boat ? undefined : isFodder(m) ? 3 : m.rank ? 0.6 : 1
-    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling })
+    // A foe of the open world is thrown by the blow that kills it, fodder the farthest. An animal keeps the momentum of a heavy blow anywhere
+    const beast = !!SPECIES[m.name]?.creature || isCritter(m.name)
+    const fling = m.boat || (!this.sim.living && !beast) ? undefined : (!this.sim.living ? 0.5 : isFodder(m) ? 3 : m.rank ? 0.6 : 1) * (beast && knock > 4 ? 1.8 : 1)
+    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling, y: m.y })
   }
   // What a foe on foot carried besides gear: food and, for keys 1-4, charms. A leader always has one
   private spoils(m: Mob) {
@@ -1166,7 +1168,7 @@ export class Combat {
         s.packs.record(m.unique) // with the kill: its crew may still stand when you save
       }
       m.dead = 0.66
-      if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m))
+      if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m), knock)
       if (!m.boat && m.y === undefined) s.pulse('stain', 1, m)
       s.persist() // a kill and its reward are saved at once
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
@@ -1941,6 +1943,11 @@ export class Combat {
           }
           continue
         }
+      }
+      // A big beast stands off by its own length: walked into, it gives ground, so the two bodies do not cross
+      if (sp?.stand && d < sp.stand) {
+        const back = step(m, angle(j, m), Math.min(sp.stand - d, dt * 5))
+        if (s.shove(m, back)) Object.assign(m, back)
       }
       // Tactical group AI: flanking strafe when another ally is already winding up
       const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81

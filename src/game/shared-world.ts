@@ -9,6 +9,7 @@ import { loadAssets, type Assets } from './assets'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
+import { createFlock } from './flock'
 import { createReef } from './reef'
 import { landscape } from './village'
 import { wildSites } from './wilds'
@@ -133,6 +134,7 @@ export class SharedWorld {
   readonly terrain: ReturnType<typeof createTerrain>
   readonly channels: ReturnType<typeof watercourses>
   readonly ecology: ReturnType<typeof createEcology>
+  readonly birds: ReturnType<typeof createFlock>
   readonly reef: ReturnType<typeof createReef>
   readonly gpuRenderer: string
   readonly gpuVendor: string
@@ -234,6 +236,7 @@ export class SharedWorld {
     this.terrain = createTerrain(this.sea, assets.textures, this.clock, this.sunDir, this.tint, this.wind, compact)
     this.channels = watercourses(this.sea, assets, this.clock, compact)
     this.ecology = createEcology(this.sea, compact)
+    this.birds = createFlock(this.sea, compact)
     this.reef = createReef(this.sea, compact)
   }
 
@@ -345,6 +348,7 @@ export class SharedWorld {
     this.terrain.update(j, sim.night, eye)
     this.channels(sim)
     this.ecology(sim)
+    this.birds.update(sim)
     this.reef(sim)
     const qMult = quality === 'Cinematic' ? 1.38 : quality === 'Performance' ? 0.78 : 1
     this.biomes.forEach((b, id) => {

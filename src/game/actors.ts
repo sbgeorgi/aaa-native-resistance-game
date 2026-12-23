@@ -20,10 +20,14 @@ import { SPECIES, dash01, ringRadius, type KitPiece, type Species } from './best
 import type { Rank } from './packs'
 import { CreatureActor, requestCreature, type CreaturePose, dressBoa, foeSkin, regalia, shadeParts, shieldParts, type FoeSkin, type Regalia } from './creatures'
 import { CUES, isCritter, flash } from './creature-anim'
+import { RIGS } from './creature-rig'
+import { perchedMacaw, posePerched } from './flock'
 import { CritterActor } from './critters'
 import { bindFigure } from './rig'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { sound } from './sound'
+import { fauna } from './ecology'
+import { makeAnimal, thinkAnimal, type Animal } from './wildlife'
 import type { Zone } from './zones'
 
 function gear(a: Assets, id: number) {
@@ -631,7 +635,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     c.root.position.set(p.x, y, p.z)
     c.root.rotation.y = -yaw
     // a critter's colours are its own, not a dark texture: lifting them turned a ranked crab porcelain white
-    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint, sp?.model === 'hog' ? 9 : isCritter(name) ? 1 : 1.5)
+    const hog = sp?.model === 'hog' // its near-black coat drew as a cut-out: warmed to a dark brown
+    c.look((sp?.scale ?? 1) * (owner.size ?? 1), sp?.tint ?? 1, owner.tint ?? (hog ? 0xffbe8c : undefined), hog ? (owner.tint === undefined ? (sp.tint ?? 1) * 1.6 : 9) : isCritter(name) ? 1 : 1.5)
     c.pose(dt, pose, !fast && pose.dist < 25 && pose.dead01 < 0)
     let hide = hides.get(c)
     if (!hide) {
@@ -653,12 +658,19 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     return true
   }
   // Ground slope along the heading and across it, near ones only (the npc() rule)
-  const lean = (p: Point, y: number, yaw: number): [number, number] => {
+  // reach: half the body's length, so an animal lies along the ground under all its feet, not the pebble under its middle
+  const lean = (p: Point, y: number, yaw: number, reach = 0.18): [number, number] => {
     if (dist(p, me) >= (fast ? 12 : 25)) return [0, 0]
     const hc = ground(p)
     if (Math.abs(hc - y) > 0.25) return [0, 0]
-    const sx = (ground({ x: p.x + 0.18, z: p.z }) - hc) / 0.18,
-      sz = (ground({ x: p.x, z: p.z + 0.18 }) - hc) / 0.18
+    // a drop of more than its own reach is an edge, not a slope
+    const slope = (x: number, z: number) => {
+      const a = ground({ x: p.x + x, z: p.z + z }) - hc,
+        b = reach > 0.2 ? hc - ground({ x: p.x - x, z: p.z - z }) : a
+      return (Math.abs(a) > reach * 1.2 ? 0 : (a + (Math.abs(b) > reach * 1.2 ? 0 : b)) / 2) / reach
+    }
+    const sx = slope(reach, 0),
+      sz = slope(0, reach)
     return [Math.atan(sx * Math.sin(yaw) - sz * Math.cos(yaw)), Math.atan(sx * Math.cos(yaw) + sz * Math.sin(yaw))]
   }
   const cloth = new WeakMap<T.Object3D, { time: T.IUniform<number>; load: T.IUniform<number>; sheet: T.IUniform<number>; own: T.IUniform<number>; tear: T.IUniform<number>; furl: T.IUniform<number> }>()
@@ -815,12 +827,14 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   let turtle: Point | null = null, heading = 0
   const animal = (key: string, p: Point, y: number, t: number, d: number, spirit = false, from?: Point) => {
     if (key === 'ReefGuardian') key = 'ReefTurtle'
-    const flying = key === 'Macaw' || key === 'Sunbird' || key === 'MistHeron'
+    const perched = key === 'Macaw'
+    const flying = key === 'Sunbird' || key === 'MistHeron'
     const ocean = key === 'LaughingRay' || key === 'Dreamray' || key === 'ReefTurtle'
     const herald = key === 'StormHerald'
     const obj = reuse(
       key,
       () => {
+        if (perched) return perchedMacaw()
         const root = new T.Group(),
           body = key === 'ReefTurtle' ? shortcut('ReefTurtle') : kit(key)
         root.add(body)
@@ -844,7 +858,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       },
       p,
       y + (ocean ? 0.04 : flying ? 1.17 : herald ? 3.7 : 0),
-      Math.sin(t * 0.17 + p.z) * 0.71,
+      perched ? 0 : Math.sin(t * 0.17 + p.z) * 0.71, // the macaw's post does not swing
       spirit ? (herald ? 2.54 : 2) : 1,
     )
     if (flying) {
@@ -868,7 +882,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       obj.rotation.y += Math.PI
     }
     // A catalogued animal on the ground notices you: turns within 10 m, leans away and hops under 4 m (render only, it never moves)
-    if (from && !flying && !ocean && !herald && !spirit && d < 10) {
+    if (perched) posePerched(obj, t, Math.abs(p.x + p.z), from ? d : 99, from ? -angle(p, from) - obj.rotation.y : 0) // it never leaves its post
+    if (from && !perched && !flying && !ocean && !herald && !spirit && d < 10) {
       const to = angle(p, from),
         look = clamp((10 - d) / 3),
         shy = clamp((4 - d) / 2)
@@ -878,6 +893,20 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     }
     if (spirit) light(p, obj.position.y + 1.05, 5.9 + Math.sin(t), 0x4dfde8, 0.6)
     return obj
+  }
+  // The catalogued iguana is a live lizard: it basks, bobs and dashes about its spot, which stays where the field guide has it
+  const lizards = new Map<string, { view: ReturnType<typeof fauna>; a: Animal; herd: Animal[]; t: number }>()
+  const lizard = (o: POI, s: Simulation, d: number) => {
+    let v = lizards.get(o.id)
+    if (!v) {
+      const seed = Math.abs(Math.round(o.x * 7 + o.z * 13)), a = makeAnimal('iguana', o, seed)
+      lizards.set(o.id, (v = { view: fauna('iguana', seed), a, herd: [a], t: s.time }))
+    }
+    const dt = clamp(s.time - v.t, 0, 0.05), a = v.a, view = v.view
+    v.t = s.time
+    thinkAnimal(a, s, v.herd, s.time, dt)
+    reuse('lizard' + o.id, () => view.root, a.p, ground(a.p), a.yaw)
+    view.pose(dt, s.time, a.g, d, !fast)
   }
   const loose = (o: POI, s: Simulation, d: number, dt: number) => {
     const t = s.time,
@@ -914,7 +943,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         }
         break
       case 'animal':
-        if (s.task?.statue !== o.name && d < (fast ? 29 : 74)) animal(o.name, o, Math.max(-0.22, h), t, d, false, me)
+        if (s.task?.statue === o.name || d >= (fast ? 29 : 74)) break
+        if (o.name === 'Iguana') lizard(o, s, d)
+        else animal(o.name, o, Math.max(-0.22, h), t, d, false, me)
         break
       case 'song':
       case 'relic':
@@ -995,11 +1026,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       }
       const sp = SPECIES[b.name]
       if (sp?.creature || isCritter(b.name)) {
-        const y = sp?.swim ? s.floor(b) : Math.max(s.floor(b), -0.72),
-          [pitch, roll] = lean(b, y, b.yaw),
+        // a sea beast killed in open water sinks from where it was to the bed
+        const y = sp?.swim ? Math.max(s.floor(b), (b.y ?? -Infinity) - age * 0.6) : Math.max(s.floor(b), -0.72),
+          [pitch, roll] = lean(b, y, b.yaw, RIGS[sp?.model ?? '']?.reach || undefined),
           d = dist(b, s.j)
         if (out >= 1 && s.delve) continue
-        if (beast(b, sp, b, y - 0.8 * out - settle, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
+        if (beast(b, sp, b, y - 0.8 * out - settle, b.yaw, dt, { speed: 0, wind01: -1, dash01: -1, heavy: false, hurt: Math.max(0, 0.26 - age) / 0.26, hitDir: delta(b.yaw, b.knockDir + Math.PI), stun: 0, dead01: clamp(age / 0.6), deadAge: age, pitch, roll, dist: d, leap: 0 }, c.bodyCap) && !voice.has(b)) {
           voice.set(b, { wind: 0, dash: -1, action: 0 })
           if (age < 0.5 && d < 45) sound.play(CUES[isCritter(b.name) ? b.name : sp!.model!].death)
         }
@@ -1441,7 +1473,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         // 0.18 creature: drawn by its own skinned model, or not at all while that loads
         const d01 = dash01(mob),
           wind01 = mob.wind > 0 ? clamp(1 - mob.wind / (mob.windMax || 1)) : -1,
-          [pitch, roll] = mob.y === undefined ? lean(drawAt, h, mob.yaw) : [0, 0]
+          [pitch, roll] = mob.y === undefined ? lean(drawAt, h, mob.yaw, RIGS[sp?.model ?? '']?.reach || undefined) : [0, 0]
         const drawn = beast(mob, sp, drawAt, h, mob.yaw, dt, {
           speed: mob.speed,
           wind01,

@@ -34,6 +34,7 @@ import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
+import { createFlock } from './flock'
 import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
@@ -248,6 +249,7 @@ export class Engine {
   private channels: ReturnType<typeof watercourses>
   private ecology: ReturnType<typeof createEcology>
   private reef: ReturnType<typeof createReef>
+  private birds: ReturnType<typeof createFlock>
   private terrain: ReturnType<typeof createTerrain>
   private cast: ReturnType<typeof createCast>
   private cave: Chamber | null = null
@@ -417,6 +419,7 @@ export class Engine {
     // water impacts ring the surface (tidecall, cannon splash, a hull going down); the hull's own spray is the trail's job
     this.sim.emit = (e) => {
       this.effects.pulse(e)
+      if (!this.sim.below) this.birds.pulse(e) // underground the birds do not update: a shot down there would lift them on surfacing
       this.terrain.wake.onPulse(e, this.sim.time, this.sim.swimming)
     }
     this.sim.cut = (p) => cutGrass(p.x, p.z, this.sim.time)
@@ -426,6 +429,7 @@ export class Engine {
     }
     this.channels = watercourses(this.sea, a, this.clock, this.low)
     this.ecology = createEcology(this.sea, this.low)
+    this.birds = createFlock(this.sea, this.low)
     this.reef = createReef(this.sea, this.low)
     this.deep.dress = this.reef.dress
     if (this.sim.field?.clearing) this.buildTrialCourt(this.sim.field.clearing)
@@ -1166,6 +1170,7 @@ export class Engine {
       this.terrain.update(j, s.night, this.eye)
       this.channels(s)
       this.ecology(s)
+      this.birds.update(s)
       this.reef(s)
       touch.hero.set(j.x, s.y, j.z, s.sailing || s.swimming ? 0 : 1.2) // plants part around a walker
     }
@@ -1355,6 +1360,7 @@ export class Engine {
         else if (o.material && !o.material.userData?.sharedAsset) baked.add(o.material)
         if (o instanceof T.InstancedMesh && !o.userData?.sharedAsset) o.dispose()
         if (o instanceof T.SkinnedMesh && !o.userData?.sharedAsset) o.skeleton.dispose()
+        if (o instanceof T.BatchedMesh) o.dispose()
       }
     })
     baked.forEach((m) => m.dispose())

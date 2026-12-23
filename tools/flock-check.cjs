@@ -1,0 +1,196 @@
+// Birds (0.29): never inside the ground, a roof or a trunk; flush when run at, settle again well away; repeatable; still when paused.
+const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
+require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
+const { createBirds, solidAt, roofAt } = require('../src/game/flock.ts')
+const { dist, ground, step, village, tau, islands, nearSite, rand } = require('../src/game/world.ts')
+const { berth } = require('../src/game/places.ts')
+
+let checks = 0
+const ok = (cond, msg) => { assert.ok(cond, msg); checks++ }
+const DT = 1 / 60
+const HOME = village(0)
+
+// a village of round huts, a few palms and forest trunks on dry ground, as the engine's barrier list would hold them
+function walls() {
+  const list = [], rng = rand(71)
+  const free = (p, r) => ground(p) > 0.7 && !list.some((w) => dist(w, p) < w.r + r + 1)
+  const add = (n, r, make) => {
+    for (let k = 0, got = 0; k < 4000 && got < n; k++) {
+      const p = step(HOME, rng() * tau, 12 + rng() * 55)
+      if (free(p, r)) { list.push({ ...p, ...make(p) }); got++ }
+    }
+  }
+  add(7, 3.04, (p) => ({ r: 3.04, h: 99, k: 'hut' }))
+  add(3, 2.6, (p) => ({ r: 2.6, h: 99, k: 'hut', b: true }))
+  add(14, 0.2, (p) => ({ r: 0.19, h: ground(p) + 6.4, k: 'palm' }))
+  add(40, 0.6, (p) => ({ r: 0.5, h: 99, tree: true }))
+  return list
+}
+const WALLS = walls()
+ok(WALLS.filter((w) => w.k === 'hut').length === 10, 'the test village stands')
+
+function make() {
+  const s = { j: { x: HOME.x, z: HOME.z }, time: 0, speed: 0, crouch: false, sailing: false, barriers: WALLS, combat: { strike: 0, live: [] } }
+  const sim = createBirds(false)
+  return { s, sim, birds: () => sim.flocks.flatMap((f) => f.birds) }
+}
+let worst = { ground: 0, wall: 0, jump: 0, snaps: 0, frames: 0, gap: 9 }
+const was = new Map()
+function sound(w, when) {
+  // two sandpipers on the sand never draw as one bird
+  const stand = w.sim.flocks.filter((f) => f.placed && f.kind === 'piper').flatMap((f) => f.birds).filter((b) => b.state === 'ground')
+  stand.forEach((a, i) => stand.slice(i + 1).forEach((b) => (worst.gap = Math.min(worst.gap, dist(a, b)))))
+  for (const b of w.sim.flocks.filter((f) => f.placed).flatMap((f) => f.birds)) {
+    if (!Number.isFinite(b.x + b.y + b.z + b.yaw + b.flap + b.fold + b.pitch + b.roll)) assert.fail(`${b.kind} is NaN ${when}`)
+    worst.ground = Math.max(worst.ground, ground(b) - b.y)
+    for (const wall of WALLS) worst.wall = Math.max(worst.wall, solidAt(wall, b.x, b.y, b.z) - b.y)
+    const at = was.get(b)
+    if (at && dist(at, b) + Math.abs(at.y - b.y) < 30) {
+      const moved = Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z)
+      worst.jump = Math.max(worst.jump, moved)
+      worst.frames++
+      if (moved > 0.3) worst.snaps++
+    }
+    was.set(b, { x: b.x, y: b.y, z: b.z })
+    if (worst.ground > 0.03 || worst.wall > 0.06) assert.fail(`${b.kind} ${b.k} inside ${worst.ground > 0.03 ? 'the ground' : 'a barrier'} ${when} (${b.state}, ${worst.ground.toFixed(2)}/${worst.wall.toFixed(2)})`)
+  }
+}
+function run(w, seconds, hero) {
+  for (let n = Math.round(seconds / DT); n > 0; n--) {
+    w.s.time += DT
+    hero?.(w.s)
+    w.sim.update(w.s)
+    sound(w, `at t=${w.s.time.toFixed(2)}`)
+  }
+}
+const flying = (list) => list.filter((b) => b.state === 'fly' || b.state === 'land').length
+// run the hero at a point, stopping short of it
+const toward = (p, speed, stop) => (s) => {
+  const d = dist(s.j, p)
+  s.speed = d > stop ? speed : 0
+  if (d > stop) Object.assign(s.j, step(s.j, Math.atan2(p.x - s.j.x, s.j.z - p.z), speed * DT))
+}
+
+const w = make()
+ok(islands[nearSite(HOME).id].peak >= 40, 'the home island has macaws')
+run(w, 3)
+const pipers = w.sim.flocks.find((f) => f.kind === 'piper'), macaws = w.sim.flocks.filter((f) => f.kind === 'macaw')
+ok(pipers.placed && pipers.birds.length === 6, 'six sandpipers on the shore')
+ok(macaws.length === 2 && macaws.every((f) => f.placed && f.birds.length === 4), 'two flocks of four macaws')
+ok(pipers.birds.every((b) => ground(b) > 0.02 && ground(b) < 0.85), 'sandpipers stand on the tideline')
+ok(macaws.every((f) => f.birds.every((b) => b.state === 'ground' && b.fold > 0.3 && b.y > ground(b) + 2)), 'macaws start perched up high')
+ok(macaws.flatMap((f) => f.birds).every((b) => WALLS.some((q) => (q.k === 'hut' && Math.abs(b.y - roofAt(q, dist(q, b))) < 0.25) || (q.k === 'palm' && dist(q, b) < 1.5))), 'each on a roof or a palm crown')
+
+// perched life: they look about, preen and squabble without leaving
+const acts = new Set()
+run(w, 12, () => w.birds().forEach((b) => acts.add(`${b.kind}:${b.act}`)))
+for (const a of ['macaw:look', 'macaw:preen', 'macaw:hop', 'piper:peck', 'piper:run']) ok(acts.has(a), `seen ${a}`)
+
+// sandpipers: run at them, all go up, all come down well clear of the hero
+const at = { x: pipers.birds[0].x, z: pipers.birds[0].z }
+Object.assign(w.s.j, step(at, Math.atan2(HOME.x - at.x, at.z - HOME.z), 14))
+run(w, 0.5)
+let up = 0
+run(w, 4, (s) => { toward(at, 6, 1)(s); up = Math.max(up, flying(pipers.birds)) })
+ok(up === 6, `the whole flock flushes (${up})`)
+run(w, 16, (s) => { s.speed = 0 })
+ok(pipers.birds.every((b) => b.state === 'ground'), `they settle again (${pipers.birds.map((b) => b.state)})`)
+ok(pipers.birds.every((b) => dist(b, w.s.j) > 9 && ground(b) < 0.85), `on the shore, away from the hero (${pipers.birds.map((b) => dist(b, w.s.j).toFixed(0))})`)
+
+// macaws: a heavy blow under the roost lifts them together
+const roost = macaws[0]
+run(w, 40, (s) => { s.speed = 0 })
+const perched = () => roost.birds.every((b) => b.state === 'ground')
+for (let n = 0; n < 60 && !perched(); n++) run(w, 1)
+ok(perched(), 'the flock is home')
+w.sim.noise(roost.birds[0], 20)
+let top = 0
+run(w, 1.2, () => (top = Math.max(top, flying(roost.birds))))
+ok(top === 4, `all four lift off on a heavy impact (${top})`)
+let down = false
+for (let n = 0; n < 70 && !down; n++) { run(w, 1); down = perched() }
+ok(down, `they come back to a roof or a palm (${roost.birds.map((b) => b.state)})`)
+ok(roost.birds.every((b) => dist(b, w.s.j) > 9), 'not beside the hero')
+// and when the hero runs under them
+const under = { x: roost.birds[0].x, z: roost.birds[0].z }
+Object.assign(w.s.j, step(under, 1, 14))
+run(w, 2.6, toward(under, 6.5, 0.5))
+ok(flying(roost.birds) === 4, `the runner flushes them (${flying(roost.birds)})`)
+
+// a fight that starts near lifts them too
+for (let n = 0; n < 70 && !perched(); n++) run(w, 1, (s) => { s.speed = 0 })
+w.s.combat.live = [{ x: roost.birds[0].x + 5, z: roost.birds[0].z }]
+run(w, 1.2)
+ok(flying(roost.birds) === 4, 'a foe under the roost')
+w.s.combat.live = []
+
+// shared world: another slot's hero on the same island flushes them too
+for (let n = 0; n < 70 && !perched(); n++) run(w, 1, (s) => { s.speed = 0 })
+Object.assign(w.s.j, step(under, 1, 30))
+run(w, 1, (s) => { s.speed = 0 })
+const guest = { ...w.s, j: step(roost.birds[0], 1, 2), speed: 6 }
+ok(perched(), 'home, and the driving hero is far off')
+run(w, 1.2, (s) => { s.speed = 0; guest.time = s.time; w.sim.update(guest) })
+ok(flying(roost.birds) === 4, `a second slot's hero flushes them (${flying(roost.birds)})`)
+
+// a minute of the hero wandering through the village: nobody goes through anything
+const tour = make(), rng = rand(5)
+let goal = HOME
+run(tour, 90, (s) => {
+  if (dist(s.j, goal) < 2) goal = step(HOME, rng() * tau, rng() * 55)
+  toward(goal, 5.5, 1)(s)
+})
+ok(true, 'ninety seconds clean')
+
+// repeatable, and stopped by the pause
+const a = make(), b = make()
+const path = (s) => { toward(step(HOME, 2, 40), 5, 1)(s) }
+run(a, 20, path)
+run(b, 20, path)
+ok(a.birds().every((x, i) => x.x === b.birds()[i].x && x.y === b.birds()[i].y && x.act === b.birds()[i].act), 'same input, same birds')
+const still = JSON.stringify(a.birds().map((x) => [x.x, x.y, x.z, x.flap, x.actT]))
+for (let n = 0; n < 120; n++) a.sim.update(a.s)
+ok(JSON.stringify(a.birds().map((x) => [x.x, x.y, x.z, x.flap, x.actT])) === still, 'a paused game moves no bird')
+
+// out at sea with no roof and no palm, no macaws appear beside the ship
+// a market stall is the low perch: the flock sits along its ridge, not pushed up off it
+const market = make(), stand = { x: HOME.x + 30, z: HOME.z }, ridgeY = ground(stand) + 3.66
+market.s.barriers = [{ ...stand, r: 1.1, h: 99, k: 'stall', top: ridgeY, yaw: 0.6 }]
+run(market, 8)
+const sat = market.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(stand, x) < 2))
+ok(sat && sat.every((b) => b.state === 'ground' && Math.abs(b.y - ridgeY) < 0.05 && Math.abs((b.x - stand.x) * Math.sin(0.6) + (b.z - stand.z) * Math.cos(0.6)) < 0.05), 'a flock along the stall ridge')
+const sea = make()
+Object.assign(sea.s, { sailing: true, barriers: [] })
+run(sea, 20)
+ok(sea.sim.flocks.filter((f) => f.kind === 'macaw').every((f) => !f.placed), 'no macaws over the open sea')
+
+// a phone gets the smaller set, as many as the drawing has room for
+const phone = createBirds(true)
+phone.update(make().s)
+ok(phone.flocks.map((f) => `${f.kind}${f.birds.length}`).join() === 'piper4,macaw3', 'four sandpipers and one flock of three on a phone')
+
+// a ship tied up under the roost: flying birds go over or round its hull
+const port = make()
+run(port, 3)
+const crew = port.sim.flocks.find((f) => f.kind === 'macaw'), hull = { x: crew.birds[0].x + 7, z: crew.birds[0].z, yaw: 0, type: 3 }
+port.s.j.moored = hull
+const beam = berth(hull.type) - 2.3
+let inside = 0, over = 0
+for (let n = 0; n < 6; n++) {
+  port.sim.noise(crew.birds[0], 20)
+  run(port, 8, () => {
+    for (const b of port.birds())
+      for (const i of [-1, 0, 1])
+        if (dist(b, step(hull, hull.yaw, i * beam)) < beam - 0.06) b.y < 6.94 ? inside++ : over++
+  })
+}
+ok(inside === 0, `no bird in the moored hull (${inside} frames in, ${over} over it)`)
+console.log(`hull: ${over} bird frames above it, ${inside} inside`)
+
+ok(worst.gap >= 0.35, `sandpipers keep apart on the ground (closest ${worst.gap.toFixed(2)} m)`)
+console.log(`closest two sandpipers ${worst.gap.toFixed(2)} m`)
+
+// flight is 0.11 m a frame: a push out of a wall or a hill must stay a rare nudge, not a teleport
+ok(worst.jump < 1.3 && worst.snaps < worst.frames * 0.0005, `no teleports (${worst.jump.toFixed(2)} m, ${worst.snaps} of ${worst.frames})`)
+console.log(`largest step ${worst.jump.toFixed(2)} m, ${worst.snaps} steps over 0.3 m in ${worst.frames}`)
+console.log(`flock-check ok: ${checks} checks, deepest ${worst.ground.toFixed(3)} m in ground, ${worst.wall.toFixed(3)} m in a barrier`)
