@@ -25,6 +25,7 @@ import {
 import { Atlas } from './Atlas'
 import { Pack } from './Pack'
 import { GLYPH } from './ZoneStar'
+import { LOOKS, lookOf } from '@/game/look'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
@@ -153,6 +154,10 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs }: PanelProp
               value={o.quality}
               change={(quality) => configure({ ...o, quality })}
             />
+          </div>
+          <div className="setting">
+            <span>Art style{o.quality === 'Performance' ? ' · from Balanced up' : ''}</span>
+            <Stepper name="look" options={[...LOOKS]} value={lookOf(o)} change={(look) => configure({ ...o, look })} />
           </div>
           {switcher('Camera motion', 'motion')}
           <div className="setting">

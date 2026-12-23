@@ -6,6 +6,7 @@ import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, type Point } from './world'
 import { has, maxStamina, target } from './journey'
 import { vessels } from './catalog'
+import { wetStep, type Wet } from './look'
 import { campaign } from './missions'
 import { attachGear } from './gear-visual'
 import type { ItemInstance, Slot } from './items'
@@ -151,15 +152,21 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   }
   // In a warden's fight a warm edge lights her outline, or she is lost against its body and its rings
   const herRim = { value: 0 }
+  const wet: Wet = { level: 0, line: 0 }, wetAt = { value: new T.Vector2() } // how much, and the world height it reaches
   for (const m of new Set(skins.map((o) => o.material as T.Material))) {
     const prior = m.onBeforeCompile,
       key = m.customProgramCacheKey()
     m.onBeforeCompile = (s, gl) => {
       prior.call(m, s, gl)
       s.uniforms.uHerRim = herRim
+      s.uniforms.uWet = wetAt
+      s.vertexShader = 'varying float vHerY;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tvHerY = (modelMatrix * vec4(transformed, 1.0)).y;')
+      s.fragmentShader = 'uniform vec2 uWet;\nvarying float vHerY;\n' + s.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n\tfloat soak = uWet.x * (1.0 - smoothstep(uWet.y - 0.1, uWet.y + 0.06, vHerY));\n\tdiffuseColor.rgb *= mix(vec3(1.0), vec3(0.44, 0.50, 0.58), soak);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, 0.34, soak * 0.9);')
       s.fragmentShader = 'uniform float uHerRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vec3(1.0, 0.72, 0.36) * uHerRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.2);\n#include <opaque_fragment>')
     }
-    m.customProgramCacheKey = () => key + '|herRim'
+    m.customProgramCacheKey = () => key + '|herRim|wet'
     m.needsUpdate = true
   }
   const elderHair = kit('Hairfall')
@@ -1105,6 +1112,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hook = s.marine.hook,
       gather = clamp((t - s.reachT0) / 0.45)
     herRim.value = s.delve && c.mobs.some((m) => m.boss && m.script) ? 1.1 : 0
+    wetStep(wet, dt, water || aboard || s.below || s.air > 0.1 ? 0 : Math.max(0, -ground(j)), water, s.storm && !s.below && !aboard)
+    wetAt.value.set(wet.level, s.y + wet.line)
     const stowed = (water && !(s.diving && s.inBattle)) || aboard || s.climb || (j.weapon === 1 && !s.inBattle && s.act?.id !== 'plunge' && c.charge <= 0 && c.strike <= 0)
     hero.pose(dt, t, deck ? 0 : s.speed, c.strike, {
       vy: s.vy,

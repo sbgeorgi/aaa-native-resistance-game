@@ -334,6 +334,13 @@ export function makeFX(scene: T.Scene, low: boolean) {
       rain = kind === 'storm',
       tint = new T.Color(color)
 
+    if (kind === 'scuff') { // no ring, no glow: earth and only earth
+      for (let i = 0; i < 2 + radius * 4; i++) {
+        const a = e.angle + (random() - 0.5) * 1.3, v = radius * (0.8 + random() * 2.2)
+        bigPuff(p.x + (random() - 0.5) * 0.4, y + 0.12, p.z + (random() - 0.5) * 0.4, Math.sin(a) * v, 0.3 + random() * 0.7 * radius, -Math.cos(a) * v, 0.5 + random() * 0.5, sandPuff, 0.75, 0.8 + random() * 0.6 * radius, 1.2, 0.5, 2.6)
+      }
+      return
+    }
     if (kind === 'print') {
       // alternate left and right foot, set a little to either side of the line of travel
       const side = (footLeft = !footLeft) ? -1 : 1

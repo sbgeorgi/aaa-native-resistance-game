@@ -134,6 +134,7 @@ export type Pulse = {
   p: Point
   y: number
   kind: 'spray' | 'burst' | 'spark' | 'shot' | 'wave' | 'slash' | 'vision' | 'storm' | 'step' | 'hurt' | 'stain' | 'print'
+    | 'scuff' // dust thrown by a foot or a body along `angle`: dodge, slide, skid, a heavy landing
     | 'gun' // a ship's gun firing: flash and powder smoke, scaled by radius
     | 'strike' // its ball striking a hull: dust and splinters
     | 'splash' // a ball in the sea: a column of water and a ring
@@ -489,6 +490,11 @@ export class Simulation {
       zone,
       span,
     })
+  }
+  /** Dust off dry ground, thrown towards `angle`. In the shallows the same foot throws water */
+  private scuff(radius: number, angle: number) {
+    if (this.y > 0.2) this.pulse('scuff', radius, this.j, blue, undefined, angle)
+    else this.pulse('step', radius, this.j, blue)
   }
   menu(panel: Overlay) {
     this.talking = panel.type === 'dialogue'
@@ -1448,7 +1454,8 @@ export class Simulation {
       c.stormGain(6)
       c.onDodge()
       if (j.settings.difficulty !== 'Story') spend(dodgeCost)
-      this.pulse('wave', 2)
+      if (this.air <= 0.2 && !this.swimming && this.y > 0.2) this.scuff(1.2, this.dodgeAngle + Math.PI)
+      else this.pulse('wave', 2)
       sound.play('water')
       if (j.tidePath.includes(13)) c.slow = 3
     }
@@ -1502,7 +1509,7 @@ export class Simulation {
       this.vx = Math.sin(a) * v1; this.vz = -Math.cos(a) * v1; this.facing = a
       if (v1 < 3 || this.air > 0.16 || (!i.holding('crouch') && t - this.act!.t0 > 0.3)) this.act = null
       if (this.inBattle) c.trip()
-      if (Math.floor(t * 14) !== Math.floor((t - dt) * 14)) this.pulse('step', 0.5, j, 0xffdeb4)
+      if (Math.floor(t * 14) !== Math.floor((t - dt) * 14)) this.scuff(0.5, a + Math.PI)
     } else if (!ground) {
       const loose = !water && !this.glide, keep = loose && norm > 0.05 ? Math.max(sp, this.speed) : sp, // a jump keeps the speed it left the ground with
         amount = plunging ? 0 : 1 - Math.exp(-dt * (water ? 3.7 : this.glide ? 2.7 : norm > 0.05 ? 5.6 : 1.6))
@@ -1511,7 +1518,10 @@ export class Simulation {
     } else { // on the ground a body can only push so hard: quick off the mark, wide turns at a sprint, a real stop
       const tx = Math.sin(dir) * sp - this.vx, tz = -Math.cos(dir) * sp - this.vz, need = Math.hypot(tx, tz), pace = clamp(this.speed / 8.8),
         push = (norm > 0 ? mix(58, 27, pace) : mix(46, 30, pace)) * dt, k = need > push ? push / need : 1
-      if (this.speed > 7.2 && !this.act && c.dodge <= 0 && (norm < 0.05 || Math.abs(delta(Math.atan2(this.vx, -this.vz), dir)) > 2.2)) this.begin('skid', 0.42)
+      if (this.speed > 7.2 && !this.act && c.dodge <= 0 && (norm < 0.05 || Math.abs(delta(Math.atan2(this.vx, -this.vz), dir)) > 2.2)) {
+        this.begin('skid', 0.42)
+        this.scuff(1.1, Math.atan2(this.vx, -this.vz)) // the braking foot throws it ahead
+      }
       this.vx += tx * k; this.vz += tz * k
     }
     const roll = c.dodge > 0.05, burst = 6.5 + 11.5 * clamp(c.dodge / long) // hard off the push, easing into the landing
@@ -1592,7 +1602,7 @@ export class Simulation {
         const drop = -this.vy, tuck = !plunging && ((drop > 3 && t - this.wantRoll < 0.45) || (drop > 8.5 && (this.crouch || (sprint && norm > 0.2))))
         if (plunging) this.slam(drop)
         else if (tuck) { this.begin('roll', 0.55, 1, 'Break-fall'); if (norm) this.facing = dir }
-        else if (drop > 12) { this.begin('smash', 0.72); this.vx *= 0.15; this.vz *= 0.15 }
+        else if (drop > 12) { this.begin('smash', 0.72); for (let k = 0; k < 4; k++) this.scuff(1.2, k * 1.571); this.vx *= 0.15; this.vz *= 0.15 }
         this.kicked = null
         this.flipped = false
         if (drop > 17 && !plunging) this.combat.damage(Math.floor((drop - 17) * (tuck ? 1 : 2.5))) // rolling out of it takes more than half the fall

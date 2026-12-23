@@ -34,6 +34,7 @@ import { buildCourt, type Court } from './sanctum'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
+import { createLook, lookOf } from './look'
 import { cutGrass, touch } from './foliage'
 import { createReef } from './reef'
 import { target, type Journey } from './journey'
@@ -299,6 +300,7 @@ export class Engine {
   private idle = true
   private underwaterBlend = 0
   private impactBlend = 0
+  private look: ReturnType<typeof createLook> | null = null
   private _cw = 0
   private _ch = 0
   private _ro: ResizeObserver | null = null
@@ -510,6 +512,8 @@ export class Engine {
     if (!usePost) {
       this.composer?.dispose()
       this.composer = null
+      this.look?.dispose()
+      this.look = null
       this.bloomPass = null
       this.mist?.dispose()
       this.mist = null
@@ -533,6 +537,9 @@ export class Engine {
       })
       this.composer = new EffectComposer(this.gl, rt)
       this.composer.addPass(new RenderPass(this.scene, this.eye))
+      this.look?.dispose()
+      this.look = createLook(this.eye)
+      this.composer.addPass(this.look.grab)
       this.mist?.dispose()
       this.mist = new MistPass(this.eye, this.quality === 'Cinematic')
       this.mist.enabled = false
@@ -549,6 +556,7 @@ export class Engine {
       this.atmoPass = new ShaderPass(AtmosphereShader)
       this.composer.addPass(this.atmoPass)
       this.composer.addPass(new OutputPass())
+      this.composer.addPass(this.look.paint)
       this.fxaaPass = new ShaderPass(FXAAShader)
       this.fxaaPass.enabled = samples === 0
       this.composer.addPass(this.fxaaPass)
@@ -566,6 +574,9 @@ export class Engine {
 
   private renderFrame() {
     const t0 = performance.now()
+    const s = this.sim, look = lookOf(s.settings)
+    this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084)
+    if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
     this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
     if (this.composer) this.composer.render()
     else this.gl.render(this.scene, this.eye)
@@ -1344,6 +1355,7 @@ export class Engine {
     this.mist?.dispose()
     this.vaultEnv?.dispose()
     this.composer?.dispose()
+    this.look?.dispose()
     this.envRT?.dispose()
     this.pmrem.dispose()
     sound.situation(false)

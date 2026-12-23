@@ -9,6 +9,7 @@ import { loadAssets, type Assets } from './assets'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
+import { createLook, lookOf } from './look'
 import { createReef } from './reef'
 import { landscape } from './village'
 import { wildSites } from './wilds'
@@ -107,6 +108,7 @@ type ComposerEntry = {
   bloomPass: UnrealBloomPass
   atmoPass: ShaderPass
   fxaaPass: ShaderPass
+  look: ReturnType<typeof createLook>
   w: number
   h: number
   samples: number
@@ -244,10 +246,12 @@ export class SharedWorld {
     const existing = this.composers.get(key)
     if (existing) return existing
 
-    const rt = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples })
+    const rt = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples, depthTexture: new T.DepthTexture(w, h) })
     const composer = new EffectComposer(this.gl, rt)
     const renderPass = new RenderPass(this.scene, new T.PerspectiveCamera(55, w / h, 0.046, 1300))
     composer.addPass(renderPass)
+    const look = createLook(renderPass.camera as T.PerspectiveCamera)
+    composer.addPass(look.grab)
     composer.addPass(new ShaderPass(SanitizeShader))
     const bloomPass = new UnrealBloomPass(
       new T.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
@@ -259,6 +263,7 @@ export class SharedWorld {
     const atmoPass = new ShaderPass(AtmosphereShader)
     composer.addPass(atmoPass)
     composer.addPass(new OutputPass())
+    composer.addPass(look.paint)
     const fxaaPass = new ShaderPass(FXAAShader)
     fxaaPass.enabled = samples === 0
     fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, w), 1 / Math.max(1, h))
@@ -267,7 +272,7 @@ export class SharedWorld {
     composer.setSize(w, h)
     bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)))
 
-    const entry: ComposerEntry = { composer, renderPass, bloomPass, atmoPass, fxaaPass, w, h, samples }
+    const entry: ComposerEntry = { composer, renderPass, bloomPass, atmoPass, fxaaPass, look, w, h, samples }
     this.composers.set(key, entry)
     return entry
   }
@@ -452,6 +457,9 @@ export class SharedWorld {
       if (comp) {
         comp.renderPass.camera = eye
         const u = comp.atmoPass.uniforms
+        const look = lookOf(sim.settings)
+        comp.look.set(look, 1, underwaterBlend, sim.settings.motion && sim.combat.impact > 0.084, eye)
+        comp.fxaaPass.enabled = comp.samples === 0 || look !== 'Natural'
         u.uTime.value = sim.time
         u.uUnderwater.value = underwaterBlend
         u.uImpact.value = sim.settings.motion ? impactBlend : 0
@@ -494,7 +502,7 @@ export class SharedWorld {
   dispose() {
     if (this._disposed) return
     this._disposed = true
-    this.composers.forEach((c) => c.composer.dispose())
+    this.composers.forEach((c) => (c.composer.dispose(), c.look.dispose()))
     this.composers.clear()
     this.envCache.forEach((rt) => rt.dispose())
     this.envCache.clear()
