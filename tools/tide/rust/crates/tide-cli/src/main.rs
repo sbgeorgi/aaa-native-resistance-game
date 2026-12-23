@@ -178,7 +178,7 @@ fn cmd_up(args: &[String]) -> ExitCode {
     }
 
     let t0 = Instant::now();
-    let deadline = t0 + Duration::from_secs(60);
+    let deadline = t0 + Duration::from_secs(120);
     while Instant::now() < deadline {
         if let Some(mut p) = open_pipe() {
             if let Ok(resp) = send_pipe(
@@ -209,7 +209,7 @@ fn cmd_up(args: &[String]) -> ExitCode {
         }
         thread::sleep(Duration::from_millis(120));
     }
-    eprintln!("timeout waiting for tide host WebSocket HELLO (60s)");
+    eprintln!("timeout waiting for tide host WebSocket HELLO (120s)");
     ExitCode::from(1)
 }
 
@@ -560,7 +560,7 @@ fn main() -> ExitCode {
     }
 
     // Parse leading flags
-    let mut slot: Option<usize> = Some(0);
+    let mut slot: Option<usize> = None; // the bridge takes 0, but `emulate` then means every browser
     let mut batch = false;
     let mut idx = 0;
     while idx < raw_args.len() {

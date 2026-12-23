@@ -163,15 +163,23 @@ impl SlotPool {
     }
 }
 
-/// Whether `new` more slots fit now, all in MB. `open` slots are loaded and `used` is what they added since the first one, which also loads what
-/// all slots share. A tenth of the machine stays free for everything else. The first slot always opens: nothing here could free memory for it.
-pub fn fits(new: u64, open: u64, used: u64, free: u64, total: u64) -> bool {
-    open == 0 || free >= total / 10 + new * slot_cost(open, used)
+/// Whether `need` MB more fit now. A tenth of the machine stays free for everything else.
+pub fn fits(need: u64, free: u64, total: u64) -> bool {
+    free >= total / 10 + need
 }
 
-/// Twice the average so far, since scenes differ and grow while they run. Measured 2026-12-23: 0-220 MB a slot, 70 on average.
-pub fn slot_cost(open: u64, used: u64) -> u64 {
-    if open < 2 { 256 } else { (2 * used / (open - 1)).max(128) }
+/// MB for one more slot. `extra` slots, beyond the first in each browser, added `used` MB: take twice their average, since scenes differ and grow
+/// while they run. Measured 2026-12-23: 0-220 MB a slot, 70 on average.
+pub fn slot_cost(extra: u64, used: u64) -> u64 {
+    if extra == 0 { 256 } else { (2 * used / extra).max(128) }
+}
+
+/// Which browser gets the next slot, from (browser, slots open in it): the emptiest, or None to start another one. Slots in one browser share its
+/// main thread, so once each has two, another browser adds more speed than another slot in the same one (measured 2026-12-23: 4 slots do 38
+/// step+shot a second in one browser, 60 in two).
+pub fn pick(browsers: &[(usize, u32)], can_start: bool) -> Option<usize> {
+    let &(k, open) = browsers.iter().min_by_key(|b| b.1)?;
+    if can_start && open >= 2 { None } else { Some(k) }
 }
 
 #[cfg(test)]
@@ -194,11 +202,19 @@ mod tests {
 
     #[test]
     fn slots_ramp_with_free_memory() {
-        assert!(fits(1, 0, 0, 200, 16_000), "the first always opens");
-        assert!(fits(1, 1, 0, 1_900, 16_000) && !fits(1, 1, 0, 1_800, 16_000));
-        assert!(fits(8, 1, 0, 4_000, 16_000) && !fits(8, 1, 0, 3_000, 16_000));
+        assert!(fits(slot_cost(0, 0), 1_900, 16_000) && !fits(slot_cost(0, 0), 1_800, 16_000));
         // 7 slots added 2,100 MB: the next is taken to need 600
-        assert!(fits(1, 8, 2_100, 2_300, 16_000) && !fits(1, 8, 2_100, 2_100, 16_000));
+        assert!(fits(slot_cost(7, 2_100), 2_300, 16_000) && !fits(slot_cost(7, 2_100), 2_100, 16_000));
+    }
+
+    #[test]
+    fn slots_spread_over_browsers() {
+        assert_eq!(pick(&[(0, 0)], true), Some(0));
+        assert_eq!(pick(&[(0, 1)], true), Some(0));
+        assert_eq!(pick(&[(0, 2)], true), None, "each browser has two: start another");
+        assert_eq!(pick(&[(0, 2)], false), Some(0), "no room for a browser: share");
+        assert_eq!(pick(&[(0, 5), (2, 1)], true), Some(2));
+        assert_eq!(pick(&[], true), None);
     }
 
     #[test]

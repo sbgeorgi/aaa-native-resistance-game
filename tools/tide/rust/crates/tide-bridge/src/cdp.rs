@@ -172,7 +172,7 @@ impl CdpClient {
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let child = cmd.spawn()?;
+        let mut child = cmd.spawn()?;
         let pid = child.id();
         if let Some(j) = job {
             j.assign_pid(pid);
@@ -180,7 +180,8 @@ impl CdpClient {
 
         // Wait for DevTools /json/list
         let deadline = Instant::now() + Duration::from_secs(20);
-        let ws_path = loop {
+        let connect = || {
+            let ws_path = loop {
             if let Ok(v) = http_get_json(cdp_port, "/json/list") {
                 if let Some(arr) = v.as_array() {
                     if let Some(page) = arr.iter().find(|t| t["type"] == "page") {
@@ -198,8 +199,14 @@ impl CdpClient {
             thread::sleep(Duration::from_millis(80));
         };
 
-        let stream = ws_client_connect(cdp_port, &ws_path)?;
-        let reader_stream = stream.try_clone()?;
+            let stream = ws_client_connect(cdp_port, &ws_path)?;
+            let reader = stream.try_clone()?;
+            Ok((stream, reader))
+        };
+        let (stream, reader_stream) = connect().inspect_err(|_: &io::Error| {
+            let _ = child.kill();
+            let _ = child.wait();
+        })?;
 
         let pending: Arc<Mutex<HashMap<u32, mpsc::Sender<Value>>>> =
             Arc::new(Mutex::new(HashMap::new()));
