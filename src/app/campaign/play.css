@@ -621,6 +621,9 @@
     width: 46px;
     touch-action: none;
   }
+  .touch-actions .touch-kick {
+    grid-column: 2;
+  }
   .touch-actions button:last-child {
     color: var(--gold);
     border-color: var(--gold);

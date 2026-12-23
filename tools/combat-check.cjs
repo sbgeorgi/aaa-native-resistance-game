@@ -5,7 +5,7 @@ const { fieldJourney } = require('../src/game/field.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { angle, step } = require('../src/game/world.ts')
 const { REAR_MULT } = require('../src/game/combat.ts')
-const { coverage, matchCombo, COMBOS, pickZone, brainOf } = require('../src/game/zones.ts')
+const { coverage, matchCombo, COMBOS, pickZone, brainOf, MIRROR } = require('../src/game/zones.ts')
 const { STAT_KEYS, HOOK_IDS } = require('../src/game/items/index.ts')
 // A stub for Combat.gear(): the given stats over zeroes and the given unique hooks
 const gearOf = (stats = {}, hooks = []) => () => ({ stats: { ...Object.fromEntries(Object.keys(STAT_KEYS).map((k) => [k, 0])), ...stats }, activeHooks: new Set(hooks) })
@@ -31,6 +31,7 @@ function duel(difficulty) {
   const { s, i } = create('duel', difficulty), foe = s.combat.mobs[0], c = s.combat
   Object.assign(foe, step(s.j, s.facing, 2.0))
   foe.stun = 0; foe.staggered = 0; foe.wind = 0; foe.guard = null
+  c.aimAt = 0 // a player who chose the zone: an untouched aim cycles the cuts instead
   return { s, i, c, j: s.j, foe }
 }
 // Damage done by one committed Macana strike at a foe 2 m ahead
@@ -158,6 +159,20 @@ for (const combo of COMBOS) assert.equal(matchCombo(combo.seq.slice(0, -1), comb
 const plainHit = strike({ guardZ: null })
 const coveredHit = strike({ guardZ: 'top' })
 assert.ok(Math.abs(coveredHit - plainHit * 0.25) < 1e-6, 'mob full guard x0.25')
+
+// 10b. Never aimed, the Macana cycles its cuts and what is drawn is what resolves; a chosen aim is kept however old
+{
+  const cut = (aimAt) => {
+    const d = duel()
+    d.c.aimAt = aimAt; d.c.stamp = -9
+    d.j.stamina = 100; d.c.strikeDelay = 0; d.foe.hp = d.foe.max = 1000
+    d.c.action(false, false, true)
+    assert.equal(d.foe.hitZone, MIRROR[d.c.shownZone], 'drawn zone resolves')
+    return d.c.shownZone
+  }
+  assert.equal(cut(-9), 'right')
+  assert.equal(cut(-8), 'top')
+}
 
 // 11. Unblockable finisher (Tidecutter) ignores mob guard
 assert.ok(Math.abs(strike({ guardZ: 'top', hist: ['right', 'left'] }) - strike({ hist: ['right', 'left'] })) < 1e-6, 'unblockable ignores guard')
@@ -555,3 +570,107 @@ console.log('Combat checks passed: zone coverage, half block, parry window, ripo
   assert.ok(Math.hypot(to.x - edge.x, to.z - edge.z) >= edge.r + 0.31 - 1e-9, 'knockback is pushed out of a trunk')
 }
 console.log('World hit checks passed: a swing at scenery leaves the combat numbers as a whiff, tall cover stops a blow, a low rock does not, floor steps, shoreline and trunk stops.')
+
+// Foe weight: knockback momentum, walls, corpses, footwork, the front kick
+const { dist, delta } = require('../src/game/world.ts')
+{
+  // one foe (or n copies) on open flat ground, the hero safe from them
+  const open = (n = 1) => {
+    const d = duel(), { s, c, foe } = d
+    s.floor = () => 0; s.barriers = []; c.safe = 1e9
+    c.mobs = Array.from({ length: n }, (_, k) => k ? { ...foe, index: foe.index + k } : foe)
+    foe.hp = foe.max = 1000
+    return d
+  }
+  const run = (d, seconds, dt = 1 / 60) => { for (let t = 0; t < seconds - 1e-9; t += dt) { d.s.time += dt; d.c.safe = 1e9; d.c.update(dt) } }
+  for (const knock of [2, 7]) for (const dt of [1 / 60, 0.05]) {
+    const d = open(), from = { x: d.foe.x, z: d.foe.z }
+    d.c.hit(d.foe, 1, knock, d.s.facing)
+    assert.ok(dist(from, d.foe) < 1e-9, 'a blow does not teleport the foe')
+    d.foe.stun = 99
+    run(d, 1, dt)
+    assert.ok(Math.abs(dist(from, d.foe) - Math.min(knock * 0.12, 2.2)) < 0.03, `knock ${knock} at dt ${dt} travels ${dist(from, d.foe)}`)
+  }
+  { // water holds a foe where it stands; a wall behind it staggers it
+    const d = open(), from = { x: d.foe.x, z: d.foe.z }
+    d.s.floor = (p) => dist(p, from) > 1e-6 ? -2 : 0
+    d.c.hit(d.foe, 1, 7, d.s.facing); d.foe.stun = 99
+    run(d, 0.5)
+    assert.deepEqual([dist(from, d.foe) < 1e-9, d.foe.kx, d.foe.kz], [true, 0, 0], 'into water: no move, no momentum left')
+    const w = open(), at = step(w.foe, w.s.facing, 0.8)
+    w.s.barriers = [{ x: at.x, z: at.z, r: 0.45, h: 4 }]
+    w.c.hit(w.foe, 1, 7, w.s.facing); w.foe.wind = 0.4; w.foe.stun = 0.62
+    run(w, 0.05)
+    assert.ok(w.foe.staggered > 0.8 && w.foe.wind === 0 && w.foe.hp === 999, 'a heavy knock into a wall staggers, without damage')
+  }
+  { // a foe knocked into another passes some of it on
+    const d = open(2), [a, b] = d.c.mobs
+    Object.assign(b, step(a, d.s.facing, 1.0)); b.stun = 0
+    const from = { x: b.x, z: b.z }
+    d.c.hit(a, 1, 7, d.s.facing); a.stun = 99
+    run(d, 0.4)
+    assert.ok(dist(from, b) > 0.15 && b.hp === b.max, 'the body in the way is shoved, not hurt')
+  }
+  { // the killing blow: the body starts where the foe stood and slides the knock out
+    const d = open(), from = { x: d.foe.x, z: d.foe.z }
+    d.c.hit(d.foe, 9999, 7, d.s.facing)
+    const body = d.c.bodies[0]
+    assert.ok(dist(from, body) < 1e-9, 'no jump on the frame it dies')
+    run(d, 1)
+    assert.ok(Math.abs(dist(from, d.c.bodies[0]) - 0.84) < 0.03, `the corpse slides ${dist(from, d.c.bodies[0])}`)
+  }
+  { // three that are waiting spread round the hero and keep moving; a ready one still swings
+    const d = open(3)
+    d.c.mobs.forEach((m, k) => Object.assign(m, step(d.j, d.s.facing + (k - 1) * 0.12, 2.1 + k * 0.1), { timer: 99, index: k }))
+    const bearing = () => d.c.mobs.map((m) => Math.atan2(m.x - d.j.x, m.z - d.j.z))
+    const was = bearing(), turned = [0, 0, 0]
+    for (let k = 0; k < 24; k++) { const a = bearing(); run(d, 0.25); bearing().forEach((b, i) => { turned[i] += Math.abs(delta(a[i], b)) }) }
+    for (const a of d.c.mobs) for (const b of d.c.mobs) if (a !== b) assert.ok(dist(a, b) >= 1, `foes spread: ${dist(a, b)}`)
+    assert.ok(turned.every((t) => t > 0.5) && was.length === 3, `each moves round the hero: ${turned}`)
+    d.c.mobs[1].timer = 0
+    const swings = d.c.mobs[1].swings
+    run(d, 2.5)
+    assert.ok(d.c.mobs[1].swings > swings, 'a ready foe still starts a swing')
+  }
+  { // the front kick opens a guard and fells a guarding raider, never a boss
+    const kick = (boss) => {
+      const d = open()
+      Object.assign(d.foe, { name: 'Raider', boss, guard: 'thrust', reactT: 99, timer: 99 })
+      Object.assign(d.foe, step(d.j, d.s.facing, 1.6))
+      d.i.press.add('kick')
+      for (let k = 0; k < 18; k++) d.s.update(1 / 60)
+      return d
+    }
+    const a = kick(false)
+    assert.ok(a.foe.hp < 1000 && a.foe.guard === null && a.foe.staggered > 1, 'kick: guard broken, raider down')
+    a.foe.stun = a.foe.staggered = 0
+    a.s.act = null; a.s.air = 0 // run() ends no act, and the stubbed floor leaves her in the air; either blocks a kick
+    const hp = a.foe.hp
+    run(a, 0.3)
+    Object.assign(a.foe, step(a.j, a.s.facing, 1.4), { kx: 0, kz: 0 })
+    a.i.press.add('kick')
+    for (let k = 0; k < 18; k++) a.s.update(1 / 60)
+    assert.ok(a.foe.hp < hp, 'kick: the second one lands')
+    assert.ok(a.foe.staggered === 0 && a.foe.stun < 0.2, `kick: a second one soon after only rocks, stun ${a.foe.stun}`)
+    const b = kick(true)
+    assert.ok(b.foe.hp < 1000 && b.foe.staggered === 0 && b.foe.stun < 1, 'kick: a boss keeps its feet')
+    // kicked again and again, nothing stays locked: inside the window, and on a boss always, a kick only rocks
+    for (const [d, guard] of [[kick(false), null], [b, 'thrust']]) {
+      d.s.act = null; d.s.air = 0
+      Object.assign(d.foe, step(d.j, d.s.facing, 1.4), { kx: 0, kz: 0, stun: 0, staggered: 0, guard })
+      const hp = d.foe.hp
+      d.i.press.add('kick')
+      for (let k = 0; k < 18; k++) d.s.update(1 / 60)
+      assert.ok(d.foe.hp < hp && d.foe.stun < 0.2 && d.foe.staggered === 0, `kick: no stun-lock, stun ${d.foe.stun}`)
+    }
+  }
+  { // a corsair hops out from under a big swing
+    const d = open()
+    Object.assign(d.foe, { name: 'Corsair', timer: 99, swings: 0, index: 0 })
+    Object.assign(d.foe, step(d.j, d.s.facing, 2))
+    d.c.strike = 1; d.c.bigStrike = true
+    run(d, 0.3)
+    assert.ok(d.foe.hopReady > d.s.time && dist(d.foe, d.j) > 2.6, `hop: ${dist(d.foe, d.j)}`)
+  }
+}
+console.log('Foe weight checks passed: momentum at any frame rate, water and walls, bumps, corpses, spreading, the front kick, the hop.')

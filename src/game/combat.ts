@@ -79,6 +79,19 @@ const packXp = (al: number) => 1 / (3 + 0.35 * al)
 const PACK_MAX = 14 // foes in one pack fight; no other pack joins and no adds come past it
 const CROWD = 6 // with this many on you two of them may strike at once, never three
 const LEASH = 46, LEASH_HOME = 75 // metres: from the nearest foe, and from where the fight began
+// A blow gives momentum that dies away: the whole travel is v0 / KNOCK_DRAG, whatever the frame rate
+const KNOCK_DRAG = 9
+const WALL_SLAM = true // a heavy knock into a wall staggers (no damage, but a staggered foe takes more): false turns it off
+const KICK_DUR = 0.5, KICK_AT = 0.42, KICK_STAMINA = 12
+// How each kind carries itself. circle: m/s round you while it waits; retreat: how long it gives ground after its own swing; accel: m/s2, its weight
+type Style = { circle: number; retreat: number; accel: number }
+const ARCHER: Style = { circle: 0.9, retreat: 0.9, accel: 17 }, PIKE: Style = { circle: 0.6, retreat: 0.35, accel: 12 }
+const STYLE: Record<string, Style> = {
+  Raider: { circle: 0.75, retreat: 0.25, accel: 15 }, Corsair: { circle: 1.38, retreat: 0.55, accel: 22 }, Officer: { circle: 0.96, retreat: 0.45, accel: 18 },
+  Ironclad: { circle: 0.45, retreat: 0, accel: 9 }, Rodelero: { circle: 0.48, retreat: 0, accel: 11 }, // behind the shield it holds its ground
+  Marksman: ARCHER, Ballestero: ARCHER, Espingardero: ARCHER, Halberdier: PIKE, Montantero: PIKE, Sentinel: PIKE,
+}
+const PLAIN: Style = { circle: 0.84, retreat: 0.4, accel: 16 }, CAPTAIN: Style = { circle: 0.6, retreat: 0, accel: 14 }
 // A blast that is announced on the ground first: it hurts whoever still stands in the ring when it fills
 // shape: a delve shape (delve/hazards) bites by its outline at total - left seconds instead of as a ring that fills; next: when it may bite each body again
 export type Hazard = Point & { r: number; left: number; total: number; power: number; color: number; by: string; shape?: Shape; from?: object; next?: Map<Point, number>; burst?: boolean }
@@ -115,6 +128,8 @@ export type Mob = Point & {
   poise: number
   // Real stagger (poise break or parry) for the STAGGERED label and buckle pose; flinch is stun only
   staggered: number
+  slam?: number
+  kickImmune?: number
   // Attacks started, so every third swing of Officer/Ironclad is heavy
   swings: number
   // Sim time until which Spirit Vision marks this foe (the vsMarked condition)
@@ -127,6 +142,15 @@ export type Mob = Point & {
   guard: Zone | null
   // Wind-up length of the current swing, for the HUD's incoming fill
   windMax?: number
+  // Footwork velocity and knockback momentum (m/s). A walking foe never gets a y: that is the depth of a swimmer
+  vx?: number
+  vz?: number
+  kx?: number
+  kz?: number
+  giveUntil?: number
+  hopReady?: number
+  // A hop out of reach: the clip it plays, the way it goes (world) and which side the clip faces
+  hop?: { id: 'back' | 'side'; t0: number; dur: number; dir: number; side: number }
   // Side of this mob's body the last melee hit landed on (its own frame), and a block recoil timer
   hitZone?: Zone
   blockFx?: number
@@ -164,7 +188,7 @@ export type Mob = Point & {
   calls?: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
-export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number; y?: number }
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number; y?: number; force?: number }
 // A wreck of your own ship (keep) lies on the surface for the whole session
 export const bodyHold = (b: Body) => (b.keep ? Infinity : b.boat ? 60 : 25)
 // Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
@@ -195,6 +219,9 @@ export class Combat {
   charge = 0
   guard = false
   guardAt = 0
+  // the strike in the air is heavy or a named combo; a front kick is on its way
+  bigStrike = false
+  kicking = false
   guarded = 0
   flash = 0
   safe = 1
@@ -232,6 +259,15 @@ export class Combat {
   aim: Zone = 'top'
   guardZone: Zone = 'top'
   strikeZone: Zone = 'top'
+  private aimAt = -9
+  private look(zone: Zone, combo: number): Zone {
+    const w = this.sim.j.weapon
+    if (!w || weapons[w].reach > 5 || this.aimAt > -9) return zone // a chosen aim is kept
+    return w === 2 ? 'thrust' : (['right', 'left', 'top'] as const)[combo % 3]
+  }
+  private get nextCombo() { return this.sim.time - this.stamp < 1.32 ? (this.combo + 1) % 4 : 0 }
+  get shownZone(): Zone { return this.pending ? this.look(this.pending.zone, this.nextCombo) : this.strikeZone }
+  get litZone(): Zone { return this.look(this.aim, this.nextCombo) } // the HUD wedge
   zoneHist: Zone[] = []
   chainT = 0
   whiffUntil = 0
@@ -458,6 +494,8 @@ export class Combat {
     this.safe = 2.2
     this.charge = 0
     this.strike = 0
+    this.kicking = this.bigStrike = false
+    this.aimAt = -9
     this.flash = 0
     this.lock = false
     this.slow = 0
@@ -646,7 +684,7 @@ export class Combat {
     if (this.held.length)
       this.held = this.held.filter((h) => {
         if ((h.left -= dt) <= 0 || !on(h.m)) return false
-        Object.assign(h.m, { x: h.x, z: h.z, dash: undefined }) // it strains a few centimetres a tick and is pulled back
+        Object.assign(h.m, { x: h.x, z: h.z, dash: undefined, vx: 0, vz: 0, kx: 0, kz: 0, hop: undefined }) // it strains a few centimetres a tick and is pulled back
         return true
       })
     if (this.burning.length)
@@ -974,6 +1012,125 @@ export class Combat {
     const max = maxHp(j)
     if (hp0 >= max * 0.35 && j.hp < max * 0.35) this.event('lowLife')
   }
+  // Knockback slides out as momentum. A wall stops it (a hard enough knock staggers), water just holds, and a body in the way takes some
+  private coast(m: Mob, dt: number) {
+    const s = this.sim, kx = m.kx ?? 0, kz = m.kz ?? 0, v = Math.hypot(kx, kz), k = Math.exp(-KNOCK_DRAG * dt), go = (1 - k) / KNOCK_DRAG,
+      to = { x: m.x + kx * go, z: m.z + kz * go }, want = { x: to.x, z: to.z }, ok = s.shove(m, to)
+    // a temple's wall refuses the step; a trunk or a house pushes it back out
+    const wall = ok ? dist(want, to) > 0.5 * v * go : s.below
+    if (ok) Object.assign(m, to)
+    m.kx = ok ? kx * k : 0
+    m.kz = ok ? kz * k : 0
+    if (wall && WALL_SLAM && v > 5.5 && !m.boss && !m.unique && m.stun < 0.9) {
+      m.stun = m.staggered = 0.9
+      m.slam = s.time + 0.9 // drawn standing, not knocked down
+      m.hurt = 0.26
+      m.wind = 0
+      m.kx = -kx * 0.2
+      m.kz = -kz * 0.2
+      s.pulse('burst', 1.2, m, 0xb9a98c)
+      s.shake = Math.max(s.shake, 0.14)
+      s.brief('Wall slam', 0.9)
+    } else if (v > 4) {
+      for (const o of this.mobs) {
+        if (o === m || o.hp <= 0 || o.boat || o.kx || o.kz || dist(o, m) >= 0.9 || (o.x - m.x) * kx + (o.z - m.z) * kz <= 0) continue
+        o.kx = kx * 0.55
+        o.kz = kz * 0.55
+        if (!o.boss && !o.unique && o.name !== 'Ironclad') { o.stun = Math.max(o.stun, 0.4); o.hurt = 0.2 }
+        m.kx *= 0.4
+        m.kz *= 0.4
+        break
+      }
+    }
+    if (Math.hypot(m.kx ?? 0, m.kz ?? 0) < 0.05) m.kx = m.kz = 0
+  }
+  // A person on foot moves with weight: closes in, circles while it waits its turn, gives ground after its own swing and keeps out of its friends' way.
+  // No dice: the sides change on a clock of each foe's own
+  private footwork(m: Mob, d: number, range: number, speed: number, rate: number, winding: number, dt: number) {
+    const s = this.sim, j = s.j, st = STYLE[m.name] ?? (m.boss ? CAPTAIN : PLAIN),
+      ux = (j.x - m.x) / Math.max(0.01, d), uz = (j.z - m.z) / Math.max(0.01, d), side = (Math.floor((s.time + m.index * 1.7) / 2.9) + m.index) & 1 ? 1 : -1
+    let along = 0, across = 0
+    if (m.action > 0.45 && st.retreat > 0.3) m.giveUntil = s.time + 0.42 * st.retreat + 0.1
+    if (d > range) {
+      along = speed
+      if (winding > 0) across = speed * 0.55 * (m.index % 2 ? -1 : 1)
+    } else {
+      if (s.time < (m.giveUntil ?? 0)) along = -1.6 * rate
+      else if (d < 1.05) along = -1.5 * rate
+      if (winding > 0 || m.timer > 0.6) across = st.circle * side * rate
+    }
+    // the tangent (-uz, ux) is the foe's own right hand
+    let gx = ux * along - uz * across, gz = uz * along + ux * across
+    for (const o of this.mobs) {
+      if (o === m || o.hp <= 0 || o.boat) continue
+      const g = dist(o, m)
+      if (g >= 1.6 || g < 0.001) continue
+      gx += ((m.x - o.x) / g) * (1.6 - g) * 1.5
+      gz += ((m.z - o.z) / g) * (1.6 - g) * 1.5
+    }
+    const fast = Math.hypot(gx, gz), cap = fast > speed ? speed / fast : 1,
+      dx = gx * cap - (m.vx ?? 0), dz = gz * cap - (m.vz ?? 0), need = Math.hypot(dx, dz), push = need > st.accel * dt ? (st.accel * dt) / need : 1
+    let vx = (m.vx ?? 0) + dx * push, vz = (m.vz ?? 0) + dz * push
+    if (Math.hypot(vx, vz) < 0.05) vx = vz = 0
+    const to = { x: m.x + vx * dt, z: m.z + vz * dt }, near = dist(to, j)
+    if (near < 0.8 && near > 0.001) {
+      to.x = j.x + ((to.x - j.x) * 0.8) / near
+      to.z = j.z + ((to.z - j.z) * 0.8) / near
+    }
+    for (const a of this.mobs)
+      if (m !== a && a.hp > 0) {
+        const sep = dist(a, to)
+        if (sep > 0 && sep < 1.07) {
+          to.x += (to.x - a.x) * (1.07 - sep) * 0.5
+          to.z += (to.z - a.z) * (1.07 - sep) * 0.5
+        }
+      }
+    if (s.shove(m, to)) Object.assign(m, to)
+    else {
+      vx *= -0.2
+      vz *= -0.2
+    }
+    m.vx = vx
+    m.vz = vz
+    m.speed = Math.hypot(vx, vz)
+  }
+  // Front kick: little damage, but it opens a guard and throws a guarding foe, or one met at a run, off its feet
+  private kick() {
+    const s = this.sim, j = s.j, story = j.settings.difficulty === 'Story'
+    if (s.sailing || s.swimming || s.glide || s.climb || s.air > 0.3 || this.strike > 0 || this.pending || this.dodge > 0.03) return
+    if (s.act?.id === 'boot' || s.act?.id === 'vault' || s.act?.id === 'plunge') return // those carry the body: a kick would strand it
+    if (!story && j.stamina < KICK_STAMINA) return
+    if (!story) j.stamina -= KICK_STAMINA
+    s.staminaTime = s.time
+    const near = this.live.filter((m) => !m.boat && dist(m, j) < 2.8 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1)).sort((u, v) => dist(u, j) - dist(v, j))[0]
+    if (near) {
+      s.facing = angle(j, near)
+      // the boot reaches under a metre: step in through the chamber
+      const lunge = Math.min(1.2, dist(j, near) - 0.95), spot = lunge > 0 && s.lungeSpot(step(j, s.facing, lunge))
+      if (spot) { s.slideTo(j, KICK_DUR * KICK_AT); j.x = spot.x; j.z = spot.z }
+    }
+    this.strikeDelay = Math.max(this.strikeDelay, KICK_DUR * 0.8)
+    this.buffered = null
+    this.kicking = true
+    s.begin('boot', KICK_DUR, 1, 'Kick')
+  }
+  private kickLands() {
+    const s = this.sim, j = s.j
+    for (const m of [...this.live]) {
+      if (m.boat || dist(m, j) > 1.5 || Math.abs(delta(s.facing, angle(j, m))) > 1 || s.blocked(j, m, true)) continue
+      const guarding = !!m.guard && m.wind <= 0 && m.stun <= 0 && m.staggered <= 0
+      m.guard = null
+      m.hitZone = 'thrust'
+      // just kicked, or too big to fell: the kick only rocks it, and builds no stagger (-12 takes back the poise; -11 means burning)
+      const big = m.boss || m.unique || m.name === 'Ironclad', rocked = big || s.time < (m.kickImmune ?? 0)
+      this.hit(m, 8, rocked ? 4 : 9, angle(j, m), false, rocked ? -12 : 0) // a knock of 9 would stun on its own
+      m.kickImmune = s.time + 5.45
+      if (!rocked && m.hp > 0 && (guarding || s.speed > 5.2)) {
+        m.stun = m.staggered = Math.max(m.stun, 1.45)
+        m.wind = 0
+      }
+    }
+  }
   // Leave the killing blow's body on the ground; the oldest held one sinks out when the cap is reached
   bury(m: Mob, knockDir: number, knock = 0) {
     const t = this.sim.time,
@@ -994,9 +1151,12 @@ export class Combat {
         }
       }
     // A foe of the open world is thrown by the blow that kills it, fodder the farthest. An animal keeps the momentum of a heavy blow anywhere
+    // The blow's own travel is slid out from where it stood, so the body never jumps on the frame it dies
     const beast = !!SPECIES[m.name]?.creature || isCritter(m.name)
-    const fling = m.boat || (!this.sim.living && !beast) ? undefined : (!this.sim.living ? 0.5 : isFodder(m) ? 3 : m.rank ? 0.6 : 1) * (beast && knock > 4 ? 1.8 : 1)
-    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling, y: m.y })
+    const knocked = m.boat ? 0 : Math.hypot(m.kx ?? 0, m.kz ?? 0) / KNOCK_DRAG
+    const thrown = m.boat || (!this.sim.living && !beast) ? 0 : (!this.sim.living ? 0.5 : isFodder(m) ? 3 : m.rank ? 0.6 : 1) * (beast && knock > 4 ? 1.8 : 1)
+    const fling = thrown + knocked || undefined
+    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling, y: m.y, force: (knock > 4 ? 3.8 : 3) * (m.boss ? 0.7 : 1) }) // m/s: how hard it drops
   }
   // What a foe on foot carried besides gear: food and, for keys 1-4, charms. A leader always has one
   private spoils(m: Mob) {
@@ -1117,9 +1277,10 @@ export class Combat {
     }
     m.stun = Math.max(m.stun, knock > 4 ? 0.62 : 0.14)
     if (riposte && knock > 0) s.pulse('spark', 1.85, m, sun)
-    if (!m.boat) {
-      const to = step(m, dir, Math.min(knock * 0.12, 2.2))
-      if (s.shove(m, to)) Object.assign(m, to)
+    if (!m.boat) { // momentum, not a jump; a killing blow leaves it for bury() to hand to the body
+      const v = Math.min(knock * 0.12, 2.2) * KNOCK_DRAG
+      m.kx = (m.kx ?? 0) + Math.sin(dir) * v
+      m.kz = (m.kz ?? 0) - Math.cos(dir) * v
     }
     s.pulse('spark', 1.4, m, energy ? sea : fire)
     sound.play('hit')
@@ -1169,7 +1330,7 @@ export class Combat {
       }
       m.dead = 0.66
       if (!m.claimed) this.bury(m, knock > 0 ? dir : angle(j, m), knock)
-      if (!m.boat && m.y === undefined) s.pulse('stain', 1, m)
+      if (!m.boat && m.y === undefined) s.pulse('stain', 1, step(m, knock > 0 ? dir : angle(j, m), 0.7)) // under where the body lands, not where it stood
       s.persist() // a kill and its reward are saved at once
       s.pulse(m.boat ? 'spray' : 'burst', m.boat ? 7 : 2, m, fire)
       if (byPlayer) {
@@ -1317,15 +1478,16 @@ export class Combat {
     // Foot melee with a melee weapon is directional (bow and atlatl keep the old rules); a light strike chains zones
     const melee = !naval && !energy && w.reach <= 5,
       light = melee && !heavy
+    this.combo = this.nextCombo
     // Riposte is spent by the first hit, so latch it here
     const master = light && this.counter > 0,
       named = light ? matchCombo(this.zoneHist, zone) : null,
-      fz = named ? named.zone : zone
-    this.combo = s.time - this.stamp < 1.32 ? (this.combo + 1) % 4 : 0
+      fz = named ? named.zone : this.look(zone, this.combo) // one zone drawn, resolved and lit
     const finisher = this.combo === 3 && !naval && !energy
     const sprintLunge = !naval && !energy && s.speed > 5.2 && this.combo === 0
     this.stamp = s.time
     this.strike = 1
+    this.bigStrike = heavy || !!named
     this.strikeZone = fz
     this.strikeDelay = (naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38) / (1 + S.attackSpeed / 100)
     const surge = heavy && energy && !naval,
@@ -1381,7 +1543,7 @@ export class Combat {
       this.shield = Math.max(this.shield, (j.tidePath.includes(3) ? 3 : 1.25) * (1 + S.shieldDur / 100))
     } else if (d > 5) {
       s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
-    } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : fz)
+    } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : this.strikeZone)
     if (melee) s.props.strike(step(j, s.facing, 1.6), 2.2)
     if (melee) { s.cut(step(j, s.facing, 1.5)); s.cut(step(j, s.facing, 2.7)) }
     if (energy && !naval && s.crouch) s.douse(j, 5) // a crouched Tidecall puts a near court brazier out
@@ -1661,7 +1823,7 @@ export class Combat {
     })
     if (this.hazards.length) this.blasts(dt)
     // Aim: zone keys set it; a quick mouse flick (hover or RMB drag) sets it by the dominant axis
-    for (const z of ZONES) if (i.hit(ZONE_CONTROL[z])) this.aim = z
+    for (const z of ZONES) if (i.hit(ZONE_CONTROL[z])) { this.aim = z; this.aimAt = s.time }
     const f = i.flick
     if (f) {
       const k = Math.exp(-FLICK_DECAY * dt)
@@ -1669,6 +1831,7 @@ export class Combat {
       f.z *= k
       if (Math.hypot(f.x, f.z) >= FLICK_PX) {
         this.aim = Math.abs(f.x) > Math.abs(f.z) ? (f.x < 0 ? 'left' : 'right') : f.z < 0 ? 'top' : 'low'
+        this.aimAt = s.time
         f.x = f.z = 0
       }
     }
@@ -1697,6 +1860,11 @@ export class Combat {
     if (i.hit('lock')) {
       this.lock = !this.lock
       s.brief(this.lock ? 'Focus on' : 'Focus off', 1.1)
+    }
+    if (i.hit('kick')) this.kick()
+    if (this.kicking && (s.act?.id !== 'boot' || s.time - s.act.t0 >= KICK_DUR * KICK_AT)) {
+      if (s.act?.id === 'boot') this.kickLands()
+      this.kicking = false
     }
     const large = s.sailing && j.aboard >= 4, fishing = s.fishingMode
     if (i.holding('attack') || (!fishing && i.holding('tidecall'))) this.charge = Math.min(1.25, this.charge + dt)
@@ -1825,8 +1993,10 @@ export class Combat {
       m.action = Math.max(0, m.action - dt * 2.8)
       m.dead = Math.max(0, m.dead - dt)
       m.speed = (m as { run?: number }).run ?? 0 // an event walks it (a fleeing runner)
+      if (m.hp > 0 && (m.kx || m.kz)) this.coast(m, dt) // before the stun skip: a reeling foe still slides
       if (m.hp <= 0 || m.stun > 0) {
-        m.dash = undefined
+        m.dash = m.hop = undefined
+        m.vx = m.vz = 0
         continue
       }
       const sp = SPECIES[m.name]
@@ -1883,6 +2053,7 @@ export class Combat {
         }
         continue
       }
+      if (m.wind > 0 || m.dash) m.vx = m.vz = 0
       if (m.wind > 0) {
         // Feint: once per swing, a non-heavy melee windup pulls back when you cover its zone
         if (!m.feinted) {
@@ -1948,12 +2119,34 @@ export class Combat {
       if (sp?.stand && d < sp.stand) {
         const back = step(m, angle(j, m), Math.min(sp.stand - d, dt * 5))
         if (s.shove(m, back)) Object.assign(m, back)
+        }
+      const human = !m.boat && m.y === undefined && !sp?.creature
+      if (m.hop) {
+        const H = m.hop, k = (s.time - H.t0) / H.dur
+        if (k < 1) {
+          m.speed = 6.4 * (1 - 0.8 * k)
+          const to = step(m, H.dir, m.speed * dt)
+          if (s.shove(m, to)) Object.assign(m, to)
+          continue
+        }
+        m.hop = undefined
+      }
+      // The nimble ones get out from under a big swing, every other time and not often
+      if (human && (m.name === 'Corsair' || m.name === 'Officer') && this.strike > 0.7 && this.bigStrike && d < 3 && m.timer > 0.15 && (m.swings + m.index) % 2 === 0 && s.time >= (m.hopReady ?? 0)) {
+        const back = (m.swings * 7 + m.index * 3) % 20 < 11, side = (m.index + (m.swings >> 1)) % 2 ? 1 : -1
+        m.hop = { id: back ? 'back' : 'side', t0: s.time, dur: 0.36, dir: angle(j, m) + (back ? 0 : -side * Math.PI / 2), side }
+        m.hopReady = s.time + 5
+        continue
       }
       // Tactical group AI: flanking strafe when another ally is already winding up
       const desiredRange = m.boat ? 9 : winding > 0 && !m.boss ? m.range * 1.45 : m.range * 0.81
       // A circling creature strafes around you while its timer runs
       const circling = !m.way && !!sp?.circle && d <= desiredRange && m.timer > 0.25
-      if (d > desiredRange || circling || m.way) {
+      // A shooter at a distance plants its feet and aims; it only starts to move about when you close on it
+      const nimble = human && !m.way && !(isRanged(m) && d > 4.5)
+      if (!nimble) m.vx = m.vz = 0
+      if (nimble) this.footwork(m, d, desiredRange, speed * rate, rate, winding, dt)
+      else if (d > desiredRange || circling || m.way) {
         m.speed = speed * rate * (circling ? 0.4 : 1)
         const flank = m.way ? 0 : circling ? (m.index % 2 === 0 ? 1.5 : -1.5) : sp?.sidle ? Math.sin(s.time * 1.7 + m.index * 2.1) * 1.05 : !m.boat && winding > 0 ? (m.index % 2 === 0 ? 0.55 : -0.55) : 0
         const to = step(m, (m.boat ? m.yaw : turn) + flank, circling ? dt * m.speed : Math.min(m.way ? dist(m, m.way) : d - 0.75, dt * m.speed))
@@ -1979,6 +2172,12 @@ export class Combat {
         m.wind = m.windMax = m.heavy ? Math.max(1.05, sp?.wind ?? 0) : sp?.wind ?? (m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52)
         m.intent = turn
         m.feinted = false
+        // A light swing is stepped into: momentum, so the feet carry the weight forward
+        if (!m.boat && !sp?.creature && !isRanged(m) && !m.heavy && d > 1.35) {
+          const v = clamp(d - 1.15, 0, 0.25) * KNOCK_DRAG
+          m.kx = (m.kx ?? 0) + Math.sin(turn) * v
+          m.kz = (m.kz ?? 0) - Math.cos(turn) * v
+        }
         // Heavies are always high; others reroll once away from your covered zone half the time
         m.zone = m.heavy ? 'top' : pickZone(m.name, this.rng())
         if (!m.heavy && this.guard && coverage(m.zone, this.guardZone) === 1 && this.rng() < 0.5) m.zone = pickZone(m.name, this.rng())

@@ -33,7 +33,7 @@ const SLASH_SHAPE: Record<Zone, [number, number, number, number, number, number]
   right: [-0.3, 1, 0, 0.6, 0.15, Math.PI / 2], // high right down to low left
   left: [0.3, -1, 0, -0.6, 0.15, Math.PI / 2], // high left down to low right
   low: [0.06, 1, 0, 0.5, -0.62, Math.PI / 2], // flat across the shins
-  thrust: [0.5, 0.3, 0, 0, 0.08, Math.PI / 2], // short spike straight ahead
+  thrust: [0.5, 0.18, 0, 0, 0.08, Math.PI / 2], // short spike straight ahead
 }
 
 // Tapered crescent weapon-slash smear ribbon for crisp AAA melee readability

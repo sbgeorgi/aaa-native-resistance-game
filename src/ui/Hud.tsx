@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BookOpen, ChevronDown, ChevronsDown, Crosshair, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
+import { BookOpen, ChevronDown, ChevronsDown, Crosshair, Footprints, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
@@ -620,6 +620,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <div className="touch-controls">
         <Pad input={input} />
         <div className="touch-actions">
+          {s.inBattle && !s.swimming && !s.sailing && !s.glide && !s.climb && (
+            <Hold input={input} action="kick" label="Front kick" className="touch-kick">
+              <Footprints />
+            </Hold>
+          )}
           <Hold input={input} action={s.swimming ? 'dive' : 'jump'} label={s.diving ? 'Rise' : s.swimming ? 'Dive' : 'Jump'}>
             <MoveUp />
           </Hold>

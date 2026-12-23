@@ -31,7 +31,7 @@ export function ZoneStar({ c }: { c: Combat }) {
     const [a0, a1] = ANG[z]
     return (
       <g key={z}>
-        <path d={sector(20, 46, a0, a1)} className={c.aim === z ? 'mine' : 'idle'} />
+        <path d={sector(20, 46, a0, a1)} className={c.litZone === z ? 'mine' : 'idle'} />
         {incoming === z && <path d={sector(20, 20 + 26 * progress, a0, a1)} className={'incoming ' + hot} />}
         {blocked === z && <path d={sector(47, 52, a0 + 4, a1 - 4)} className="foe-guard" />}
       </g>
@@ -46,7 +46,7 @@ export function ZoneStar({ c }: { c: Combat }) {
         </radialGradient>
       </defs>
       {SWINGS.map(swing)}
-      <circle cx="60" cy="60" r="15" className={c.aim === 'thrust' ? 'mine' : 'idle'} />
+      <circle cx="60" cy="60" r="15" className={c.litZone === 'thrust' ? 'mine' : 'idle'} />
       {incoming === 'thrust' && <circle cx="60" cy="60" r={14 * progress} className={'incoming ' + hot} />}
       {blocked === 'thrust' && <circle cx="60" cy="60" r="17.5" className="foe-guard ring" />}
       {c.guard && <circle className="my-guard" cx="60" cy="60" r="55" />}

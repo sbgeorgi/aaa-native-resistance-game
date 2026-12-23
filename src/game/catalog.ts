@@ -372,6 +372,7 @@ export const binds = {
   vision: 't',
   storm: 'x',
   lock: 'l',
+  kick: 'o',
   camera: 'v',
   eat: 'h',
   atlas: 'tab', // m also opens it (input.ts controlFor)

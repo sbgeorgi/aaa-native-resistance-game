@@ -587,6 +587,7 @@ export function upgradeSettings(t: unknown) {
   for (const k of ['slot1', 'slot2', 'slot3', 'slot4', 'swap'] as const) b[k] ??= binds[k]
   s.numbers ??= true
   s.look ??= defaults.look
+  b.kick ??= ['o', ';', ',', '.'].find((k) => !Object.values(b).includes(k)) ?? 'o' // never u j k n b: those aim
   if (s.keys !== undefined) return t
   const free = (k: string) => !Object.values(b).includes(k)
   if (b.journal === 'tab') b.journal = ['y', 'o', 'm'].find(free) ?? 'y'

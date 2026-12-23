@@ -77,6 +77,10 @@ export class Input {
           start: performance.now(),
         }
         if (e.button === 2) this.down('guard')
+        if (e.button === 1) { // middle button: the front kick, never the browser's autoscroll
+          e.preventDefault()
+          this.down('kick')
+        }
       },
       opt,
     )
@@ -115,6 +119,7 @@ export class Input {
       const d = this.drag
       if (d?.id !== e.pointerId) return
       if (d.button === 2) this.up('guard')
+      if (d.button === 1) this.up('kick')
       if (d.button === 0) {
         if (this.keys.has('attack')) {
           this.up('attack')
