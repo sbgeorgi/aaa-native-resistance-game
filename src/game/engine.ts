@@ -556,6 +556,7 @@ export class Engine {
       this.composer.addPass(this.bloomPass)
       this.atmoPass = new ShaderPass(AtmosphereShader)
       this.composer.addPass(this.atmoPass)
+      this.look.wave(this.atmoPass.uniforms as never)
       this.composer.addPass(new OutputPass())
       this.composer.addPass(this.look.paint)
       this.fxaaPass = new ShaderPass(FXAAShader)
@@ -577,6 +578,7 @@ export class Engine {
     const t0 = performance.now()
     const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
     this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
+    this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
     this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
     if (this.composer) this.composer.render()

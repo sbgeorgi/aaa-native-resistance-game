@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
+import { moving } from './look'
 import { ground, rand, tau } from './world'
 
 const skyFragment = `
@@ -568,7 +569,7 @@ export function seabirds(scene: T.Scene) {
   wings.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   wings.setAttribute('color', new T.Float32BufferAttribute(col, 3))
   wings.computeVertexNormals()
-  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: T.DoubleSide })
+  const material = moving(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: T.DoubleSide }))
   const count = 28
   const mesh = new T.InstancedMesh(wings, material, count)
   mesh.frustumCulled = false

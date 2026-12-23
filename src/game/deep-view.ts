@@ -9,6 +9,7 @@ import { deepClock, deepTint, under } from './deep-look'
 import { deepThings, HOLE, PLAIN, type DeepSite, type Thing, type ThingKind } from './deep-sites'
 import type { Simulation } from './simulation'
 import { FISH, Shoal, swims } from './shoal'
+import { moving } from './look'
 import { bare, clamp, rand, step, tau } from './world'
 import { halo } from './prop-view'
 
@@ -571,7 +572,7 @@ export class DeepView {
     for (const name of FISH) {
       const node = scene.getObjectByName(name), got = node && this.lift(node)
       if (!got) return
-      const m = new T.InstancedMesh(got[0], (skin ??= swims(got[1])), 32)
+      const m = new T.InstancedMesh(got[0], (skin ??= moving(swims(got[1]))), 32)
       m.count = 0
       m.visible = m.frustumCulled = false
       this.group.add(m)

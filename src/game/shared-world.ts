@@ -263,6 +263,7 @@ export class SharedWorld {
     composer.addPass(bloomPass)
     const atmoPass = new ShaderPass(AtmosphereShader)
     composer.addPass(atmoPass)
+    look.wave(atmoPass.uniforms as never)
     composer.addPass(new OutputPass())
     composer.addPass(look.paint)
     const fxaaPass = new ShaderPass(FXAAShader)
@@ -460,6 +461,7 @@ export class SharedWorld {
         const u = comp.atmoPass.uniforms
         const look = lookOf(sim.settings, campaign[sim.j.mission]?.act)
         comp.look.set(look, 1, underwaterBlend, sim.settings.motion && sim.combat.impact > 0.084, eye)
+        comp.look.around({ x: sim.j.x, y: sim.y, z: sim.j.z, swimming: sim.swimming }, sim.combat.mobs, (p) => sim.floor(p))
         comp.fxaaPass.enabled = comp.samples === 0 || look !== 'Natural'
         u.uTime.value = sim.time
         u.uUnderwater.value = underwaterBlend

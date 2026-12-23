@@ -8,6 +8,12 @@ const { upgradeSettings, validSettings } = require('../src/game/journey.ts')
 const { defaults } = require('../src/game/catalog.ts')
 
 assert.deepEqual(Object.keys(LOOK_PARAMS).sort(), [...LOOKS].sort())
+// strokes, carved lines and gold leaf belong to one style each; Painted has none
+assert.deepEqual(['dab', 'cut', 'leaf'].map((k) => LOOKS.filter((l) => LOOK_PARAMS[l]?.[k])), [['Oil brush'], ['Storm print'], ['Gilded ink']])
+// the shimmer under water is written three times: if one changes alone, every line leaves its edge
+const bends = ['engine', 'shared-world', 'look'].map((f) => [...fs.readFileSync(path.join(__dirname, `../src/game/${f}.ts`), 'utf8').matchAll(/uv\.[xy] \+= (?:sin|cos)\([^;]+uUnderwater;/g)].map(String))
+assert.equal(bends[0].length, 2)
+assert.deepEqual(bends, [bends[0], bends[0], bends[0]])
 // each of the first four parts of the story has its own style, the last act and the open sea come home to the first
 assert.deepEqual([0, 1, 2, 3, 4, undefined].map((act) => lookOf({ look: 'Story' }, act)), ['Painted', 'Oil brush', 'Storm print', 'Gilded ink', 'Painted', 'Painted'])
 assert.equal(lookOf({}, 2), 'Storm print')

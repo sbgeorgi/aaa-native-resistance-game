@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { glowTexture, type Assets } from './assets'
+import { moving } from './look'
 import { bare, daylight, dist, islands, rand, step } from './world'
 import type { Simulation } from './simulation'
 
@@ -144,7 +145,7 @@ export function watercourses(scene: T.Scene, a: Assets, clock: T.IUniform<number
   const fishCount = 26
   const rng = rand(42112),
     fishPalette = [0xe4bb47, 0x43d0cf, 0xc6eddc, 0xe47749],
-    fishMat = new T.MeshLambertMaterial({ color: 0xffffff }),
+    fishMat = moving(new T.MeshLambertMaterial({ color: 0xffffff })),
     shape = new T.SphereGeometry(1, 7, 5),
     tail = new T.ConeGeometry(0.083, 0.19, 4).rotateZ(Math.PI * 0.5)
   const fishBodies = new T.InstancedMesh(shape, fishMat, fishCount),

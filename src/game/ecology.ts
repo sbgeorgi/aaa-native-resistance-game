@@ -1,3 +1,4 @@
+import { moving } from './look'
 import * as T from 'three'
 import type { Simulation } from './simulation'
 import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, type Point } from './world'
@@ -6,7 +7,7 @@ import { angle, bare, dist, ground, islands, nearSite, place, rand, smooth, step
 // Moonshot: all ~800 body parts across 14 mammals + 20 crabs are batched into 6 InstancedMeshes (1 per material).
 export function createEcology(scene: T.Scene, compact: boolean) {
   const sphere = new T.SphereGeometry(1, compact ? 10 : 18, compact ? 7 : 12)
-  const shade = (color: number) => new T.MeshStandardMaterial({ color, roughness: .82 })
+  const shade = (color: number) => moving(new T.MeshStandardMaterial({ color, roughness: .82 }))
   const mats = [shade(0x6b5037), shade(0x9e805e), shade(0xa9987f), shade(0x251e1c), shade(0x94634f), shade(0x4f453c)]
   const [umber, chip, cream, shadow, ochre, slate] = [0, 1, 2, 3, 4, 5]
   const matCounts = [0, 0, 0, 0, 0, 0]

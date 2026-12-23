@@ -6,7 +6,7 @@ import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, type Point } from './world'
 import { has, maxStamina, target } from './journey'
 import { vessels } from './catalog'
-import { wetStep, type Wet } from './look'
+import { moving, wetStep, type Wet } from './look'
 import { campaign } from './missions'
 import { attachGear } from './gear-visual'
 import type { ItemInstance, Slot } from './items'
@@ -128,7 +128,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   // her shape, hardly any fill, so it never reads as a missing texture. Drawn after the world and the foes but before her own meshes
   // (render order 2), so her hair, mantle and weapon never set it off; only what is 10% nearer than she is counts, not a post or
   // the floor she touches (custom blending keeps it in the opaque pass, before her, and still lets what covers her read through it)
-  const veil = new T.MeshBasicMaterial({ color: 0x8fe0f0, depthFunc: T.GreaterDepth, depthWrite: false, fog: false, opacity: 0.5, blending: T.CustomBlending })
+  const veil = new T.MeshBasicMaterial({ color: 0x8fe0f0, depthFunc: T.GreaterDepth, depthWrite: false, fog: false, opacity: 0.5, blending: T.CustomBlending, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor })
   veil.onBeforeCompile = (shader) => {
     shader.vertexShader =
       'varying float vEdge;\n' +
@@ -794,6 +794,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           node.material = mat
         })
       }
+      moving(obj)
     }
     obj.visible = true
     const wave = s.hull(p, yaw, type >= 4), rig = cloth.get(obj)
@@ -847,7 +848,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             )
             root.add(o)
           }
-        return root
+        return moving(root)
       },
       p,
       y + (ocean ? 0.04 : flying ? 1.17 : herald ? 3.7 : 0),
@@ -927,7 +928,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       case 'relic':
       case 'inscription':
       case 'echo':
-        reuse('glyph', () => kit('SunRelief'), o, h + 1, t * 0.46, 0.38)
+        reuse('glyph', () => moving(kit('SunRelief')), o, h + 1, t * 0.46, 0.38)
         light(o, h + 1, 1.6, 0xffd363)
         break
       case 'outpost':
@@ -954,7 +955,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (['guava', 'leaf', 'yuca'].includes(o.name ?? '')) reuse('flowers', () => kit('Flowers'), o, h, -o.z, 0.81 * sc)
       else reuse('vase', () => kit('Vessel'), o, h, -o.z, 0.54 * sc)
     } else if (o.kind === 'flotilla') reuse('cache', () => shortcut('CampCache'), o, h, 0.64, 1 * sc)
-    else reuse('glyph', () => kit('SunRelief'), o, h + 1, t * 0.46, 0.38 * sc)
+    else reuse('glyph', () => moving(kit('SunRelief')), o, h + 1, t * 0.46, 0.38 * sc)
   }
   // Rest on the highest ground under a lying body so the torso lies on the terrain, not in it
   const lieHeight = (s: Simulation, b: Point & { yaw: number }, fall: number) => {
@@ -1317,7 +1318,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (d > 73) continue
       npc(p, h, d < 9 ? angle(p, j) : p.yaw, p.speed, 0, false, p.index, dt, t + clock, { key: 'who' + p.name, small: p.small, talking: s.paused && s.talking && d < 4.4 })
       if (!p.sign) continue
-      reuse('glyph', () => kit('SunRelief'), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
+      reuse('glyph', () => moving(kit('SunRelief')), p, top, t * 0.9, p.sign === 'offer' ? 0.26 : 0.17)
       light(p, top, p.sign === 'offer' ? 1.3 + Math.sin(t * 3) * 0.12 : 0.8, 0xffd363)
     }
     // The turtle of the Turtle's Road keeps ahead of you, from one point of its road to the next, and waits there
@@ -1524,11 +1525,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             new T.Mesh(
               new T.RingGeometry(0.91, 1, 38, 1, 0, Math.PI * 2),
               new T.MeshBasicMaterial({
-                color: 0xff7840,
+                color: 0xff3a14, // laid over the ground, not added to it: added light is lost on sand
                 side: T.DoubleSide,
                 transparent: true,
-                opacity: 0.64,
-                blending: T.AdditiveBlending,
+                opacity: 0.9,
                 depthWrite: false,
               }),
             ),
