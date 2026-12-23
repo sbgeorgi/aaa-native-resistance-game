@@ -88,4 +88,20 @@ for (const zone of ['thrust', 'left', 'right', 'top', 'low'])
     assert.ok(world(a, 'Skull').y > 1.2 && Math.hypot(world(a, 'Hips').x, world(a, 'Hips').z) < .2, `${zone} ${id}: not back up on its marker`)
   }
 
+// An island has thousands of obstacles: far ones change nothing and are looked at once a frame, not once per point and step
+{
+  let reads = 0
+  const wall = { x: .3, z: .9, r: .4, h: 2 }, far = Array.from({ length: 3000 }, (_, i) => ({ get x() { reads++; return 40 + i }, z: 40, r: 1, h: 9 }))
+  const run = (solids) => {
+    const r = new Ragdoll()
+    r.begin(stand(), fallVelocity(0, 1, 'head', 4, 1.1, V(), 1), 1, 1)
+    for (let f = 0; f < 60; f++) r.step(1 / 60, floor, solids)
+    return r.p.map((p) => p.toArray())
+  }
+  const bare = run([]), alone = run([wall])
+  assert.notDeepEqual(alone, bare, 'a wall in the way is still felt')
+  assert.deepEqual(run([wall, ...far]), alone, 'obstacles far away change nothing')
+  assert.ok(reads <= 60 * 3000, `far obstacles read ${reads} times in 60 frames`)
+}
+
 console.log('Falls follow the blow: each joint its own way, no two alike, held near its place, at rest without a shiver, up again from where it lies.')

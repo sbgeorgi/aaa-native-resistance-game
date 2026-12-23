@@ -207,6 +207,8 @@ export class Ragdoll {
     this.age += dt
     if (this.still > 0.4) return
     const n = Math.min(10, Math.max(1, Math.round(dt * 120))), h = 1 / 120
+    // the caller hands over every tree and wall of the island: keep the few in reach, or 15 points times 10 steps go through them all
+    const { x: hx, z: hz } = this.p[0], near = solids.filter((w) => Math.abs(w.x - hx) < w.r + 4 * this.size && Math.abs(w.z - hz) < w.r + 4 * this.size)
     const drag = this.age > 1.3 ? 0.97 : 0.9965 // what still twitches after the fall dies away
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < 15; i++) {
@@ -243,7 +245,7 @@ export class Ragdoll {
             if (Math.abs(p.x - q.x) + Math.abs(p.z - q.z) < 0.0018) { q.x = p.x; q.z = p.z } // friction holds what barely creeps
             if (q.y < p.y) q.y = mix(q.y, p.y, 0.82)
           }
-          for (const w of solids) if (p.y < w.h) { const dx = p.x - w.x, dz = p.z - w.z, d = Math.hypot(dx, dz), m = w.r + r; if (d < m && d > 1e-4) { p.x = w.x + (dx * m) / d; p.z = w.z + (dz * m) / d } }
+          for (const w of near) if (p.y < w.h) { const dx = p.x - w.x, dz = p.z - w.z, d = Math.hypot(dx, dz), m = w.r + r; if (d < m && d > 1e-4) { p.x = w.x + (dx * m) / d; p.z = w.z + (dz * m) / d } }
         }
       }
     }
