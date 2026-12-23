@@ -16,7 +16,7 @@ export const SHOTS: Record<Shot, { name: string; hint: string; range: number }> 
 }
 export type Ball = Point & { y: number; vx: number; vy: number; vz: number; shot: Shot; by: Mob | null; dmg: number; age: number; hot: boolean; big: boolean }
 /** What a fight does to a ship: 1 whole, 0 gone. holes flood her, fire burns her */
-export type Ship = { sails: number; crew: number; holes: number; fire: number; reload: [number, number]; v: number; turn: number; tack: -1 | 1; aim: -1 | 0 | 1; big: boolean; ram: number; struck: boolean }
+export type Ship = { /** 1 steers well, 0 shot away */ rudder: number; /** A named captain commands her */ captain?: string; sails: number; crew: number; holes: number; fire: number; reload: [number, number]; v: number; turn: number; tack: -1 | 1; aim: -1 | 0 | 1; big: boolean; ram: number; struck: boolean }
 
 const V = 74, G = 21
 /** Elevation that carries a ball `range` metres over flat water from `h` metres up */
@@ -57,7 +57,7 @@ export class Gunnery {
   }
   ship(m: Mob): Ship {
     let v = this.ships.get(m)
-    if (!v) this.ships.set(m, (v = { sails: 1, crew: 1, holes: 0, fire: 0, reload: [2 + Math.random() * 2, 2 + Math.random() * 2], v: 3, turn: 0, tack: m.index % 2 ? 1 : -1, aim: 0, big: m.max > 235, ram: 0, struck: false }))
+    if (!v) this.ships.set(m, (v = { rudder: 1, sails: 1, crew: 1, holes: 0, fire: 0, reload: [2 + Math.random() * 2, 2 + Math.random() * 2], v: 3, turn: 0, tack: m.index % 2 ? 1 : -1, aim: 0, big: m.max > 235, ram: 0, struck: false }))
     return v
   }
   shots(): Shot[] {

@@ -22,6 +22,10 @@ export type Racer = Point & {
 export type Run = {
   trial: Trial; phase: 'count' | 'go'; t: number; next: number; penalty: number; racers: Racer[]
   place: number; draft: number; splits: number[]; best: number; last: Point; start: number
+  /** 0..1: how much of your wind a rival to windward takes */
+  shadow: number
+  /** How you left the line, once the horn has gone */
+  launch?: 'early' | 'good' | 'perfect'
 }
 export type Result = { trial: Trial; time: number; medal: number; place: number; of: number; best: boolean; was: number; gold: number; t: number; penalty: number }
 
@@ -180,7 +184,7 @@ export class Regatta {
     s.j.pin = null
     const side = { x: Math.cos(t.start.yaw), z: Math.sin(t.start.yaw) }
     this.run = {
-      trial: t, phase: 'count', t: -3.6, next: 0, penalty: 0, place: 1, draft: 0, splits: [], best: this.w.save.trials[id]?.best ?? 0, last: { x: s.j.x, z: s.j.z }, start: s.time,
+      trial: t, phase: 'count', t: -3.6, next: 0, penalty: 0, place: 1, draft: 0, splits: [], best: this.w.save.trials[id]?.best ?? 0, last: { x: s.j.x, z: s.j.z }, start: s.time, shadow: 0,
       racers: Array.from({ length: t.rivals }, (_, k) => {
         const lane = [-1, 1, -2, 2][k] * (water ? 2.6 : 5.2)
         return {

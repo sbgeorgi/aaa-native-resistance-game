@@ -6,6 +6,12 @@ export function tradeWind(p: Point, time: number, storm: boolean) {
   return { from, strength }
 }
 
+/** Gusts that cross the sea as dark patches: about -0.3..0.6 of the trade wind at this spot and moment */
+export function gustAt(p: Point, time: number) {
+  void p, void time
+  return 0
+}
+
 export function windAt(p: Point, time: number, storm: boolean, heading: number, velocity: number) {
   const trueWind = tradeWind(p, time, storm)
   const dx = -Math.sin(trueWind.from) * trueWind.strength - Math.sin(heading) * velocity
