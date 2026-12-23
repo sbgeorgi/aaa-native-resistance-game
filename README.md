@@ -2,6 +2,16 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## Living Bodies (0.29)
+
+Everything that moves is posed by the game itself now, with weight, footing and falls, and each part of the story has its own art style.
+
+- **Moves**: slides, long jumps, wall kicks, somersaults, dives and break-falls cut into each other; landing well keeps your speed. On touch, push the stick past its rim to sprint.
+- **Combat**: front kick (`O` or the middle mouse button), knock-downs, wall slams and ragdoll falls; every foe's blow has its own wind-up. Code: `src/game/physics.ts`, `actor.ts`, `moves.ts`, `rig.ts`.
+- **Animals**: coati troops, tapirs, basking iguanas, crabs, macaws and sandpipers that flee, forage and flock (`wildlife.ts`, `quadruped.ts`, `creature-rig.ts`, `flock.ts`), and dolphins that ride your bow (`dolphins.ts`, `dolphin-pod.ts`). Their models: `public/fauna`.
+- **Villagers**: jobs, daily rounds, their own faces and clothes, and reactions to you, to danger and to a win (`villagers.ts`, `folk-looks.ts`, `village-props.ts`).
+- **Art styles**: Painted, Oil brush, Storm print and Gilded ink unlock with the first four acts and change with the story; Settings switches back to any that is open, or to Natural (`look.ts`). A new model without a skeleton that moves through the world must go through `moving()`, or the style's marks swim over it.
+
 ## Depths (0.28)
 
 The eight temples are dungeons now, each built from a seed: twelve to fourteen rooms, bends, stairs, chasm bridges, gates, secret rooms and a warden hall, with its own stone, light, traps, rite and guardian.
