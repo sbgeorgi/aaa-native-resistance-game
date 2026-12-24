@@ -96,4 +96,16 @@ const {s,i}=create('duel'), foe=s.combat.mobs[0]
 Object.assign(foe,step(s.j,s.facing,2.55)); s.combat.safe=0; s.combat.guard=true; s.combat.guardAt=s.time
 s.combat.damage(22,foe);assert.ok(s.combat.counter>0 && s.field.parries===1)
 i.release.add('attack');tick(s,.06);assert.ok(s.combat.pending);const hp=foe.hp;tick(s,.25);assert.ok(foe.hp<hp && s.j.stamina<100)
+// The gauntlet brings a second wave after a breather, and a trial can be lost
+{
+  const {s,overlays}=create('gauntlet'), first=s.combat.mobs.length
+  for (const m of s.combat.mobs) m.hp=0
+  s.j.hp=40; tick(s,.5)
+  assert.ok(s.field.wave===1 && !s.field.done && s.j.hp>=61, 'breather before wave 2')
+  tick(s,3)
+  assert.ok(s.field.wave===2 && !s.field.done && s.field.remaining===2 && first>0)
+  assert.deepEqual(s.combat.mobs.map(m=>m.name).sort(), ['Ironclad','Rodelero'])
+  s.field.fail('lost'); tick(s,.1)
+  assert.ok(overlays.includes('defeat'))
+}
 console.log('11 trial starts; wind polar, four-point buoyancy, fishing tension, three sailing marks, cannon reload and impact, diving, glide, and timed counter passed.')
