@@ -98,7 +98,11 @@
   .campaign-theme .hud.hud.hud.hud.hud > div.game-toast.spoken { top: calc(var(--margin) + 52px); bottom: auto; max-width: min(520px, 62vw); font-size: 12px; line-height: 1.25; padding-block: 2px; }
 }
 @media (pointer: coarse) and (min-height: 476px) {
-  .campaign-theme .hud { --lane: calc(4.2% + 122px + var(--orb) + 24px); }
+  .campaign-theme .hud { --lane: calc(4.2% + 122px + var(--orb) + 74px); }
+}
+/* a tablet's bar sits at the bottom (skin-hud.css) */
+@media (pointer: coarse) and (min-width: 900px) and (min-height: 476px) {
+  .campaign-theme .hud { --lane: calc(4.2% + var(--orb) + 24px); }
 }
 /* phone on its side: every slot in one row between the orbs, Focus above the thumb buttons */
 @media (pointer: coarse) and (max-height: 475px) and (orientation: landscape) {

@@ -744,6 +744,23 @@
     display: none;
   }
 }
+@media (pointer: coarse) {
+  :scope .hud .hints:not(.tip) {
+    display: none;
+  }
+}
+/* a tablet has room between the stick and the buttons: one row, at the bottom, clear of the hero */
+@media (pointer: coarse) and (min-width: 900px) and (min-height: 476px) {
+  :scope .dock {
+    bottom: 4.2%;
+  }
+  :scope .powers {
+    flex-direction: row;
+  }
+  :scope .gifts {
+    max-width: calc(100vw - 690px);
+  }
+}
 @media (max-height: 475px) and (pointer: coarse) {
   :scope .dock {
     bottom: 6px;
