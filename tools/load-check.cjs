@@ -105,6 +105,25 @@ async function main() {
   ok(one > 0 && first === second && fetched === one, `asked twice, fetched once (${one} files)`)
   ok(assets.loadAssets(() => {}, true) !== first && fetched > one, 'the other quality is its own load')
 
+  // the engine's constructor asks for files before ready() runs: they are waited for all the same, and not drawn over
+  const Module = require('node:module'), real = Module._load
+  Module._load = function (name, ...rest) { return name.startsWith('@/') ? {} : real.call(this, name, ...rest) }
+  const [{ Engine }] = fresh('engine')
+  Module._load = real
+  globalThis.requestAnimationFrame = (f) => setTimeout(f, 1)
+  T.DefaultLoadingManager.itemStart('late.glb')
+  let drawn = 0, done = false
+  const starter = Object.assign(Object.create(Engine.prototype), {
+    gl: { info: { programs: [] }, getContext: () => ({ isContextLost: () => false }) },
+    renderFrame: () => { drawn++ }, gate: () => 0, display() {}, tick() {},
+  })
+  const starting = starter.ready({ aborted: false }).then(() => { done = true })
+  await sleep(300)
+  ok(!done && drawn === 1, `a file asked for before ready() is waited for, with one frame drawn (${drawn})`)
+  T.DefaultLoadingManager.itemEnd('late.glb')
+  await starting
+  ok(done && drawn > 3, 'and the start goes on when it has arrived')
+
   console.log(fail ? `${fail} failed` : 'load check passed')
   process.exit(fail ? 1 : 0)
 }
