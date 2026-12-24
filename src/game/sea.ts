@@ -646,11 +646,13 @@ export function makeOcean(
     skip = false
   // Does any of the sea reach the screen? The card says so (a few frames late). Behind trees and hills its mirror is only kept warm.
   let query: WebGLQuery | null = null, open = false, asked = false, seen = true, idle = 0
-  surface.onBeforeRender = (gl) => {
+  // where the eye was for the question still open, and for the answer held
+  const askedAt = new T.Vector3(), askedTurn = new T.Quaternion(), heldAt = new T.Vector3(), heldTurn = new T.Quaternion()
+  surface.onBeforeRender = (gl, _, camera) => {
     if (asked || compact) return
     const c = gl.getContext() as WebGL2RenderingContext
     query ??= c.createQuery()
-    if (query) { c.beginQuery(c.ANY_SAMPLES_PASSED_CONSERVATIVE, query); open = true }
+    if (query) { c.beginQuery(c.ANY_SAMPLES_PASSED_CONSERVATIVE, query); open = true; askedAt.copy(camera.position); askedTurn.copy(camera.quaternion) }
   }
   surface.onAfterRender = (gl) => {
     if (!open) return
@@ -660,12 +662,13 @@ export function makeOcean(
   }
   const reflect = (gl: T.WebGLRenderer, scene: T.Scene, eye: T.Camera, on: boolean, fresh = false) => {
     u.uMirrorOn.value = mirror && on ? 1 : 0
-    if (!mirror || !on) return false
+    if (!mirror || !on) { seen = true; return false } // under water or indoors: no old answer outlives it
     if (asked) {
       const c = gl.getContext() as WebGL2RenderingContext
-      if (c.getQueryParameter(query!, c.QUERY_RESULT_AVAILABLE)) { seen = !!c.getQueryParameter(query!, c.QUERY_RESULT); asked = false }
+      if (c.getQueryParameter(query!, c.QUERY_RESULT_AVAILABLE)) { seen = !!c.getQueryParameter(query!, c.QUERY_RESULT); asked = false; heldAt.copy(askedAt); heldTurn.copy(askedTurn) }
     }
-    if (!fresh && !seen && last === eye && ++idle % 8) return false
+    // "not seen" holds only near the view it was asked from: after a cut or a turn the sea is back before the card says so
+    if (!fresh && !seen && last === eye && eye.position.distanceToSquared(heldAt) < 4 && eye.quaternion.angleTo(heldTurn) < 0.15 && ++idle % 8) return false
     // a rippled mirror holds for a frame: one camera redraws it every second frame, a new camera (another test slot) at once
     if (!fresh && last === eye && (skip = !skip)) return false
     last = eye

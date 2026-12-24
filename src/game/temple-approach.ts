@@ -267,13 +267,12 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
       if (!side) g.rotateY((rng() - 0.5) * 0.06).translate((rng() - 0.5) * 0.06, 0, (rng() - 0.5) * 0.08)
       g.translate(p.x, 0.005 + (side ? 0.006 : 0), p.z) // proud enough that the terrain between its vertices stays under
       const v = g.attributes.position, shade = 0.82 + rng() * 0.22, colors = new Float32Array(v.count * 4)
-      // every slab cut from its own part of the stone: the default 0..1 showed one picture 66 times with a hard join at each edge
-      const uv = g.attributes.uv, du = Math.abs(p.x * 0.371) % 1, dv = Math.abs(p.z * 0.613) % 1
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 0.6 + du, uv.getY(k) * 0.6 + dv)
+      const uv = g.attributes.uv
       for (let k = 0; k < v.count; k++) {
         const out = side ? (side * (v.getX(k) - p.x)) / 1.28 + 0.5 : 0, rz = v.getZ(k) - d.z // out: 0 by the middle row, 1 at the rim
         v.setX(k, (side ? d.x + side * (inner + out * (edge(rz, side) - inner)) : v.getX(k)) + pavingBend(i, rz))
         v.setY(k, v.getY(k) + y({ x: v.getX(k), z: v.getZ(k) }))
+        uv.setXY(k, v.getX(k) / 2, v.getZ(k) / 2) // laid by world position: the stone runs on across the joints
         colors.set([shade, shade, shade, out > 0.99 || rz < -26.7 ? 0 : 1], k * 4)
       }
       g.setAttribute('color', new T.BufferAttribute(colors, 4))

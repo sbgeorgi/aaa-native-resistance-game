@@ -1,4 +1,4 @@
-// The frame savings give the same answers as the slow way: barrier cells, the one matrix walk, the shader gate, mirror and shadow turns. No WebGL.
+// The frame savings give the same answers as the slow way: barrier cells, the one matrix walk, the shader gate, mirror turns, shadows every frame. No WebGL.
 const fs = require('node:fs'), ts = require('typescript')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8').replace('import.meta.url', "'file:'"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const T = require('three')
@@ -85,6 +85,13 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   ok(right(toe), 'and still move')
   toe.add(new T.Mesh())
   ok(toe.visible && knee.visible && hip.visible, 'hanging something on one opens the way again')
+  // both parents have been worked out as often, so the count alone does not say the parent changed
+  const here = new T.Group(), there = new T.Group(), moved = new T.Object3D()
+  here.position.x = 1; there.position.x = 5; here.add(moved); scene.add(here, there)
+  walkShown(scene)
+  there.add(moved)
+  walkShown(scene)
+  ok(moved.matrixWorld.elements[12] === 5, 'a new parent as old as the last')
 }
 
 // ---- the shader gate, on a stand-in renderer
@@ -134,6 +141,16 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   ok(drew(reef, reef.material) && !drew(reef, reef.material, mirror), 'a reef under water stays out of the mirror')
   reef.count = 2
   ok(drew(reef, reef.material, mirror), 'until more of it stands above water')
+  reef.count = 1
+  for (let i = 0; i < 6; i++) { reef.instanceMatrix.needsUpdate = true; drew(reef, reef.material, mirror) }
+  ok(drew(reef, reef.material, mirror), 'instances that keep moving are always drawn')
+
+  const seen = []
+  const gl = { info: { programs: [] }, extensions: { has: () => true }, renderBufferDirect: (c, s, g, material) => seen.push(material) }
+  drawGate(gl, {}, () => null)
+  const depth = new T.MeshDepthMaterial(), skin = () => new T.SkinnedMesh(new T.BoxGeometry(), depth)
+  for (const o of [new T.Mesh(), skin(), skin()]) gl.renderBufferDirect(null, null, null, depth, o, null)
+  ok(seen[0] === depth && seen[1] !== depth && seen[1] === seen[2], 'the shadow pass has one depth material per kind of object')
 }
 // ---- the sea's mirror and the shadows' turns: the real sea and the real renderFrame on stand-in renderers
 {
@@ -156,7 +173,7 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   }
   const eye = new T.PerspectiveCamera(), scene = new T.Scene()
   eye.position.y = 5; eye.updateMatrixWorld()
-  const frame = (fresh) => { const drew = reflect(gl, scene, eye, true, fresh); surface.onBeforeRender(gl); surface.onAfterRender(gl); return drew }
+  const frame = (fresh) => { const drew = reflect(gl, scene, eye, true, fresh); surface.onBeforeRender(gl, scene, eye); surface.onAfterRender(gl); return drew }
   const run = (n) => Array.from({ length: n }, () => frame()).filter(Boolean).length
   ok(run(20) === 10, 'the sea in view: its mirror every second frame')
   visible = false; run(2)
@@ -169,30 +186,39 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   ok(sized[0] === 1024 / 2160 && sized[1] === 1024 / 1080 && uSprite.value === 0.5 && uSmoke.value === 2, 'smoke and sparks are sized for the mirror in it, and for the picture after it')
   uSprite.value = uSmoke.value = 1
 
+  // an old "not seen" must not outlive the view it was asked from
+  let answering = true
+  context.getQueryParameter = (q, what) => what === 'ready' ? answering : visible
+  const hidden = () => { eye.position.set(0, 5, 0); eye.rotation.set(0, 0, 0); eye.updateMatrixWorld(); answering = true; visible = false; run(4); answering = false; visible = true }
+  hidden(); eye.position.x = 10; eye.updateMatrixWorld()
+  let n = run(20)
+  ok(n === 10, `the camera cuts away before the card answers: ${n} mirrors in 20 frames`)
+  hidden(); eye.rotation.y = 0.5; eye.updateMatrixWorld()
+  n = run(20)
+  ok(n === 10, `the camera turns: ${n} of 20`)
+  hidden(); reflect(gl, scene, eye, false)
+  n = run(20)
+  ok(n === 10, `after a dive or a temple: ${n} of 20`)
+
   // shadows: how often each pass draws them over 40 frames, with the mirror every second frame
-  const drive = (ticking, pace, auto = true) => {
+  const drive = (ticking, auto = true) => {
     const count = { mirror: 0, main: 0 }, map = { autoUpdate: auto, needsUpdate: false }
     const pass = (name) => { if (map.autoUpdate || map.needsUpdate) { count[name]++; map.needsUpdate = false } }
     let turn = false
     const self = Object.assign(Object.create(Engine.prototype), {
       sim: { settings: {}, j: { mission: 0, x: 0, z: 0 }, combat: { mobs: [], impact: 0 }, y: 0, swimming: false, floor: () => 0 },
       gl: { info: { reset() {}, autoReset: true, render: {} }, shadowMap: map, render: () => pass('main'), getPixelRatio: () => 1, getContext: () => ({ getExtension: () => null }) },
-      scene: new T.Scene(), eye, shaded: false, drawnAt: 0, pace, underwaterBlend: 0,
+      scene: new T.Scene(), eye, underwaterBlend: 0,
       terrain: { sky: { visible: true }, reflect: () => (turn = !turn) && (pass('mirror'), true) },
     })
-    const clock = performance.now
-    let now = 0
-    performance.now = () => (now += pace / 2) // two readings a frame
-    try { for (let i = 0; i < 40; i++) { map.autoUpdate = auto; self.renderFrame(ticking) } } finally { performance.now = clock }
+    for (let i = 0; i < 40; i++) { map.autoUpdate = auto; self.renderFrame(ticking) }
     return `${count.mirror}+${count.main}`
   }
-  let got = drive(true, 16)
-  ok(got === '0+20', `at 60 fps the shadows take turns with the mirror: ${got}`)
-  got = drive(true, 33)
-  ok(got === '0+40', `at 30 fps they stay at full rate, once a frame: ${got}`)
-  got = drive(false, 16)
+  let got = drive(true)
+  ok(got === '0+40', `in play the shadows are drawn once every frame, never twice: ${got}`)
+  got = drive(false)
   ok(got === '20+40', `a loading or paused picture is drawn as before: ${got}`)
-  got = drive(true, 16, false)
+  got = drive(true, false)
   ok(got === '0+0', `no shadows where the light has none: ${got}`)
 }
 process.exit(fail ? 1 : 0)
