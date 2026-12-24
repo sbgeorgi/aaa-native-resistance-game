@@ -720,6 +720,12 @@ export class Engine {
     this.sim.store()
     this.sim.menu({ type: panel })
   }
+  /** Stops the world without opening a menu, for something that lies over the game (the turn-your-phone cue) */
+  hold() {
+    this.sim.store()
+    this.sim.input.reset()
+    this.sim.paused = true
+  }
   resume() {
     this.sim.paused = false
     this.sim.input.reset()

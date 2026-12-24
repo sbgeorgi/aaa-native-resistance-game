@@ -607,6 +607,7 @@ export function validSettings(t: unknown): t is Settings {
       (k) => typeof s[k as keyof Settings] === 'boolean',
     ) &&
     (s.calmSea === undefined || typeof s.calmSea === 'boolean') &&
+    (s.screen === undefined || s.screen === 'turned' || s.screen === 'upright') &&
     (s.numbers === undefined || typeof s.numbers === 'boolean') &&
     (s.look === undefined || typeof s.look === 'string') &&
     (s.tips === undefined || (Array.isArray(s.tips) && s.tips.length < 20 && s.tips.every((t) => typeof t === 'string' && t.length < 20))) &&

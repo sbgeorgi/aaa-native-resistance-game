@@ -406,4 +406,4 @@ export const defaults = {
   binds: { ...binds },
   keys: 1, // 0.26: these binds have the map on Tab (journey.ts upgradeSettings)
 }
-export type Settings = typeof defaults & { calmSea?: boolean } // calm sea: no breath meter (accessibility)
+export type Settings = typeof defaults & { calmSea?: boolean; screen?: 'turned' | 'upright' } // calm sea: no breath meter (accessibility). screen: how a phone is held, absent = never asked, plays turned
