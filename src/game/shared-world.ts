@@ -6,6 +6,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { loadAssets, type Assets } from './assets'
+import { isCompactDevice } from './compact'
 import { createTerrain } from './terrain'
 import { watercourses } from './biomes'
 import { createEcology } from './ecology'
@@ -188,7 +189,7 @@ export class SharedWorld {
     const dbg = ctx.getExtension('WEBGL_debug_renderer_info')
     const gpuRenderer = String(dbg ? ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ctx.getParameter(ctx.RENDERER))
     const gpuVendor = String(dbg ? ctx.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : ctx.getParameter(ctx.VENDOR))
-    const compact = /swiftshader|llvmpipe|software/i.test(gpuRenderer)
+    const compact = isCompactDevice()
 
     onProgress?.(0.05)
     const assets = await loadAssets((n) => onProgress?.(0.05 + 0.85 * n), compact)

@@ -304,6 +304,10 @@ function reliefAt(a: Site, x: number, z: number) {
 }
 // Meter tessellation at walking range. CPU collision samples the same diagonal as the GPU.
 const grids = new Map<number, { heights: Float32Array; rx: number; rz: number; w: number }>()
+/** A grid worked out elsewhere (grid.worker.ts) */
+export function primeGrid(id: number, { heights, rx, rz, w }: { heights: Float32Array; rx: number; rz: number; w: number }) {
+  if (!grids.has(id)) grids.set(id, { heights, rx, rz, w })
+}
 export function groundGrid(a: Site) {
   const old = grids.get(a.id)
   if (old) return old

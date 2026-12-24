@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { drawGate } from './draw-gate'
+import { beat, drawGate, settle } from './draw-gate'
+import { isCompactDevice, softwareGPU } from './compact'
+import { loadGrids } from './grid-load'
 import { walkShown } from './scene-walk'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -352,15 +354,8 @@ export class Engine {
     scenario?: ScenarioId,
     opts?: { autoPause?: boolean; preserveDrawingBuffer?: boolean },
   ) {
-    const test = document.createElement('canvas').getContext('webgl2'),
-      info = test?.getExtension('WEBGL_debug_renderer_info')
-    const slow =
-      !!info && /swiftshader|llvmpipe|software/i.test(test!.getParameter(info.UNMASKED_RENDERER_WEBGL))
-    // Compact = phones/tablets and weak CPUs: no composer, light models, lower pixel budget.
-    // ?gfx=full or ?gfx=light overrides the guess (a workstation behind remote desktop, or a check without a GPU)
+    const slow = softwareGPU(), compact = isCompactDevice()
     const gfx = new URLSearchParams(location.search).get('gfx')
-    const compact = gfx === 'light' || (gfx !== 'full' && (slow || navigator.hardwareConcurrency <= 2 || matchMedia('(max-width:720px), (pointer:coarse)').matches))
-    test?.getExtension('WEBGL_lose_context')?.loseContext()
     const gl = new T.WebGLRenderer({
       canvas,
       // Desktop uses the composer (FXAA or MSAA 2x), so canvas MSAA would be wasted there.
@@ -370,6 +365,7 @@ export class Engine {
       preserveDrawingBuffer: opts?.preserveDrawingBuffer ?? false,
     })
     fn.progress(0.04)
+    const grids = loadGrids() // terrain heights, worked out beside the asset loading
     try {
       // the scanned ground loads beside the rest; without it (or on phones) the older ground material stands in
       const land = compact || j.settings.quality === 'Performance' ? undefined : loadLandScans(gl, j.settings.quality === 'Cinematic').catch((e) => { console.warn('ground scans', e); return undefined })
@@ -380,12 +376,18 @@ export class Engine {
         compact,
       )
       const scans = await land
+      await grids
       if (signal.aborted) {
         gl.dispose()
         return
       }
-      await new Promise<void>((r) => requestAnimationFrame(() => r()))
+      await beat()
       const engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true, scans)
+      if (signal.aborted) {
+        engine.dispose()
+        return
+      }
+      await engine.ready(signal)
       if (signal.aborted) {
         engine.dispose()
         return
@@ -540,8 +542,6 @@ export class Engine {
     for (const g of [...Object.values(a.refit), a.models.caravel, a.models.canoe, a.models.launch, a.craft.getObjectByName('ReefTurtle')]) if (g) void this.compile(moving(g.clone()))
     this.deep.warm((o) => this.compile(o))
     cb.progress(0.93)
-    this.renderFrame()
-    this.display()
 
     const opts = { signal: this.cancel.signal }
     if (this._autoPause) {
@@ -560,6 +560,25 @@ export class Engine {
         cb.lost()
       }
     }, opts)
+  }
+
+  /** The loading screen keeps moving while the shaders and the late models arrive. Frames are drawn as in play (nothing waits
+   *  for a shader) but whole, shadows and mirror included, until nothing new turns up; then the game starts. */
+  private async ready(signal: AbortSignal) {
+    const programs = this.gl.info.programs as unknown as { isReady(): boolean }[]
+    // gear, chests, animals and the rest are fetched by whoever needs them, all through three's one loading manager
+    let fetching = false
+    const files = T.DefaultLoadingManager
+    files.onStart = () => { fetching = true }
+    files.onLoad = () => { fetching = false }
+    await settle(() => {
+      const before = programs.length
+      this.renderFrame(false, true, true)
+      return !this.gate!(false) && !fetching && programs.length === before && programs.every((p) => p.isReady())
+    }, () => !signal.aborted && !this.gl.getContext().isContextLost())
+    if (signal.aborted) return
+    this.renderFrame(false, true)
+    this.display()
     this.id = requestAnimationFrame(this.tick)
   }
 
@@ -647,20 +666,21 @@ export class Engine {
     this.crisp!.uniforms.amount.value = this.quality === 'Cinematic' ? 0.25 : 0.34
   }
 
-  private gate?: (on: boolean) => void
+  private gate?: (on: boolean) => number
   private shaded = false // the sun's shadows were drawn last frame
   private pace = 16 // ms between the game's own frames, smoothed
   private drawnAt = 0
-  /** ticking: one of the game's own frames, where a late shader or the shadows may wait a frame; a paused or loading picture
-   *  has no next one, so it is drawn whole. fresh: redraw the mirror now, not in its turn */
-  private renderFrame(ticking = false, fresh = false) {
+  /** ticking: one of the game's own frames, where a late shader or the shadows may wait a frame; a paused picture has no next
+   *  one, so it is drawn whole. fresh: redraw the mirror now, not in its turn. settling: a loading picture, where only a late
+   *  shader may wait */
+  private renderFrame(ticking = false, fresh = false, settling = false) {
     const t0 = performance.now()
     if (ticking) { this.pace += (Math.min(t0 - this.drawnAt, 100) - this.pace) * 0.05; this.drawnAt = t0 }
     const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
     this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
     this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
-    this.gate?.(ticking)
+    this.gate?.(ticking || settling)
     const info = this.gl.info
     info.autoReset = false; info.reset() // the draw count is the whole frame's, not the last pass's
     // one walk of the scene's matrices serves the mirror, the shadows and the picture

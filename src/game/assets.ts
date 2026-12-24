@@ -249,11 +249,25 @@ export function markShared(root: T.Object3D | T.BufferGeometry | T.Material | T.
 // The loaded texture table, for code that dresses materials outside the engine (gear-visual.ts); undefined before the first load.
 export const loadedTextures = () => assets?.textures
 
-export async function loadAssets(
+// One load at a time: the title screen starts it, the click joins it and takes over its progress
+let pending: { compact: boolean; load: Promise<Assets>; at: number; heard: ((n: number) => void)[] } | undefined
+export function loadAssets(progress: (n: number) => void, compact = navigator.hardwareConcurrency <= 2) {
+  if (assets && reduced === compact) return Promise.resolve(assets)
+  if (pending?.compact !== compact) {
+    const next = { compact, at: 0, heard: [] as ((n: number) => void)[] } as NonNullable<typeof pending>
+    next.load = loadAll((n) => { next.at = n; for (const f of next.heard) f(n) }, compact)
+    const over = () => { if (pending === next) pending = undefined }
+    void next.load.then(over, over)
+    pending = next
+  }
+  pending.heard.push(progress)
+  if (pending.at) progress(pending.at)
+  return pending.load
+}
+async function loadAll(
   progress: (n: number) => void,
-  compact = navigator.hardwareConcurrency <= 2,
+  compact: boolean,
 ): Promise<Assets> {
-  if (assets && reduced === compact) return assets
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder) // troop-kit is Meshopt-packed
   const images = new T.TextureLoader()
   const meshes = {} as Assets['models'],

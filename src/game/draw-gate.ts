@@ -3,18 +3,29 @@ import * as T from 'three'
 const PENDING = Symbol('shader still building')
 type Program = { isReady(): boolean; getUniforms(): unknown }
 
+/** The next frame, or a tenth of a second in a hidden tab, which has none */
+export const beat = () => new Promise<void>((r) => { requestAnimationFrame(() => r()); setTimeout(r, 100) })
+
+/** Draws until three frames in a row needed nothing new, or the time is up, so that play starts with its shaders built.
+ *  `frame` draws one and says whether it was complete. */
+export async function settle(frame: () => boolean, live: () => boolean, ms = 12000, wait = beat) {
+  const end = performance.now() + ms
+  for (let clean = 0; clean < 3 && live() && performance.now() < end; await wait()) clean = frame() ? clean + 1 : 0
+}
+
 /** Everything the scene draws passes here.
  *  1. No draw waits for a shader: what is still building joins the picture when it is done (every walking stall of 0.2 to 1.4 s was
  *     such a wait). Something already on screen keeps the old way, or it would blink.
  *  2. The shadow pass gets one depth material per kind of object: shared by plain, instanced and skinned things, three rebuilt its
  *     key at every change of kind.
  *  3. What lies under water stays out of the sea's mirror.
- *  Returns the switch for 1: a loading or paused picture may wait, the game may not. */
+ *  Returns the switch for 1: a loading or paused picture may wait, the game may not. It answers with the draws left out
+ *  since it was last asked. */
 export function drawGate(gl: T.WebGLRenderer, scene: T.Scene, eye: () => T.Camera) {
   const programs = gl.info.programs as unknown as Program[], push = programs.push.bind(programs), draw = gl.renderBufferDirect.bind(gl)
   const drawn = new WeakMap<T.Object3D, WeakMap<T.Material, number>>() // on screen: the sides of each material it was drawn with
   const can = gl.extensions.has('KHR_parallel_shader_compile') // without it nothing says when a shader is built
-  let armed = false, ready = false
+  let armed = false, ready = false, skipped = 0
   programs.push = (...added) => {
     for (const p of added) {
       const real = p.getUniforms
@@ -63,9 +74,10 @@ export function drawGate(gl: T.WebGLRenderer, scene: T.Scene, eye: () => T.Camer
       if (!(sides & side)) worn.set(material, sides | side)
     } catch (e) {
       if (e !== PENDING) throw e
+      skipped++
     } finally {
       armed = false
     }
   }
-  return (on: boolean) => { ready = on && can }
+  return (on: boolean) => { ready = on && can; const left = skipped; skipped = 0; return left }
 }
