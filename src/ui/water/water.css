@@ -69,6 +69,7 @@
 .wh-beat.perfect .wh-track { border-color: #fff1c4; box-shadow: 0 0 22px rgba(255, 220, 140, .7); }
 .wh-beat.good .wh-track { border-color: var(--sea); box-shadow: 0 0 14px rgba(127, 224, 214, .5); }
 .wh-beat.miss .wh-track { border-color: var(--red); }
+.wh-trim small svg { display: inline; }
 .wh-beat small { display: inline-block; padding: 3px 12px; border-radius: 14px; background: rgba(4, 20, 26, .72); }
 
 /* Result, catch */
@@ -260,8 +261,9 @@
 }
 /* a phone upright: the message under the top buttons and left of the chart, the column over the thumbs */
 @media (max-width: 560px) {
+  .wh-foes { top: 94px; } /* under the map, pack and menu buttons */
   .wh-race { top: 94px; left: 8px; translate: none; transform-origin: left top; grid-template-columns: 56px minmax(150px, auto) 56px; }
-  .hud.hud.afloat { --msg: 196px; } .hud.hud.at-sea, .hud.hud.sea-result { --msg: 104px; } .hud.hud.sea-race { --msg: 196px; }
+  .hud.hud.afloat { --msg: 196px; } .hud.hud.at-sea, .hud.hud.sea-result { --msg: 104px; } .hud.hud.sea-race { --msg: 196px; } .hud.hud.sea-guns { --msg: 184px; }
   .hud.hud.at-sea .herald-live, .hud.hud.at-sea .game-toast, .hud.hud.afloat > .herald-live, .hud.hud.afloat > .game-toast { left: 8px; translate: none !important; max-width: calc(100vw - 112px) !important; }
   .water-hud { --floor: 318px; } .hud.at-sea .water-hud { --floor: 224px; } .hud.sea-calm .water-hud { --floor: 204px; }
   .wh-fight, .wh-lungs, .wh-result, .wh-catch { top: 232px; }
@@ -281,7 +283,6 @@
   /* the sheets go up under the compass, or they lie on the great ship's hull (no translate on the stack, so fixed means the screen) */
   .wh-stack { left: 0; right: 0; margin-inline: auto; translate: none; }
   .hud:not(.sea-race):not(.sea-guns) .wh-trim { position: fixed; top: 64px; left: calc(50% - 120px); }
-  .wh-trim small svg { display: inline; }
   .hud.hud.afloat { --msg: 150px; } .hud.hud.at-sea, .hud.hud.sea-result { --msg: 8px; }
   .hud.hud.afloat > .herald-live, .hud.hud.afloat > .game-toast, .hud.hud.at-sea .game-toast { max-width: min(56vw, calc(100vw - 460px)) !important; }
   .wh-race { scale: .72; } .hud.hud.sea-race { --msg: 104px; } .hud.hud.sea-guns { --msg: 90px; }
