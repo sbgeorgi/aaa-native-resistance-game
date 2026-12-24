@@ -368,8 +368,8 @@ function Guns({ s }: { s: Simulation }) {
   // a ram or a grapple is told once, by the call at the top of the screen and on her plate
   const threat = g.incoming
   const say = threat && g.braced ? <b>Braced</b>
-    : threat === 'firing' ? <>Incoming · hold <Cap s={s} a="jump" /> to brace</>
-    : threat ? <>Turn away, or hold <Cap s={s} a="jump" /> to brace</>
+    : threat === 'firing' ? <>Incoming · hold <Cap s={s} a="jump" />{touch ? '' : ' to brace'}</>
+    : threat ? <>Turn away, or hold <Cap s={s} a="jump" />{touch ? '' : ' to brace'}</>
     : g.alongside() ? (touch ? 'Board her now' : <><Key>{s.key('dive')}</Key> board her</>)
     : fought < 2 && !said(s, /^(Sea encounter|Hold )/) ? (all.length > 1 ? SHOTS[g.shot].hint : 'Hold a side to lay · let go to fire') : null
   return (

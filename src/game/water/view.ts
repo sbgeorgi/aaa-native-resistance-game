@@ -160,7 +160,7 @@ export class WaterView {
     this.loader.loadAsync('/fauna/sandpiper.glb').then((g) => {
       const paint = new T.MeshBasicMaterial({ side: T.DoubleSide })
       for (const name of ['body', 'head', 'wingL', 'wingR']) {
-        const part = g.scene.getObjectByName(name) as T.Mesh, mesh = new T.InstancedMesh(part.geometry, paint, low ? 4 : 7)
+        const part = g.scene.getObjectByName(name) as T.Mesh, mesh = new T.InstancedMesh(part.geometry, paint, (low ? 4 : 7) * 6)
         // white terns show against the dark shore and the sea, black frigatebirds against the sky
         for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, new T.Color(i % 3 === 2 ? 0x141c24 : 0xf4f7fa))
         mesh.count = 0
@@ -729,10 +729,11 @@ export class WaterView {
     })
   }
   /** Birds working over a shoal: the first thing seen of it from a long way off */
-  private wheeling(at: Point, r: number, seen: number, t: number, day: boolean) {
+  private wheeling(at: Point, r: number, seen: number, t: number) {
     for (const g of this.birds) {
-      const n = (g.mesh.count = day ? g.mesh.instanceMatrix.count : 0)
-      for (let i = 0; i < n; i++) {
+      const from = g.mesh.count, n = Math.min(g.mesh.instanceMatrix.count, from + (this.low ? 4 : 7))
+      g.mesh.count = n
+      for (let i = from; i < n; i++) {
         const dir = i % 3 === 0 ? -1 : 1, a = t * (0.32 + 0.05 * (i % 4)) * dir + i * 2.4, out = 3 + r * (0.3 + 0.6 * ((i * 0.618) % 1))
         // mostly gliding, a few beats now and then
         const beat = 0.14 + 0.55 * Math.sin(t * 7 + i) * Math.max(0, Math.sin(t * 0.8 + i * 1.9))
@@ -749,7 +750,8 @@ export class WaterView {
   private shoalLife(s: Simulation, t: number, dt: number) {
     const a = s.water.angling
     let near: Shoal | undefined, best = 150
-    for (const q of a.shoals()) {
+    const round = a.shoals().filter((q) => dist(q, s.j) < 150)
+    for (const q of round) {
       const d = dist(q, s.j)
       if (d < best) (best = d), (near = q)
     }
@@ -760,13 +762,14 @@ export class WaterView {
     else (at.x = mix(at.x, near.x, clamp(dt * 1.5))), (at.z = mix(at.z, near.z, clamp(dt * 1.5)))
     const h = s.j.hour, key = `${near.habitat}:${h < 5.5 ? 0 : h < 7.5 ? 1 : h <= 16.5 ? 2 : h < 19.5 ? 3 : 0}`
     // from far off everything is drawn larger than life, or a leap is a white speck
-    const off = dist(at, s.j), seen = clamp(off / 22, 1, 3.5)
-    this.wheeling(at, near.r, seen, t, h > 5.5 && h < 19.8)
+    const large = (p: Point) => clamp(dist(p, s.j) / 22, 1, 3.5), seen = large(at)
+    // every shoal in sight has its birds: the next one is found while you fish this one
+    if (h > 5.5 && h < 19.8) for (const q of round) this.wheeling(q === near ? at : q, q.r, large(q), t)
     if (a.phase === 'fight') return
     // broken water: white bursts where they feed carry further than any shape lying flat on the sea
-    if (off > 25 && Math.floor(t * 7) !== Math.floor((t - dt) * 7)) {
-      const p = step(at, Math.random() * tau, near.r * 0.7 * Math.random())
-      this.splash(p.x, s.surface(p), p.z, 0.5, t, seen * 1.3, this.low ? 4 : 9)
+    if (Math.floor(t * 7) !== Math.floor((t - dt) * 7)) {
+      const q = round[Math.floor(t * 7) % round.length], p = step(q, Math.random() * tau, q.r * 0.7 * Math.random())
+      if (dist(q, s.j) > 25) this.splash(p.x, s.surface(p), p.z, 0.5, t, large(q) * 1.3, this.low ? 4 : 9)
     }
     if (key !== this.kindsFor) (this.kindsFor = key), (this.kinds = schooling(near.habitat, h))
     const kinds = this.kinds, n = this.school.instanceMatrix.count
