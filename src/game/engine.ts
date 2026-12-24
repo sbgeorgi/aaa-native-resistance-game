@@ -29,6 +29,8 @@ import { buildChamber, type Chamber } from './temple'
 import { MistPass } from './depths/mist'
 import { flameClock } from './flame'
 import { AirPass, CrispShader, FilmShader } from './air-pass'
+import { Governor, STEPS, plan, screenRatio, sizeFor, stepFor, uiZoom } from './governor'
+import { UpscalePass, drawnNow, fitted, gpuTimer, uFit, uSmoke, uSprite } from './upscale'
 import { softShadows } from './soft-shadow'
 import { SKY_GLSL } from './sky-photo'
 import { glow, setFeet, setLamps, bindField, type Foot } from './depths/light'
@@ -297,7 +299,16 @@ export class Engine {
   private data: Assets
   private callback: Callbacks
   private low: boolean
-  private adaptive = 1
+  private governor = new Governor()
+  private timer: ReturnType<typeof gpuTimer> | null = null
+  private up: UpscalePass | null = null
+  private planned = '' // screen size, quality and setting the governor is set up for
+  private fixed: number | null = null // the player's own scale; null = the governor picks
+  private applied = 0 // step the canvas has, without a composer
+  private outH = 0
+  private dpr = 1
+  private resolution: string | undefined
+  private lastFrame = 0
   private w = 0
   private h = 0
   private quality = ''
@@ -450,7 +461,7 @@ export class Engine {
       for (const o of s.coffers()) {
         const foot = this.project(o, o.y), lid = this.project(o, o.y + 1)
         if (!foot.visible && !lid.visible) continue
-        const tall = (foot.y - lid.y) * box.height, r = Math.max(24, tall * 0.8) // a far chest keeps a finger's width
+        const tall = (foot.y - lid.y) * box.height, r = Math.max(24 * uiZoom(box.width, box.height), tall * 0.8) // a far chest keeps a finger's width
         const off = Math.hypot(x - box.left - lid.x * box.width, y - box.top - lid.y * box.height - tall * 0.55) / r
         if (off >= near || (s.below && s.blocked(eye, o, false))) continue // outdoors she walks round what is in the way
         near = off
@@ -582,6 +593,8 @@ export class Engine {
       this.mist?.dispose()
       this.mist = null
       this.air?.dispose()
+      this.up?.dispose()
+      this.up = null
       this.air = this.film = this.crisp = null
       this.sanitize = null
       this.atmoPass = null
@@ -589,7 +602,7 @@ export class Engine {
       return
     }
     // Balanced: no MSAA, FXAA after tone mapping (cheaper than a 2x HalfFloat MSAA target). Cinematic keeps MSAA 2x.
-    const samples = this.quality === 'Cinematic' ? 2 : 0
+    const samples = this.quality === 'Cinematic' && w * h <= 4.2e6 ? 2 : 0 // above that MSAA costs more than a frame has
     if (this.composer && this.composerSamples !== samples) {
       this.composer.dispose()
       this.composer = null
@@ -632,33 +645,81 @@ export class Engine {
       this.fxaaPass.enabled = samples === 0
       this.composer.addPass(this.fxaaPass)
       this.crisp = new ShaderPass(CrispShader)
-      this.composer.addPass(this.crisp)
+      this.up?.dispose()
+      this.up = new UpscalePass(this.crisp)
+      this.composer.addPass(this.up)
+      // the bright pass halves a large picture many times over: several taps, or small lights sparkle
+      const high = this.bloomPass.materialHighPassFilter
+      high.uniforms.uTaps = { value: 1 }
+      high.uniforms.uCell = { value: new T.Vector2() }
+      high.fragmentShader = 'uniform int uTaps; uniform vec2 uCell;\n' + high.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', `vec4 texel = vec4(0.0);
+        for (int i = 0; i < uTaps; i++) for (int k = 0; k < uTaps; k++) texel += texture2D(tDiffuse, vUv + ((vec2(i, k) + 0.5) / float(uTaps) - 0.5) * uCell);
+        texel /= float(uTaps * uTaps);`)
+      const air = this.air as unknown as { a: T.ShaderMaterial; b: T.ShaderMaterial }, shaded = [this.look.grab, this.look.paint, this.sanitize, this.atmoPass, this.film, this.fxaaPass, this.crisp] as unknown as { material: T.ShaderMaterial }[]
+      for (const m of [...shaded.map((p) => p.material), air.a, air.b, (this.mist as unknown as { material: T.ShaderMaterial }).material, high]) fitted(m)
     }
     this.composer.setPixelRatio(pr)
     this.composer.setSize(w, h)
-    // Keep bloom render targets at half resolution (75% less GPU fillrate & VRAM bandwidth)
+    // bloom is a fixed 540 lines, so its spread is the same share of the picture at every size (1080p: as before)
     if (this.bloomPass) {
-      this.bloomPass.setSize(Math.max(1, Math.floor(w * pr * 0.5)), Math.max(1, Math.floor(h * pr * 0.5)))
+      const bw = Math.max(2, Math.round((960 * w) / h / (16 / 9))), bh = 540
+      this.bloomPass.setSize(bw, bh)
+      this.bloomPass.materialHighPassFilter.uniforms.uCell.value.set(2 / bw, 2 / bh)
       this.islandBloom()
       this.bloomPass.threshold = 0.95
     }
-    this.fxaaPass!.uniforms.resolution.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
-    this.crisp!.uniforms.texel.value.set(1 / Math.max(1, w * pr), 1 / Math.max(1, h * pr))
     this.crisp!.uniforms.amount.value = this.quality === 'Cinematic' ? 0.25 : 0.34
+  }
+
+  /** A size step: only the viewport of the fixed targets moves. Nothing is made anew. */
+  private setDrawn() {
+    const c = this.composer!, sw = c.renderTarget1.width, sh = c.renderTarget1.height
+    const [w, h] = sizeFor(this.fixed ?? STEPS[this.governor.at], sw, sh)
+    uFit.value.set(w / sw, h / sh, (w - 0.5) / sw, (h - 0.5) / sh)
+    for (const rt of [c.renderTarget1, c.renderTarget2]) {
+      rt.viewport.set(0, 0, w, h)
+      rt.scissor.set(0, 0, w, h)
+      rt.scissorTest = true
+    }
+    this.look!.paint.setSize!(w, h)
+    this.fxaaPass!.uniforms.resolution.value.set(1 / w, 1 / h)
+    this.crisp!.uniforms.texel.value.set(1 / w, 1 / h)
+    this.bloomPass!.materialHighPassFilter.uniforms.uTaps.value = h <= 1080 ? 1 : Math.ceil(h / 540)
+    this.sizes(w, h, sh)
+  }
+
+  private sizes(w: number, h: number, canvasHigh: number) {
+    this.outH = h
+    uSprite.value = h / canvasHigh
+    uSmoke.value = h / 1080
+    drawnNow.text = `${w} x ${h}`
+  }
+
+  private stored(): Record<string, number> {
+    try { return JSON.parse(localStorage.getItem('tideborn:res') || '{}') } catch { return {} }
+  }
+
+  /** The governor moved: apply the step and remember it for this screen. */
+  private step() {
+    if (this.composer) this.setDrawn()
+    else if (Math.abs(this.governor.at - this.applied) >= 2) this.resize() // a canvas resize is dearer than a viewport
+    try { localStorage.setItem('tideborn:res', JSON.stringify({ ...this.stored(), [this.planned]: this.governor.at })) } catch {}
   }
 
   private renderFrame() {
     const t0 = performance.now()
     const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
-    this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
+    this.look?.set(look, this.low ? Math.max(1, this.gl.getPixelRatio()) : clamp(this.outH / 1080, 0.6, 2.2), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
     this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
+    if (!this.low) (this.timer ??= gpuTimer(this.gl.getContext() as WebGL2RenderingContext)).begin()
     this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
     if (this.composer) {
       this.film!.uniforms.exposure.value = this.gl.toneMappingExposure
       this.crisp!.uniforms.time.value = this.t
       this.composer.render()
     } else this.gl.render(this.scene, this.eye)
+    this.timer?.end()
     this._lastFrameMs = performance.now() - t0
   }
 
@@ -750,23 +811,37 @@ export class Engine {
     this.eye.updateProjectionMatrix()
     const high = this.quality === 'Cinematic',
       fast = this.quality === 'Performance'
-    const ratio = this.low
-      ? Math.min(
-          1.15,
-          Math.sqrt((high ? 1460000 : fast ? 235000 : this.idle ? 760000 : 302500) / (this.w * this.h)),
-        )
-      : Math.min(
-          devicePixelRatio,
-          high ? 2.1 : fast ? 1 : 1.5,
-          Math.sqrt((high ? 7200000 : fast ? 940000 : 2460000) / (this.w * this.h)),
-        )
-    const pr = ratio * (this.low && this.idle ? 1 : this.adaptive)
-    this.gl.setPixelRatio(pr)
-    this.gl.setSize(this.w, this.h, false)
+    this.resolution = this.sim.settings.resolution
+    this.dpr = devicePixelRatio
     this.gl.shadowMap.enabled = !fast
     this.gl.shadowMap.autoUpdate = !this.low
     this.gl.shadowMap.needsUpdate = true
-    this.setupComposer(this.w, this.h, pr, !this.low && !fast)
+    if (this.low) { // phones and weak CPUs: as before
+      this.gl.setPixelRatio(Math.min(1.15, Math.sqrt((high ? 1460000 : fast ? 235000 : this.idle ? 760000 : 302500) / (this.w * this.h))))
+      this.gl.setSize(this.w, this.h, false)
+      drawnNow.text = `${this.canvas.width} x ${this.canvas.height}`
+      this.setupComposer(this.w, this.h, 1, false)
+      return
+    }
+    const ratio = screenRatio(this.w, this.h, devicePixelRatio), sw = Math.floor(this.w * ratio), sh = Math.floor(this.h * ratio), mp = (sw * sh) / 1e6
+    const p = plan(this.quality, this.resolution, mp), key = `${sw}x${sh}:${this.quality}`
+    this.fixed = p.fixed
+    if (key !== this.planned) {
+      this.planned = key
+      this.governor.configure(p.out, p.soft, p.hard, this.stored()[key] ?? stepFor(p.start, p.out))
+    }
+    if (fast) {
+      this.applied = this.governor.at
+      this.gl.setPixelRatio(ratio * Math.sqrt(p.out / mp) * (this.fixed ?? STEPS[this.applied]))
+      this.gl.setSize(this.w, this.h, false)
+      this.sizes(this.canvas.width, this.canvas.height, this.canvas.height)
+      this.setupComposer(this.w, this.h, 1, false)
+      return
+    }
+    this.gl.setPixelRatio(ratio)
+    this.gl.setSize(this.w, this.h, false)
+    this.setupComposer(this.canvas.width, this.canvas.height, 1, true)
+    this.setDrawn()
   }
 
   private buildTrialCourt(center: Point) {
@@ -1338,7 +1413,7 @@ export class Engine {
     this.vaultLight()
     this.rifts.update(s, dt) // after the sky is set: an open rift leans on it
     if (!s.below) {
-      this.terrain.update(j, s.night, this.eye, s.barriers, !s.diving && !s.sailing && this.adaptive > 0.75) // a machine that struggles drops the blades first
+      this.terrain.update(j, s.night, this.eye, s.barriers, !s.diving && !s.sailing && !this.governor.struggling) // a machine that struggles drops the blades first
       this.channels(s)
       this.ecology(s)
       this.birds.update(s)
@@ -1445,12 +1520,14 @@ export class Engine {
   private tick = (at: number) => {
     if (this.destroyed) return
     this.id = requestAnimationFrame(this.tick)
+    const began = performance.now()
     if (
       this.w !== (this._cw || this.canvas.clientWidth) ||
       this.h !== (this._ch || this.canvas.clientHeight) ||
-      this.sim.settings.quality !== this.quality
+      this.sim.settings.quality !== this.quality ||
+      this.sim.settings.resolution !== this.resolution ||
+      devicePixelRatio !== this.dpr
     ) {
-      this.adaptive = 1
       this.resize()
       if (this.sim.paused) this.renderFrame()
     }
@@ -1462,10 +1539,6 @@ export class Engine {
       this.fps = Math.floor((this.ticks * 1000) / (at - this.windowAt))
       this.ticks = 0
       this.windowAt = at
-      if (!this.low && this.quality !== 'Cinematic' && this.fps < 20 && this.adaptive > 0.72) {
-        this.adaptive *= 0.9
-        this.resize()
-      }
     }
     if (this.low && this.quality === 'Balanced') {
       const active =
@@ -1510,6 +1583,12 @@ export class Engine {
     this.updateScene(dt)
     this.rings.update(this.sim)
     this.renderFrame()
+    if (!this.low) { // a pause or a hidden tab shows as one long gap, which the governor ignores
+      const g = this.governor, gap = at - this.lastFrame
+      this.lastFrame = at
+      g.gpuMs = this.timer?.read() ?? -1
+      if (this.fixed === null && g.frame(gap, performance.now() - began, g.gpuMs)) this.step()
+    }
     if (at - this.lastUI > 45 || this.sim.paused) this.display()
   }
 

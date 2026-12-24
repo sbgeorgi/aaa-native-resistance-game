@@ -255,6 +255,9 @@ export function createLook(eye: T.PerspectiveCamera) {
     grab.uniforms.tDepth.value = read.depthTexture
     grab.uniforms.tScene.value = read.texture
     grab.uniforms.uClip.value.set(eye.near, eye.far)
+    shape.viewport.copy(read.viewport)
+    shape.scissor.copy(read.scissor)
+    shape.scissorTest = read.scissorTest
     draw(gl, shape, read, dt, mask)
   }
   paint.uniforms.tShape.value = shape.texture
@@ -288,7 +291,7 @@ export function createLook(eye: T.PerspectiveCamera) {
       u.uBand.value = mixed.band * (1 - underwater)
       u.uGrade.value = mixed.grade
       u.uDye.value = mixed.dye < 0.01 ? 0 : mixed.dye * (1 - 0.25 * underwater)
-      u.uScale.value = Math.max(1, pixelRatio)
+      u.uScale.value = pixelRatio // size of the marks, from the engine: drawn lines over 1080
       // one short two-tone frame, falling: never held, and not again within half a second
       cool--
       if (hit && !was && cool < 0 && look === 'Gilded ink') { shown = 1; cool = 30 } else shown *= 0.8

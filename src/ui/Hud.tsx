@@ -26,6 +26,7 @@ import { ActionBar, Art, Cool } from './hud/ActionBar'
 import { Banner, Board, BossBar, Buffs, DropBanner, Feed, Flow, Streak } from './hud/Notices'
 import { Orb } from './hud/Orb'
 import { CombatText } from './hud/CombatText'
+import { uiZoom } from '@/game/governor'
 import { barView, bossOf, compassPins, liftPlates, newGear, pinClass, sawGear, SCHOOL_ART, xpShare } from './hud/view'
 
 function Pad({ input }: { input: Input }) {
@@ -220,7 +221,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
   const lift =
     typeof window === 'undefined'
       ? []
-      : liftPlates(frame.labels.map((v) => (nameless(v) ? { ...v, name: '', tags: undefined } : v)), window.innerWidth, window.innerHeight)
+      : liftPlates(frame.labels.map((v) => (nameless(v) ? { ...v, name: '', tags: undefined } : v)), window.innerWidth / uiZoom(window.innerWidth, window.innerHeight), window.innerHeight / uiZoom(window.innerWidth, window.innerHeight))
   if (run) noteFind(run, s.life.drop, s.time)
   const afloat = (s.swimming || s.sailing) && !s.below && s.dying <= 0
   // a swimmer in mid-stroke is not offered the boat: it comes back the moment the arms rest
