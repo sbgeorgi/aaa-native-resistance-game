@@ -450,7 +450,7 @@ export class Engine {
       (action) => this.pause(action as Panel),
     )
     this.sim = new Simulation(j, input, cb.open, scenario)
-    input.enabled = () => !this.sim.paused
+    input.enabled = () => this.live && !this.sim.paused
     input.pick = (x, y) => {
       const s = this.sim, box = canvas.getBoundingClientRect(), eye = { x: this.eye.position.x, z: this.eye.position.z }
       let best: (() => void) | null = null, near = 1
@@ -580,6 +580,7 @@ export class Engine {
     if (signal.aborted) return
     this.renderFrame(false, true)
     this.display()
+    this.live = true
     this.id = requestAnimationFrame(this.tick)
   }
 
@@ -668,15 +669,12 @@ export class Engine {
   }
 
   private gate?: (on: boolean) => number
-  private shaded = false // the sun's shadows were drawn last frame
-  private pace = 16 // ms between the game's own frames, smoothed
-  private drawnAt = 0
-  /** ticking: one of the game's own frames, where a late shader or the shadows may wait a frame; a paused picture has no next
+  private live = false // play has begun: until then the keys are dead behind the loading screen
+  /** ticking: one of the game's own frames, where a late shader may wait a frame; a paused picture has no next
    *  one, so it is drawn whole. fresh: redraw the mirror now, not in its turn. settling: a loading picture, where only a late
    *  shader may wait */
   private renderFrame(ticking = false, fresh = false, settling = false) {
     const t0 = performance.now()
-    if (ticking) { this.pace += (Math.min(t0 - this.drawnAt, 100) - this.pace) * 0.05; this.drawnAt = t0 }
     const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
     this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
     this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
@@ -689,9 +687,8 @@ export class Engine {
     this.scene.matrixWorldAutoUpdate = false
     const shadows = this.gl.shadowMap, own = shadows.autoUpdate, ours = ticking && own
     if (ours) shadows.autoUpdate = shadows.needsUpdate = false // the mirror pass would draw them a second time
-    const mirrored = this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible, fresh)
-    // the sun's shadows are drawn in the frames the mirror is not; under 40 fps half the rate would leave feet behind
-    if (ours) shadows.needsUpdate = this.shaded = this.pace >= 25 || (!mirrored && !this.shaded)
+    this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible, fresh)
+    if (ours) shadows.needsUpdate = true // every frame: with an old map the running hero falls into her own shadow
     if (this.composer) {
       this.film!.uniforms.exposure.value = this.gl.toneMappingExposure
       this.crisp!.uniforms.time.value = this.t

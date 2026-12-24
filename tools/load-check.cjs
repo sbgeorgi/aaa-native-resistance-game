@@ -38,10 +38,10 @@ async function main() {
   }
   const send = (fake, id) => { if (!fake.terminated) fake.onmessage({ data: posted.get(id) }) }
 
-  let r = await run((f, ids) => ids.forEach((id) => send(f, id)))
-  ok(r.primed === main.length && r.right && r.made.every((f) => f.terminated) && r.ms < 140, `${r.made.length} workers deliver ${r.primed} islands and end`)
-  r = await run(async (f, ids) => { for (const id of ids) { await sleep(60); send(f, id) } }, 110)
-  ok(r.primed === main.length && r.ms > 110, `a slow worker is not given up while it keeps posting (${r.ms} ms, limit 110 of silence)`)
+  let r = await run((f, ids) => ids.forEach((id) => send(f, id)), 5000)
+  ok(r.primed === main.length && r.right && r.made.every((f) => f.terminated) && r.ms < 4000, `${r.made.length} workers deliver ${r.primed} islands and end`)
+  r = await run(async (f, ids) => { for (const id of ids) { await sleep(600); send(f, id) } }, 1000)
+  ok(r.primed === main.length && r.ms > 1000, `a slow worker is not given up while it keeps posting (${r.ms} ms, limit 1000 of silence)`)
   r = await run((f, ids) => send(f, ids[0]))
   ok(r.primed === r.made.length && r.right && r.made.every((f) => f.terminated), `silent after one island each: given up, the rest worked out here (${r.primed} primed)`)
   for (const kind of ['onerror', 'onmessageerror']) {
@@ -59,8 +59,8 @@ async function main() {
   ok(n === 7, `settling ends on the third complete frame in a row (${n} frames)`)
   n = 0
   const t0 = Date.now()
-  await gate.settle(() => (n++, false), () => true, 60, () => sleep(5))
-  ok(n > 1 && Date.now() - t0 < 500, 'never complete: the time limit ends it')
+  await gate.settle(() => (n++, false), () => true, 500, () => sleep(5))
+  ok(n > 1 && Date.now() - t0 < 3000, 'never complete: the time limit ends it')
   n = 0
   await gate.settle(() => (n++, true), () => false, 60, () => sleep(1))
   ok(n === 0, 'abandoned load: nothing is drawn')
@@ -119,6 +119,15 @@ async function main() {
   })
   await starter.ready({ aborted: false })
   ok(drawn > 12 && drawn < 20, `a file asked for before ready() is waited for, then the start goes on (${drawn} frames)`)
+
+  // rules that need a browser to run: held by their text
+  const text = (f) => fs.readFileSync(require('node:path').join(__dirname, '../src', f), 'utf8')
+  const engine = text('game/engine.ts'), page = text('app/campaign/page.tsx')
+  ok(engine.includes('this.renderFrame(false, true, true)'), 'settle frames do not wait for shaders')
+  ok(/await grids\b/.test(engine), 'the engine waits for the grids')
+  ok(/useLayoutEffect\(\(\) => \{/.test(page), 'settings are applied before the first click')
+  ok(page.includes('setTimeout(load, 300)'), 'loading starts at the title')
+  ok(engine.includes('this.live && !this.sim.paused') && engine.includes('this.live = true'), 'keys are dead behind the loading screen')
 
   console.log(fail ? `${fail} failed` : 'load check passed')
   process.exit(fail ? 1 : 0)

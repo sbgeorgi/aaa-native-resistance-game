@@ -1835,7 +1835,7 @@ export class Simulation {
     }
     return list.turns!
   }
-  // An island holds thousands of barriers and every walker asks each tick: each 8 m cell keeps the few in reach (circles only ever shrink)
+  // An island holds thousands of barriers and every walker asks each tick: each 8 m cell keeps the few in reach (flora widens a few trunks after loading, by less than the margin)
   private cells = new Map<number, Barrier[]>()
   private celled: Barrier[] = []
   private count = 0
