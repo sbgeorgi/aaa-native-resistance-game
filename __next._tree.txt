@@ -7,4 +7,4 @@
 :HL["/aaa-native-resistance-game/_next/static/chunks/35w5sx24oj37q.css","style"]
 :HL["/aaa-native-resistance-game/_next/static/chunks/1_0ny1_917ku9.css","style"]
 1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"Kv32bkBJvl-u3DkZya1AN","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"sYKQ7iDOoxzK7JegymSli","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
