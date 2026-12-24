@@ -232,6 +232,7 @@ const labels: Record<Action, string> = {
   call: 'Conch Call',
   storm: 'Unbound Storm',
   lock: 'Focus opponent',
+  target: 'Focus the next opponent',
   kick: 'Front kick (also the middle mouse button)',
   camera: 'First person',
   eat: 'Eat',

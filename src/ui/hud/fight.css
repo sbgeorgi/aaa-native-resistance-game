@@ -1,3 +1,8 @@
+.campaign-theme .hud .actor-label .actor-tell { display: block; width: max-content; margin: 0 auto 3px; padding: 3px 5px; color: #1c1911; background: #eed3a3; text-shadow: none; line-height: 1; letter-spacing: .06em; font-weight: 800; text-transform: uppercase; border: 1px solid #26201a8c; }
+.campaign-theme .hud .actor-label .actor-tell.tell-dodge { background: #f28565; }
+.campaign-theme .hud .actor-label .actor-tell:is(.tell-exposed, .tell-staggered) { background: #abdfce; }
+.campaign-theme .hud .actor-label .actor-tell.tell-now { background: #fff0c2; }
+.campaign-theme .hud .actor-label .actor-focus { color: #ffc987; padding: 0 3px 0 0; background: none; box-shadow: none; }
 /* 0.28 fights: the middle belongs to the foe. One compact line, low above the skill bar. */
 .campaign-theme canvas.world ~ [aria-label^='Entering'] ~ .hud { opacity: 0; visibility: hidden; }
 .campaign-theme .hud { transition: opacity 0.35s, visibility 0.35s; }

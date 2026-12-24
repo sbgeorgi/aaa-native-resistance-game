@@ -51,11 +51,13 @@ import { angle, clamp, daylight, delta, digSite, dist, ground, islands, mix, nea
 import { approachCuts } from './temple-approach'
 import { campfire } from './places'
 import type { ScenarioId } from '@/lib/trials'
+import { combatRings } from './combat-rings'
+import type { CombatTell } from './combat-flow'
 
 export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
-  labels: (ScreenMarker & Plate & { danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean; color?: string })[]
+  labels: (ScreenMarker & Plate & { danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean; color?: string; tell?: CombatTell; focused?: boolean })[]
   fps: number
 }
 export type Callbacks = {
@@ -254,6 +256,7 @@ export class Engine {
   private envRT: T.WebGLRenderTarget | null = null
   private lastEnvKey = ''
   private scene = new T.Scene()
+  private rings = combatRings(this.scene)
   private sea = new T.Scene()
   private eye = new T.PerspectiveCamera(55, 1, 0.046, 1300)
   private sun = new T.DirectionalLight(0xffd696, 2.85)
@@ -1054,7 +1057,7 @@ export class Engine {
     const aheadAmt = person || aboard ? 0 : clamp(s.speed * 0.085, 0, 0.65)
     const targetAhead = this._tmpV1.set(Math.sin(s.facing) * aheadAmt, 0, -Math.cos(s.facing) * aheadAmt)
     if (s.inBattle && !aboard && !person) {
-      const foe = s.combat.nearest
+      const foe = s.combat.focus ?? s.combat.nearest
       if (foe && dist(j, foe) < 12) {
         targetAhead.x += (foe.x - j.x) * 0.14
         targetAhead.z += (foe.z - j.z) * 0.14
@@ -1387,6 +1390,8 @@ export class Engine {
               : Math.max(0.01, s.floor(t)) + (type === 'talk' ? 2.34 : type === 'collect' ? 1.51 : 2.06),
       )
     }
+    // only the next blow, the focused foe and staggered ones carry a written cue; the rest keep '!'
+    const next = c.incoming?.foe, focus = c.focus
     for (const m of c.live) {
       const q = this.project(m, (m.y ?? Math.max(-0.14, s.floor(m))) + plateY(m))
       if (q.visible)
@@ -1399,6 +1404,8 @@ export class Engine {
           heavy: m.heavy,
           poise: clamp(m.poise / (m.boss || m.unique ? 100 : 60)),
           stunned: m.staggered > 0,
+          focused: m === focus,
+          tell: m === next || m === focus || m.staggered > 0 ? c.tell(m) : undefined,
         })
     }
     for (const { m, plate: v } of idlePlates(s)) {
@@ -1491,6 +1498,7 @@ export class Engine {
     )
     sound.situation(true, this.sim.inBattle)
     this.updateScene(dt)
+    this.rings.update(this.sim)
     this.renderFrame()
     if (at - this.lastUI > 45 || this.sim.paused) this.display()
   }
@@ -1501,6 +1509,7 @@ export class Engine {
     this._ro?.disconnect()
     this._ro = null
     this.cancel.abort()
+    this.rings.dispose()
     cancelAnimationFrame(this.id)
     this.sim.input.dispose()
     for (const biome of this.biomes.values()) biome.dispose()

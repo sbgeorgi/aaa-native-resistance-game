@@ -1622,9 +1622,9 @@ export class Simulation {
     const side = ((this.vx - vx0) * Math.cos(this.facing) + (this.vz - vz0) * Math.sin(this.facing)) / Math.max(dt, 1e-3) / 9.81
     this.bank = mix(this.bank, roll || water ? 0 : clamp(side, -2, 2), 1 - Math.exp(-dt * 7))
     this.speed = Math.hypot(this.vx, this.vz)
-    const wheeling = /^(cartwheel|spring|skid|kick)$/.test(this.act?.id ?? '') // the move keeps its own heading; the turn waits
-    if ((norm > 0.01 || this.first || c.guard) && !sliding && !plunging && !wheeling && !(roll && this.act?.id !== 'roll'))
-      this.facing += delta(this.facing, this.first || c.guard ? j.yaw : dir) * clamp(dt * mix(15, 8.5, clamp((this.speed - 5) / 4)))
+    const wheeling = /^(cartwheel|spring|skid|kick|boot)$/.test(this.act?.id ?? ''), focal = !sprint && ground && !roll && c.focus // a move keeps its own heading; a focused foe is faced
+    if ((norm > 0.01 || this.first || c.guard || focal) && !sliding && !plunging && !wheeling && !(roll && this.act?.id !== 'roll'))
+      this.facing += delta(this.facing, this.first ? j.yaw : focal ? angle(j, focal) : c.guard ? j.yaw : dir) * clamp(dt * mix(15, 8.5, clamp((this.speed - 5) / 4)))
     const next = { x: j.x + dx, z: j.z + dz }
     this.confine(next, water)
     if (!roll && !water && Math.hypot(next.x - j.x - dx, next.z - j.z - dz) > 1e-4) { // a wall takes the speed that runs into it

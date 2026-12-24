@@ -590,6 +590,7 @@ export function upgradeSettings(t: unknown) {
   s.numbers ??= true
   s.look ??= defaults.look
   b.kick ??= ['o', ';', ',', '.'].find((k) => !Object.values(b).includes(k)) ?? 'o' // never u j k n b: those aim
+  b.target ??= ['\\', ';', ',', '.', '/', '[', ']'].find((k) => !Object.values(b).includes(k)) ?? '\\'
   if (s.keys !== undefined) return t
   const free = (k: string) => !Object.values(b).includes(k)
   if (b.journal === 'tab') b.journal = ['y', 'o', 'm'].find(free) ?? 'y'

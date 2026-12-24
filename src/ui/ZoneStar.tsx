@@ -13,19 +13,14 @@ function sector(r0: number, r1: number, a0: number, a1: number) {
 }
 
 // Screen sides are the player's: an incoming swing shows where to guard, a foe guard shows where not to strike
-export function ZoneStar({ c }: { c: Combat }) {
+export function ZoneStar({ c, showText = true }: { c: Combat; showText?: boolean }) {
   const j = c.sim.j
-  let foe = null,
-    best = 9
-  for (const m of c.mobs) {
-    if (m.hp <= 0 || m.boat) continue
-    const d = dist(m, j) - (m.wind > 0 ? 4 : 0) // a winding foe wins the read
-    if (d < best) (best = d), (foe = m)
-  }
-  const winding = foe && foe.wind > 0 ? foe : null,
-    incoming = winding ? MIRROR[winding.zone] : null,
-    progress = winding ? Math.max(0.12, 1 - winding.wind / (winding.windMax || 0.6)) : 0,
-    hot = winding?.heavy ? 'heavy' : progress > 0.75 ? 'open' : 'red',
+  // one foe for both arcs: the next blow, else the focused foe, else the nearest; a shot has no side, so no wedge
+  const next = c.incoming, foe = next?.foe ?? c.focus ?? (c.nearest && dist(c.nearest, j) < 9 && !c.nearest.boat ? c.nearest : null),
+    winding = next?.tell,
+    incoming = winding?.zone ?? null,
+    progress = winding ? Math.max(0.12, 1 - winding.left / Math.max(0.01, winding.total)) : 0,
+    hot = winding?.kind === 'dodge' ? 'heavy' : winding && winding.left <= c.parryWindow() ? 'open' : 'red',
     blocked = foe?.guard && foe.wind <= 0 && foe.stun <= 0 ? MIRROR[foe.guard] : null
   const swing = (z: Swing) => {
     const [a0, a1] = ANG[z]
@@ -53,7 +48,7 @@ export function ZoneStar({ c }: { c: Combat }) {
       {c.counter > 0 && <circle className="riposte" cx="60" cy="60" r="57" strokeDasharray={`${(c.counter / 2.4) * 358} 400`} transform="rotate(-90 60 60)" />}
       {c.charge > 0 && <circle className="charge" cx="60" cy="60" r="55" strokeDasharray={`${Math.min(1, c.charge / 1.25) * 346} 400`} transform="rotate(-90 60 60)" />}
       <text x="60" y="7" textAnchor="middle">
-        {winding ? (winding.heavy ? 'HEAVY · DODGE' : 'INCOMING ' + GLYPH[incoming!]) : c.counter > 0 ? 'RIPOSTE' : ''}
+        {showText && winding?.kind === 'dodge' ? 'HEAVY · DODGE' : showText && incoming ? 'INCOMING ' + GLYPH[incoming] : c.counter > 0 ? 'RIPOSTE' : ''}
       </text>
     </svg>
   )

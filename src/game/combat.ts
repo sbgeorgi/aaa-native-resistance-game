@@ -47,7 +47,7 @@ const fire = 0xffac57,
   sea = 0x36fff4,
   sun = 0xffde77
 // Ranged mobs and phase-2 bosses (they swing from 12 m) keep the pre-0.12 rules: no zones, no guard
-const isRanged = (m: Mob) => (m.range > 5 && !isCreature(m.name)) || (m.phase === 2 && m.boss)
+export const isRanged = (m: Mob) => (m.range > 5 && !isCreature(m.name)) || (m.phase === 2 && m.boss)
 export const REAR_ARC = 2.25, REAR_MULT = 1.3
 // SPEC2 §5.2 elite kind; story ALs keep kind x1 (§5.4: AL1 foes, Ironclad 145 included, are the live stats)
 const ELITES = ['Halberdier', 'Ironclad', 'Alchemist', 'Sentinel', ...BESTIARY_ELITES]
@@ -499,8 +499,7 @@ export class Combat {
     const seen = (m: Mob) => !s.below || !s.blocked(j, m, false)
     if (!current) this.picked = false
     if (!cycle && current && this.picked && dist(j, current) < 25 && seen(current)) return
-    const pool = this.live.filter((m) => !m.boat && dist(j, m) <= FLOW.focusRange && seen(m))
-      .sort((a, b) => dist(j, a) - dist(j, b) || a.index - b.index)
+    const pool = this.foes()
     if (cycle) {
       this.lockedOn = pool[(pool.indexOf(current!) + 1) % pool.length]
       this.picked = !!this.lockedOn
@@ -510,6 +509,12 @@ export class Combat {
     this.picked = false
     const near = pool[0]
     if (!current || !seen(current) || !near || dist(j, near) < dist(j, current) - 1 || dist(j, current) > FLOW.focusRange + 4) this.lockedOn = near
+  }
+  // Foes a focus can take, nearest first
+  private foes() {
+    const s = this.sim, j = s.j
+    return this.live.filter((m) => !m.boat && dist(j, m) <= FLOW.focusRange && (!s.below || !s.blocked(j, m, false)))
+      .sort((a, b) => dist(j, a) - dist(j, b) || a.index - b.index)
   }
   // Would this mark bite her where she stands when it strikes?
   private covers(h: Hazard) {
@@ -1903,11 +1908,14 @@ export class Combat {
       return false
     })
     if (this.hazards.length) this.blasts(dt)
-    if (i.hit('lock') && !s.sailing) {
+    // the thumb's Focus button cycles while locked and releases after the last foe
+    const thumb = i.hit('touchFocus'), held = this.focus, row = thumb && held ? this.foes() : []
+    const onward = !!held && row.indexOf(held) >= 0 && row.indexOf(held) < row.length - 1
+    if ((i.hit('lock') || thumb && !onward) && !s.sailing) {
       this.lock = !this.lock
       s.brief(this.lock ? 'Focus locked' : 'Focus released', .9)
     }
-    const cycleTarget = i.hit('nextTarget') && !s.sailing && this.live.some((m) => !m.boat)
+    const cycleTarget = (i.hit('target') || onward) && !s.sailing && this.live.some((m) => !m.boat)
     if (cycleTarget) this.lock = true
     this.aimFocus(cycleTarget)
     // Aim: zone keys set it; a quick mouse flick (hover or RMB drag) sets it by the dominant axis

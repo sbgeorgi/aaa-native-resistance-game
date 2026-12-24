@@ -1,7 +1,7 @@
 import { clamp, type Point } from './world'
 import { binds, type Action, type Settings } from './catalog'
 import { ZONE_KEYS, type Zone } from './zones'
-export type Control = Action | 'attack' | 'guard' | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'zoneTop' | 'zoneLeft' | 'zoneRight' | 'zoneLow' | 'zoneThrust'
+export type Control = Action | 'attack' | 'guard' | 'touchFocus' | 'lookLeft' | 'lookRight' | 'lookUp' | 'lookDown' | 'zoneTop' | 'zoneLeft' | 'zoneRight' | 'zoneLow' | 'zoneThrust'
 export const ZONE_CONTROL: Record<Zone, Control> = { top: 'zoneTop', left: 'zoneLeft', right: 'zoneRight', low: 'zoneLow', thrust: 'zoneThrust' }
 const ARROWS: Record<string, Control> = { arrowup: 'lookUp', arrowdown: 'lookDown', arrowleft: 'lookLeft', arrowright: 'lookRight' }
 // The bound control for a key press. A non-Latin layout (e.key is not a-z/0-9) falls back to the physical key for movement.

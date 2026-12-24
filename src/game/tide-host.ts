@@ -502,7 +502,7 @@ export class SlotRuntime {
     const aheadAmt = person || aboard ? 0 : clamp(s.speed * 0.085, 0, 0.65)
     const targetAhead = this._tmpV1.set(Math.sin(s.facing) * aheadAmt, 0, -Math.cos(s.facing) * aheadAmt)
     if (s.inBattle && !aboard && !person) {
-      const foe = s.combat.nearest
+      const foe = s.combat.focus ?? s.combat.nearest
       if (foe && dist(j, foe) < 12) {
         targetAhead.x += (foe.x - j.x) * 0.14
         targetAhead.z += (foe.z - j.z) * 0.14

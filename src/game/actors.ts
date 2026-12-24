@@ -1358,7 +1358,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       hitZone: c.hitZone ?? undefined,
       // head leads toward the closest foe within reach; the model's yaw runs opposite to s.facing
       ...(() => {
-        const foe = c.nearest
+        const foe = c.focus ?? c.nearest
         const near = foe && dist(j, foe) < 14 ? foe : undefined
         const off = near ? delta(s.facing, angle(j, near)) : 0
         // fade out past ~100 degrees so a foe crossing behind never snaps the head from one shoulder to the other
