@@ -1,4 +1,5 @@
 import type { LabQuality, ScenarioId } from '@/lib/trials'
+import type { TrialRun } from '@/lib/trial-results'
 import { defaults, vessels, type Settings } from './catalog'
 import { expedition, maxHp, maxSpirit, maxStamina, type Journey } from './journey'
 import { angle, bare, clamp, dist, ground, islands, place, rand, step, type Point } from './world'
@@ -91,6 +92,8 @@ export class FieldTrial {
   dodges = 0
   interrupts = 0
   misses = 0
+  taken = 0 // hits that got past the guard
+  private cardAt = 0
   wave = 1
   nextWaveAt = 0
   private fell = ''
@@ -164,7 +167,11 @@ export class FieldTrial {
     const j = s.j
     // The sim clock runs an hour a minute: hold the sparring courts at golden hour (and never into Cage Shade's night rule)
     if (this.clearing) j.hour = GOLDEN_HOUR
-    if (this.done) return
+    if (this.done) {
+      // the last blow and the seal are seen first
+      if (this.cardAt && s.time >= this.cardAt) { this.cardAt = 0; s.menu({ type: 'result' }) }
+      return
+    }
     if (this.fell) { s.menu({ type: 'defeat', title: 'Trial ended', lines: [this.fell] }); return }
     if (this.foes && this.foesAt) {
       // Creature models load lazily: the fight starts once the renderer has them, and never as a stand-in
@@ -211,8 +218,19 @@ export class FieldTrial {
       this.done = true
       s.brief(this.combat ? 'Encounter cleared' : 'Playtest objective complete', 3)
       s.pulse('spark', 2, j, 0xeac27a)
-      if (this.combat) sound.play('seal')
+      if (this.combat) { sound.play('seal'); this.cardAt = s.time + 1.1 }
     }
+  }
+  /** A fight that was really joined: a load failure or a sail has no result card */
+  get joined() { return this.combat && this.roster.length > 0 }
+  result(s: Simulation, won: boolean): TrialRun {
+    const j = s.j
+    // a fall refills her before the card opens, and only a named failure leaves her as she was
+    const left = this.mode === 'broadside' ? j.hull / (vessels[4].hull + 100 * j.ship.tiers[0]) : won || this.fell ? j.hp / maxHp(j) : 0
+    const par = this.mode === 'gauntlet' ? 55 : this.mode === 'broadside' ? 44 : this.mode === 'duel' ? 24 : 36
+    const play = this.mode === 'broadside' ? this.volleysLanded * 46 : this.parries * 32 + this.dodges * 26 + this.interrupts * 13 + (this.mode === 'magic' ? this.usedGifts.size * 20 : 0)
+    const score = Math.round(390 + 280 * clamp(left) + 220 * clamp(1 - this.elapsed / (par * 2.6)) + Math.min(110, play) - Math.min(65, this.misses * 5))
+    return { won, seconds: Math.max(1, Math.round(this.elapsed)), vitality: Math.round(clamp(left) * 100), parries: this.parries, dodges: this.dodges, taken: this.taken, score, reason: won ? '' : this.fell }
   }
   metrics(): FieldMetrics {
     return { seconds: Math.max(1, Math.round(this.elapsed)), meters: Math.round(this.traveled), actions: this.hits + this.casts, parries: this.parries, dodges: this.dodges, shots: this.shots, fish: this.fish, gates: this.reached, complete: this.done, interrupts: this.interrupts, misses: this.misses }
