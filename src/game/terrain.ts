@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { uSmoke } from './upscale'
 import {
   bare,
   clamp,
@@ -323,8 +324,8 @@ function plume(scene: T.Scene, clock: T.IUniform<number>) {
       transparent: true,
       depthWrite: false,
       blending: hot ? T.AdditiveBlending : T.NormalBlending,
-      uniforms: { clock, top: { value: top } },
-      vertexShader: `uniform float clock; uniform vec3 top; attribute vec4 seed; varying float age; varying float fade; varying float turn;
+      uniforms: { clock, top: { value: top }, uSmoke },
+      vertexShader: `uniform float uSmoke, clock; uniform vec3 top; attribute vec4 seed; varying float age; varying float fade; varying float turn;
         void main() {
           age = fract(clock * ${hot ? '(0.07 + seed.w * 0.09)' : '(0.018 + seed.w * 0.012)'} + seed.x);
           float a = seed.y * 6.283, r = sqrt(seed.z) * ${hot ? '34.0' : '11.0'};
@@ -333,7 +334,7 @@ function plume(scene: T.Scene, clock: T.IUniform<number>) {
           p.z += ${hot ? 'cos(clock * 1.3 + seed.y * 30.0) * age * 3.0' : 'age * age * 12.0'};
           vec4 mv = viewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = min(900.0, ${hot ? '(0.16 + seed.w * 0.2)' : '(7.0 + age * 24.0)'} * projectionMatrix[1][1] * 420.0 / -mv.z);
+          gl_PointSize = min(900.0, ${hot ? '(0.16 + seed.w * 0.2)' : '(7.0 + age * 24.0)'} * projectionMatrix[1][1] * 420.0 * uSmoke / -mv.z);
           fade = smoothstep(0.0, 0.16, age) * (1.0 - smoothstep(0.55, 1.0, age)) * ${hot ? '(1.0 - smoothstep(260.0, 520.0, -mv.z))' : 'smoothstep(14.0, 50.0, -mv.z) * (1.0 - smoothstep(500.0, 900.0, -mv.z))'};
           turn = seed.w * 6.283;
         }`,

@@ -942,7 +942,7 @@
   border-bottom: 1px solid #e3d1a421;
   gap: 1em;
   justify-content: space-between;
-  min-height: clamp(48px, 6.5vh, 80px);
+  min-height: clamp(48px, 6.5vh, 68px);
   font-weight: 600;
 }
 .setting > span {
@@ -2099,3 +2099,13 @@
 .bindings button:has(.bind-problem) {
   flex-wrap: wrap;
 }
+
+/* Big screens: the UI layers grow with the window, the world canvas never does. Same steps as uiZoom (governor.ts).
+   The atlas keeps its size (it overflows and drags in screen pixels); only its legend and scale grow.
+   The title emblem already follows the window, so only its menu and hints grow. */
+.settings-scroll { overflow-y: auto; min-height: 0 }
+:root { --ui-zoom: 1 }
+@media (min-width: 2400px) and (min-height: 1300px) { :root { --ui-zoom: 1.25 } }
+@media (min-width: 2900px) and (min-height: 1600px) { :root { --ui-zoom: 1.5 } }
+@media (min-width: 3400px) and (min-height: 1900px) { :root { --ui-zoom: 2 } }
+.hud, .panel-scrim > section:not(:has(.atlas-content)), .dialogue-layer > .speech, .pause-layer > nav, .title-column > .choices, .front-hints, .chart-legend, .chart-scale { zoom: var(--ui-zoom) }

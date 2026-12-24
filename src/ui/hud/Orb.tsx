@@ -1,11 +1,12 @@
 // A liquid resource globe in the carved ring: life on the left, spirit on the right
 import { useEffect, useRef } from 'react'
+import { uiZoom } from '@/game/governor'
 
 const TONE = {
   life: { deep: '#3a0306', mid: '#85090c', top: '#ee4630', glow: '255,92,52' },
   spirit: { deep: '#032539', mid: '#075a78', top: '#2fd0d4', glow: '96,228,235' },
 }
-const S = 200 // canvas pixels, scaled by CSS
+const S = 200 // drawing units; the canvas has more pixels on a dense or zoomed screen
 type G = CanvasRenderingContext2D
 
 function surface(g: G, level: number, t: number, amp: number, phase: number) {
@@ -99,6 +100,10 @@ export function Orb({ kind, name, value, max, still }: { kind: keyof typeof TONE
   useEffect(() => {
     const g = canvas.current?.getContext('2d')
     if (!g) return
+    // as many pixels as the orb covers on screen; setting the size also clears, so it comes before the first paint
+    const k = Math.min(2, Math.max(1, devicePixelRatio * uiZoom(innerWidth, innerHeight)))
+    g.canvas.width = g.canvas.height = S * k
+    g.setTransform(k, 0, 0, k, 0, 0)
     const calm = still || matchMedia('(prefers-reduced-motion: reduce)').matches
     let shown = level.current, ghost = shown, last = 0, raf = 0
     const draw = (now: number) => {

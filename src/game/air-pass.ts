@@ -230,6 +230,11 @@ export class AirPass extends Pass {
     u.eye.value.setFromMatrixPosition(this.camera.matrixWorld)
     u.focal.value = this.camera.projectionMatrix.elements[5] * 0.5
     this.quad.material = this.a
+    const v = read.viewport
+    this.shade.viewport.set(0, 0, v.z / 2, v.w / 2)
+    this.shade.scissor.copy(this.shade.viewport)
+    this.shade.scissorTest = read.scissorTest
+    u.texel.value.set(2 / v.z, 2 / v.w)
     gl.setRenderTarget(this.shade)
     this.quad.render(gl)
     this.quad.material = this.b
@@ -280,17 +285,17 @@ export const FilmShader = {
 
 // Last: a contrast-adaptive sharpen (after AMD's CAS), which gives back what anti-aliasing took from bark, grit and cloth, and film grain.
 export const CrispShader = {
-  uniforms: { tDiffuse: { value: null as T.Texture | null }, texel: { value: new T.Vector2() }, time: { value: 0 }, amount: { value: 0.55 } },
+  uniforms: { tDiffuse: { value: null as T.Texture | null }, texel: { value: new T.Vector2() }, time: { value: 0 }, cell: { value: 1 }, amount: { value: 0.55 } },
   vertexShader: VERT,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform vec2 texel; uniform float time, amount; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec2 texel; uniform float time, amount, cell; varying vec2 vUv;
     void main() {
       vec3 e = texture2D(tDiffuse, vUv).rgb, b = texture2D(tDiffuse, vUv - vec2(0., texel.y)).rgb, d = texture2D(tDiffuse, vUv - vec2(texel.x, 0.)).rgb,
         f = texture2D(tDiffuse, vUv + vec2(texel.x, 0.)).rgb, h = texture2D(tDiffuse, vUv + vec2(0., texel.y)).rgb;
       vec3 lo = min(min(min(d, e), min(f, b)), h), hi = max(max(max(d, e), max(f, b)), h);
       vec3 w = sqrt(clamp(min(lo, 1. - hi) / max(hi, 1e-3), 0., 1.)) * -mix(.05, .2, amount);
       vec3 c = clamp((b * w + d * w + f * w + h * w + e) / (1. + 4. * w), 0., 1.);
-      float g = fract(sin(dot(gl_FragCoord.xy + fract(time) * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - .5;
+      float g = fract(sin(dot((cell > 1. ? floor(gl_FragCoord.xy / cell) : gl_FragCoord.xy) + fract(time) * 61.7, vec2(12.9898, 78.233))) * 43758.5453) - .5;
       gl_FragColor = vec4(c + g * mix(.011, .005, dot(c, vec3(.333))), 1.);
     }`,
 }

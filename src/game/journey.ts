@@ -588,6 +588,7 @@ export function upgradeSettings(t: unknown) {
   if (!s || typeof s !== 'object' || !b || typeof b !== 'object') return t
   for (const k of ['slot1', 'slot2', 'slot3', 'slot4', 'swap'] as const) b[k] ??= binds[k]
   s.numbers ??= true
+  s.resolution ??= defaults.resolution
   s.look ??= defaults.look
   b.kick ??= ['o', ';', ',', '.'].find((k) => !Object.values(b).includes(k)) ?? 'o' // never u j k n b: those aim
   if (s.keys !== undefined) return t
@@ -609,6 +610,7 @@ export function validSettings(t: unknown): t is Settings {
     (s.calmSea === undefined || typeof s.calmSea === 'boolean') &&
     (s.numbers === undefined || typeof s.numbers === 'boolean') &&
     (s.look === undefined || typeof s.look === 'string') &&
+    (s.resolution === undefined || typeof s.resolution === 'string') &&
     (s.tips === undefined || (Array.isArray(s.tips) && s.tips.length < 20 && s.tips.every((t) => typeof t === 'string' && t.length < 20))) &&
     [s.volume, s.sensitivity].every((n) => Number.isFinite(n) && n >= 0 && n <= 100) &&
     !!s.binds &&

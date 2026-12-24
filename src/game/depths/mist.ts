@@ -143,7 +143,7 @@ export class MistPass extends Pass {
     this.u.world.value.copy(this.camera.matrixWorld)
     this.camera.getWorldPosition(this.u.eye.value)
     this.u.focal.value = this.camera.projectionMatrix.elements[5] * 0.5
-    this.u.texel.value.set(1 / read.width, 1 / read.height)
+    this.u.texel.value.set(1 / read.viewport.z, 1 / read.viewport.w)
     gl.setRenderTarget(this.renderToScreen ? null : write)
     this.quad.render(gl)
   }

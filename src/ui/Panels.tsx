@@ -44,6 +44,8 @@ import { COMBOS, ZONES, ZONE_KEYS, type Zone } from '@/game/zones'
 import { NAMED_ISLES, bindProblem, hullLabel, isAdvance, travelReason, vesselLock, zoomHint } from '@/game/ui-rules'
 import { sound } from '@/game/sound'
 import { VERSION } from '@/game/version'
+import { RESOLUTIONS } from '@/game/governor'
+import { DrawnSize } from './DrawnSize'
 import type { Engine } from '@/game/engine'
 import type { Overlay, Panel } from '@/game/simulation'
 
@@ -157,6 +159,10 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelP
               value={o.quality}
               change={(quality) => configure({ ...o, quality })}
             />
+          </div>
+          <div className="setting">
+            <span>Resolution<DrawnSize /></span>
+            <Stepper name="resolution" options={RESOLUTIONS} value={o.resolution ?? 'Auto'} change={(resolution) => configure({ ...o, resolution })} />
           </div>
           <div className="setting">
             <span>Art style{o.quality === 'Performance' ? ' · from Balanced up' : ''}</span>
