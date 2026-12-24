@@ -14,8 +14,8 @@ import type { Simulation } from './simulation'
 import { inHazard, lasts, spent, TICK, type Shape } from './delve/hazards'
 import { delveAl, delveMods, delveProcs, mfBonus, omenFx } from './delve/rules'
 import { phaseOf } from './delve/temples'
-import { sideOf } from './marine'
 import { ZONE_CONTROL } from './input'
+import { FLOW, strikeRange, strikeWidth, tellZone, type CombatTell } from './combat-flow'
 import { BESTIARY_ELITES, isCreature, SPECIES, SQUADS, type Dash } from './bestiary'
 import { isCritter } from './creature-anim'
 import { AFFIXES, type AffixId, type Rank, type Unique } from './packs'
@@ -142,6 +142,11 @@ export type Mob = Point & {
   guard: Zone | null
   // Wind-up length of the current swing, for the HUD's incoming fill
   windMax?: number
+  recoverAt?: number
+  recoverUntil?: number
+  readUntil?: number
+  readTotal?: number
+  cuePlayed?: boolean
   // Footwork velocity and knockback momentum (m/s). A walking foe never gets a y: that is the depth of a swimmer
   vx?: number
   vz?: number
@@ -216,9 +221,19 @@ export class Combat {
   combo = 0
   stamp = 0
   lock = false
+  private lockedOn?: Mob
+  private picked = false // the player cycled to this foe; hold it
+  private turnReadyAt = 0
+  private guardRearmAt = 0
+  private guardTapUntil = 0
+  private lastSlip = -99
+  private evadeFrom: Point | null = null
   charge = 0
+  private strikeCharge = 0
+  private tideCharge = 0
   guard = false
   guardAt = 0
+  guardBreakUntil = 0
   // the strike in the air is heavy or a named combo; a front kick is on its way
   bigStrike = false
   kicking = false
@@ -244,6 +259,7 @@ export class Combat {
   vision = 0
   shield = 0
   counter = 0
+  private counterFoe?: Mob
   bolt = 0
   second = false
   outOfDanger = 8
@@ -432,6 +448,10 @@ export class Combat {
   // A dodge began (simulation.ts move)
   onDodge() {
     this.last.dodge = this.sim.time
+    this.evadeFrom = { x: this.sim.j.x, z: this.sim.j.z }
+    this.buffered = null
+    this.guard = false
+    this.guardTapUntil = 0
     this.event('dodge')
   }
   constructor(s: Simulation) {
@@ -470,11 +490,79 @@ export class Combat {
     const s = this.sim
     return this.live.sort((a, b) => dist(s.j, a) - dist(s.j, b))[0] as Mob | undefined
   }
+  get focus(): Mob | undefined {
+    return this.lock && this.lockedOn && this.lockedOn.hp > 0 && this.mobs.includes(this.lockedOn) ? this.lockedOn : undefined
+  }
+  private aimFocus(cycle: boolean) {
+    const s = this.sim, j = s.j, current = this.focus
+    if (s.sailing || !this.lock) { this.lockedOn = undefined; this.picked = false; return }
+    const seen = (m: Mob) => !s.below || !s.blocked(j, m, false)
+    if (!current) this.picked = false
+    if (!cycle && current && this.picked && dist(j, current) < 25 && seen(current)) return
+    const pool = this.live.filter((m) => !m.boat && dist(j, m) <= FLOW.focusRange && seen(m))
+      .sort((a, b) => dist(j, a) - dist(j, b) || a.index - b.index)
+    if (cycle) {
+      this.lockedOn = pool[(pool.indexOf(current!) + 1) % pool.length]
+      this.picked = !!this.lockedOn
+      if (this.lockedOn) s.lastLook = s.time - 2
+      return
+    }
+    this.picked = false
+    const near = pool[0]
+    if (!current || !seen(current) || !near || dist(j, near) < dist(j, current) - 1 || dist(j, current) > FLOW.focusRange + 4) this.lockedOn = near
+  }
+  // Would this mark bite her where she stands when it strikes?
+  private covers(h: Hazard) {
+    const j = this.sim.j, sh = h.shape
+    return !sh ? dist(h, j) <= h.r : sh.kind === 'ring' ? dist(sh, j) <= sh.r : inHazard(sh, j, sh.arm)
+  }
+  parryWindow(g = this.gear()) {
+    return applyHook('parry_window_plus', g, (this.sim.j.weapon === 6 ? .32 : .26) * (1 + g.stats.parryWindow / 100))
+  }
+  tell(m: Mob): CombatTell | undefined {
+    const t = this.sim.time
+    if (m.hp <= 0 || m.boat) return
+    if (m.staggered > 0) return { kind: 'staggered', left: m.staggered, total: 2.1 }
+    if (m.script || m.rank) {
+      const next = this.hazards.filter((h) => h.from === m && h.left > 0 && this.covers(h)).sort((a, b) => a.left - b.left)[0]
+      if (next) return { kind: 'dodge', left: next.left, total: next.total }
+    }
+    if (m.stun <= 0 && m.readUntil && m.readUntil > t) return { kind: 'dodge', left: m.readUntil - t, total: m.readTotal ?? 1 }
+    if (m.stun <= 0 && m.dash) {
+      const d = m.dash, left = Math.min(d.left, Math.max(.02, (dist(this.sim.j, m) - 1.15) / d.v))
+      return m.heavy ? { kind: 'dodge', left, total: d.total, release: true } : { kind: 'guard', left, total: d.total, zone: tellZone(m.zone), release: true }
+    }
+    if (m.stun <= 0 && m.wind > 0) {
+      const kind = m.heavy ? 'dodge' : isRanged(m) ? 'projectile' : 'guard'
+      return { kind, left: m.wind, total: m.windMax ?? m.wind, zone: kind === 'guard' ? tellZone(m.zone) : undefined }
+    }
+    if (!m.ward && (m.recoverAt ?? 0) <= t && (m.recoverUntil ?? 0) > t)
+      return { kind: 'exposed', left: m.recoverUntil! - t, total: m.recoverAt ? m.recoverUntil! - m.recoverAt : .78 }
+  }
+  get incoming() {
+    const s = this.sim
+    let best: { foe: Mob; tell: CombatTell } | undefined, weight = Infinity
+    for (const foe of this.mobs) {
+      const d = dist(foe, s.j), tell = this.tell(foe)
+      if (!tell || tell.kind === 'exposed' || tell.kind === 'staggered' || d > (tell.kind === 'projectile' ? 27 : foe.script ? 20 : 9)) continue
+      const value = tell.left + .026 * d - (foe === this.focus ? .13 : 0)
+      if (value < weight) { best = { foe, tell }; weight = value }
+    }
+    return best
+  }
   reset() {
     this.tripped.clear()
     this.mobs = []
     this.bodies = []
     this.pending = null
+    this.buffered = null
+    this.lockedOn = this.counterFoe = undefined
+    this.counter = this.strikeDelay = this.dodge = 0
+    this.guard = false
+    this.guardBreakUntil = this.guardRearmAt = this.guardTapUntil = this.turnReadyAt = 0
+    this.strikeCharge = this.tideCharge = 0
+    this.lastSlip = -99
+    this.evadeFrom = null
     this.zoneHist = []
     this.chainT = 0
     this.whiffUntil = 0
@@ -812,6 +900,9 @@ export class Combat {
       for (let k = 0; k < 3; k++) this.mark(k ? step(j, s.facing + (k - 1.5) * 2.6, 3.4) : j, 2.5, 1.05 + k * 0.4, m, fire, 1.1)
     } else if (move === 'charge') {
       m.root = 0.85
+      m.readTotal = m.root
+      m.readUntil = s.time + m.root
+      sound.play('tell')
       s.pulse('burst', 1.8, m, m.tint)
       this.later(0.85, () => {
         if (m.hp <= 0 || m.stun > 0 || !this.mobs.includes(m)) return
@@ -849,15 +940,19 @@ export class Combat {
     ;(j.fights ??= {})[this.fightKey] = this.mobs.map((m) => (m.hp <= 0 ? 0 : Math.max(0.01, m.hp / m.max)))
   }
   // A perfect dodge: the swing found nothing and the tide hands you the opening
-  slip() {
+  slip(source?: Mob) {
     const s = this.sim,
       j = s.j
+    if (s.time - this.lastSlip < .34) return
+    this.lastSlip = s.time
     this.stormGain(8)
-    this.slow = Math.max(this.slow, 0.45)
-    this.counter = Math.max(this.counter, 1.6)
+    this.slow = Math.max(this.slow, .45)
+    if (this.counter < 1.6) { this.counter = 1.6; this.counterFoe = source && dist(j, source) < 6 ? source : undefined }
+    if (source && !source.boat) source.recoverUntil = Math.max(source.recoverUntil ?? 0, s.time + .78)
     j.stamina = Math.min(maxStamina(j), j.stamina + applyHook('slip_stamina', this.gear(), 14))
     s.pulse('spark', 1.4, j, sea)
     if (s.field) s.field.dodges++
+    sound.play('evade')
     s.brief('Tide Slip · Perfect dodge', 1.2)
   }
   canGrapple() {
@@ -919,12 +1014,18 @@ export class Combat {
     // Foot melee from a melee mob is directional; environment, naval and ranged keep the old rules
     const melee = !!source && !source.boat && !s.sailing && !isRanged(source)
     const cov = melee ? coverage(source!.zone, this.guardZone) : 1
-    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < applyHook('parry_window_plus', g, (j.weapon === 6 ? .32 : .26) * (1 + S.parryWindow / 100)) && (!melee || cov === 1)) {
+    if (source && !source.boat && !source.heavy && frontal && this.guard && s.time - this.guardAt < this.parryWindow(g) && (!melee || cov === 1)) {
       if (s.field) s.field.parries++
       source.stun = 2.1
       source.staggered = 2.1
+      source.wind = 0
+      source.dash = undefined
+      source.guard = null
+      source.timer = Math.max(source.timer, .45)
       source.poise = Math.min(source.boss || source.unique ? 100 : 60, source.poise + 35 * (1 + S.poiseDmg / 100))
       this.counter = 2.4
+      this.counterFoe = source
+      if (!s.input.holding('guard')) { this.guardTapUntil = s.time; this.guard = false }
       this.parryFlash = 1
       this.impact = 0.095
       this.slow = 0.32
@@ -958,13 +1059,16 @@ export class Combat {
     const amount = n * modifier * (this.shield > 0 ? .25 : block ? half ? HALF_MULT : source?.heavy ? .72 : .34 : 1) * mit
     if (block && !s.sailing) {
       j.stamina = Math.max(0, j.stamina - (half ? HALF_STAMINA : source?.heavy ? 25 : 13)); s.staminaTime = s.time
-      if (!j.stamina) { this.guardAt = -5; s.brief('Guard broken · recover stamina', 1.5) }
+      if (!j.stamina) {
+        this.guardAt = -5; this.guardTapUntil = 0; this.guard = false; this.guardBreakUntil = s.time + FLOW.guardBreak
+        s.brief('Guard broken · recover stamina', 1.45)
+      }
     }
     if (block && half) s.brief('Half block', 1)
     // A swing from the attacker's left lands on the defender's right
     this.hitZone = melee ? MIRROR[source!.zone] : null // a ranged or world hit must not replay the last blade's side
     if (block) this.blockFx = 0.35
-    if (!block) { this.pending = null; this.zoneHist = [] }
+    if (!block) { this.pending = this.buffered = null; this.zoneHist = [] }
     const hp0 = j.hp
     if (s.sailing) {
       // the last hunt's guns go through a braced deck: cover helps there, but it does not halve them
@@ -977,6 +1081,7 @@ export class Combat {
         s.leave()
         j.moored = null
         s.brief('Vessel lost · Call another from the water')
+        if (s.field?.mode === 'broadside') s.field.fail('Your hull gave way. Try bracing through the rival’s next volley.')
         s.water.guns.beaten()
       }
     } else j.hp = Math.max(0, j.hp - amount)
@@ -984,10 +1089,13 @@ export class Combat {
     else this.heroFloat('hurt', amount)
     this.safe = 0.41
     this.outOfDanger = 0
-    this.flash = 0.31
-    s.shake = 0.22
-    s.pulse('hurt', 0.9, j, fire)
-    sound.play('hurt')
+    this.flash = block ? .075 : .31
+    s.shake = Math.max(s.shake, block ? .11 : .22)
+    if (block) {
+      this.impact = Math.max(this.impact, .028)
+      s.pulse('spark', 1.1, j, 0xffd59d)
+      sound.play('clash')
+    } else { s.pulse('hurt', 0.9, j, fire); sound.play('hurt') }
     if (!j.hp && s.time - this.unbrokenAt >= 60 && this.wears('m_unbroken')) {
       this.unbrokenAt = s.time
       j.hp = 1
@@ -1108,7 +1216,7 @@ export class Combat {
     if (!story && j.stamina < KICK_STAMINA) return
     if (!story) j.stamina -= KICK_STAMINA
     s.staminaTime = s.time
-    const near = this.live.filter((m) => !m.boat && dist(m, j) < 2.8 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1)).sort((u, v) => dist(u, j) - dist(v, j))[0]
+    const near = this.live.filter((m) => !m.boat && dist(m, j) < 2.8 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1)).sort((u, v) => (dist(u, j) - (u === this.focus ? .5 : 0)) - (dist(v, j) - (v === this.focus ? .5 : 0)))[0]
     if (near) {
       s.facing = angle(j, near)
       // the boot reaches under a metre: step in through the chamber
@@ -1192,6 +1300,7 @@ export class Combat {
   disband() {
     this.mobs = []
     this.lock = false
+    this.lockedOn = this.counterFoe = undefined
     this.sim.packs.released()
     for (const b of this.bodies) this.sinkOut(b)
     this.sim.brief('You left the encounter')
@@ -1232,7 +1341,7 @@ export class Combat {
     }
     if (this.led(m)) amount *= 0.7
     if (s.atSea && j.tidePath.includes(2)) amount *= 1.3
-    const master = this.counter > 0 && !this.inProc, // thorns and proc damage never spend the riposte window
+    const master = this.counter > 0 && !this.inProc && byPlayer && (!this.counterFoe || this.counterFoe === m || this.counterFoe.hp <= 0),
       riposte = master || m.stun > 0.65
     let broke = false, crit = this.blowCrit
     if (master) {
@@ -1243,8 +1352,11 @@ export class Combat {
         crit = true
       }
       this.counter = 0
+      this.counterFoe = undefined
     } else if (m.stun > 0.65) {
       amount *= 1.35
+    } else if (m.script && (m.recoverAt ?? Infinity) <= s.time && (m.recoverUntil ?? 0) > s.time) {
+      amount *= 1.18
     }
     if (s.field) s.field.hits++
     if (m.boat) amount = s.water.guns.spare(m, amount)
@@ -1269,7 +1381,7 @@ export class Combat {
     // Posture / poise stagger accumulation (non-boat enemies)
     if (!m.boat && m.hp > 0) {
       const cap = m.boss || m.unique ? 100 : 60
-      m.poise += ((knock > 4 ? 26 : 11) + guardPoise) * (1 + S.poiseDmg / 100)
+      m.poise += ((knock > 4 ? 26 : 11) + guardPoise) * (m.staggered > 0 ? .5 : 1) * (1 + S.poiseDmg / 100)
       if (m.poise >= cap) {
         broke = true
         m.poise = 0
@@ -1282,15 +1394,25 @@ export class Combat {
         this.impact = Math.max(this.impact, 0.085)
       }
     }
-    m.stun = Math.max(m.stun, knock > 4 ? 0.62 : 0.14)
+    const braced = m.heavy && m.wind > 0 && m.wind <= (m.windMax ?? 1) * .58 && !broke && !riposte && m.hp > 0 && knock <= 4
+    if (!braced) {
+      m.stun = Math.max(m.stun, knock > 4 ? .62 : .14)
+      if (m.wind > 0 && knock > 4 && guardPoise === 0 && !m.boat && !m.boss) {
+        m.wind = 0
+        m.timer = Math.max(m.timer, .52)
+        if (s.field) s.field.interrupts++
+      }
+    }
     if (riposte && knock > 0) s.pulse('spark', 1.85, m, sun)
     if (!m.boat) { // momentum, not a jump; a killing blow leaves it for bury() to hand to the body
-      const v = Math.min(knock * 0.12, 2.2) * KNOCK_DRAG
+      const v = Math.min(knock * (braced ? .045 : .12), 2.2) * KNOCK_DRAG
       m.kx = (m.kx ?? 0) + Math.sin(dir) * v
       m.kz = (m.kz ?? 0) - Math.cos(dir) * v
     }
-    s.pulse('spark', 1.4, m, energy ? sea : fire)
-    sound.play('hit')
+    if (guardPoise <= 0) {
+      s.pulse('spark', knock > 4 ? 1.82 : 1.24, m, energy ? sea : riposte ? sun : fire)
+      sound.play(knock > 4 ? 'heavy-contact' : 'hit')
+    }
     this.stormGain(2)
     if (knock > 0) {
       this.impact = Math.max(this.impact, knock > 4 ? 0.092 : 0.044) // never cut a running heavy hitstop short
@@ -1466,7 +1588,7 @@ export class Combat {
     this.strike = 1
     this.bigStrike = heavy || !!named
     this.strikeZone = fz
-    this.strikeDelay = (naval ? 0.72 : heavy ? 0.68 : finisher ? 0.56 : idx === 4 ? 0.23 : 0.38) / (1 + S.attackSpeed / 100)
+    this.strikeDelay = (naval ? .72 : heavy ? FLOW.heavyRecovery : finisher ? .48 : idx === 4 ? .23 : FLOW.lightRecovery) / (1 + S.attackSpeed / 100)
     const surge = heavy && energy && !naval,
       d = naval ? 76 : surge ? (10.5 + (j.tidePath.includes(0) ? 5 : 0)) * (1 + S.areaInc / 100) : w.reach + (heavy || finisher ? 1.1 : sprintLunge ? 0.75 : 0) + (named?.reach ?? 0) + (melee && fz === 'thrust' ? 0.5 : 0)
     // A named combo replaces the 0-3 counter multipliers so they never stack
@@ -1489,30 +1611,29 @@ export class Combat {
           critOf(S) *
           (idx === 4 && this.rng() < 0.34 ? 2 : 1)
     if (critable) this.feintCrit = false
-    if (master) s.brief('Master Strike', 1.2)
     if (named) s.brief(named.name, 1.4)
     if (!naval) s.packs.rouse(d + (melee ? 1.45 : 0), surge ? Math.PI : 1.1)
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
-    if (!naval && !energy && (!s.swimming || s.diving)) {
+    if (melee && (!s.swimming || s.diving)) {
       const cand = this.live
-        .filter((m) => !m.boat && dist(m, j) < d + 1.45 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.75 : 1.1) && !s.blocked(j, m, true))
-        .sort((u, v) => dist(u, j) - dist(v, j))[0]
+        .filter((m) => !m.boat && dist(m, j) < d + 1.1 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.62 : 1.05) && !s.blocked(j, m, true))
+        .sort((u, v) => (dist(u, j) - (u === this.focus ? .8 : 0)) - (dist(v, j) - (v === this.focus ? .8 : 0)))[0]
       if (cand) {
         const toAng = angle(j, cand)
         s.facing = toAng
         const gap = dist(j, cand)
         if (gap > 1.35) {
-          const lunge = Math.min(gap - 1.2, finisher || sprintLunge ? 1.15 : heavy ? 0.85 : 0.52)
+          const lunge = Math.min(gap - 1.2, finisher || sprintLunge ? 1.15 : heavy ? .85 : master ? .93 : .65)
           const spot = s.lungeSpot(step(j, toAng, lunge))
           if (spot) { s.slideTo(j, 0.08); j.x = spot.x; j.z = spot.z } // the body glides there for 80 ms; the logic lands at once
         }
       }
     }
-    const cone = (this.lock ? 1.68 : 1.08) * (named?.arc ?? 1)
+    const cone = (this.lock ? 1.46 : 1.06) * (named?.arc ?? 1)
     const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .52) &&
       (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < cone) &&
       (naval || m.boat || !s.blocked(j, m, melee)))
-      .sort((u, v) => dist(u, j) - dist(v, j))
+      .sort((u, v) => (dist(u, j) - (u === this.counterFoe && master ? 1.3 : u === this.focus ? .5 : 0)) - (dist(v, j) - (v === this.counterFoe && master ? 1.3 : v === this.focus ? .5 : 0)))
     const focus = list[0]
     if (focus && !naval) s.facing = angle(j, focus)
     if (surge) {
@@ -1534,11 +1655,13 @@ export class Combat {
           s.pulse('shot', 1, list[index - 1], sea, m)
         else if (d > 5 || Math.abs(delta(s.facing, angle(j, m))) > 1.54) continue
       }
+      const countering = master && (!this.counterFoe || this.counterFoe === m || this.counterFoe.hp <= 0)
       // Takedown: a light strike on a staggered mob in close range; ignores guard
       const td = light && !named && m.staggered > 0 && dist(m, j) < TAKEDOWN_RANGE
-      // Mob guard: full cover takes x0.25 and adds poise; partial takes x0.6. Unblockable, Master and Takedown ignore it
-      const guardCov = melee && !td && !master && !named?.un && m.wind <= 0 && m.stun <= 0 && m.staggered <= 0 && m.guard
+      // Mob guard: full cover takes x0.25 and adds poise; partial takes x0.6. Unblockable, Riposte and Takedown ignore it
+      const guardCov = melee && !td && !countering && !named?.un && m.wind <= 0 && m.stun <= 0 && m.staggered <= 0 && !((m.recoverAt ?? 0) <= s.time && (m.recoverUntil ?? 0) > s.time) && m.guard
         ? coverage(fz, m.guard) : 0
+      if (countering && index === 0) s.brief('Riposte', 1.2)
       // This foe's own conditions (vsElite, rear, near ...) change damage, crit and skill damage for this blow only
       const T = this.gear(m).stats
       let amount = T.dmgInc !== S.dmgInc || T.dmgMore !== S.dmgMore || T.critChance !== S.critChance || T.critDamage !== S.critDamage
@@ -1557,7 +1680,9 @@ export class Combat {
         amount *= 0.25
         poise = named?.gb ? 40 : 16
         this.foeFloat(m, 'block', 0, 'Blocked')
-        if (this.blockT <= 0) { s.brief('Blocked', 1); s.pulse('spark', 1.6, m, sea); this.blockT = 1.5 }
+        s.pulse('spark', 1.45, m, 0xffdf9f)
+        sound.play('clash')
+        if (this.blockT <= 0) { s.brief('Guarded · change angle or kick', 1.1); this.blockT = 1.2 }
       } else if (guardCov > 0) amount *= HALF_MULT
       if (surge && ownsNode(j, 22) && dist(m, j) < 3) poise += 25 // Reef Break
       m.hitZone = melee ? MIRROR[fz] : undefined
@@ -1594,7 +1719,12 @@ export class Combat {
     if (!naval && !energy && !list.length) s.world.hitTest(j, s.facing, d, fz, n, idx)
     // A melee swing that hits nothing opens a window for nearby mobs to punish
     if (melee) {
-      if (!list.length) this.whiffUntil = s.time + WHIFF_WINDOW
+      if (!list.length) {
+        this.whiffUntil = s.time + WHIFF_WINDOW
+        if (s.field) s.field.misses++
+        const near = this.nearest
+        if (near && dist(j, near) <= d + 3 && s.notice.time <= 0) s.brief('Out of reach', .65)
+      }
       if (light) this.zoneHist = !list.length || named ? [] : [...this.zoneHist, zone].slice(-3)
       else if (heavy) this.zoneHist = []
       if (light) this.chainT = CHAIN_WINDOW
@@ -1759,6 +1889,7 @@ export class Combat {
     this.shield -= dt
     this.stormBuff -= dt
     this.counter -= dt
+    if (this.counter <= 0) this.counterFoe = undefined
     this.bolt -= dt
     this.crewTime -= dt
     this.blockT -= dt
@@ -1771,13 +1902,14 @@ export class Combat {
       if (!s.dying) d.run()
       return false
     })
-    this.volleys = this.volleys.filter((v) => {
-      if ((v.delay -= dt) > 0) return true
-      if (this.dodge < 0.045) this.damage(v.power, v.from)
-      else if (this.dodge > 0.01) this.slip()
-      return false
-    })
     if (this.hazards.length) this.blasts(dt)
+    if (i.hit('lock') && !s.sailing) {
+      this.lock = !this.lock
+      s.brief(this.lock ? 'Focus locked' : 'Focus released', .9)
+    }
+    const cycleTarget = i.hit('nextTarget') && !s.sailing && this.live.some((m) => !m.boat)
+    if (cycleTarget) this.lock = true
+    this.aimFocus(cycleTarget)
     // Aim: zone keys set it; a quick mouse flick (hover or RMB drag) sets it by the dominant axis
     for (const z of ZONES) if (i.hit(ZONE_CONTROL[z])) { this.aim = z; this.aimAt = s.time }
     const f = i.flick
@@ -1803,9 +1935,25 @@ export class Combat {
       }
       s.brief('Feint', 1)
     }
-    this.guard = i.holding('guard') && j.stamina > 0 && !this.pending
-    if (press) this.guardAt = s.time
-    if (this.guard) this.guardZone = this.aim
+    const wasGuard = this.guard, canGuard = !s.sailing && j.stamina > 0 && !this.pending && this.dodge <= .045 && s.time >= this.guardBreakUntil
+    if (press && canGuard && s.time >= this.guardRearmAt) this.guardTapUntil = s.time + FLOW.guardTap
+    this.guard = canGuard && (i.holding('guard') || s.time < this.guardTapUntil) && (wasGuard || s.time >= this.guardRearmAt)
+    if (wasGuard && !this.guard) this.guardRearmAt = s.time + FLOW.guardReset
+    if (this.guard) {
+      const manual = s.time - this.aimAt <= .85 || s.settings.difficulty !== 'Story'
+      if (!wasGuard) {
+        this.guardAt = s.time
+        const incoming = manual ? undefined : this.incoming
+        this.guardZone = incoming && incoming.tell.kind === 'guard' && Math.abs(delta(s.facing, angle(j, incoming.foe))) < 1.44
+          ? incoming.tell.zone ?? this.aim : this.aim
+      } else if (manual) this.guardZone = this.aim
+    }
+    this.volleys = this.volleys.filter((v) => {
+      if ((v.delay -= dt) > 0) return true
+      if (this.dodge <= .045) this.damage(v.power, v.from)
+      else this.slip(v.from)
+      return false
+    })
     if (this.pending) {
       this.pending.left -= dt
       if (this.pending.left <= 0) {
@@ -1813,36 +1961,37 @@ export class Combat {
         this.action(heavy, wave, true, zone)
       }
     }
-    if (i.hit('lock')) {
-      this.lock = !this.lock
-      s.brief(this.lock ? 'Focus on' : 'Focus off', 1.1)
-    }
     if (i.hit('kick')) this.kick()
     if (this.kicking && (s.act?.id !== 'boot' || s.time - s.act.t0 >= KICK_DUR * KICK_AT)) {
       if (s.act?.id === 'boot') this.kickLands()
       this.kicking = false
     }
     const large = s.sailing && j.aboard >= 4, fishing = s.fishingMode
-    if (i.holding('attack') || (!fishing && i.holding('tidecall'))) this.charge = Math.min(1.25, this.charge + dt)
+    if (i.holding('attack')) this.strikeCharge = Math.min(1.25, this.strikeCharge + dt)
+    if (!fishing && i.holding('tidecall')) this.tideCharge = Math.min(1.25, this.tideCharge + dt)
     const cast = i.lifted('tidecall') && !fishing, strike = i.lifted('attack')
-    if (strike && !s.sailing && weapons[j.weapon].reach <= 5 && this.dodge <= 0.03 && s.plunge()) { this.charge = 0; this.pending = this.buffered = null }
+    if (strike && !i.holding('guard')) { this.guardTapUntil = 0; this.guard = false }
+    const heavy = (cast ? this.tideCharge : this.strikeCharge) >= FLOW.charge
+    if (!i.holding('attack')) this.strikeCharge = 0
+    if (!i.holding('tidecall')) this.tideCharge = 0
+    this.charge = Math.max(this.strikeCharge, this.tideCharge)
+    if (strike && !cast && !s.sailing && weapons[j.weapon].reach <= 5 && this.dodge <= .03 && s.plunge()) { this.charge = 0; this.pending = this.buffered = null }
     else if (cast || strike) {
-      const heavy = this.charge > .43
       if (s.sailing && (cast || !large)) this.action(heavy, cast)
       else if (large && strike) s.brief('Hold ' + this.sim.key('sunburst') + ' port  /  ' + this.sim.key('call') + ' starboard to lay the guns · let go to fire', 1.8)
-      else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .03 && !this.guard) {
-        const left = heavy ? .24 : .115
-        this.pending = { left, total: left, heavy, wave: cast, zone: this.aim }
-      } else if (this.strikeDelay < 0.22 && !this.guard) this.buffered = { left: 0.20, total: 0.20, heavy, wave: cast, zone: this.aim }
-      this.charge = 0
+      else if (!this.guard) {
+        const left = !heavy && this.counter > 0 ? FLOW.counterStart : heavy ? FLOW.heavyStart : FLOW.lightStart
+        if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .04) this.pending = { left, total: left, heavy, wave: cast, zone: this.aim }
+        else if (this.strikeDelay < FLOW.inputBuffer && this.dodge < FLOW.inputBuffer && !this.pending?.heavy)
+          this.buffered = { left: this.pending ? this.pending.left + FLOW.lightRecovery + .04 : FLOW.inputBuffer, total: left, heavy, wave: cast, zone: this.aim }
+      }
     }
-    // Drain 200ms combat input buffer as soon as recovery opens
     if (this.buffered) {
       this.buffered.left -= dt
       if (this.buffered.left <= 0) this.buffered = null
       else if (!this.pending && this.strikeDelay <= 0 && this.dodge <= .04 && !this.guard) {
-        const b = this.buffered, left = b.heavy ? .22 : .105
-        this.pending = { left, total: left, heavy: b.heavy, wave: b.wave, zone: b.zone }
+        const b = this.buffered
+        this.pending = { ...b, left: b.total }
         this.buffered = null
       }
     }
@@ -1884,7 +2033,7 @@ export class Combat {
         this.lock = false
         s.persist()
         sound.play('clear')
-        if ((mode === 'quest' || mode === 'naval') && this.stepId === `${j.mission}:${j.beat}`) {
+        if (!s.field && (mode === 'quest' || mode === 'naval') && this.stepId === `${j.mission}:${j.beat}`) {
           s.finish()
           return
         }
@@ -1922,9 +2071,10 @@ export class Combat {
     if (this.afloat > 5 || dist(nearest, j) > (nearest.boat ? 150 : this.pack ? LEASH : 83) || (this.pack && dist(j, this.at) > LEASH_HOME && !s.packs.holds(LEASH_HOME))) {
       return this.disband()
     }
-    if (!s.sailing && this.lock && s.time - s.lastLook > 0.65) {
-      j.yaw += delta(j.yaw, angle(j, nearest)) * clamp(dt * 4.2)
-      if (s.speed < 0.2) s.facing = j.yaw
+    const focus = this.focus
+    if (!s.sailing && focus && s.time - s.lastLook > .5 && this.dodge <= .045) {
+      j.yaw += delta(j.yaw, angle(j, focus)) * clamp(dt * 4.4)
+      if (s.speed < .2) s.facing += delta(s.facing, angle(j, focus)) * clamp(dt * 10)
     }
     const rate = this.slow > 0 ? 0.7 : 1
     if (
@@ -1967,7 +2117,7 @@ export class Combat {
       if (m.reactT <= 0) {
         m.reactT = m.brain.react
         m.seen = this.guard ? this.guardZone : null
-        m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' || sp?.creature ? null
+        m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' || sp?.creature || (m.recoverAt ?? 0) <= s.time && s.time < (m.recoverUntil ?? 0) ? null
           : this.rng() < m.brain.guard ? MIRROR[this.aim] : ZONES[Math.floor(this.rng() * ZONES.length)]
       }
       // below, a foe that cannot walk straight at you takes the temple's way round, re-aimed three times a second
@@ -1994,11 +2144,15 @@ export class Combat {
         m.yaw = m.intent = D.dir
         m.speed = D.v
         const to = step(m, D.dir, D.v * dt)
-        if (s.shove(m, to)) Object.assign(m, to)
+        const advanced = s.shove(m, to)
+        if (advanced) Object.assign(m, to)
+        else D.left = 0
         D.left -= dt
         const near = dist(m, j)
+        if (!m.heavy && !m.cuePlayed && near <= 2.6) { m.cuePlayed = true; sound.play('parry-ready') }
         if (D.left <= 0 || near < 1.15) {
           m.dash = undefined
+          this.turnReadyAt = Math.max(this.turnReadyAt, s.time + .13)
           const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.35 || !!sp?.leap)
           if (hits && this.dodge < .045) {
             this.damage(m.power * (m.heavy ? 1.37 : 1), m)
@@ -2008,8 +2162,9 @@ export class Combat {
               s.brief(`Held · ${touch ? 'Dodge' : s.key('dodge')} to break free`, 1.2)
             }
           } else {
-            if (hits) this.slip()
-            if (sp?.skid) m.stun = 0.95
+            if (hits || this.dodge > .045 && this.evadeFrom && dist(m, this.evadeFrom) < 2.4) this.slip(m)
+            if (sp?.skid) m.stun = .95
+            m.recoverUntil = s.time + (sp?.skid ? .96 : .58)
           }
           if (s.paused) return
         }
@@ -2027,6 +2182,9 @@ export class Combat {
           }
         }
         m.wind -= dt * rate
+        if (!m.heavy && !m.cuePlayed && !sp?.creature && m.wind > 0 && m.wind <= this.parryWindow() && d < 5) {
+          m.cuePlayed = true; sound.play('parry-ready')
+        }
         if (m.wind <= 0) {
           m.action = 1
           m.timer = m.interval * (s.crouch ? 1.26 : 1)
@@ -2037,6 +2195,7 @@ export class Combat {
             m.dash = { dir: m.intent + delta(m.intent, turn) * (sp.track ?? 1), left: total, total, v: reach / total }
             continue
           }
+          this.turnReadyAt = Math.max(this.turnReadyAt, s.time + (m.heavy ? .24 : .14))
           const ranged = isRanged(m)
           if (m.heavy) {
             s.pulse('burst', 4.6, m, fire)
@@ -2052,14 +2211,17 @@ export class Combat {
               sound.play('burst')
             }
           } else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
-          const sidestep = Math.abs(delta(m.intent, turn))
-          const connects = (m.boat || !s.blocked(m, j, !ranged)) && (m.heavy
-            ? d < 4.6 && s.air < 0.22
-            : d < (ranged ? Math.max(12, m.range) + 1 : m.range + 0.45) &&
-              sidestep < (ranged ? Math.max(0.108, 2.4 / Math.max(1, d)) : 1.51))
+          const reach = strikeRange(m.range, m.heavy, ranged), halfArc = strikeWidth(m.heavy, ranged, d)
+          const connects = (m.boat || !s.blocked(m, j, !ranged)) && d <= reach &&
+            (m.heavy ? s.air < .22 : Math.abs(delta(m.intent, turn)) <= halfArc)
           if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, power: m.power, from: m })
-          else if (connects && this.dodge < .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
-          else if (this.dodge > 0.01) this.slip()
+          else if (connects && this.dodge <= .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
+          else {
+            const from = this.evadeFrom, escaped = from && dist(m, from) <= reach && Math.abs(delta(m.intent, angle(m, from))) <= halfArc
+            if (this.dodge > .045 && (connects || escaped)) this.slip(m)
+            if (!ranged) m.recoverUntil = s.time + (m.heavy ? .78 : .45)
+          }
+          if (m.heavy) m.recoverUntil = Math.max(m.recoverUntil ?? 0, s.time + .62)
           if (s.paused) return
         }
         continue
@@ -2125,7 +2287,7 @@ export class Combat {
       // Whiff punish: a swing that hit nothing lets nearby mobs swing soon
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
-      const canSwing = m.boat || m.boss || winding < tokens
+      const canSwing = m.boat || m.boss || winding < tokens && (this.mobs.length <= 1 || winding > 0 || s.time >= this.turnReadyAt)
       if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !(m.way && s.blocked(m, j, false))) {
         m.swings++
         m.heavy = sp?.creature
@@ -2134,6 +2296,8 @@ export class Combat {
         m.wind = m.windMax = m.heavy ? Math.max(1.05, sp?.wind ?? 0) : sp?.wind ?? (m.boat ? .89 : m.boss ? .67 : m.name === 'Officer' ? .62 : .52)
         m.intent = turn
         m.feinted = false
+        m.cuePlayed = false
+        if (m.heavy) sound.play('tell')
         // A light swing is stepped into: momentum, so the feet carry the weight forward
         if (!m.boat && !sp?.creature && !isRanged(m) && !m.heavy && d > 1.35) {
           const v = clamp(d - 1.15, 0, 0.25) * KNOCK_DRAG

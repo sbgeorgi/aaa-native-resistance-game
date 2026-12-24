@@ -614,26 +614,32 @@ export class Director implements DelveView {
   private script = (m: Mob, stage: number, dt: number) => {
     const s = this.sim,
       c = s.combat
-    m.ward = warded(this.site, s.time)
+    const recovering = (m.recoverAt ?? Infinity) <= s.time && (m.recoverUntil ?? 0) > s.time
+    m.ward = warded(this.site, s.time) && !recovering
     if (this.warden && this.warden.phase !== stage) this.warden = { ...this.warden, phase: stage }
     if (m.stun > 0) {
       this.act = 0
       this.rush = null
       return false
     }
+    this.next -= dt
     if (this.act > 0) {
       this.act -= dt
       return true
     }
-    if ((this.next -= dt) > 0 || dist(m, s.j) > 24) return false
+    if (this.next > 0 || dist(m, s.j) > 24) return false
     const move = steps(this.site, stage, this.k++, m, s.j)
     for (const shape of move.shapes) c.mark(shape, shape.r, shape.arm, m, DANGER, shape.share * WARDEN_POWER * this.ease * (this.fx?.power ?? 1), shape)
-    this.next = move.next
-    this.act = Math.max(0.6, ...move.shapes.filter((h) => h.kind !== 'pool').map((h) => h.arm))
+    const cast = Math.max(.6, ...move.shapes.map((h) => h.arm)) + (move.move === 'charge' ? .52 : 0)
+    const recovery = Math.max(1.15, move.recover)
+    m.recoverAt = s.time + cast
+    m.recoverUntil = m.recoverAt + recovery
+    this.act = cast + recovery
+    this.next = Math.max(move.next + cast * .85, this.act + .42)
     m.yaw = angle(m, s.j)
+    if (move.shapes.length) sound.play('tell')
     if (move.move === 'charge') {
       this.rush = { in: move.shapes[0].arm, yaw: move.shapes[0].yaw!, left: Math.min(19, dist(m, s.j) + 5) }
-      this.act += move.recover
     }
     if (move.summon && this.ready([move.summon.name]))
       this.field(Array<string>(move.summon.n).fill(move.summon.name), this.dungeon.plan.boss, `tomb_${this.site}_adds`)
@@ -656,6 +662,10 @@ export class Director implements DelveView {
   }
   private stagger(m: Mob) {
     m.stun = 2.6
+    m.staggered = Math.max(m.staggered, 2.6)
+    m.ward = false
+    m.recoverAt = this.sim.time
+    m.recoverUntil = this.sim.time + 2.6
     this.act = 0
     this.rush = null
     this.next = 3.4

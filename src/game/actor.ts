@@ -770,7 +770,7 @@ export class Actor {
     const wet = this.material.userData.wet as { value: number } | undefined
     if (wet) wet.value = damp(wet.value, o.swim ? 1 : clamp(o.wet ?? 0), o.swim ? 0.15 : 5, h)
     const parry = clamp(o.parry ?? 0), warn = o.brace && o.attack && !o.guarding ? (o.heavy ? 0.3 : 0.09) : 0, flow = clamp(o.flow ?? 0) * 0.05
-    this.material.emissive.setRGB(hurt * 0.7 + warn + parry * 0.7 + flow, hurt * 0.16 + (o.heavy && warn ? 0.06 : warn * 0.6) + (o.shield ? 0.2 : 0) + parry * 0.52 + flow * 1.3, hurt * 0.05 + (o.shield ? 0.32 : 0) + parry * 0.18 + flow * 1.1)
+    this.material.emissive.setRGB(hurt * 0.7 + warn + parry * .34 + flow, hurt * 0.16 + (o.heavy && warn ? 0.06 : warn * 0.6) + (o.shield ? 0.2 : 0) + parry * .22 + flow * 1.3, hurt * 0.05 + (o.shield ? 0.32 : 0) + parry * .09 + flow * 1.1)
     if (this.shade && !hurt) this.material.emissive.setHex(this.shade)
     // lying, the blob goes under the hips: phones have no sun shadow to tie the body to the ground
     this.shadow.visible = !o.boat && !o.swim && (o.jump ?? 0) < 0.32 && (o.toSea ?? 1) > 0 && !(lying && (o.sink ?? 0) > 0.15)

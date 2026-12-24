@@ -25,7 +25,7 @@ export class Input {
   wheelTime = 0
   zoom = 0
   private abort = new AbortController()
-  private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number; tap?: (() => void) | null }
+  private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number; tap?: (() => void) | null; touch?: boolean }
   enabled = () => false
   /** What a click at this window point does instead of a strike (a chest under the pointer), if anything */
   pick: (x: number, y: number) => (() => void) | null = () => null
@@ -35,7 +35,7 @@ export class Input {
     window.addEventListener(
       'keydown',
       (e) => {
-        if (!this.enabled() || e.ctrlKey || e.metaKey || e.altKey) return
+        if (!this.enabled() || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLElement && e.target.matches('input, select, textarea, [contenteditable]')) return
         if (e.key === 'Escape') {
           e.preventDefault()
           menu('pause')
@@ -72,6 +72,7 @@ export class Input {
         if (!this.enabled() || this.drag) return
         canvas.setPointerCapture(e.pointerId)
         this.drag = {
+          touch: e.pointerType === 'touch',
           id: e.pointerId,
           x: e.clientX,
           y: e.clientY,
@@ -141,6 +142,7 @@ export class Input {
     }
     canvas.addEventListener('pointerup', end, opt)
     canvas.addEventListener('pointercancel', end, opt)
+    canvas.addEventListener('lostpointercapture', end, opt)
     canvas.addEventListener(
       'wheel',
       (e) => {
@@ -188,7 +190,7 @@ export class Input {
   }
   tick() {
     const d = this.drag
-    if (d && !d.button && !d.tap && d.distance < 10 && performance.now() - d.start > 120) this.down('attack')
+    if (d && !d.button && !d.tap && d.distance < 10 && performance.now() - d.start > (d.touch ? 120 : 85)) this.down('attack')
   }
   reset() {
     this.keys.clear()
@@ -196,6 +198,7 @@ export class Input {
     this.release.clear()
     this.drag = undefined
     this.axis = { x: 0, z: 0 }
+    this.flick = { x: 0, z: 0 }
     this.spin = this.pitch = this.wheel = 0
   }
   clean() {
