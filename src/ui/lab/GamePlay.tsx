@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { WaterHud } from '@/ui/water/WaterHud'
+import { plain, WaterHud } from '@/ui/water/WaterHud'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Compass, Flag, Maximize, Pause, Play, RotateCcw, Volume2, VolumeX, Wind } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { bindings, getScenario, getTrial, type LabQuality, type ScenarioId } from '@/lib/trials'
@@ -53,7 +53,7 @@ function read(s: Simulation): Readout {
   return {
     callout, danger: broken,
     foes: fight ? `${fight.mode === 'gauntlet' ? `Wave ${fight.wave} / 2 · ` : ''}${fight.remaining} ${fight.remaining === 1 ? 'foe' : 'foes'} left` : '',
-    region: s.landName, notice: s.notice.time > 0 ? s.notice.title : '', objective: prospect?.label ?? '', distance: prospect ? Math.round(dist(j, prospect)) : null,
+    region: s.landName, notice: s.notice.time > 0 ? plain(s, s.notice.title) : '', objective: prospect?.label ?? '', distance: prospect ? Math.round(dist(j, prospect)) : null,
     done: !!field?.done, battle: s.inBattle, pace: boat ? Math.abs(s.sailSpeed) : s.speed, sail: boat, hp: clamp(j.hp / maxHp(j)), stamina: clamp(j.stamina / maxStamina(j)), spirit: clamp(j.spirit / maxSpirit(j)), breath: clamp(s.breath / s.maxBreath), water: s.swimming, glide: s.glide,
     wind: s.marine.wind.strength, relative: s.marine.wind.relative, heading: s.boatYaw, trim: s.marine.trim, desired: s.marine.wind.desired, angle: s.marine.wind.relative, port: s.water.guns.reload[0], starboard: s.water.guns.reload[1], hull: boat ? clamp(j.hull / (vessels[j.aboard].hull + 100 * j.ship.tiers[0])) : 0,
     hook: line ? { phase: line.phase, tension: line.tension, progress: line.progress } : null,
@@ -220,9 +220,9 @@ export function GamePlay({ mode, quality, difficulty = 'Normal', chart: initialC
         <div className="lab-touch-dir"><Action control="forward" engine={engine} label="Move forward"><ArrowUp size={17} /></Action><Action control="left" engine={engine} label="Move left"><ArrowLeft size={17} /></Action><Action control="back" engine={engine} label="Move back"><ArrowDown size={17} /></Action><Action control="right" engine={engine} label="Move right"><ArrowRight size={17} /></Action></div>
         <div className="lab-touch-actions">
           {forward ? <><Action control="crouch" engine={engine} label="Sheet in">Trim −</Action><Action control="storm" engine={engine} label="Ease sheet">Trim ＋</Action><Action control="sunburst" engine={engine} label="Fire port broadside">Port</Action><Action control="call" engine={engine} label="Fire starboard broadside">Starboard</Action>{mode === 'broadside' ? <><Action control="jump" engine={engine} label="Brace">Brace</Action><Action control="dive" engine={engine} label="Board">Board</Action></> : <Action control="tidecall" engine={engine} label="Cast or reel">Reel</Action>}</> : <><Action control="jump" engine={engine} label="Jump or glide">Jump</Action><Action control="dodge" engine={engine} label="Dodge">Dodge</Action><Action control={mode === 'swim' ? 'dive' : 'guard'} engine={engine} label={mode === 'swim' ? 'Dive' : 'Guard'} aim={mode !== 'swim'}>{mode === 'swim' ? 'Dive' : 'Guard'}</Action><Action control={mode === 'magic' ? 'tidecall' : 'attack'} engine={engine} label={mode === 'magic' ? 'Tidecall' : 'Strike'} aim={mode !== 'magic'}>{mode === 'magic' ? 'Tide' : 'Strike'}</Action>{mode === 'magic' && <><Action control="sunburst" engine={engine} label="Sunburst">Sun</Action><Action control="vision" engine={engine} label="Spirit vision">Vision</Action></>}</>}
-          {!forward && r.battle && <Action control="kick" engine={engine} label="Kick">Kick</Action>}
+          {!forward && (r.battle || r.foes) && <Action control="kick" engine={engine} label="Kick">Kick</Action>}
           <Action control="interact" engine={engine} label="Interact">Use</Action>
-          {!forward && readout?.battle && <Action control="touchFocus" engine={engine} label="Focus">Focus</Action>}
+          {!forward && (r.battle || r.foes) && <Action control="touchFocus" engine={engine} label="Focus">Focus</Action>}
         </div>
       </div>}
     </>}

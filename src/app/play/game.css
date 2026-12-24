@@ -121,6 +121,23 @@
 .lab-result-stats dt { font-size: 12px; color: #a9bcba; }
 .lab-result-stats dd { margin: 0; font: 600 17px/1.2 var(--lab-serif); font-variant-numeric: tabular-nums; }
 .lab-result-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.lab-result-new { color: #1c160d; background: var(--lab-gold-light); border-radius: 2px; padding: 0 6px; margin-left: 6px; font-weight: 700; }
+.lab-result-new { white-space: nowrap; color: #1c160d; background: var(--lab-gold-light); border-radius: 2px; padding: 0 6px; margin-left: 6px; font-weight: 700; }
 @media (max-width: 400px) { .lab-result-stats { grid-template-columns: repeat(3, 1fr); } }
 @media (max-height: 500px) { .lab-result-rank { font-size: 34px; } .lab-result-stats div { padding: 3px 2px; } }
+/* the sea's plate and gain line stand clear of the trial screen's corners */
+.lab-play .wh-foes { left: 50%; top: 70px; translate: -50% 0; transform-origin: top; width: max-content; justify-content: center; }
+.lab-play .wh-gain { left: 50%; right: auto; top: 180px; bottom: auto; translate: -50% 0; transform-origin: top; }
+/* short touch screens: calls go to the free strip between the thumbs, not over the guard ring; the gun deck's seven buttons take three columns */
+@media (max-height: 500px) and (pointer: coarse), (max-height: 500px) and (max-width: 660px) {
+  .lab-game-notice { bottom: 10px; width: max-content; max-width: calc(100vw - 410px); }
+  .lab-touch-actions:has([aria-label="Brace"]) { grid-template-columns: repeat(3, auto); }
+  .lab-touch-actions:has([aria-label="Brace"]) [aria-label="Fire port broadside"] { grid-column: 1; }
+  .lab-play .wh-foes { top: 56px; }
+  .lab-play .wh-gain { top: 136px; }
+}
+/* phone portrait: calls sit above the thumb buttons, the enemy under the readings */
+@media (max-width: 520px) {
+  .lab-game-notice { bottom: 210px; width: max-content; max-width: calc(100vw - 24px); }
+  .lab-play .wh-foes { top: 205px; }
+  .lab-play .wh-gain { top: 305px; }
+}
