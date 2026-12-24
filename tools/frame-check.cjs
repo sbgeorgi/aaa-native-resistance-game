@@ -147,10 +147,11 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   let visible = true
   const context = { QUERY_RESULT_AVAILABLE: 'ready', QUERY_RESULT: 'result', createQuery: () => ({}), beginQuery() {}, endQuery() {}, getQueryParameter: (q, what) => what === 'ready' || visible }
   globalThis.WebGL2RenderingContext = { ANY_SAMPLES_PASSED_CONSERVATIVE: 'any' }
-  let draws = 0
+  const { uSprite, uSmoke } = require('../src/game/upscale.ts')
+  let draws = 0, sized
   const gl = {
     getContext: () => context, getRenderTarget: () => null, setRenderTarget() {}, getClearColor() {}, setClearColor() {}, getClearAlpha: () => 1,
-    clear() {}, render: () => draws++, autoClear: true, xr: { enabled: false }, shadowMap: { autoUpdate: true, needsUpdate: false },
+    domElement: { height: 2160 }, clear() {}, render: () => { draws++; sized = [uSprite.value, uSmoke.value] }, autoClear: true, xr: { enabled: false }, shadowMap: { autoUpdate: true, needsUpdate: false },
     state: { buffers: { depth: { setMask() {} } }, viewport() {} },
   }
   const eye = new T.PerspectiveCamera(), scene = new T.Scene()
@@ -164,6 +165,9 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   ok(frame(true) && frame(true), 'a paused resize redraws it all the same')
   visible = true; run(2)
   ok(run(20) === 10, 'and it comes back with the sea')
+  uSprite.value = 0.5; uSmoke.value = 2; frame(true)
+  ok(sized[0] === 1024 / 2160 && sized[1] === 1024 / 1080 && uSprite.value === 0.5 && uSmoke.value === 2, 'smoke and sparks are sized for the mirror in it, and for the picture after it')
+  uSprite.value = uSmoke.value = 1
 
   // shadows: how often each pass draws them over 40 frames, with the mirror every second frame
   const drive = (ticking, pace, auto = true) => {

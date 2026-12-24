@@ -3,6 +3,7 @@ import { Water } from 'three/addons/objects/Water.js'
 import type { Textures } from './assets'
 import type { Pulse } from './simulation'
 import { moving } from './look'
+import { uSmoke, uSprite } from './upscale'
 import { ground, rand, tau } from './world'
 import { DOLPHIN_SPRAY } from './dolphin-pod'
 import { SKY_GLSL } from './sky-photo'
@@ -674,7 +675,10 @@ export function makeOcean(
     const dome = sky.visible, back = scene.background, alpha = gl.getClearAlpha()
     gl.getClearColor(clear)
     sky.visible = false; scene.background = null; gl.setClearColor(0x000000, 0)
+    const sprite = uSprite.value, smoke = uSmoke.value
+    uSprite.value = 1024 / gl.domElement.height; uSmoke.value = 1024 / 1080 // the mirror has its own lines, whatever size the world is drawn at
     mirror.onBeforeRender(gl, scene, eye, mirror.geometry, mirror.material, undefined as never)
+    uSprite.value = sprite; uSmoke.value = smoke
     sky.visible = dome; scene.background = back; gl.setClearColor(clear, alpha)
     surface.visible = true
     gl.shadowMap.needsUpdate = due

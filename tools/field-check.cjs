@@ -56,7 +56,7 @@ const { dist, bare, step } = require('../src/game/world.ts')
   const eye = new T.PerspectiveCamera(), other = new T.PerspectiveCamera(), scene = new T.Scene()
   for (const c of [eye, other]) { c.position.set(0, 5, 10); c.updateMatrixWorld() }
   let draws = 0, seaShown = false, sea, wipe = [0x123456, 0.5]
-  const gl = { getRenderTarget: () => null, setRenderTarget() {}, xr: {}, shadowMap: { needsUpdate: true }, state: { buffers: { depth: { setMask() {} } } },
+  const gl = { domElement: { height: 1080 }, getRenderTarget: () => null, setRenderTarget() {}, xr: {}, shadowMap: { needsUpdate: true }, state: { buffers: { depth: { setMask() {} } } },
     getClearAlpha: () => wipe[1], getClearColor: (c) => c.set(wipe[0]), setClearColor(c, a) { wipe = [new T.Color(c).getHex(), a] },
     render() { draws++; seaShown ||= sea.visible; assert.equal(gl.shadowMap.needsUpdate, false, 'no second shadow pass'); assert.deepEqual(wipe, [0, 0], 'the mirror is drawn on an empty picture') } }
   let [, , reflect] = build(true)
