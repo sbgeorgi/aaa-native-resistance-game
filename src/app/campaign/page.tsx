@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Front, type MenuCommand } from '@/ui/Title'
 import { Sun } from '@/ui/Ornaments'
 import { readSlot, save, fresh, upgradeSettings, validSettings, settingsKey, type Journey } from '@/game/journey'
@@ -14,6 +14,8 @@ import { islands } from '@/game/world'
 import { Hud } from '@/ui/Hud'
 import { sawGear } from '@/ui/hud/view'
 import { Panels } from '@/ui/Panels'
+import { ScreenChoice, TurnCue } from '@/ui/PhoneScreen'
+import { PORTRAIT, isPhone, phoneScreen, releasePhone, turnPhone, type ScreenMode } from '@/game/phone-screen'
 import './campaign-theme.css'
 import './play.css'
 import './panels.css'
@@ -28,6 +30,12 @@ import './skin-fx.css'
 
 export default function CampaignPage() {
   return <div className="campaign-theme"><Campaign /></div>
+}
+
+function watchPortrait(change: () => void) {
+  const query = matchMedia(PORTRAIT)
+  query.addEventListener('change', change)
+  return () => query.removeEventListener('change', change)
 }
 
 function Campaign() {
@@ -48,6 +56,25 @@ function Campaign() {
     timeout = useRef(0)
   const [repaint, bump] = useState(0)
   const current = modal.at(-1)
+  // the first-start choice waits here with the journey it is about to start
+  const [ask, setAsk] = useState<{ j: Journey; settings: Settings } | null>(null)
+  const portrait = useSyncExternalStore(watchPortrait, () => matchMedia(PORTRAIT).matches, () => false)
+  const held = useRef(false) // the turn cue paused the game, so turning the phone resumes it
+  const { cue } = phoneScreen({ phone: !!game && isPhone(), mode: options.screen, portrait, playing: !!game && !error })
+  useEffect(() => {
+    if (!game) {
+      held.current = false
+      return
+    }
+    const now = phoneScreen({ phone: isPhone(), mode: options.screen, portrait, playing: !error, paused: game.sim.paused, held: held.current, dialog: modal.length > 0 })
+    if (now.pause) {
+      game.hold()
+      held.current = true
+    } else if (!now.cue) {
+      held.current = false
+      if (now.resume) game.resume()
+    }
+  }, [game, error, options.screen, portrait, modal.length])
   // closing the bag clears its new-gear count
   const bagOpen = current?.type === 'inventory'
   useEffect(() => {
@@ -59,6 +86,10 @@ function Campaign() {
     timeout.current = window.setTimeout(() => setNotice(''), 3400)
   }
   function configure(o: Settings) {
+    if (playing && o.screen !== options.screen) {
+      if (o.screen === 'upright') releasePhone()
+      else if (isPhone()) turnPhone(app.current) // every change comes from a tap
+    }
     setOptions({ ...o })
     sound.configure(o)
     game?.sim.configure(o)
@@ -188,7 +219,17 @@ function Campaign() {
     sound.situation(false)
     setFrame({ labels: [], fps: 0 })
   }
+  // before play: a phone never asked gets the choice first, a turned one goes full screen on this tap
+  function waitsForPhone(j: Journey, settings: Settings) {
+    const phone = phoneScreen({ phone: isPhone(), mode: settings.screen, portrait, playing: false })
+    if (phone.ask) {
+      setModal([])
+      setAsk({ j, settings })
+    } else if (phone.lock) turnPhone(app.current)
+    return phone.ask
+  }
   function start(j: Journey, settings = options) {
+    if (waitsForPhone(j, settings)) return
     sound.unlock()
     sound.play('select')
     setSlotError('')
@@ -203,9 +244,16 @@ function Campaign() {
     title(false)
     save(j)
     setSlot(j)
-    configure(j.settings)
+    configure({ ...j.settings, screen: options.screen }) // how this phone is held stays with this phone
     setSlotError('')
     note('Journey restored. Choose Continue to play.')
+  }
+  function choose(screen: ScreenMode) {
+    if (!ask) return
+    const settings = { ...ask.settings, screen }
+    configure(settings)
+    setAsk(null)
+    start(ask.j, settings)
   }
   function action(command: MenuCommand) {
     if (command === 'continue' && slot) start(slot)
@@ -227,7 +275,7 @@ function Campaign() {
   useEffect(() => {
     if (!current) return
     const keys = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || (e.key === 'Tab' && (e.shiftKey || !playing))) return
+      if (cue || e.defaultPrevented || e.repeat || (e.key === 'Tab' && (e.shiftKey || !playing))) return
       if (
         (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) &&
         e.key !== 'Escape'
@@ -247,9 +295,9 @@ function Campaign() {
   return (
     <main ref={app} className={'shell' + (options.largeText ? ' large-text' : '')}>
       {!playing ? (
-        <div inert={!!current}>
+        <div inert={!!current || !!ask}>
           <Front
-            active={!current}
+            active={!current && !ask}
             saveError={slotError}
             hasJourney={!!slot}
             savedAt={slot?.savedAt}
@@ -349,6 +397,8 @@ function Campaign() {
           version={repaint}
         />
       )}
+      {ask && <ScreenChoice pick={choose} />}
+      {cue && <TurnCue still={!options.motion} turn={document.fullscreenEnabled ? () => turnPhone(app.current) : undefined} upright={() => configure({ ...options, screen: 'upright' })} />}
       {notice && (
         <div className="banner-toast" role="status">
           {notice}

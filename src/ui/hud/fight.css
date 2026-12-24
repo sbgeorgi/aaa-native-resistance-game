@@ -100,8 +100,13 @@
   .campaign-theme .hud { --orb: 56px; --lane: 92px; }
   .campaign-theme .hud .powers { flex-direction: row; flex-wrap: wrap-reverse; justify-content: center; gap: 3px; max-width: calc(100vw - 414px); padding: 4px; }
   .campaign-theme .hud :is(.satchel-bar, .gifts) { display: contents; }
-  .campaign-theme .hud .touch-focus { right: calc(5% + 28px); bottom: calc(4.2% + 112px); }
+  .campaign-theme .hud .touch-focus { right: calc(5% + 56px); bottom: calc(4.2% + 112px); } /* beside Front kick, not on it */
   .campaign-theme .hud .spoils { top: 64px; right: calc(var(--margin) + 84px); }
+}
+/* a short phone on its side (667 wide): smaller orbs, so that all six slots stay in one row */
+@media (pointer: coarse) and (max-height: 475px) and (max-width: 700px) and (orientation: landscape) {
+  .campaign-theme .hud.hud { --orb: 48px; }
+  .campaign-theme .hud.hud .powers { max-width: calc(100vw - 376px); gap: 2px; margin-inline: 2px; }
 }
 /* upright phone: the four consumables take the gap between the stick and the thumb buttons,
    so the bar above is one row and the middle of the screen stays the heroine's */

@@ -30,6 +30,8 @@ import { lookOf, openLooks } from '@/game/look'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
+import { ScreenRow, ScreenSwitch } from './PhoneScreen'
+import { isPhone } from '@/game/phone-screen'
 import { Threshold, goods } from './delve/Threshold'
 import { hoardCaches } from '@/game/delve/rules'
 import { BoonChoice } from './delve/Boon'
@@ -131,6 +133,7 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelP
       <div className="settings-scroll">
         <section>
           <h3>Gameplay</h3>
+          {isPhone() && <ScreenRow value={o.screen} pick={(screen) => configure({ ...o, screen })} />}
           <div className="setting">
             <span>Difficulty</span>
             <Stepper
@@ -204,7 +207,7 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelP
               type: 'confirm',
               title: 'Reset settings?',
               lines: ['Quality, difficulty, sound and display return to their defaults. Your key bindings are kept.'],
-              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached, tips: o.tips }),
+              finish: () => configure({ ...defaults, binds: o.binds, coached: o.coached, tips: o.tips, screen: o.screen }),
             })
           }
         >
@@ -678,7 +681,7 @@ function Dialogue({ panel, finish, options: settings }: PanelProps) {
     </div>
   )
 }
-function Pause({ j, game, close, open, home }: PanelProps) {
+function Pause({ j, game, close, open, home, options: o, configure }: PanelProps) {
   const saved = game?.sim.savedAt
   const box = useRef<HTMLDivElement>(null)
   useModalFocus(box)
@@ -719,6 +722,7 @@ function Pause({ j, game, close, open, home }: PanelProps) {
           Save & return to title
         </button>
       </nav>
+      {isPhone() && <ScreenSwitch value={o.screen} pick={(screen) => configure({ ...o, screen })} />}
       <Close onClick={close} />
     </div>
   )
