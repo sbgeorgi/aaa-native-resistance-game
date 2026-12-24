@@ -207,6 +207,21 @@ export class Gunnery {
     }
     return best
   }
+  /** Metres to what this side would hit with the shot that is loaded, or 0 with nothing in its arc and reach */
+  reach(side: -1 | 1) {
+    const m = this.target(side), d = m ? dist(this.s.j, m) : 0
+    return d <= SHOTS[this.shot].range ? d : 0
+  }
+  /** Theirs: guns being laid can still be turned away from; shot on its way can only be braced for */
+  get incoming(): '' | 'aiming' | 'firing' {
+    const s = this.s, j = s.j
+    if (this.balls.some((b) => b.by && dist(b, j) < 36) || this.queue.some((q) => q.by && dist(q.by, j) < 118)) return 'firing'
+    return s.combat.live.some((m) => m.boat && m.wind > 0 && dist(m, j) < 115) ? 'aiming' : ''
+  }
+  /** Behind the rail: combat.ts takes the sting out of what lands */
+  get braced() {
+    return this.s.sailing && this.s.input.holding('jump')
+  }
   fire(side: -1 | 1, laid?: number) {
     const s = this.s, j = s.j, bank = side < 0 ? 0 : 1
     if (!s.sailing || j.aboard < 4 || this.reload[bank] > 0) return

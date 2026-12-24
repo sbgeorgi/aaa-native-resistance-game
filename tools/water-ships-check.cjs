@@ -274,6 +274,27 @@ const C = g('water/captains.ts')
   say(live.every((m) => G.ship(m).struck) && s.water.save.trials['hunt:0'].medal === 1 && s.j.gold > gold, 'a struck ship always pays', `${s.j.gold - gold} gold`)
 }
 {
+  // a bank is ready only for what it can reach, and the warning lasts until their shot has landed
+  const s = world(1, 2), G = s.water.guns, m = s.combat.live[0]
+  s.step()
+  for (const o of s.combat.live) if (o !== m) Object.assign(o, { x: s.j.x + 900, z: s.j.z })
+  const put = (side, at) => { const a = s.boatYaw + (side * Math.PI) / 2; Object.assign(m, { x: s.j.x + Math.sin(a) * at, z: s.j.z - Math.cos(a) * at }) }
+  put(1, 60); G.shot = 'round'
+  const near = G.reach(1), other = G.reach(-1)
+  G.shot = 'grape'
+  say(Math.abs(near - 60) < 1 && !other && !G.reach(1), 'a bank shows its mark only in arc and in reach', `${near.toFixed(0)} m, other side ${other}, grape ${G.reach(1)}`)
+  m.wind = 0; G.balls.length = 0
+  const calm = G.incoming
+  m.wind = 0.5
+  const aiming = G.incoming
+  let gap = 0, fired = 0
+  for (let n = 0; n < 60 * 20 && !(fired && !G.balls.length); n++) {
+    s.sailSpeed = 0; put(1, 50); s.step()
+    if (G.balls.some((b) => b.by === m)) { fired++; if (Math.min(...G.balls.filter((b) => b.by === m).map((b) => Math.hypot(b.x - s.j.x, b.z - s.j.z))) < 36 && G.incoming !== 'firing') gap++ }
+  }
+  say(calm === '' && aiming === 'aiming' && fired > 0 && !gap, 'the warning holds while their shot flies', `${fired} ticks of shot, ${gap} unwarned`)
+}
+{
   // the top step stays winnable: gunnery 11, ship parts at level 1, two hunts in three
   let won = 0, all = 0
   for (const site of [0, 3, 5]) for (const k of [11, 12, 13]) {

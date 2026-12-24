@@ -155,7 +155,7 @@
 .wh-dial svg.wh-ring { position: absolute; inset: 0; width: 24px; height: 24px; }
 .wh-dial kbd { position: relative; margin: 0 !important; padding: 0; min-width: 0; background: none; border: 0; box-shadow: none; font-size: 11px; color: #fff3d2; }
 .wh-bank.ready { color: var(--gold); } .wh-bank.busy { opacity: .6; } .wh-bank.laid { color: #9dffac; box-shadow: 0 0 0 2px #9dffac, 0 0 18px rgba(130, 255, 160, .45); }
-.wh-bank:nth-of-type(2) { flex-direction: row-reverse; }
+.wh-bank:nth-of-type(2) { flex-direction: row-reverse; } .wh-bank em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wh-shot b { display: block; min-width: 150px; text-align: center; font: 600 15px/1.2 Marcellus, serif; color: var(--gold); font-variant-numeric: tabular-nums; }
 .wh-shot ul { display: flex; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; } .wh-shot li { padding: 0 8px; border-radius: 9px; border: 1px solid rgba(236, 214, 160, .2); font-size: 11px; line-height: 17px; color: #93a5a1; } .wh-shot li.on { border-color: var(--sea); color: #dffff9; background: rgba(127, 224, 214, .2); } .wh-shot li.swap { border: 0; padding: 0; }
 

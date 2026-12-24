@@ -359,14 +359,17 @@ function Roll({ at, up }: { at: number; up?: boolean }) {
 
 /** Our guns in one slim line above the hot bar; a word over it only when it helps */
 function Guns({ s }: { s: Simulation }) {
-  const g = s.water.guns, foes = s.combat.live.filter((m) => m.boat), all = g.shots(), touch = onTouch()
+  const g = s.water.guns, all = g.shots(), touch = onTouch()
   // the how-to is said for the first two fights, the alarms always
   const [fought] = useState(() => (typeof localStorage === 'undefined' ? 0 : +(localStorage.getItem('tideborn.gunfights') ?? 0)))
   useEffect(() => localStorage.setItem('tideborn.gunfights', String(fought + 1)), [fought])
   const uproll = s.water.perk('uproll'), rising = (side: number) => uproll && g.rise * side > 0.004
   const told = g.verdict && s.time - g.verdict.at < 1.8 ? g.verdict : null
   // a ram or a grapple is told once, by the call at the top of the screen and on her plate
-  const say = foes.some((m) => m.wind > 0) ? <>Turn away, or hold <Cap s={s} a="jump" /> to brace</>
+  const threat = g.incoming
+  const say = threat && g.braced ? <b>Braced</b>
+    : threat === 'firing' ? <>Incoming · hold <Cap s={s} a="jump" /> to brace</>
+    : threat ? <>Turn away, or hold <Cap s={s} a="jump" /> to brace</>
     : g.alongside() ? (touch ? 'Board her now' : <><Key>{s.key('dive')}</Key> board her</>)
     : fought < 2 && !said(s, /^(Sea encounter|Hold )/) ? (all.length > 1 ? SHOTS[g.shot].hint : 'Hold a side to lay · let go to fire') : null
   return (
@@ -375,12 +378,13 @@ function Guns({ s }: { s: Simulation }) {
       {say && <small className="wh-gsay">{say}</small>}
       {g.aiming !== 0 && <Roll at={(g.roll * g.aiming) / 0.04} up={uproll ? rising(g.aiming) : undefined} />}
       <div className="wh-gline wh-plate">
-        {([[-1, 'sunburst', 'Port'], [1, 'call', 'Starboard']] as const).map(([side, key, name], n) => (
-          <span key={name} className={'wh-bank' + (g.aiming === side ? ' laid' : g.reload[n] > 0 ? ' busy' : ' ready')} title={`${name} guns ${g.aiming === side ? 'laid' : g.reload[n] > 0 ? 'loading' : 'ready'}`}>
+        {([[-1, 'sunburst', 'Port'], [1, 'call', 'Starboard']] as const).map(([side, key, name], n) => {
+          const busy = g.reload[n] > 0, reach = busy ? 0 : g.reach(side)
+          return <span key={name} className={'wh-bank' + (g.aiming === side ? ' laid' : busy ? ' busy' : reach ? ' ready' : '')} title={`${name} guns ${g.aiming === side ? 'laid' : busy ? 'loading' : reach ? 'in arc' : 'out of arc'}`}>
             <span className="wh-dial"><Ring share={1 - g.reload[n] / g.full} r={9} />{!touch && <Key>{s.key(key)}</Key>}</span>
-            {name}
+            {name}{reach > 0 && !g.aiming && <em>{Math.round(reach)} m</em>}
           </span>
-        ))}
+        })}
         <div className="wh-shot">
           {g.aiming ? <b>{Math.round(g.range)} m · let go</b> : (
             <ul>
