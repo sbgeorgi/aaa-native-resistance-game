@@ -15,21 +15,28 @@ export function clearLens(fragment: string, range: number | string) {
 
 // Lays a texture's light and dark over a flat-colour material from three sides, for models without UVs (the 0.20 site props).
 // Only the texture's brightness against its own average (its smallest mip) is used, so the material keeps its colour and tone.
+export const grained = new WeakMap<T.Material, { map: T.Texture; scale: number; depth: number }>() // what still-merge.ts bakes per part
 export function grain(material: T.MeshStandardMaterial, map: T.Texture, scale: number, depth = 1) {
+  grained.set(material, { map, scale, depth })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.grainMap = { value: map }
+    shader.uniforms.grainScale = { value: scale }
+    shader.uniforms.grainDepth = { value: depth }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 grainPoint;\nvarying vec3 grainAxis;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ngrainPoint = position; grainAxis = normal;')
-    shader.fragmentShader = `varying vec3 grainPoint;\nvarying vec3 grainAxis;\nuniform sampler2D grainMap;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.fragmentShader = `varying vec3 grainPoint;\nvarying vec3 grainAxis;\nuniform sampler2D grainMap;\nuniform float grainScale, grainDepth;\n${shader.fragmentShader}`
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${grainShade('grainScale', 'grainDepth')}`)
+  }
+  // scale and depth are uniforms: every grained material shares one shader
+  material.customProgramCacheKey = () => 'grain'
+}
+export const grainShade = (scale: string, depth: string) => `
       vec3 gw = pow(abs(normalize(grainAxis)), vec3(4.)); gw /= max(.0001, gw.x + gw.y + gw.z);
-      vec3 gp = grainPoint * ${scale.toFixed(3)};
+      vec3 gp = grainPoint * ${scale};
       vec3 gt = texture2D(grainMap, gp.zy).rgb * gw.x + texture2D(grainMap, gp.xz).rgb * gw.y + texture2D(grainMap, gp.xy).rgb * gw.z;
       float gl = dot(gt, vec3(.333)) / max(.02, dot(textureLod(grainMap, vec2(.5), 12.).rgb, vec3(.333)));
-      diffuseColor.rgb *= mix(1., gl, ${depth.toFixed(2)});`)
-  }
-  material.customProgramCacheKey = () => `grain-${scale}-${depth}`
-}
+      diffuseColor.rgb *= mix(1., gl, ${depth});`
 
 // Triplanar world-space stone (0.13 Living World): no UV stretch on scaled boulders, damp moss in the low seams.
 export function weatheredStone(albedo: T.Texture, normal: T.Texture, roughness: T.Texture, mottling: T.Texture,

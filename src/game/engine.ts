@@ -1352,7 +1352,7 @@ export class Engine {
           this.quality === 'Cinematic' ? 1.38 : this.quality === 'Performance' ? 0.78 : 1,
         )
       })
-    this.cast(s, dt, this.terrain.keels)
+    this.cast(s, dt, this.terrain.keels, this.eye)
     this.terrain.wake.sample(s.time, j.x, j.z, s.sailing ? s.speed : 0, () => {
       this._wakeBoats.length = 0
       const live = s.combat.live

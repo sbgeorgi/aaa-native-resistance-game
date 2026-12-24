@@ -159,6 +159,8 @@ export class Actor {
   get slash() { return this.slashBlend }
   get fight() { return this.battle }
   get ragdoll() { return this.limp }
+  // False while pose() itself moves the root (lying, getting up, walking back to its marker): no frame of that may be skipped
+  get steady() { return !this.limp && this.rise < 0 && this.drift.lengthSq() <= 1e-6 }
   get velocity() { return this.vel }
   // Where the body is, which is not where its marker is while it tumbles
   center(out: T.Vector3) { return this.limp ? out.copy(this.rag.p[0]) : out.copy(this.root.position) }

@@ -2,6 +2,7 @@ import { banners } from './props-village'
 import * as T from 'three'
 import { Actor, type Floor, type Solid } from './actor'
 import { Drape, clothClock } from './drape'
+import { poseDue, poseHold } from './pose-rate'
 import { type Assets, glowTexture, wetTimber } from './assets'
 import type { Simulation, Collected } from './simulation'
 import { angle, clamp, delta, dist, ground, mix, nearSite, place, rand, step, type Point } from './world'
@@ -282,7 +283,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     used = new Map<string, number>(),
     attachments = new WeakMap<
       Actor,
-      { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; still?: boolean }
+      { own: T.MeshStandardMaterial; ghost: T.MeshStandardMaterial; worn?: Regalia; rags?: ReturnType<ReturnType<typeof shadeParts>['dress']>; crest: T.Object3D; cape: T.Object3D; guard: T.Object3D; arms: T.Object3D[]; kit: Map<KitPiece, T.Object3D>; skin: T.SkinnedMesh; full: T.BufferGeometry; lag: number; posed: boolean; hold: number; seat: number; still?: boolean }
     >(),
     feel = new WeakMap<object, { x: number; z: number; sx: number; sz: number; until: number; fall: number; hp: number; loss: number; lossAt: number; force: number; lift: number }>(),
     drawAt: Point = { x: 0, z: 0 }
@@ -325,6 +326,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const shades = shadeParts(blob),
     shield = shieldParts()
   const hides = new WeakMap<object, { mesh: T.MeshStandardMaterial }>()
+  // Who the camera sees, for how often a person is posed (pose-rate.ts). Without a camera everybody is posed every frame
+  const sight = new T.Frustum(), lens = new T.Matrix4(), around = new T.Sphere(new T.Vector3(), 2.2)
+  let camera: T.PerspectiveCamera | undefined, zoom = 1, seats = 0
   const npc = (
     p: Point,
     y: number,
@@ -433,7 +437,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       ghost.customProgramCacheKey = own.customProgramCacheKey
       ghost.transparent = true
       ghost.forceSinglePass = true // the body is DoubleSide: two passes would draw its 80k triangles twice
-      attachments.set(act, { own, ghost, crest: cap, cape, guard, arms, kit: new Map(), skin, full: skin.geometry, lag: 0, posed: false })
+      attachments.set(act, { own, ghost, crest: cap, cape, guard, arms, kit: new Map(), skin, full: skin.geometry, lag: 0, posed: false, hold: 0, seat: seats++ })
       if (hostile && !liteAsked) askLite()
     }
     slot.used = frame
@@ -450,6 +454,17 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       // (an islander's height is part of their look)
       (options.boss ? 1.15 : options.person && !hostile ? 1 : options.small ? 0.77 : 0.95 + 0.1 * Math.abs(Math.sin(index))) * (options.fade ?? 1) * (options.size ?? 1),
     )
+    // Is its pose due? A rider, a speaker and a body that has been struck or is off its feet never wait. Far foes keep their own rule
+    // (every other frame past 27 m); for the rest it goes by what the camera sees. The body still moves every frame either way
+    extra.lag += dt
+    let due = fresh || !(hostile && away > 27 && (frame + index) & 1)
+    if (!hostile) {
+      const full = !camera || !!options.boss || !!options.rowing || !!options.swim || !!options.talking || !!options.down || !!options.stun || !!options.hurt || options.death !== undefined || !act.steady
+      around.center.set(p.x, y + 0.9, p.z)
+      const hold = full ? 0 : poseHold(sight.intersectsSphere(around), around.center.distanceTo(camera!.position) * zoom)
+      due = fresh || poseDue(hold, extra.hold, extra.lag, dt, frame + extra.seat)
+      extra.hold = hold
+    }
     // Weapon: the chosen one only, hung at the grip when fighting and at its own carry when relaxed
     const worn = options.warden === undefined ? undefined : guardian(options.warden)
     const troop: { right?: KitPiece; left?: KitPiece; worn?: KitPiece[]; aim?: boolean } | undefined = a.kit ? (worn ? worn.kit : options.kit) : undefined,
@@ -463,11 +478,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (i === 1) w.position.z += clamp(2.5 - away, 0, 0.9) * act.fight * (1 - clamp((options.death ?? 0) * 2))
     })
     // The ground under it: two samples (and its own height) tilt a body standing on a slope; near ones only
-    if (!options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) {
+    if (due && !options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) {
       const hc = ground(p)
       if (Math.abs(hc - y) < 0.25) act.slope((ground({ x: p.x + 0.18, z: p.z }) - hc) / 0.18, (ground({ x: p.x, z: p.z + 0.18 }) - hc) / 0.18)
       else act.slope(0, 0)
-    } else act.slope(0, 0)
+    } else if (due) act.slope(0, 0)
     // 0.18 kit: pieces cloned on first use per pooled actor and shown by this call's kit, as the pool is handed out by order every frame
     extra.kit.forEach((o) => (o.visible = false))
     let twoHands: KitPiece | undefined
@@ -547,9 +562,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       extra.skin.geometry = options.person && away > (extra.skin.geometry === own ? FAR_BODY : FAR_BODY - 2) ? farCut(own) : own
     }
     if (worn) extra.cape.scale.set(1.15, 1.2, 1.1)
-    // Far foes move their limbs every other frame (the body still moves every frame); the skipped time is handed to the next pose
-    extra.lag += dt
-    if (!fresh && away > 27 && (frame + index) & 1) return act
+    // the time of the skipped frames is handed to the next pose
+    if (!due) return act
     const elapsed = extra.lag
     extra.lag = 0
     extra.posed = true
@@ -646,7 +660,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
         })
     extra.still = still
     // Capes and crests swing with the body's inertia, as the hero's shawl does
-    capes.get(act)?.step(elapsed, act.velocity)
+    if (extra.cape.visible) capes.get(act)?.step(elapsed, act.velocity) // a cape nobody wears needs no cloth
     extra.crest.rotation.set(act.inertiaPitch * 0.3, 0, act.inertiaRoll * 0.3)
     return act
   }
@@ -1248,13 +1262,18 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   let heroYaw = 0
   let cling = 0
   let wornMap: object | undefined, wornVersion: number | undefined, wornWeapon = -1
-  return (s: Simulation, dt: number, keels: T.Vector4[]) => {
+  return (s: Simulation, dt: number, keels: T.Vector4[], eye?: T.PerspectiveCamera) => {
     const j = s.j,
       t = s.time,
       c = s.combat,
       water = s.swimming,
       aboard = s.sailing
     boats = troops.length = 0
+    if ((camera = eye)) {
+      eye.updateMatrixWorld()
+      sight.setFromProjectionMatrix(lens.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse))
+      zoom = 1.921 / eye.projectionMatrix.elements[5] // 1 at 55 degrees; a narrowed lens brings the far near
+    }
     clothClock.value = t
     floorAt = (x, z) => s.floor({ x, z })
     solids = s.barriers
