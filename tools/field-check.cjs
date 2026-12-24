@@ -183,6 +183,17 @@ i.release.add('attack');tick(s,.06);assert.ok(s.combat.pending);const hp=foe.hp;
   const fell = create('duel'); fell.s.die(); tick(fell.s, 1.5)
   assert.ok(fell.overlays.includes('defeat') && !fell.s.field.done)
   assert.equal(fell.s.field.result(fell.s, false).vitality, 0, 'a fall leaves nothing, though she is restored')
+  { // the window loses focus during the fall: the defeat card opens, and no pause menu goes over it to be escaped from
+    const Module = require('node:module'), resolve = Module._resolveFilename
+    Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? require('node:path').join(__dirname, '..', 'src', id.slice(2)) : id, ...rest) }
+    require.extensions['.css'] = () => {}
+    require.extensions['.tsx'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX } }).outputText, path)
+    const { Engine } = require('../src/game/engine.ts'), away = (sim) => Engine.prototype.pause.call({ sim }, 'pause')
+    const falling = create('duel'); falling.s.die(); away(falling.s)
+    assert.deepEqual(falling.overlays, ['defeat'])
+    const standing = create('duel'); away(standing.s)
+    assert.deepEqual(standing.overlays, ['pause'])
+  }
   const sunk = create('broadside'); tick(sunk.s, .2); sunk.s.combat.safe = 0; sunk.s.combat.damage(1e6, sunk.s.combat.mobs[0])
   const lost = sunk.s.field.result(sunk.s, false)
   assert.ok(lost.vitality === 0 && /hull/.test(lost.reason))

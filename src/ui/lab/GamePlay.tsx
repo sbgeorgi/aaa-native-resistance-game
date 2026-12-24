@@ -173,7 +173,10 @@ export function GamePlay({ mode, quality, difficulty = 'Normal', chart: initialC
   const ready = Boolean(engine && !error)
   const r = readout
   const forward = trial.id === 'sailing'
+  // while a card or panel is up, nothing behind it takes the keyboard
+  const covered = ready && !!panel && (!!card || panel.type !== 'result')
   return <main ref={gameRoot} className="lab-play" aria-label={`${scenario.name} live playtest`}>
+    <div style={{ display: 'contents' }} inert={covered}>
     <canvas key={`${round}:${chart}`} ref={canvas} aria-label={chart ? 'Playable tactical chart' : 'Playable 3D world'} className="lab-game-canvas" />
     <div className="lab-game-top">
       <Link href="/lab#systems" className="lab-game-back" aria-label="Return to playtests"><ArrowLeft size={17} /><span>Playtest Lab</span></Link>
@@ -185,7 +188,7 @@ export function GamePlay({ mode, quality, difficulty = 'Normal', chart: initialC
       </div>
     </div>
     {ready && !chart && engine && 'project' in engine && <CombatText engine={engine as Engine} />}
-    {ready && !chart && engine?.sim.inBattle && <ZoneStar c={engine.sim.combat} />}
+    {ready && !chart && engine?.sim.inBattle && !engine.sim.sailing && <ZoneStar c={engine.sim.combat} />}
     {ready && !chart && engine && <WaterHud sim={engine.sim} />}
     {pop && <button className="lab-game-toast" onClick={() => setPop('')}>{pop} · Dismiss</button>}
     {ready && r && <>
@@ -198,7 +201,7 @@ export function GamePlay({ mode, quality, difficulty = 'Normal', chart: initialC
       </aside>}
       <div className="lab-world-markers" aria-hidden="true">
         {frame.marker?.visible && <div className="lab-waypoint" style={{ left: `${frame.marker.x * 100}%`, top: `${frame.marker.y * 100}%` }}><i /><span>{r.distance !== null ? `${r.distance} m` : 'Waypoint'}</span></div>}
-        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.focused && <span aria-label="Focused target">&#9671; </span>}{n.stunned ? 'STAGGERED · RIPOSTE' : n.tell && engine ? tellText(n.tell, engine.sim.combat).text : n.warning ? '!' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
+        {frame.labels.filter((n) => !(n.boat && r.sail)).map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.focused && <span aria-label="Focused target">&#9671; </span>}{n.stunned ? 'STAGGERED · RIPOSTE' : n.tell && engine ? tellText(n.tell, engine.sim.combat).text : n.warning ? '!' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
       </div>
       <span className="lab-crosshair" aria-hidden="true" />
       {!panel && (r.callout || r.notice || r.scenePrompt) && <div className={`lab-game-notice${r.danger ? ' is-danger' : ''}`}>{r.callout || r.notice || r.scenePrompt}</div>}
@@ -226,6 +229,7 @@ export function GamePlay({ mode, quality, difficulty = 'Normal', chart: initialC
         </div>
       </div>}
     </>}
+    </div>
     {!ready && <div className="lab-loading" style={{ backgroundImage: `linear-gradient(0deg,#0b1418f8,#0a1418b0),url(${trial.image})` }}><div className="lab-loading-card">
       <Compass size={41} /><span className="lab-eyebrow"><i />TIDEBORN PLAYTEST</span><h1>{scenario.name}</h1>
       <p>{error || (chart ? 'Preparing the tactical chart…' : 'Preparing terrain, sails, and living biomes…')}</p>

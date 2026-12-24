@@ -57,7 +57,7 @@ import type { CombatTell } from './combat-flow'
 export type ScreenMarker = { x: number; y: number; d: number; visible: boolean }
 export type Frame = {
   marker?: ScreenMarker
-  labels: (ScreenMarker & Plate & { danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean; color?: string; tell?: CombatTell; focused?: boolean })[]
+  labels: (ScreenMarker & Plate & { danger: boolean; health?: number; warning?: boolean; heavy?: boolean; poise?: number; stunned?: boolean; color?: string; tell?: CombatTell; focused?: boolean; boat?: boolean })[]
   fps: number
 }
 export type Callbacks = {
@@ -721,6 +721,7 @@ export class Engine {
   pause(panel: Panel) {
     if (this.sim.paused) return
     this.sim.store()
+    if (this.sim.paused) return // store() ends a fall in progress and opens the defeat card: nothing goes over it
     this.sim.menu({ type: panel })
   }
   /** Stops the world without opening a menu, for something that lies over the game (the turn-your-phone cue) */
@@ -1410,6 +1411,7 @@ export class Engine {
           ...plate(s, m),
           danger: true,
           health: m.hp / m.max,
+          boat: m.boat,
           warning: m.wind > 0,
           heavy: m.heavy,
           poise: clamp(m.poise / (m.boss || m.unique ? 100 : 60)),
