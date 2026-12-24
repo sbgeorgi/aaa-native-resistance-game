@@ -142,7 +142,7 @@ fn cmd_up(args: &[String]) -> ExitCode {
             &PipeRequest {
                 slot: None,
                 cmd: "status".into(),
-                args: json!({}),
+                args: json!({"up": true}), // counts as use, so a runner about to stop for idleness stays
             },
         ) {
             if resp.ok {

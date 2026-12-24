@@ -3,6 +3,10 @@
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCP_STATE_TIME_WAIT, TCP_TABLE_OWNER_PID_ALL,
+};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -66,12 +70,8 @@ pub fn sample_sysmem() -> SysMem {
     sm
 }
 
-/// Sums WorkingSet and PrivateUsage across `root_pid` and all its descendants.
-pub fn sample_process_tree(root_pid: u32) -> ProcTreeMem {
-    let mut out = ProcTreeMem::default();
-    if root_pid == 0 {
-        return out;
-    }
+/// `root_pid` and all its descendants.
+fn process_tree(root_pid: u32) -> HashSet<u32> {
     let mut pids = HashSet::new();
     pids.insert(root_pid);
     unsafe {
@@ -99,6 +99,63 @@ pub fn sample_process_tree(root_pid: u32) -> ProcTreeMem {
                 }
             }
         }
+    }
+    pids
+}
+
+struct TcpRow {
+    local: u16,
+    remote: u16,
+    state: i32,
+    pid: u32,
+}
+
+/// Every TCP connection of the machine in one address family.
+fn tcp_rows(family: u16) -> Option<Vec<TcpRow>> {
+    // MIB_TCPROW_OWNER_PID and MIB_TCP6ROW_OWNER_PID as 32-bit words: row length, then where these four are
+    let (len, local, remote, state, pid) = if family == AF_INET { (6, 2, 4, 0, 5) } else { (14, 5, 11, 12, 13) };
+    let mut buf = vec![0u32; 16 * 1024];
+    for _ in 0..5 {
+        let mut bytes = (buf.len() * 4) as u32;
+        let err = unsafe { GetExtendedTcpTable(buf.as_mut_ptr().cast(), &mut bytes, 0, family as u32, TCP_TABLE_OWNER_PID_ALL, 0) };
+        if err == 0 {
+            let port = |w: u32| u16::from_be(w as u16);
+            let rows = buf[1..].chunks_exact(len).take(buf[0] as usize);
+            return Some(rows.map(|r| TcpRow { local: port(r[local]), remote: port(r[remote]), state: r[state] as i32, pid: r[pid] }).collect());
+        }
+        // too small, or another error: a few more tries do no harm
+        buf.resize(bytes as usize / 4 + 4096, 0);
+    }
+    None
+}
+
+/// Whether anyone but this process and its children is connected to one of `ports`, or was since the last call. Windows lists a closed
+/// connection for two more minutes (TIME_WAIT), without its owner: `closed` keeps those already counted. Also true if Windows does not tell.
+pub fn has_clients(ports: &[u16], closed: &mut HashSet<(u16, u16)>) -> bool {
+    let (Some(mut rows), Some(v6)) = (tcp_rows(AF_INET), tcp_rows(AF_INET6)) else { return true };
+    rows.extend(v6);
+    let own = process_tree(std::process::id());
+    // on this machine each connection has two rows, one per end: these are the ends our own processes hold
+    let own_ends: HashSet<u16> = rows.iter().filter(|r| own.contains(&r.pid)).map(|r| r.local).collect();
+    let open = rows.iter().any(|r| r.state == MIB_TCP_STATE_ESTAB && ports.contains(&r.local) && !own_ends.contains(&r.remote));
+    let now: HashSet<_> = rows
+        .iter()
+        .filter(|r| r.state == MIB_TCP_STATE_TIME_WAIT && (ports.contains(&r.local) || ports.contains(&r.remote)))
+        .map(|r| (r.local, r.remote))
+        .collect();
+    let new = !now.is_subset(closed);
+    *closed = now;
+    open || new
+}
+
+/// Sums WorkingSet and PrivateUsage across `root_pid` and all its descendants.
+pub fn sample_process_tree(root_pid: u32) -> ProcTreeMem {
+    let mut out = ProcTreeMem::default();
+    if root_pid == 0 {
+        return out;
+    }
+    let pids = process_tree(root_pid);
+    unsafe {
         let mut ws_bytes = 0u64;
         let mut priv_bytes = 0u64;
         let mut alive = 0u32;

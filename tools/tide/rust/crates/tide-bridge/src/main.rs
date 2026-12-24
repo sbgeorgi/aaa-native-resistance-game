@@ -10,7 +10,7 @@ use cdp::CdpClient;
 use proxy::start_proxy_server;
 use serde_json::{json, Value};
 use slots::SlotPool;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -45,6 +45,10 @@ const ERROR_PIPE_CONNECTED: u32 = 535;
 const NONE: usize = usize::MAX;
 /// an extra browser with no slots closes after this
 const IDLE_CLOSE: Duration = Duration::from_secs(60);
+/// how often to look for idle browsers and an idle runner
+const IDLE_TICK: Duration = Duration::from_secs(5);
+/// the whole runner stops after this long without use; `--idle-secs` changes it
+const IDLE_DOWN_SECS: u64 = 30 * 60;
 
 enum HostReply {
     Json(Value),
@@ -284,6 +288,9 @@ struct Bridge {
     cdp_port: u16,
     boot_ms: AtomicU64,
     started_at: u64,
+    /// a command or a proxy request came since the last look
+    used: Arc<AtomicBool>,
+    idle_down: Duration,
 }
 
 impl Bridge {
@@ -446,11 +453,32 @@ impl Bridge {
         let _ = fs::write(dir.join("bridge.log"), format!("{line}\n"));
     }
 
-    /// Closes extra browsers without slots, so their memory goes to whoever needs it.
+    /// Whether anyone used the runner since the last call, or holds a connection to one of its browsers or servers right now.
+    fn in_use(&self, closed: &mut HashSet<(u16, u16)>) -> bool {
+        let used = self.used.swap(false, Ordering::Relaxed);
+        let mut ports = vec![self.proxy_port];
+        if self.next_child.lock().unwrap().is_some() {
+            ports.push(self.upstream_port); // not ours to stop otherwise
+        }
+        ports.extend((0..self.browsers.len()).filter(|&k| self.browsers[k].pid().is_some()).map(|k| self.cdp_port + k as u16));
+        win::has_clients(&ports, closed) || used
+    }
+
+    /// Closes extra browsers without slots, so their memory goes to whoever needs it, and at last the whole runner once nobody uses it.
     fn close_idle(&self) {
         let mut idle: Vec<Option<Instant>> = vec![None; self.browsers.len()];
+        // counted in looks, not by the clock: a laptop that wakes from sleep was not idle
+        let mut unused = Duration::ZERO;
+        let mut closed = HashSet::new();
         while !self.shutdown.load(Ordering::Relaxed) {
-            thread::sleep(Duration::from_secs(5));
+            thread::sleep(IDLE_TICK);
+            unused = if self.in_use(&mut closed) { Duration::ZERO } else { unused + IDLE_TICK };
+            // a command may have come while `in_use` looked
+            if unused >= self.idle_down && !self.used.load(Ordering::Relaxed) {
+                self.log(&format!("stopped by itself: not used for {} s", unused.as_secs()));
+                self.stop();
+                return;
+            }
             for k in 1..self.browsers.len() {
                 let empty = || self.browsers[k].pid().is_some() && self.browsers[k].open_count() == 0;
                 if !empty() {
@@ -464,6 +492,23 @@ impl Bridge {
                 }
             }
         }
+    }
+
+    /// Ends the browsers, the game server and, a moment later, this process.
+    fn stop(&self) {
+        self.shutdown.store(true, Ordering::Relaxed);
+        for k in 0..self.browsers.len() {
+            self.close(k);
+        }
+        if let Some(mut srv) = self.next_child.lock().unwrap().take() {
+            let _ = srv.kill();
+            let _ = srv.wait();
+        }
+        // Schedule exit slightly after sending reply
+        thread::spawn(|| {
+            thread::sleep(Duration::from_millis(80));
+            std::process::exit(0);
+        });
     }
 
     fn status_json(&self) -> Value {
@@ -520,23 +565,20 @@ impl Bridge {
     }
 
     fn handle_request(&self, req: tide_proto::PipeRequest) -> PipeResponse {
+        // watching is not using, but `tide up` asks for the status too, and its caller is about to start
+        let uses = req.cmd != "ping" && (req.cmd != "status" || req.args["up"] == true);
+        self.used.fetch_or(uses, Ordering::Relaxed);
+        let resp = self.run_request(req);
+        self.used.fetch_or(uses, Ordering::Relaxed); // it may have taken a while
+        resp
+    }
+
+    fn run_request(&self, req: tide_proto::PipeRequest) -> PipeResponse {
         match req.cmd.as_str() {
             "ping" => PipeResponse::ok(json!({"pong": true})),
             "status" => PipeResponse::ok(self.status_json()),
             "down" => {
-                self.shutdown.store(true, Ordering::Relaxed);
-                for k in 0..self.browsers.len() {
-                    self.close(k);
-                }
-                if let Some(mut srv) = self.next_child.lock().unwrap().take() {
-                    let _ = srv.kill();
-                    let _ = srv.wait();
-                }
-                // Schedule exit slightly after sending reply
-                thread::spawn(|| {
-                    thread::sleep(Duration::from_millis(80));
-                    std::process::exit(0);
-                });
+                self.stop();
                 PipeResponse::ok(json!({"stopped": true}))
             }
             "logs" => {
@@ -997,6 +1039,7 @@ fn main() {
     let software = args.iter().any(|a| a == "--software");
     let dev_mode = args.iter().any(|a| a == "--dev");
     let external_url = parse_arg(&args, "--url");
+    let idle_secs: u64 = parse_arg(&args, "--idle-secs").and_then(|s| s.parse().ok()).unwrap_or(IDLE_DOWN_SECS);
 
     let boot_t0 = Instant::now();
     let job = win::JobGuard::new();
@@ -1036,7 +1079,8 @@ fn main() {
 
     // Start Rust cached static asset proxy -> Next.js upstream
     let public_dir = repo.join("public");
-    let _ = start_proxy_server(proxy_port, upstream_host, upstream_port, public_dir);
+    let used = Arc::new(AtomicBool::new(false));
+    let _ = start_proxy_server(proxy_port, upstream_host, upstream_port, public_dir, Arc::clone(&used));
 
     let host_url = if let Some(u) = external_url {
         format!("{}/tide-host?ws=ws://127.0.0.1:{ws_port}/host&slots={slot_count}", u.trim_end_matches('/'))
@@ -1066,6 +1110,8 @@ fn main() {
         cdp_port,
         boot_ms: AtomicU64::new(0),
         started_at: win::now_unix_ms(),
+        used,
+        idle_down: Duration::from_secs(idle_secs),
     });
 
     bridge.share_shaders();

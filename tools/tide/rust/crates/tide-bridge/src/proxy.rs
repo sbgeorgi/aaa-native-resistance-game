@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
@@ -81,6 +82,7 @@ pub fn start_proxy_server(
     upstream_host: String,
     upstream_port: u16,
     public_dir: PathBuf,
+    used: Arc<AtomicBool>,
 ) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", bind_port))?;
     let cache = Arc::new(RwLock::new(AssetCache {
@@ -93,8 +95,9 @@ pub fn start_proxy_server(
             let cache = Arc::clone(&cache);
             let public_dir = public_dir.clone();
             let upstream_host = upstream_host.clone();
+            let used = Arc::clone(&used);
             thread::spawn(move || {
-                let _ = handle_http(incoming, &upstream_host, upstream_port, &public_dir, &cache);
+                let _ = handle_http(incoming, &upstream_host, upstream_port, &public_dir, &cache, &used);
             });
         }
     });
@@ -125,9 +128,11 @@ fn handle_http(
     upstream_port: u16,
     public_dir: &Path,
     cache: &RwLock<AssetCache>,
+    used: &AtomicBool,
 ) -> io::Result<()> {
     let _ = client.set_read_timeout(Some(Duration::from_secs(30)));
     let (raw, head_end) = read_http_head(&mut client)?;
+    used.store(true, Ordering::Relaxed);
     let head = String::from_utf8_lossy(&raw[..head_end]);
     let mut lines = head.lines();
     let req_line = lines.next().unwrap_or("");
