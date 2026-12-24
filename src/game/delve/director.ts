@@ -1,5 +1,5 @@
 import { angle, dist, step, type Point } from '../world'
-import type { Simulation } from '../simulation'
+import type { Coffer, Simulation } from '../simulation'
 import type { Mob } from '../combat'
 import { AFFIXES, type AffixId } from '../packs'
 import { STORY_AL } from '../progression'
@@ -664,6 +664,14 @@ export class Director implements DelveView {
   }
 
   // ---------------------------------------------------------------- hands
+  /** The shut chests of this floor, for a click */
+  coffers(): Coffer[] {
+    const { j } = this.sim
+    if (!this.run || j.cave < 0 || this.carried) return []
+    return this.dungeon.plan.chests
+      .filter((o) => !this.done('c' + o.id) && (o.tier < 3 || this.done('warden')))
+      .map((o) => ({ x: o.x, z: o.z, y: o.y, near: () => dist(j, o) < 2, open: () => (o.cursed ? this.curse(o.id) : this.open(o.id)) }))
+  }
   /** What the hero can put a hand to here */
   prompt(): DelvePrompt | null {
     const s = this.sim,

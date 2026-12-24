@@ -735,7 +735,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         )}
         {!j.settings.coached && j.playtimeMs < 60000 && (
           <button className="coach" onClick={coached}>
-            Stick to move, past its rim to sprint · drag Strike to aim · tap a prompt to interact
+            Stick to move, past its rim to sprint · drag Strike to aim · tap a chest or a prompt to use it
             <b>Got it</b>
           </button>
         )}

@@ -273,7 +273,8 @@ function Controls({ options: o, configure }: PanelProps) {
   return (
     <div className="scroll-body">
       <div className="stat-info">
-        Drag to look or use the arrow keys. Click to strike, hold to charge, and right-click to guard. Use the
+        Drag to look or use the arrow keys. Click to strike, hold to charge, and right-click to guard.
+        Click a chest to walk to it and open it. Use the
         wheel or {keyLabel(o.binds.swap)} to change weapon, and {(['slot1', 'slot2', 'slot3', 'slot4'] as const).map((k) => keyLabel(o.binds[k])).join(' ')} for the action
         bar. {keyLabel(o.binds.atlas)} opens and closes the map. Select a control to rebind it. Esc cancels.
       </div>

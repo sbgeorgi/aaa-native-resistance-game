@@ -441,6 +441,20 @@ export class Engine {
     )
     this.sim = new Simulation(j, input, cb.open, scenario)
     input.enabled = () => !this.sim.paused
+    input.pick = (x, y) => {
+      const s = this.sim, box = canvas.getBoundingClientRect(), eye = { x: this.eye.position.x, z: this.eye.position.z }
+      let best: (() => void) | null = null, near = 1
+      for (const o of s.coffers()) {
+        const foot = this.project(o, o.y), lid = this.project(o, o.y + 1)
+        if (!foot.visible && !lid.visible) continue
+        const tall = (foot.y - lid.y) * box.height, r = Math.max(24, tall * 0.8) // a far chest keeps a finger's width
+        const off = Math.hypot(x - box.left - lid.x * box.width, y - box.top - lid.y * box.height - tall * 0.55) / r
+        if (off >= near || (s.below && s.blocked(eye, o, false))) continue // outdoors she walks round what is in the way
+        near = off
+        best = () => s.send(o)
+      }
+      return best
+    }
     this.sim.time = Math.max(0, j.playtimeMs / 1000)
     this.clock.value = this.sim.time
     cb.progress(0.81)

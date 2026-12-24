@@ -25,8 +25,10 @@ export class Input {
   wheelTime = 0
   zoom = 0
   private abort = new AbortController()
-  private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number }
+  private drag?: { id: number; x: number; y: number; distance: number; button: number; start: number; tap?: (() => void) | null }
   enabled = () => false
+  /** What a click at this window point does instead of a strike (a chest under the pointer), if anything */
+  pick: (x: number, y: number) => (() => void) | null = () => null
   constructor(canvas: HTMLCanvasElement, settings: () => Settings, menu: (action: Action) => void) {
     const opt = { signal: this.abort.signal }
     const action = (e: KeyboardEvent) => controlFor(e.key.toLowerCase(), e.code, settings().binds)
@@ -76,6 +78,7 @@ export class Input {
           distance: 0,
           button: e.button,
           start: performance.now(),
+          tap: e.button ? null : this.pick(e.clientX, e.clientY),
         }
         if (e.button === 2) this.down('guard')
         if (e.button === 1) { // middle button: the front kick, never the browser's autoscroll
@@ -95,6 +98,7 @@ export class Input {
           if (e.pointerType === 'mouse') {
             this.flick.x += e.movementX
             this.flick.z += e.movementY
+            canvas.style.cursor = this.pick(e.clientX, e.clientY) ? 'pointer' : ''
           }
           return
         }
@@ -126,8 +130,11 @@ export class Input {
           this.up('attack')
           if (e.type !== 'pointerup') this.release.delete('attack')
         } else if (d.distance < 10 && this.enabled() && e.type === 'pointerup') {
-          this.down('attack')
-          this.up('attack')
+          if (d.tap) d.tap()
+          else {
+            this.down('attack')
+            this.up('attack')
+          }
         }
       }
       this.drag = undefined
@@ -181,7 +188,7 @@ export class Input {
   }
   tick() {
     const d = this.drag
-    if (d && !d.button && d.distance < 10 && performance.now() - d.start > 120) this.down('attack')
+    if (d && !d.button && !d.tap && d.distance < 10 && performance.now() - d.start > 120) this.down('attack')
   }
   reset() {
     this.keys.clear()

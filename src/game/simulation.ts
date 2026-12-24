@@ -158,6 +158,8 @@ export type Collected = { o: Point & { y?: number; kind: string; name?: string }
 // tree: a forest trunk. It stops feet and shots, and the camera boom passes it
 export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean; tree?: boolean; top?: number; yaw?: number } // top, yaw: a stall's roof ridge (birds perch there)
 // hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
+/** A shut chest as a click sees it; near = she can open it from where she stands */
+export type Coffer = Point & { y: number; deep?: boolean; near: () => boolean; open: () => void }
 export type Prompt = { label: string; key: string; use: () => void; hold?: boolean }
 export const blue = 0x56f4f3,
   gold = 0xffcf62
@@ -243,6 +245,7 @@ export class Simulation {
   private kicks = 0 // two walls are not a ladder
   private apex = 0 // highest point of this airtime: a plunge is no softer than the fall it cuts short
   private groundT = -9 // when a jump was last possible (coyote time)
+  private sent: { o: Coffer; best: number; t: number } | null = null // the clicked chest she is on her way to
   private jumpT = -9 // and last asked for (input buffer)
   private canCut = false // letting go early still shortens the rise
   dip = 0 // metres the camera sinks under a heavy landing
@@ -1407,7 +1410,39 @@ export class Simulation {
     }
     this.brief(i === 0 && this.combat.chain ? 'Stormsong' : weapons[i].name, 1.7)
   }
+  /** The shut chests a click can open now: none while a foe, a race, a rod or a helm has your hands */
+  coffers(): Coffer[] {
+    if (this.paused || this.trigger > 0 || this.dying > 0 || this.sailing || this.combat.mobs.length || this.water.regatta.run || this.water.angling.active || this.water.line.dive) return []
+    const all = this.delve ? this.delve.coffers() : [...this.deep.coffers(), ...this.props.coffers()]
+    return all.filter((o) => dist(this.j, o) < 16)
+  }
+  /** A clicked chest: she goes to it and opens it */
+  send(o: Coffer) {
+    this.sent = { o, best: Infinity, t: this.time }
+  }
+  // The way to the clicked chest, null when there is none. Your own step, a key or a foe calls it off
+  private lead(): number | null {
+    const sent = this.sent, i = this.input, j = this.j
+    if (!sent) return null
+    const { o } = sent, d = dist(j, o)
+    if (i.x || i.z || [...i.press].some((k) => k !== 'sprint') || this.sailing || this.combat.mobs.length || d > 24) return (this.sent = null)
+    if (o.near()) {
+      this.sent = null
+      this.facing = angle(j, o)
+      o.open()
+      return null
+    }
+    if (d < sent.best - 0.25) {
+      sent.best = d
+      sent.t = this.time
+    } else if (this.time - sent.t > 2.5) {
+      this.brief('No way to the chest from here', 1.6)
+      return (this.sent = null)
+    }
+    return d < 0.6 ? null : angle(j, o)
+  }
   move(dt: number) {
+    const way = this.lead()
     const j = this.j,
       i = this.input,
       t = this.time,
@@ -1415,8 +1450,8 @@ export class Simulation {
     const sprint = i.holding('sprint') && j.stamina > 1
     // a line in the water or a race not yet begun: the keys work the rod, or nothing
     const still = this.water.angling.rooted || this.water.regatta.held
-    const norm = still ? 0 : Math.hypot(i.x, i.z),
-      dir = j.yaw + (still ? 0 : Math.atan2(i.x, i.z)),
+    const norm = still ? 0 : way !== null ? 1 : Math.hypot(i.x, i.z),
+      dir = way ?? j.yaw + (still ? 0 : Math.atan2(i.x, i.z)),
       forward = still ? 0 : i.z,
       rudder = still ? 0 : i.x
     if (norm > 0) this.recentMove = t
@@ -1513,6 +1548,7 @@ export class Simulation {
     const line = this.water.line
     if (!water || line.dive) this.dove = this.gasped = false
     else if (i.hit('dive') && this.breath > 0) this.dove = !this.dove
+    if (water && this.sent?.o.deep && this.breath > 0) this.dove = true // a clicked chest on the sea floor
     this.diving = water && (line.dive ? line.turn(i.hit('dive')) : this.dove || i.holding('dive') || this.drowning)
     if (!this.diving) this.lift = 0
     if (!prevWater && water) {

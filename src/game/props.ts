@@ -8,7 +8,7 @@ import type { Pin, PinKind } from './living'
 import { campaign } from './missions'
 import { markers, populateMap } from './places'
 import { killXp } from './progression'
-import type { Barrier, Prompt, Simulation } from './simulation'
+import type { Barrier, Coffer, Prompt, Simulation } from './simulation'
 import { sound } from './sound'
 import { wildSites } from './wilds'
 import { clamp, dist, ground, islands, mouth, nearSite, outpost, place, rand, road, smooth, step, tau, temple, village, type Point, type Site } from './world'
@@ -333,6 +333,14 @@ export class Props {
     if (!o) return null
     const label = o.kind !== 'locked' ? ASK[o.kind]! : !items.bone_key || this.sim.j.inventory.bone_key ? 'Unlock the chest' : 'Locked chest · needs a bone key'
     return { label, use: () => this.use(o) }
+  }
+  /** The shut chests round here, for a click */
+  coffers(): Coffer[] {
+    const s = this.sim
+    if (!s.living) return []
+    return this.nearby
+      .filter((o) => o.state === 'ready' && TIER[o.kind] && !(this.curse && o.kind === 'cursed'))
+      .map((o) => ({ x: o.x, z: o.z, y: s.floor(o), near: () => !s.swimming && dist(s.j, o) < REACH - 0.4 && Math.abs(ground(o) - ground(s.j)) < 2, open: () => this.use(o) }))
   }
   private use(o: Prop) {
     const s = this.sim, j = s.j

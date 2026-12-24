@@ -1,4 +1,4 @@
-export const VERSION = '0.30.0'
+export const VERSION = '0.30.1'
 export const BUILD_NAME = 'Light and Tide'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
@@ -6,6 +6,7 @@ export const LINEAGE = [
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.30.1: click or tap a chest and she walks to it and opens it, on land, in the temples and on the sea floor. The pointer turns into a hand over a chest. E still works.',
   '0.30.0: light and tide: the isles are redrawn. Photographed skies and ground, clear shallows with a breaking line on the beach, standing flames, sun shafts, dense meadows, broad-leaved forests, villages of carved wood and woven cloth, temples with moss in their joints, and new faces, hair, cloth and hide. And the sea is a place to play: every harbour has a board with a canoe dash, a tour of its island, a swim, a dive, a deep line, fishing asks, side quests and corsair hunts. Twelve kinds of fish, each with its own fight; ship guns laid by hand, with shot for hull, sails or deck; and five sea crafts that grow as you use them.',
   '0.29.0: living bodies: people, foes and animals move with weight. Slides, long jumps, wall kicks, somersaults, dives and break-falls flow into each other, a front kick (O or the middle mouse button) opens a guard, and foes are knocked down, thrown into walls and fall as they are hit. Coatis, tapirs, iguanas, crabs, macaws and sandpipers live on the islands and dolphins ride your bow. Villagers have jobs, daily rounds, faces of their own and react to danger and to a win. Four art styles, Painted, Oil brush, Storm print and Gilded ink, open with the first four acts of the story; Settings switches between the open ones and Natural.',
   '0.28.0: depths: the eight temples are dungeons built from a seed, with rites, wardens, omens and deeper descents.',

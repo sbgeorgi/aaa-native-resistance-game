@@ -8,7 +8,7 @@ import type { Kind } from './items'
 import { add } from './journey'
 import type { Pin, PinKind } from './living'
 import { killXp } from './progression'
-import type { Prompt, Simulation } from './simulation'
+import type { Coffer, Prompt, Simulation } from './simulation'
 import { sound } from './sound'
 import { angle, clamp, dist, ground, nearSite, step, tau, type Point } from './world'
 
@@ -32,6 +32,7 @@ const GRIP: Partial<Record<ThingKind, number>> = { oyster: 0.6, clam: 0.8, chest
 // Seconds until it is back; a sun-gold chest opens once. All but a ray's count on over a reload
 const BACK: Partial<Record<ThingKind, number>> = { oyster: 300, clam: 600, chest: 600, carved: 1800, strongbox: 1800, ray: 60 }
 const CLAM_OPEN = 2.5, CLAM_SHUT = 2, CONCH_TIME = 20
+const CHESTS = new Set<ThingKind>(['chest', 'carved', 'sungold', 'strongbox'])
 const BURIED = 1.3 // how deep an unearned chest lies in the sand
 type Loot = { gold: number; rolls: Kind[]; charm: number; charms: number; xp: number; find?: number; give?: Record<string, number>; tier: number }
 const LOOT: Partial<Record<ThingKind, Loot>> = {
@@ -314,7 +315,17 @@ export class Deep {
   }
   prompt(): Pick<Prompt, 'label' | 'use'> | null {
     const o = this.reach()
-    if (!o) return null
+    return o && this.ask(o)
+  }
+  /** The shut chests round here, for a click */
+  coffers(): Coffer[] {
+    const s = this.sim
+    if (!s.living) return []
+    return this.things
+      .filter((o) => CHESTS.has(o.kind) && o.state !== 'spent')
+      .map((o) => ({ x: o.x, z: o.z, y: this.bed(o), deep: true, near: () => this.reach() === o && dist(s.j, o) < REACH - 0.9, open: () => this.ask(o).use() }))
+  }
+  private ask(o: Thing): Pick<Prompt, 'label' | 'use'> {
     const site = this.placeOf(o)
     const no = o.kind === 'clam' && o.state === 'busy' ? 'Shut · wait until it opens'
       : o.kind === 'strongbox' && site && this.guarded(site) ? 'Its keepers still swim here'

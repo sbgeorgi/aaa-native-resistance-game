@@ -123,6 +123,33 @@ run(241)
 assert.equal(spring.state, 'ready')
 
 assert.ok(P.pins(1e4, 0).some((p) => p.kind === 'chest'))
+// 0.30.1: a clicked chest is walked to and opened; your own step, or a foe, calls it off
+{
+  const W = require('../src/game/world.ts'), w = new Simulation(expedition({ ...defaults, binds: { ...defaults.binds } }, 0, false), new TestInput(), () => {})
+  w.paused = false
+  w.packs.update = () => {}
+  const go = (t) => { for (let k = 0; k < t * 60; k++) w.update(1 / 60) }
+  const open = (from) => {
+    const o = all.filter((p) => p.kind === 'chest' && p.site === 0)[from]
+    Object.assign(w.j, W.step(o, o.yaw, 7)); w.position(); go(0.3)
+    return [w.props.nearby.find((p) => p.id === o.id), w.coffers().find((c) => c.x === o.x && c.z === o.z)]
+  }
+  let walked = 0
+  for (let n = 0; n < 12; n++) {
+    const [o, c] = open(n)
+    if (!c || w.combat.mobs.length) continue
+    w.send(c); go(6)
+    if (o.state === 'spent') walked++
+  }
+  assert.ok(walked >= 9, `only ${walked} of 12 clicked chests opened`)
+  const [o, c] = open(13)
+  w.send(c); go(0.2); w.input.z = -1; go(0.2); w.input.z = 0; go(5)
+  assert.equal(o.state, 'ready', 'your own step calls it off')
+  w.combat.mobs = [{ name: 'Soldier', x: w.j.x + 5, z: w.j.z }]
+  assert.equal(w.coffers().length, 0, 'in a fight a click is a strike')
+  console.log('clicked chests opened', walked, 'of 12')
+}
+
 const again = new Simulation(j, new TestInput(), () => {})
 again.paused = false
 again.props.update(true, 0.02)
