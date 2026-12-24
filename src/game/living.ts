@@ -18,6 +18,7 @@ export type PinKind =
   | 'camp' | 'stronghold' | 'cache' | 'grove' | 'hunt' | 'patrol' | 'hamlet' | 'rift' // wild places
   | 'chest' | 'hoard' | 'spring' | 'event' | 'hunter' | 'lair' | 'loot'
   | 'reef' | 'wreck' | 'ruin' | 'seacave' | 'pearl' // under the sea
+  | 'trial' // the start of a race, swim or descent
   | 'quest' // a side quest: its giver (ready) or where it wants you (live)
 export type Pin = Point & { id: string; kind: PinKind; label: string; state: 'ready' | 'live' | 'spent'; color?: string; site?: number }
 

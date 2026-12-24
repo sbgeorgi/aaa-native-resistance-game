@@ -101,4 +101,72 @@ po.input.down('dive'); let leapt = 0
 for (let k = 0; k < 40; k++) { po.step(); po.input.up('dive'); leapt = Math.max(leapt, po.water.leap) }
 say(before > 0.3 && leapt > 1.5 && po.water.stroke.rhythm >= before - 0.02, 'swim: porpoising keeps the rhythm through the surface', `rhythm ${before.toFixed(2)} then ${po.water.stroke.rhythm.toFixed(2)}`)
 
+// free diving: holding rise brings her all the way up, to air
+{
+  const s = world(), p = s.input
+  Object.assign(s.j, s.water.line.spot(0).at)
+  s.j.x += 9
+  run(s, 1)
+  p.down('dive'); s.step(); p.up('dive'); run(s, 6)
+  const low = s.y, spent = s.maxBreath - s.breath
+  p.down('jump'); run(s, 6); p.up('jump')
+  say(low < -4 && spent > 2 && !s.diving && s.breath === s.maxBreath, 'swim: holding rise brings a free diver up to breathe', `from ${low.toFixed(1)} m to ${s.y.toFixed(1)} m, breath ${s.breath.toFixed(0)} of ${s.maxBreath.toFixed(0)}`)
+}
+
+// an idle diver past neutral depth falls faster than before; Story clears the ears by itself
+{
+  const deep = dive(true)
+  const s = world((j) => { j.settings.difficulty = 'Story' }), p = s.input, L = s.water.line
+  Object.assign(s.j, L.spot(0).at); s.j.z += 3; run(s, 1); L.begin(0); run(s, 6)
+  p.down('dive'); s.step(); p.up('dive')
+  p.down('forward'); p.z = 1
+  let t = 0, sore = 0
+  while (L.dive && L.dive.depth < 9 && t < 40) { s.step(); t += 1 / 60; if (L.dive.ears > 1.12) sore++ }
+  p.up('forward'); p.z = 0
+  const from = L.dive?.depth ?? 0
+  run(s, 3)
+  const rate = ((L.dive?.depth ?? 0) - from) / 3
+  say(sore === 0 && from >= 9, 'story: the ears clear themselves', `${from.toFixed(1)} m, sore ${sore} ticks`)
+  say(rate > 0.75 && !!L.dive?.falling && !!deep, 'line: past neutral depth she falls by herself', `${rate.toFixed(2)} m/s`)
+}
+
+// the blue hole's rope: odd islands, freediving 4, five plates to 24 m, its keepers wait
+for (let site = 0; site < 8; site++) {
+  const spot = s0.water.line.spot(site, true)
+  if (site % 2) say(!!spot && spot.plates.length === 5, `hole: island ${site} has a blue hole line`, spot ? `${Math.round(W.dist(spot.at, W.place(site, 0, 0)))} m out, ${Math.round(W.dist(spot.at, s0.water.line.spot(site).at))} m from the harbour line` : '')
+  else say(!spot, `hole: island ${site} has none`)
+}
+function plunge(level, clear = true, beat = true) {
+  const s = world((j) => { j.sea = K.freshSea(); j.sea.xp.dive = K.craftXpAt(level) }), p = s.input, L = s.water.line, at = L.spot(1, true).at
+  Object.assign(s.j, at); s.j.z += 3
+  run(s, 1)
+  const offered = L.prompt()?.label ?? ''
+  if (!L.begin(1, true)) return { s, offered, refused: true }
+  run(s, 6)
+  p.down('dive'); s.step(); p.up('dive')
+  let deep = 0, low = 99, t = 0, foes = 0
+  while (L.dive && t < 90) {
+    const d = L.dive
+    p.down('forward'); p.z = 1
+    if (clear && d.phase === 'down' && d.ears > 0.75) p.down('tidecall')
+    if (beat && Math.abs(s.water.stroke.off) < 0.04 && s.water.stroke.since > 0.4) p.down('sprint')
+    s.step()
+    p.up('tidecall'); p.up('sprint')
+    foes = Math.max(foes, s.combat.mobs.length)
+    deep = Math.max(deep, L.dive?.depth ?? 0)
+    low = Math.min(low, s.breath + s.water.air)
+    t += 1 / 60
+  }
+  return { s, offered, done: L.done, deep, low, foes }
+}
+{
+  const green = plunge(1)
+  say(!!green.refused && /freediving 4/.test(green.offered), 'hole: the rope asks for freediving 4', green.offered)
+  const a = plunge(4), b = plunge(4, true, false)
+  say(!!a.done?.full && a.done.medal === 3 && a.done.hole && a.deep > 23.5, 'hole: a clean dive takes gold at 24 m', a.done ? `${a.deep.toFixed(1)} m ${a.done.time.toFixed(1)} s medal ${a.done.medal}, breath left at worst ${a.low.toFixed(0)}, ${a.done.gold} guanin` : `reached ${a.deep?.toFixed(1)} m`)
+  say(!!b.done?.full && b.done.medal === 2, 'hole: without the beat it is silver', b.done ? `${b.done.time.toFixed(1)} s medal ${b.done.medal}` : 'no result')
+  say(a.foes === 0, 'hole: the keepers do not rise while she is on the rope', `${a.foes} foes`)
+  say(a.s.water.save.lines?.['hole:1']?.medal === 3 && !a.s.water.save.lines?.['line:1'] && validJourney(JSON.parse(JSON.stringify(a.s.j))), 'hole: its medal is kept apart, in a save that loads')
+}
+
 process.exit(fails.length ? 1 : 0)

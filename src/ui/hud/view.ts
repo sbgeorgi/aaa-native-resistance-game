@@ -10,12 +10,12 @@ import type { Simulation } from '@/game/simulation'
 import { wildSites } from '@/game/wilds'
 import { angle, delta, dist, type Point } from '@/game/world'
 
-export const GROUPS = { wild: 'Places', chest: 'Chests', event: 'Events', spring: 'Springs', sea: 'Under sea', loot: 'Loot', quest: 'Side quests' } as const
+export const GROUPS = { wild: 'Places', chest: 'Chests', event: 'Events', spring: 'Springs', sea: 'Under sea', trial: 'Sea trials', loot: 'Loot', quest: 'Side quests' } as const
 export type PinGroup = keyof typeof GROUPS
 const GROUP: Record<PinKind, PinGroup> = {
   camp: 'wild', stronghold: 'wild', cache: 'wild', grove: 'wild', hunt: 'wild', patrol: 'wild', hamlet: 'wild', rift: 'wild',
   chest: 'chest', hoard: 'chest', spring: 'spring', event: 'event', hunter: 'event', lair: 'event', loot: 'loot',
-  reef: 'sea', wreck: 'sea', ruin: 'sea', seacave: 'sea', pearl: 'sea', quest: 'quest',
+  reef: 'sea', wreck: 'sea', ruin: 'sea', seacave: 'sea', pearl: 'sea', trial: 'trial', quest: 'quest',
 }
 export const pinGroup = (kind: PinKind) => GROUP[kind]
 /** Shape and colour by group, hoards and hunters told apart by their own shape */

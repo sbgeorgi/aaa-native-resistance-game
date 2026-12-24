@@ -33,6 +33,13 @@ export const FISHES: Fish[] = [
   { id: 'marlin', name: 'Blue marlin', taino: 'Aguja azul', latin: 'Makaira nigricans', kg: [60, 140, 636], long: 2.9, depth: [12, 90], where: ['open'], hours: 'day', bait: ['feather', 'sardine'], ledge: true, rarity: 3, pull: 1, stamina: 1, run: 1, dive: 0.5, leap: 0.95, note: 'It fights the boat, not the line. Bring strong cord and a long afternoon.' },
 ]
 export const fishById = (id: string) => FISHES.find((f) => f.id === id)
+/** The kinds a shoal over this ground shows at this hour: what is seen leaping is what is down there. Nothing giant */
+export function schooling(where: Habitat | 'ledge', hour: number): Fish[] {
+  const low = hour < 7.5 || (hour > 16.5 && hour < 19.5), dark = hour >= 19.5 || hour < 5.5
+  const list = FISHES.filter((f) => f.rarity < 3 && f.kg[1] < 40 && (where === 'ledge' ? f.ledge : f.where.includes(where)) &&
+    (f.hours === 'any' || (f.hours === 'day' ? !dark : f.hours === 'dusk' ? low : low || dark)))
+  return list.length ? list : [FISHES[where === 'flat' ? 1 : 0]]
+}
 /** One named fish an island, taken once each. It comes to a pilot who has landed enough of its kind's neighbours */
 export type Legend = { id: string; site: number; fish: string; kg: number; name: string; tale: string; level: number }
 export const LEGENDS: Legend[] = [

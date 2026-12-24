@@ -44,6 +44,7 @@ const surfaces = [
   'sky-storm',
   'sea',
   'flow',
+  'waves',
   'foam',
   'caustics',
   'cloud-noise',
@@ -164,6 +165,7 @@ let reduced = false
 const isDataMap = (name: string) =>
   name === 'sea' ||
   name === 'flow' ||
+  name === 'waves' ||
   name === 'barkNormal' ||
   name === 'foam' ||
   name === 'caustics' ||
@@ -174,10 +176,10 @@ const isDataMap = (name: string) =>
   name.includes('-metal')
 
 const isAtlasMap = (name: string) => name.startsWith('woven')
-// Timber within about 1.3 m of the sea (it lies at 0) stays wet and glossy
+// Timber within about 1.3 m of the sea (it lies at 0) stays wet and glossy, and dark along the waterline
 export const wetTimber = (shader: { vertexShader: string; fragmentShader: string }) => {
   shader.vertexShader = 'varying float wetY;\n' + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nwetY = (modelMatrix * vec4(transformed, 1.0)).y;')
-  shader.fragmentShader = 'varying float wetY;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.28, roughnessFactor, smoothstep(.08, 1.35, wetY));')
+  shader.fragmentShader = 'varying float wetY;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(.28, roughnessFactor, smoothstep(.08, 1.35, wetY));\ndiffuseColor.rgb *= 1.0 - .3 * (1.0 - smoothstep(.05, .6, wetY));')
 }
 
 // Cloth without uvs (the shawl): threads from the weave scan along the cloth's own height and turn, with their relief and a soft edge of fibres
@@ -346,7 +348,7 @@ export async function loadAssets(
       done()
     }),
     ...[...surfaces, ...cutouts].map(async (name) => {
-      if (compact && (name === 'flow' || name.startsWith('linen'))) return done() // phones draw no mirror on the sea and no refit sails, so they skip those maps
+      if (compact && (name === 'flow' || name === 'waves' || name.startsWith('linen'))) return done() // phones draw no mirror and no wind sea and no refit sails, so they skip those maps
       const sky = name.startsWith('sky-'), ext = sky || (cutouts as readonly string[]).includes(name) ? '.webp' : '.jpg'
       const file =
         sky

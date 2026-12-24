@@ -940,7 +940,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     obj.visible = true
     const wave = s.hull(p, yaw, type >= 4), rig = cloth.get(obj)
     const list = strength < .65 ? (.65 - strength) * .25 : 0 // a battered hull rides low on one side (about 5 degrees at 25%)
-    const heel = (main ? -Math.sin(s.marine.wind.relative) * s.marine.canvas * .087 + s.marine.rudder * .032 + s.marine.recoil : .026 * Math.sin(t * 1.22 + idx)) + list
+    const heel = (main ? -Math.sin(s.marine.wind.relative) * s.marine.canvas * .087 + s.marine.rudder * .032 + s.marine.recoil : .026 * Math.sin(t * 1.22 + idx)) + list + s.water.guns.shudder(p) * .05 * Math.sin(t * 14) // a hull that has just been hit shakes
     if (rig) { rig.tear.value = clamp((.65 - strength) / .65); rig.furl.value = furled ? 1 : 0; rig.time.value = t + idx * .4; rig.load.value = main ? s.marine.canvas : .7; rig.sheet.value = main ? Math.sign(s.marine.wind.relative) * s.marine.trim : .43; rig.own.value = main ? 1 : 0 }
     const guns = gunsOf.get(obj) // each gun runs inboard as it fires, then out again
     if (guns) for (const g of guns) g.node.position.x = g.x - Math.sign(g.x) * (main ? gunKick(t - s.marine.fired[g.i]) : 0)
@@ -1409,6 +1409,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       keels[3].set(3000, 3000, 0, 0)
     }
     for (let n = 0; n < 3; n++) keels[n].set(3000, 3000, 0, 0)
+    let hulls = 0 // slots in use: the ships she fights, then race rivals, then the traffic. A hull in a slot has its wake, and storm waves lie down under it
+    if (!s.below) for (const m of s.combat.mobs) if (m.boat && m.hp > 0 && hulls < 3) keels[hulls++].set(m.x, m.z, m.yaw + (s.water.guns.ship(m).big ? 0 : 20 * Math.PI), s.water.guns.ship(m).v)
     const moored = j.moored
     if (moored && !aboard && !s.below && dist(j, moored) < 400) sail(s, moored, moored.yaw, moored.type, false, hullOf(s, moored.type), true, true)
     if (s.drowning) hero.root.rotation.x = -.46
@@ -1444,14 +1446,17 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       ropePositions.needsUpdate = true
     }
     const race = s.water.regatta.run
+    // rival canoes take the great ships' keel slots, marked by a heading 20 pi up: the sea draws them a canoe's wake
     if (race && !s.below)
       for (const o of race.racers) {
-        if (dist(j, o) > (fast ? 110 : 240)) continue
+        const great = o.type >= 4 // the cup's caravels: seen further, no paddler to draw, a great ship's wake
+        if (dist(j, o) > (great ? (fast ? 220 : 400) : fast ? 110 : 240)) continue
         const swims = race.trial.kind === 'swim', ph = t * 3.6 + o.seed
         if (!swims) drive(sail(s, o, o.yaw, o.type), ph, o.v / 4)
+        if (!swims && hulls < 3) keels[hulls++].set(o.x, o.z, o.yaw + (great ? 0 : 20 * Math.PI), o.v)
         // a rival swimming just behind her would pass through the lens
         if (swims && (o.x - j.x) * Math.sin(j.yaw) - (o.z - j.z) * Math.cos(j.yaw) < -0.7 && dist(j, o) < 8) continue
-        if (dist(j, o) < (fast ? 45 : 90)) npc(o, s.surface(o) + (swims ? -0.72 : 0.29), o.yaw, o.v, 0, false, o.index, dt, t, swims ? { swim: true } : { rowing: true, rowPhase: ph })
+        if (!great && dist(j, o) < (fast ? 45 : 90)) npc(o, s.surface(o) + (swims ? -0.72 : 0.29), o.yaw, o.v, 0, false, o.index, dt, t, swims ? { swim: true } : { rowing: true, rowPhase: ph })
       }
     const current = nearSite(j)
     if (!s.below && !s.drowning) {
@@ -1460,13 +1465,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
           distance = dist(j, anchor)
         if (distance < 223) {
           s.traffic.update(j, current.id, t)
-          let large = 0
           for (const ship of s.traffic.vessels) {
             if (fast && dist(j, ship) > 78 && ship.type < 3) continue
             const hull = sail(s, ship, ship.yaw, ship.type),
               ph = t * 3.2 + 0.4 + ship.index * 1.7 // every boat strokes on its own beat
             drive(hull, ph, ship.speed / 4)
-            if (ship.type >= 4 && large < 3) keels[large++].set(ship.x, ship.z, ship.yaw, ship.speed)
+            if (ship.type >= 4 && hulls < 3) keels[hulls++].set(ship.x, ship.z, ship.yaw, ship.speed)
             if (ship.type <= 2 && dist(j, ship) < (fast ? 42 : 72))
               npc(ship, s.surface(ship) + 0.29, ship.yaw, ship.speed, 0, false, ship.index, dt, t, {
                 key: 'crew' + ship.index,
@@ -1474,6 +1478,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
                 rowPhase: ph,
               })
           }
+          for (const boat of s.traffic.vessels) if (boat.type < 4 && hulls < 3 && dist(j, boat) < 90) keels[hulls++].set(boat.x, boat.z, boat.yaw + 20 * Math.PI, boat.speed)
           const captive = current.id === 7 && !has(j, 'liani_free')
           const few = fast || s.settings.quality === 'Performance' // a slow device, or the player asked for speed
           for (const v of villagers.update(s, current.id, current.id === 0 ? (few ? 12 : 27) : current.id === 6 ? 0 : 9, few ? 26 : 61)) {

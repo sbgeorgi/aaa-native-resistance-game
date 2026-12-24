@@ -5,7 +5,7 @@ import type { Simulation } from '@/game/simulation'
 import type { Action } from '@/game/catalog'
 import { gustAt } from '@/game/marine'
 import { SHOTS } from '@/game/water/gunnery'
-import { MEDALS } from '@/game/water/regatta'
+import { MEDALS, HEATS, behind, inBoat } from '@/game/water/regatta'
 import { CRAFT_INFO, craftShare, levelOf, type Craft } from '@/game/water/skills'
 import { weigh } from '@/game/water/species'
 import { angle, clamp, delta, dist } from '@/game/world'
@@ -18,7 +18,9 @@ const gunDeck = (s: Simulation) => s.sailing && s.j.aboard >= 4 && s.combat.live
 export const onTouch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse), (max-width: 680px)').matches
 /** The thumb button that does what a key does, as it is written on the button */
 function thumb(s: Simulation, a: Action) {
-  const names: Partial<Record<Action, string>> = { sprint: s.sailing ? 'Paddle' : s.diving ? 'Kick' : 'Stroke', tidecall: s.water.line.dive ? 'Ears' : s.water.angling.active ? 'Reel' : 'Wave', sunburst: 'Port', call: 'Stbd', jump: s.sailing ? 'Brace' : 'Jump', dive: s.swimming ? 'Dive' : 'Board', eat: 'Eat', interact: 'Tap', forward: 'stick up', back: 'stick down', left: 'stick left', right: 'stick right' }
+  const rig = s.sailing && s.j.aboard >= 4
+  if (rig && (a === 'crouch' || a === 'storm')) return a === 'crouch' ? 'Haul' : 'Ease'
+  const names: Partial<Record<Action, string>> = { sprint: s.sailing ? 'Paddle' : s.diving ? 'Kick' : 'Stroke', tidecall: s.water.line.dive ? 'Ears' : s.water.angling.active ? 'Reel' : 'Wave', sunburst: 'Port', call: 'Stbd', jump: s.sailing ? 'Brace' : 'Jump', dive: s.swimming ? 'Dive' : 'Board', eat: 'Eat', interact: 'Tap', dodge: s.diving ? 'Dash' : 'Surge', forward: 'stick up', back: 'stick down', left: 'stick left', right: 'stick right' }
   return names[a] ?? s.key(a)
 }
 /** The game's own lines name keys: on touch they name the buttons instead. Left and right stay, "A" is a word */
@@ -43,8 +45,9 @@ export function seaClass(s: Simulation) {
 
 /** The beat of paddle, arm or fin: tap when the light crosses the notch */
 function Beat({ s, word }: { s: Simulation; word: string }) {
-  const run = s.water.regatta.run, horn = run?.phase === 'count' && run.trial.kind !== 'dive'
+  const reg = s.water.regatta, run = reg.run, horn = run?.phase === 'count' && run.trial.kind !== 'dive'
   const k = s.water.stroke, w = s.water.window, fresh = k.since < 0.35
+  const surge = !!run && inBoat(run.trial), ready = surge && run.phase === 'go' && reg.charge >= 0.5
   return (
     <div className={'wh-beat' + (fresh ? (k.last < 0 ? ' miss' : k.last > 0.8 ? ' perfect' : ' good') : '')} aria-hidden>
       <div className="wh-track">
@@ -52,9 +55,21 @@ function Beat({ s, word }: { s: Simulation; word: string }) {
         <i className="wh-light" style={{ left: `${50 + k.off * 100}%` }} />
       </div>
       <div className="wh-rhythm"><i style={{ width: `${k.rhythm * 100}%` }} /></div>
+      {surge && (
+        // the surge meter, named (a second bare bar read as more rhythm): past the mark, half of it is yours to spend
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '-3px 26px 4px', color: ready ? '#ffcf62' : '#cfe3e0', font: '800 10px/1 Manrope, sans-serif', textShadow: '0 1px 3px #000' }}>
+          <Flame size={12} />SURGE
+          <div className="wh-rhythm" style={{ position: 'relative', flex: 1, height: 7, margin: 0 }}>
+            <i style={{ width: `${reg.charge * 100}%`, background: ready ? '#ffcf62' : '#6f9aa0' }} />
+            <b style={{ position: 'absolute', left: '50%', top: 0, width: 2, height: '100%', background: '#f4ecd9' }} />
+          </div>
+        </div>
+      )}
       <small>
         {fresh && !horn ? (
           <>{!onTouch() && <Cap s={s} a="sprint" />} {k.last < 0 ? 'Off the beat' : k.last > 0.8 ? 'Clean stroke' : 'Good'}</>
+        ) : ready ? (
+          <>{onTouch() ? 'Tap ' : ''}<Cap s={s} a="dodge" />{onTouch() ? '' : ' Surge'}</>
         ) : onTouch() ? (
           <>Tap <Cap s={s} a="sprint" /> {horn ? 'as the horn sounds' : 'on the light'}</>
         ) : (
@@ -65,9 +80,28 @@ function Beat({ s, word }: { s: Simulation; word: string }) {
   )
 }
 
+/** A great ship's sheets: where the wind is, how the sail lies (the light) and where it draws best (the band) */
+function Trim({ s }: { s: Simulation }) {
+  const m = s.marine, wind = m.wind, off = m.trim - wind.desired, on = m.groove > 0.5
+  const word = Math.abs(wind.relative) < 0.55 ? 'In irons · turn off the wind' : !m.manual ? 'The crew trims' : off > 0.05 ? 'Haul in' : off < -0.05 ? 'Ease out' : on ? `In the groove · +${Math.round(m.groove * 12)}%` : 'Hold her there'
+  return (
+    <div className={'wh-beat wh-trim' + (on ? ' perfect' : '')}>
+      <div className="wh-track" aria-hidden>
+        <i className="wh-notch" style={{ left: `${wind.desired * 100}%`, width: '14%' }} />
+        <i className="wh-light" style={{ left: `${m.trim * 100}%` }} />
+      </div>
+      <div className="wh-rhythm" aria-hidden><i style={{ width: `${m.groove * 100}%` }} /></div>
+      <small>
+        <ArrowUp size={14} style={{ rotate: `${wind.relative + Math.PI}rad`, verticalAlign: '-2px' }} aria-label="Wind" /> {word}
+        {!onTouch() && <> · <Cap s={s} a="crouch" /> Haul <Cap s={s} a="storm" /> Ease{s.water.regatta.run && <> · <Cap s={s} a="sprint" /> Full sail</>}</>}
+      </small>
+    </div>
+  )
+}
+
 function Race({ s }: { s: Simulation }) {
-  const r = s.water.regatta.run!, t = r.trial, n = t.marks.length, dive = t.kind === 'dive', boat = t.kind === 'sail' || t.kind === 'tour', left = Math.ceil(-r.t)
-  const pace = r.t > 0 && r.next > 0 ? r.splits[r.next - 1] - ((r.best || t.par[0]) * r.next) / n : 0
+  const r = s.water.regatta.run!, t = r.trial, n = t.marks.length, dive = t.kind === 'dive', boat = inBoat(t) || t.kind === 'fleet', left = Math.ceil(-r.t)
+  const pace = r.t > 0 ? behind(r) : 0, gap = r.t > 3 ? s.water.regatta.gap() : null
   const along = (next: number, p: { x: number; z: number }) => {
     const a = next ? t.marks[next - 1] : t.start, b = t.marks[Math.min(next, n - 1)], leg = dist(a, b) || 1
     return clamp((next + clamp(1 - dist(p, b) / leg)) / n)
@@ -81,7 +115,7 @@ function Race({ s }: { s: Simulation }) {
           {t.rivals > 0 ? <><b>{r.place}</b><sup>{['st', 'nd', 'rd', 'th'][r.place - 1]}</sup><small>of {t.rivals + 1}</small></> : <><b>{r.next}</b><small>of {n}</small></>}
         </div>
         <div className="wh-clock">
-          <span>{t.name}</span>
+          <span>{t.name}{r.heat > 0 && ` · ${HEATS[r.heat]}`}</span>
           <strong>{r.t < 0 ? '0.0' : secs(r.t + r.penalty)}</strong>
           <em className={pace > 0 ? 'slow' : 'fast'}>{r.next > 0 && r.t > 0 ? `${pace > 0 ? '+' : '−'}${Math.abs(pace).toFixed(1)} on ${r.best ? 'your best' : 'gold'}` : r.best ? `Best ${secs(r.best)}` : `Gold ${secs(t.par[0])}`}</em>
         </div>
@@ -94,6 +128,7 @@ function Race({ s }: { s: Simulation }) {
           <div className="wh-nav">
             <span><Navigation2 className="next" style={{ rotate: `${turn}rad` }} /><b>{Math.round(dist(s.j, goal))} m</b></span>
             {boat && <span className={'wind' + (gust > 0.15 ? ' gust' : gust < -0.12 ? ' lull' : '')}><ArrowUp style={{ rotate: `${delta(yaw, wind.from) + Math.PI}rad` }} /><b>{gust > 0.15 ? 'Gust' : gust < -0.12 ? 'Lull' : 'Wind'} {Math.round(wind.strength * (1 + gust))}</b></span>}
+            {gap && <span><b>{Math.round(gap.m)} m</b> {gap.ahead ? 'behind' : 'ahead of'} {gap.name}</span>}
           </div>
         )}
       </div>
@@ -101,6 +136,7 @@ function Race({ s }: { s: Simulation }) {
       {r.phase === 'count' && left <= 3 && <div className="wh-count" key={left}>{left}</div>}
       {r.phase === 'go' && r.t < 0.9 && <div className="wh-count go">Go</div>}
       {r.launch && r.t > 0 && r.t < 2.4 && <div className={'wh-cue ' + r.launch}>{{ perfect: 'Perfect start', good: 'Good start', early: 'Too early' }[r.launch]}</div>}
+      {t.kind === 'swim' && r.t > 2.4 && goal?.y && !s.diving && dist(s.j, goal) < 18 && <div className="wh-cue good">{!onTouch() && <Key>{s.key('dive')}</Key>} Dive for the hoop</div>}
     </>
   )
 }
@@ -114,8 +150,9 @@ function Chips({ s }: { s: Simulation }) {
       {r.shadow > 0.2 && <li className="warn"><Wind /> Wind shadow · steer clear</li>}
       {w.regatta.boost > 0 && <li className="hot"><Flame /> Surge</li>}
       {r.draft > 0.3 && <li><Wind /> In her wash</li>}
-      {s.sailing && w.surf > 0.55 && <li className="hot"><Waves /> Riding the swell</li>}
-      {s.sailing && w.surf < -0.6 && <li className="cold"><Waves /> Climbing</li>}
+      {r.tide > 0.5 && <li><Waves /> In the tide lane</li>}
+      {inBoat(r.trial) && w.surf > 0.55 && <li className="hot"><Waves /> Riding the swell</li>}
+      {inBoat(r.trial) && w.surf < -0.6 && <li className="cold"><Waves /> Climbing</li>}
     </ul>
   )
 }
@@ -125,7 +162,7 @@ function Outcome({ s }: { s: Simulation }) {
   return (
     <div className={'wh-result wh-plate m' + r.medal} role="status">
       <Medal />
-      <small>{r.trial.name}</small>
+      <small>{r.trial.name}{r.heat > 0 && ` · ${HEATS[r.heat]}`}</small>
       <h3>{r.medal ? `${MEDALS[r.medal]}` : 'No medal'}</h3>
       <strong>{secs(r.time)}</strong>
       <p>
@@ -133,8 +170,20 @@ function Outcome({ s }: { s: Simulation }) {
         {r.penalty > 0 && ` · +${r.penalty} s penalty`}
         {r.best && ' · your best'}
       </p>
+      {r.of > 1 && (
+        <ol style={{ margin: '5px 0 0', padding: 0, listStyle: 'none', fontSize: 12.5, lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }}>
+          {r.table.map((o) => (
+            <li key={o.name} style={{ display: 'flex', justifyContent: 'space-between', color: o.me ? 'var(--gold)' : '#dbe4de', fontWeight: o.me ? 700 : 400 }}>
+              <span>{o.name}</span>
+              <span>{o.out ? '~' : ''}{secs(o.time)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       <p className="pay">{r.gold} guanín{r.medal > r.was && r.medal === 3 ? ' · sunstone' : ''}</p>
-      {r.medal < 3 && <em>{MEDALS[r.medal + 1]} at {secs(r.trial.par[2 - r.medal])}</em>}
+      {r.medal < 3 ? <em>{MEDALS[r.medal + 1]} at {secs(r.trial.par[2 - r.medal])}</em>
+        : r.up ? <em>Next here: the {HEATS[r.heat + 1]}</em>
+        : r.of > 1 && r.heat < HEATS.length - 1 && <em>Come first for the next heat</em>}
     </div>
   )
 }
@@ -157,9 +206,9 @@ function Fishing({ s }: { s: Simulation }) {
   }
   if (a.phase !== 'fight' || !h) return null
   const load = clamp(h.load, 0, 1.15) / 1.15, lean = h.mood === 'spent' ? 0 : -h.side, right = lean > 0
-  const say = h.mood === 'leap' ? `Give line (${touch ? thumb(s, 'back') : s.key('back')}) or it throws the hook` : h.mood === 'dive' ? 'For the rocks · hold it' : h.mood === 'run' ? 'Let it take line' : h.mood === 'spent' ? 'Bring it in' : 'Gain line'
+  const say = h.mood === 'leap' ? `Give line (${touch ? thumb(s, 'back') : s.key('back')}) or it throws the hook` : h.mood === 'dive' ? (h.rocks ? `For the coral · reel or lean ${right ? 'right' : 'left'}` : 'It sounds deep · hold it') : h.mood === 'run' ? (a.tow > 0.4 ? 'It tows you · let it take line' : 'Let it take line') : h.mood === 'spent' ? 'Bring it in' : 'Gain line'
   return (
-    <div className={'wh-fight wh-plate m-' + h.mood + (h.load > 0.9 ? ' red' : h.load < 0.09 ? ' slack' : '')}>
+    <div className={'wh-fight wh-plate m-' + h.mood + (h.load > 0.9 || h.rub > 0.3 ? ' red' : h.load < 0.09 ? ' slack' : '')}>
       <h3>{h.side < 0 && lean !== 0 && <ArrowLeft />}{MOODS[h.mood]}{h.side > 0 && lean !== 0 && <ArrowRight />}</h3>
       <p>{say}</p>
       <div className="wh-arc">
@@ -196,7 +245,7 @@ function Cast({ s }: { s: Simulation }) {
         <small>
           {a.phase === 'ready' && <><Cap s={s} a="tidecall" /> hold to cast, let go at the top of the swing</>}
           {a.phase === 'aim' && 'Let go at the top of the swing'}
-          {a.phase === 'wait' && (a.shoal ? 'Over a shoal · wait for the float to go under' : 'Wait for the float to go under · nibbles only tremble it')}
+          {a.phase === 'wait' && (a.shade.on ? <>Its shadow shows its size · <Cap s={s} a="interact" /> leaves it</> : a.shoal ? 'Over a shoal · wait for the float to go under' : 'Wait for the float to go under · nibbles only tremble it')}
         </small>
       )}
     </div>
@@ -212,7 +261,7 @@ function Rest({ s }: { s: Simulation }) {
 
 /** The side of a dive: depth tape with its plates, breath, and on the line the ears. Nothing over the middle */
 function Depth({ s }: { s: Simulation }) {
-  const w = s.water, d = w.line.dive, spot = d ? w.line.spot(d.site) : null, plates = spot?.plates ?? [], had = d ? w.save.lines?.[`line:${d.site}`] : undefined
+  const w = s.water, d = w.line.dive, spot = d ? w.line.spot(d.site, d.hole) : null, plates = spot?.plates ?? [], had = d ? w.line.mark(d.site, d.hole) : undefined, bed = -s.floor(s.j)
   const air = s.breath + w.air, of = s.maxBreath + w.airMax, deep = Math.max(0, -s.y), low = air < 10 && !s.deep.endless
   const run = w.regatta.run, hoop = run?.trial.kind === 'dive' ? Math.max(0, -(run.trial.marks[run.next]?.y ?? 0)) : 0
   const max = plates.length ? Math.ceil((plates[plates.length - 1] + 4) / 5) * 5 : 30, c = 2 * Math.PI * 34
@@ -224,10 +273,12 @@ function Depth({ s }: { s: Simulation }) {
           {(plates.length ? [] : [5, 10, 15, 20, 25]).map((m) => <i key={m} style={{ top: at(m) }}>{m}</i>)}
           {plates.map((m, k) => <i key={m} className={'plate' + (d && k < d.plate ? ' touched' : '')} style={{ top: at(m) }}>{Math.round(m)}</i>)}
           {hoop > 0 && <u style={{ top: at(hoop) }} title="Next hoop" />}
+          {bed > 1 && bed < max && <i title="The sea bed" style={{ top: at(bed), left: 0, right: 0, borderTop: '3px solid #c9a36a' }} />}
           {d && d.low > 0.5 && <s style={{ top: at(d.low) }} title="Deepest this dive" />}
           <span style={{ top: at(deep) }}><b>{deep.toFixed(1)}</b> m</span>
         </div>
         {had && <small className="wh-best">Best {MEDALS[had.medal as 0 | 1 | 2 | 3]}</small>}
+        {d?.falling && <small className="wh-best">Falling · save air</small>}
       </div>
       <div className="wh-air">
         <svg viewBox="0 0 84 84" aria-label={`Breath ${Math.ceil(air)} seconds`}>
@@ -265,7 +316,7 @@ function Foes({ s }: { s: Simulation }) {
     <ul className="wh-foes">
       {foes.map((m) => {
         const v = g.ship(m), d = dist(m, s.j), full = v.big ? 6.2 : 4.6
-        const state = m.wind > 0 ? 'Guns run out' : v.struck ? 'Struck her colours' : g.boardable(m) ? 'Weak enough to board' : v.fire > 0 ? 'Burning' : v.rudder < 0.5 ? 'Rudder shot away' : v.holes > 2 ? 'Taking water' : ''
+        const state = v.run > 0 && v.habit === 'close' ? 'Coming to ram' : v.tangle ? 'Grappled on' : m.wind > 0 ? 'Guns run out' : v.struck ? 'Struck her colours' : g.boardable(m) ? 'Weak enough to board' : v.fire > 0 ? 'Burning' : v.rudder < 0.5 ? 'Rudder shot away' : v.holes > 2 ? 'Taking water' : ''
         return (
           <li key={m.index} className={'wh-plate' + (m.wind > 0 ? ' fires' : '') + (g.boardable(m) ? ' weak' : '')}>
             <header><b>{v.captain ?? m.name}</b><em>{Math.round(d)} m</em></header>
@@ -287,18 +338,42 @@ function Foes({ s }: { s: Simulation }) {
   )
 }
 
+/** The deck's roll under the laid guns: the marker swings toward long as that side rises. The word says when to let go:
+ *  marker in the green band (the shot falls where you laid it), or, for those who time the up-roll, while the deck is coming up */
+function Roll({ at, up }: { at: number; up?: boolean }) {
+  const go = up ?? Math.abs(at) < 0.3
+  return (
+    <div title="Deck roll" className="wh-gsay" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '5px 14px 7px' }}>
+      <b style={{ fontSize: 17, lineHeight: 1.1, color: go ? '#8dffa6' : '#c9d6d2' }}>{go ? 'Fire now' : 'Wait'}</b>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#c9d6d2' }}>
+        short
+        <i style={{ position: 'relative', display: 'block', width: 190, height: 14, borderRadius: 7, border: '1.5px solid #ecd6a0', background: up ? '#2f9e52' : '#10262e', boxShadow: go ? '0 0 10px #7dff9e' : 'none' }}>
+          {up === undefined && <b style={{ position: 'absolute', top: 0, bottom: 0, left: '36.5%', width: '27%', background: go ? '#46d06c' : '#2c7a46' }} />}
+          <b style={{ position: 'absolute', top: -5, bottom: -5, width: 7, borderRadius: 4, background: '#fff', border: '1px solid #04141a', left: `calc(${50 + 45 * clamp(at, -1, 1)}% - 4.5px)`, transition: 'left .08s linear' }} />
+        </i>
+        long
+      </span>
+    </div>
+  )
+}
+
 /** Our guns in one slim line above the hot bar; a word over it only when it helps */
 function Guns({ s }: { s: Simulation }) {
   const g = s.water.guns, foes = s.combat.live.filter((m) => m.boat), all = g.shots(), touch = onTouch()
   // the how-to is said for the first two fights, the alarms always
   const [fought] = useState(() => (typeof localStorage === 'undefined' ? 0 : +(localStorage.getItem('tideborn.gunfights') ?? 0)))
   useEffect(() => localStorage.setItem('tideborn.gunfights', String(fought + 1)), [fought])
+  const uproll = s.water.perk('uproll'), rising = (side: number) => uproll && g.rise * side > 0.004
+  const told = g.verdict && s.time - g.verdict.at < 1.8 ? g.verdict : null
+  // a ram or a grapple is told once, by the call at the top of the screen and on her plate
   const say = foes.some((m) => m.wind > 0) ? <>Turn away, or hold <Cap s={s} a="jump" /> to brace</>
-    : foes.some((m) => g.boardable(m) && dist(m, s.j) < 14) ? (touch ? 'Board her now' : <><Key>{s.key('dive')}</Key> board her</>)
+    : g.alongside() ? (touch ? 'Board her now' : <><Key>{s.key('dive')}</Key> board her</>)
     : fought < 2 && !said(s, /^(Sea encounter|Hold )/) ? (all.length > 1 ? SHOTS[g.shot].hint : 'Hold a side to lay · let go to fire') : null
   return (
     <div className="wh-guns">
+      {told && <small className="wh-gsay" style={{ color: told.n >= 4 ? '#9dffac' : '#fff3d2' }}><b>{told.text}</b>{told.text !== 'No one in the arc' && ` · ${told.n}/6`}</small>}
       {say && <small className="wh-gsay">{say}</small>}
+      {g.aiming !== 0 && <Roll at={(g.roll * g.aiming) / 0.04} up={uproll ? rising(g.aiming) : undefined} />}
       <div className="wh-gline wh-plate">
         {([[-1, 'sunburst', 'Port'], [1, 'call', 'Starboard']] as const).map(([side, key, name], n) => (
           <span key={name} className={'wh-bank' + (g.aiming === side ? ' laid' : g.reload[n] > 0 ? ' busy' : ' ready')} title={`${name} guns ${g.aiming === side ? 'laid' : g.reload[n] > 0 ? 'loading' : 'ready'}`}>
@@ -342,6 +417,8 @@ export function WaterHud({ sim: s, children }: { sim: Simulation; children?: Rea
     else if (seen && ++idle.current > 30) setSeen(false)
   })
   if (s.below || s.dying > 0) return null
+  // a great ship out of a fight is sailed on her sheets
+  const rig = s.sailing && s.j.aboard >= 4 && !s.inBattle && !guns && !w.angling.active && !s.drowning && (!result || moving)
   return (
     <div className={'water-hud' + seaClass(s)}>
       {race && <Race s={s} />}
@@ -353,6 +430,7 @@ export function WaterHud({ sim: s, children }: { sim: Simulation; children?: Rea
         {w.angling.active && <Cast s={s} />}
         <Rest s={s} />
         {!w.angling.active && !guns && (seen || race) && (!result || moving) && (small || s.swimming) && !s.drowning && <Beat s={s} word={small ? 'Paddle' : s.diving ? 'Kick' : 'Stroke'} />}
+        {rig && <Trim s={s} />}
         {children}
         {guns && <Guns s={s} />}
       </div>

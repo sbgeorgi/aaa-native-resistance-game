@@ -154,6 +154,7 @@ void main(){
   vec2 qx = sky ? dFdx(q) : level ? ax.xz : side ? ax.zy : ax.xy, qy = sky ? dFdy(q) : level ? ay.xz : side ? ay.zy : ay.xy;
   float flat_ = level && !sky ? 0.45 + 0.55 * smoothstep(10.0, 40.0, z) : 1.0;   // on near ground and shallows full dabs read as pebbles
   if (uDab > 0.0){
+    if (level && !sky && abs(at.y) < 2.5) hand *= 1.0 - 0.7 * smoothstep(14.0, 55.0, z) * smoothstep(0.02, 0.12, c.b - c.r);   // open water some way off: strokes all over it read as fish scales
     // dabs of paint, long and overlapping; the sky takes broad level ones
     float s = size * (sky ? 3.0 : 0.3);
     if (blend > hash(floor(q / s / 2.0) + 3.0)) s *= 2.0;

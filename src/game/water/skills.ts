@@ -63,7 +63,7 @@ export const CRAFT_INFO: Record<Craft, CraftInfo> = {
 const PERKS = new Map(CRAFTS.flatMap((c) => CRAFT_INFO[c].perks.map((p) => [p.id, { craft: c, ...p }] as const)))
 export const perkById = (id: string) => PERKS.get(id)
 
-export type TrialMark = { best: number; medal: number; runs: number }
+export type TrialMark = { best: number; medal: number; runs: number; /** 1..3: the faster heat this course has been won up to */ heat?: number }
 /** What a journey remembers of the water. fish: how many and the heaviest, in grams. asks: fisher's asks done, by island. rank: corsairs beaten */
 export type SeaSave = {
   xp: Record<Craft, number>
@@ -111,11 +111,13 @@ export function validSea(v: unknown): v is SeaSave | undefined {
     dict(s.fish, 64, (t) => { const f = t as { n: number; best: number }; return !!f && num(f.n, 1e6) && num(f.best, 1e7) }) &&
     Array.isArray(s.legends) && s.legends.length <= 32 && s.legends.every(id) && num(s.rank, 999) &&
     dict(s.asks, 32, (n) => num(n, 1e6)) && Array.isArray(s.master) && s.master.length <= 8 && s.master.every((n) => num(n, 7)) &&
-    (s.jobs === undefined || dict(s.jobs, 64, (n) => n === -1 || num(n, 999))) && (s.lines === undefined || dict(s.lines, 8, mark)) &&
+    (s.jobs === undefined || dict(s.jobs, 64, (n) => n === -1 || num(n, 999))) && (s.lines === undefined || dict(s.lines, 16, mark)) &&
     (s.lent === undefined || typeof s.lent === 'boolean')
 }
 /** Keeps every part of a damaged record that still reads, so one bad number does not cost the medals */
 export function mendSea(v: unknown): SeaSave | undefined {
+  // an odd heat is dropped by itself: validSea would cost the whole course its medal over it
+  for (const t of Object.values((v as SeaSave | undefined)?.trials ?? {})) if (t?.heat !== undefined && ![1, 2, 3].includes(t.heat)) delete t.heat
   if (validSea(v)) return v
   if (!v || typeof v !== 'object') return undefined
   const out = freshSea() as unknown as Record<string, unknown>, from = v as Record<string, unknown>

@@ -1,10 +1,11 @@
 // 0.26 Side quests, data only (errands.ts plays them). journey.ts reads the save's shape from here, so this file imports neither it nor the wilds
 import { deepQuests } from './deep-quests'
 import type { Beat } from './missions'
+import { boardAt, jobsOf } from './water/jobs'
 import { place, type Point } from './world'
 
 /** `go` takes its points in order, `clear` is a sea-floor place whose own squad must be beaten, `tooth` is the shark deep.ts runs */
-export type StepKind = 'talk' | 'go' | 'fight' | 'gather' | 'touch' | 'see' | 'night' | 'escort' | 'dive' | 'clear' | 'tooth'
+export type StepKind = 'talk' | 'go' | 'fight' | 'gather' | 'touch' | 'see' | 'night' | 'escort' | 'dive' | 'clear' | 'tooth' | 'sea'
 export type ErrandProp = 'pot' | 'bundle' | 'stone' | 'flag' | 'plant' | 'glow'
 /**
  * Where: `h2` in hamlet 2, `g1` at grove 1, `v` in the village, `b-40` on the beach 40 m west of the pier, `home` with the giver.
@@ -24,6 +25,7 @@ export type Step = {
   title?: string // the first foe's name
   prop?: ErrandProp
   to?: string // where an escort ends
+  job?: string // the harbour's side job (water/jobs.ts) a `sea` step waits for
 }
 export type Errand = {
   id: string
@@ -330,6 +332,23 @@ function sea(): Errand[] {
     }
   })
 }
+// Aroa's people send you to the water: each waits for a side job of the harbour board, which pays its own guanín and craft XP
+const SEA_ERRANDS: [id: string, at: string, giver: string | undefined, label: string, hint: string][] = [
+  ['sea_angling', 'b22', undefined, 'Three yellowtail, at night, on shrimp', 'They bite at night over the reef. Shrimp, and a soft hand.'],
+  ['sea_helm', 'b-20', undefined, 'Medal in the Harbour Dash', 'Paddle to the two tall posts off the pier, or ask at the board.'],
+  ['sea_dive', 'b-58', undefined, 'Dive to the line’s last plate', 'The line buoy is on your compass. Clear your ears going down.'],
+  ['sea_gunnery', 'b56', 'Watchman Otu', 'Sink or take corsair ships', 'The harbour board lends a ship with guns for a corsair hunt.'],
+]
+const harbour = (): Errand[] =>
+  SEA_ERRANDS.map(([id, at, name, label, hint], k) => {
+    const job = jobsOf(0)[k], giver = name ?? job.giver
+    return {
+      id, name: job.name, site: 0, giver, at, xp: 40,
+      ask: [`${giver}|${job.text}`, `${giver}|${hint}`],
+      steps: [{ kind: 'sea', job: job.id, label, at: () => [boardAt(0)] }, home(`Tell ${giver}`, [`${giver}|${job.thanks}`])],
+      after: `${giver}|${job.thanks}`,
+    }
+  })
 let all: Errand[] | undefined
 /** Every side quest. The sea floor is laid out on the first call */
-export const errands = (): readonly Errand[] => (all ??= [...LAND, ...sea()])
+export const errands = (): readonly Errand[] => (all ??= [...LAND, ...harbour(), ...sea()])

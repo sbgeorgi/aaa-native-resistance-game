@@ -1,4 +1,4 @@
-import { HarbourBoard } from './water/Harbour'
+import { HarbourBoard, Seamanship } from './water/Harbour'
 import { useEffect, useRef, useState } from 'react'
 import {
   Anchor,
@@ -991,7 +991,8 @@ function PanelFrame(props: PanelProps) {
     [sea, setSea] = useState(false),
     below = p === 'atlas' ? props.game?.sim.delve : null,
     floor = sea ? null : below, // underground the map key shows the floor until the sea chart is asked for
-    [tag, title] = floor ? ['Floor chart', header(floor.dungeon.site)] : headings[p],
+    log = p === 'harbour' && panel.value === -1, // the HUD's anchor: your Seamanship page, not a pier's board
+    [tag, title] = floor ? ['Floor chart', header(floor.dungeon.site)] : log ? ['Your crafts and the sea', 'Seamanship'] : headings[p],
     box = useRef<HTMLElement>(null)
   useModalFocus(box)
   return (
@@ -1020,7 +1021,9 @@ function PanelFrame(props: PanelProps) {
             <Close onClick={close} />
           </div>
         </Heading>
-        {p === 'harbour' ? (
+        {log ? (
+          j && <Seamanship j={j} />
+        ) : p === 'harbour' ? (
           props.game && <HarbourBoard game={props.game} site={panel.value ?? 0} close={close} />
         ) : p === 'atlas' ? (
           <Atlas {...props} sea={sea} setSea={setSea} />

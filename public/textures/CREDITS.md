@@ -9,6 +9,6 @@ Scans by [Poly Haven](https://polyhaven.com), CC0 1.0 (public domain), flattened
 | `trunk.jpg`, `weave.jpg`, `weave-normal.jpg` | bark_brown_02, hessian_230 |
 | `hide.jpg`, `hide-normal.jpg` | brown_leather |
 
-Made by script: `foam.jpg`, `caustics.jpg`, `fur.jpg`, `fur-normal.jpg`, `../flora/leaves.webp`, `../flora/leaves-n.webp`.
+Made by script: `waves.jpg` (`tools/make_waves_texture.py`), `foam.jpg`, `caustics.jpg`, `fur.jpg`, `fur-normal.jpg`, `../flora/leaves.webp`, `../flora/leaves-n.webp`.
 
 AI-generated: the title paintings `../ui/kit/title-dawn*.webp` and `../ui/kit/title-storm*.webp`.

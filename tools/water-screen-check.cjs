@@ -43,5 +43,12 @@ s.water.saveNow.jobs['dive:0'] = -1
 const log = renderToStaticMarkup(h(Seamanship, { j })), [fishing, , deep] = jobsOf(0)
 say(log.includes(fishing.name) && log.includes('2/3') && !log.includes(deep.name) && log.includes('1 done'), 'the journal lists the side quests still open and counts the done')
 
+const { FISHES } = g('water/species.ts'), { Board } = u('hud/Notices.tsx')
+say(log.includes('night') && log.includes('live shrimp') && log.includes(`${FISHES[1].depth[0]}-${FISHES[1].depth[1]} m`), 'the log says where, when and on what an unmet fish bites')
+s.location = 0
+const lines = () => renderToStaticMarkup(h(Board, { sim: s })).match(/class="board-quest"/g)?.length ?? 0
+const two = lines(), hud = renderToStaticMarkup(h(Board, { sim: s }))
+say(two === 2 && hud.includes(fishing.name) && !hud.includes(deep.name), 'the HUD names two open sea jobs of the harbour, the started one among them', `${two}`)
+
 console.log(fails.length ? `${fails.length} FAILED` : 'all passed')
 process.exit(fails.length ? 1 : 0)

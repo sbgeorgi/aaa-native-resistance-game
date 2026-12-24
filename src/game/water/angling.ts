@@ -4,6 +4,7 @@ import { add } from '../journey'
 import { sound } from '../sound'
 import { angle, clamp, delta, dist, ground, mix, onPier, place, step, type Point } from '../world'
 import { BAITS, FISHES, fishById, fishLength, LEGENDS, weigh, type Bait, type Fish, type Habitat, type Legend } from './species'
+import { allJobs } from './jobs'
 import type { Waters } from './waters'
 
 export type Phase = 'idle' | 'ready' | 'aim' | 'fly' | 'wait' | 'take' | 'fight' | 'landed' | 'lost'
@@ -21,6 +22,10 @@ export type Hooked = {
   known: boolean
   /** 0..1 the hook working loose in an idle hand; seconds the line was held tight through this leap; leaps so far */
   wear: number; tight: number; leaps: number
+  /** Extra runs made at the boat's side; seconds the line has rubbed on coral, and whether there is coral under it now */
+  rush: number; rub: number; rocks: boolean
+  /** It has pulled the canoe already */
+  towed: boolean
 }
 export type Shoal = Point & { r: number; habitat: Water; site: number; seed: number }
 export type Catch = { fish: Fish; legend?: Legend; kg: number; long: number; record: boolean; first: boolean; t: number }
@@ -46,6 +51,17 @@ export class Angling {
   reeling = false
   why = ''
   bait: Bait = 'shrimp'
+  /** The fish that has seen the bait: chosen before the bite, so its shadow can be read, and the one that takes */
+  private coming: { fish: Fish; kg: number; legend?: Legend } | null = null
+  /** Its shadow on the way to the float (or bolting from it): place, heading, length in metres, opacity */
+  readonly shade = { on: false, x: 0, z: 0, yaw: 0, long: 0, fade: 0 }
+  /** When in this wait a fish may set out; the bearing it starts on and which way it circles; seconds left of a bolt */
+  private since = 0
+  private a0 = 0
+  private turn = 1
+  private flee = 0
+  /** Metres a second a hooked fish is pulling the canoe */
+  tow = 0
   /** Where the camera stands and looks while the line is out; k 0..1 is how much of it to use (engine.ts camera) */
   readonly shot = { k: 0, x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0 }
   /** Where a landed fish is held up, and the bearing from it to the camera */
@@ -116,6 +132,7 @@ export class Angling {
     this.t = 0
     this.last = null
     this.why = ''
+    this.lose()
     this.yaw = this.s.sailing ? this.s.boatYaw + 0.75 : this.s.j.yaw
     this.beside(this.s.j.yaw)
     this.s.brief(`Hold ${this.s.key('tidecall')} to cast · bait: ${BAITS[this.bait]} (${this.s.key('sprint')} changes it)`, 2.8)
@@ -124,13 +141,20 @@ export class Angling {
     this.phase = 'idle'
     this.hooked = null
     this.power = this.dip = 0
+    this.lose()
     this.s.marine.hook = null
+  }
+  private lose() {
+    this.coming = null
+    this.shade.on = false
+    this.flee = this.tow = 0
   }
   private end(why: string) {
     const s = this.s
     this.phase = 'lost'
     this.t = 0
     this.why = why
+    this.tow = 0
     s.marine.hook = null
     s.brief(why, 3.6)
     sound.play('water')
@@ -142,6 +166,8 @@ export class Angling {
     const habitat = this.shoal?.habitat ?? this.habitat(at), lvl = this.w.level('angling')
     const save = this.w.save, legend = LEGENDS.find((l) => l.site === site && !save.legends.includes(l.id) && lvl >= l.level)
     if (legend && this.shoal && Math.random() < (this.w.perk('old_waters') ? 0.22 : 0.12)) return { fish: fishById(legend.fish)!, kg: legend.kg, legend }
+    // what this harbour has asked for bites more: the fisher's ask and any angling job still open
+    const ask = site < 8 ? this.w.ask(site).fish.id : '', open = allJobs().filter((j) => j.craft === 'angling' && (save.jobs?.[j.id] ?? -1) >= 0)
     const pool = FISHES.map((f) => {
       let n = [10, 6, 2.6, 0.7][f.rarity] * (f.rarity > 1 ? 1 + lvl * 0.05 : 1) * (f.rarity > 1 && this.w.perk('old_waters') ? 1.5 : 1)
       if (depth < f.depth[0] * 0.8 || depth > f.depth[1] * 1.25) n *= 0.04
@@ -152,6 +178,7 @@ export class Angling {
       if (f.hours === 'day' && dark) n *= 0.2
       if (this.shoal && f.rarity > 0) n *= 1.7
       if (f.rarity === 3 && lvl < 8) n *= 0.15
+      if (depth >= f.depth[0] * 0.8 && depth <= f.depth[1] * 1.25 && (f.id === ask || open.some((j) => j.count({ kind: 'fish', id: f.id, kg: 999 })))) n *= 2.2
       return { f, n }
     })
     let r = Math.random() * pool.reduce((a, b) => a + b.n, 0), f = pool[0].f
@@ -214,10 +241,11 @@ export class Angling {
     } else if (this.phase === 'fly') {
       if (this.t > 0.85) {
         this.phase = 'wait'
-        this.t = 0
+        this.t = this.since = 0
         this.shoal = this.shoals().find((o) => dist(o, this.float) < o.r + 2) ?? null
         const lvl = this.w.level('angling'), low = s.j.hour < 7.5 || (s.j.hour > 16.5 && s.j.hour < 19.5)
         this.bite = mix(WAIT_AT[0], WAIT_AT[1], Math.random()) * (this.shoal ? 0.45 : 1) * (low ? 0.75 : 1) * (1 - 0.012 * lvl)
+        this.bite = Math.max(3.4, this.bite) // even over a shoal there is time to watch it come in
         this.nibble = this.bite * (0.35 + Math.random() * 0.25)
         s.pulse('spray', 0.9, this.float, 0xcff6ee)
         sound.play('water')
@@ -232,6 +260,7 @@ export class Angling {
       if (hit) {
         this.bite = this.t + 2.6 + Math.random() * 3.4
         this.nibble = this.t + 1
+        this.shy()
         s.brief('Too soon · it shies away', 1.4)
       } else if (this.t >= this.bite) {
         this.phase = 'take'
@@ -242,12 +271,13 @@ export class Angling {
         s.pulse('spray', 1.1, this.float, 0xeafff8)
       }
     } else if (this.phase === 'take') {
-      const open = (0.95 + 0.012 * this.w.level('angling')) * (this.w.perk('soft_hands') ? 1.45 : 1)
+      const open = (0.95 + 0.012 * this.w.level('angling')) * (this.w.perk('soft_hands') ? 1.45 : 1) + (s.j.settings.difficulty === 'Story' ? 0.5 : 0)
       this.dip = Math.min(1, this.t * 7)
-      if (hit) this.hook()
+      if (hit) this.hook(this.t < 0.32)
       else if (this.t > open) {
+        this.shy()
         this.phase = 'wait'
-        this.t = 0
+        this.t = this.since = 0
         this.bite = 3 + Math.random() * 6
         this.nibble = 1.2
         s.brief('Missed the take · leave the line in', 1.8)
@@ -259,6 +289,7 @@ export class Angling {
       this.power = this.dip = 0
       this.hooked = null
     }
+    this.stalk(dt)
     // she turns to show the catch; the boat keeps its heading
     if (this.phase === 'landed' && s.speed < 0.3) s.facing = this.hold.face
     this.frame(dt)
@@ -267,6 +298,56 @@ export class Angling {
     if (p === 'fight' && h) s.marine.hook = { phase: 'hooked', float: this.float, age: this.t, tension: clamp(h.load), progress: clamp(1 - h.out / 34) }
     else if (p !== 'idle' && p !== 'lost') s.marine.hook = { phase: 'waiting', float: p === 'ready' || p === 'aim' ? this.from : this.float, age: p === 'fly' ? this.t : p === 'aim' ? 0.02 : 1, tension: 0.2, progress: 0 }
     else s.marine.hook = null
+  }
+  /** The fish that was coming bolts, and another may set out later */
+  private shy() {
+    const d = this.shade
+    if (d.on) {
+      this.flee = 0.8
+      d.yaw = angle(this.float, d)
+    }
+    this.coming = null
+    this.since = this.t
+  }
+  /** Through the last part of the wait the fish that will bite circles in from ten metres out: its size can be read, so a
+   *  small one can be left (stow the line) or a big one waited for. A nibble is its nose on the bait */
+  private stalk(dt: number) {
+    const d = this.shade
+    if (this.flee > 0) {
+      this.flee -= dt
+      d.x += Math.sin(d.yaw) * 9 * dt
+      d.z -= Math.cos(d.yaw) * 9 * dt
+      d.fade = Math.max(0, this.flee) * 1.1
+      d.on = this.flee > 0
+      return
+    }
+    const waiting = this.phase === 'wait', from = Math.max(this.since, Math.min(mix(this.since, this.bite, 0.4), this.bite - 3))
+    if (this.phase !== 'take' && !(waiting && this.t >= from)) {
+      d.on = false
+      return
+    }
+    if (waiting && !this.coming) {
+      this.coming = this.pick(this.float)
+      this.turn = Math.random() < 0.5 ? -1 : 1
+      this.a0 = angle(this.from, this.float) - this.turn * 1.5
+      d.long = fishLength(this.coming.fish, this.coming.kg)
+      // one sure touch as it arrives
+      this.nibble = mix(from, this.bite, 0.75)
+    }
+    if (!this.coming) return
+    const k = waiting ? clamp((this.t - from) / Math.max(0.3, this.bite - from)) : 1, b = this.a0 + this.turn * 2.5 * k
+    const n = this.t - this.nibble, dart = waiting && n > 0 && n < 0.5 ? Math.sin((n / 0.5) * Math.PI) : 0
+    // the drawn shadow's nose is this far ahead of its middle (view.ts stalking)
+    const nose = d.long * 0.6 + 0.16
+    let r = waiting ? mix(mix(10, Math.max(0.9, nose), k ** 0.7), nose, dart) : nose
+    // it swims in the sea, not up the beach
+    for (let i = 0; i < 3 && this.water({ x: this.float.x + Math.sin(b) * r, z: this.float.z - Math.cos(b) * r }) < 0.5; i++) r *= 0.55
+    const head = !waiting || dart > 0.2 ? b + Math.PI : b + this.turn * (Math.PI / 2) * (1 + k)
+    d.yaw = d.on ? d.yaw + delta(d.yaw, head) * clamp(dt * 9) : head
+    d.x = this.float.x + Math.sin(b) * r
+    d.z = this.float.z - Math.cos(b) * r
+    d.fade = waiting ? 0.85 * Math.min(1, (this.t - from) * 2.5) : 0.92
+    d.on = true
   }
   /** The camera takes the side away from the bow (and its mast), or the lower ground on foot */
   private beside(bearing: number) {
@@ -326,20 +407,25 @@ export class Angling {
         if (this.hidden(eye.x, ey, eye.z)) eye = step(step(j, L + Math.PI, 2.4), side, 0.8), ey = Math.max(lift, ground(eye) + 1.8) + 1.2
       }
       ex = eye.x, ez = eye.z
+      // a fish on its way: the lens lifts to look down on it, or a shadow at this slant is a line
+      if (this.shade.on) ey += 0.8
       // the mark sits a touch left of centre, clear of the fight card
       const mark = aiming ? step(j, L, d) : this.float, far = dist(eye, mark), to = step(eye, angle(eye, mark) + (tall ? 0 : 0.08), far)
       ax = to.x, az = to.z
       // nearly level for a far fish, tipped down to one under the boat; a leap lifts the lens with it
-      ay = ey - far * Math.tan(Math.max(0.14, Math.atan2(ey, far) - 0.13)) + (this.hooked?.high ?? 0) * 0.3
+      // but never so level that she drops out of the bottom of the picture while she watches it come
+      const her = this.shade.on ? Math.atan2(ey - s.y - 1, dist(eye, j)) - 0.38 : 0
+      ay = ey - far * Math.tan(Math.max(0.14, her, Math.atan2(ey, far) - 0.13)) + (this.hooked?.high ?? 0) * 0.3
     }
     const f = was < 0.01 ? 1 : clamp(dt * 3.2)
     sh.x = mix(sh.x, ex, f), sh.y = mix(sh.y, ey, f), sh.z = mix(sh.z, ez, f)
     sh.ax = mix(sh.ax, ax, f), sh.ay = mix(sh.ay, ay, f), sh.az = mix(sh.az, az, f)
   }
-  private hook() {
-    const s = this.s, { fish, kg, legend } = this.pick(this.float), out = dist(this.from, this.float)
+  private hook(clean = false) {
+    const s = this.s, { fish, kg, legend } = this.coming ?? this.pick(this.float), out = dist(this.from, this.float)
+    this.lose()
     this.hooked = {
-      fish, legend, kg, long: fishLength(fish, kg), out, off: 0, deep: Math.min(1.4, this.water(this.float) * 0.4), breath: 1, mood: 'run', moodT: 1.6 + fish.run,
+      fish, legend, kg, long: fishLength(fish, kg), out, off: 0, deep: Math.min(1.4, this.water(this.float) * 0.4), breath: clean ? 0.85 : 1, rush: 0, rub: 0, rocks: false, towed: false, mood: 'run', moodT: 1.6 + fish.run,
       side: Math.random() < 0.5 ? -1 : 1, load: 0.35, strain: 0, slack: 0, high: 0, known: false, wear: 0, tight: 0, leaps: 0,
     }
     this.yaw = angle(this.from, this.float)
@@ -349,7 +435,8 @@ export class Angling {
     s.shake = Math.max(s.shake, 0.14)
     s.pulse('spray', 1.8, this.float, 0xeafff8)
     sound.play('hit')
-    s.brief(legend ? 'Something old has the line' : 'Fish on!', 1.8, !!legend)
+    if (clean) s.pulse('burst', 2.2, this.float, 0xffd86e)
+    s.brief(legend ? 'Something old has the line' : clean ? 'Clean hook-set · it starts tired' : 'Fish on!', 1.8, !!legend)
   }
   private mood(h: Hooked) {
     const f = h.fish, tired = 1 - h.breath
@@ -399,9 +486,16 @@ export class Angling {
     h.high = h.mood === 'leap' ? Math.max(0, Math.sin(clamp(1 - h.moodT / 1.15) * Math.PI)) * (0.9 + h.long * 0.9) : 0
     const at = step(this.from, this.yaw + h.off, h.out)
     if (this.water(at) < 0.5) h.off *= 0.98
+    this.offPlanks(at)
     if (h.mood === 'leap' && h.moodT + dt >= 1.08 && h.moodT < 1.08) s.pulse('spray', 2 + h.long, at, 0xf2fffb)
     if (h.mood === 'leap' && h.moodT < 0.07) s.pulse('spray', 2.4 + h.long, at, 0xf2fffb)
     this.float = { ...at, y: h.high - h.deep * (h.high > 0 ? 0 : 1) }
+    this.pulled(dt, h)
+    // sounding over coral or a ledge it saws the line, unless the rod is leaned against it or she is reeling
+    const bed = h.mood === 'dive' && this.water(at) < 15 ? this.habitat(at) : null
+    h.rocks = h.kg >= 3 && (bed === 'reef' || bed === 'ledge')
+    const sawing = h.rocks && !this.reeling && side < 0.3 && h.deep > Math.min(this.water(at) * 0.85, 7) - 1.5
+    h.rub = sawing ? h.rub + dt : Math.max(0, h.rub - dt * 0.7)
     if (Math.floor(this.t * 5) !== Math.floor((this.t - dt) * 5) && this.reeling) sound.play('reel')
     // what loses a fish
     h.strain = h.load > 0.9 ? h.strain + dt * (h.load > 1.05 ? 2.6 : 1) : Math.max(0, h.strain - dt * 0.7)
@@ -409,13 +503,58 @@ export class Angling {
     if (h.mood === 'leap' && !give && h.load > 0.2) h.tight += dt * (reel ? 1.4 : 1)
     const idle = !reel && !give && Math.abs(lean) < 0.3
     h.wear = clamp(h.wear + dt * (idle ? 0.085 : -0.2))
-    if (h.strain > 1.05) return this.end(this.reeling && away ? 'The line parts · you reeled against its run' : `The line parts · give line (${s.key('back')}) when it pulls`)
+    if (h.rub > 1.1) return this.end(`It cut the line on the coral · reel or lean against it`)
+    if (h.strain > (s.j.settings.difficulty === 'Story' ? 1.5 : 1.05)) return this.end(this.reeling && away ? 'The line parts · you reeled against its run' : `The line parts · give line (${s.key('back')}) when it pulls`)
     if (h.slack > 1.7) return this.end('Slack line · the hook falls out')
     // bow to a leaper: a big one gives half a second to drop the rod, a small one hardly minds
     if (h.tight > clamp(1.35 - heft * 0.6, 0.55, 1.2) && !this.w.perk('bow')) return this.end(`It throws the hook · give line (${s.key('back')}) when it leaps`)
     if (h.wear >= 1) return this.end('The hook works loose · keep a hand on the line')
     if (h.out >= SPOOL - 0.5) return this.end('It strips the last of the line')
-    if (h.out < 2.6) this.land(h)
+    if (h.out >= 2.6) return
+    // a fish with anything left sees the boat and goes again
+    if (h.kg >= 3 && h.breath > 0.42 && h.rush < 2) {
+      h.rush++
+      h.mood = 'run'
+      h.moodT = 1.6
+      h.out = 4.5
+      h.tight = 0
+      s.brief(`It saw ${s.sailing ? 'the boat' : 'you'} · one more run`, 1.8)
+      s.pulse('spray', 1.6 + h.long, at, 0xf2fffb)
+      sound.play('burst')
+    } else this.land(h)
+  }
+  /** A great ship is solid to a fish too: it slides along her side, the one the angler is on, and the line never ends in her planks */
+  private offPlanks(p: Point) {
+    const s = this.s
+    for (const m of [s.j.moored, ...s.traffic.vessels]) {
+      if (!m || m.type < 3) continue
+      // the same waterline as her own hull in Simulation.hullClear
+      const [bow, stern, beam] = m.type >= 4 ? [12, 10, 5] : [4, 3, 1.3], fx = Math.sin(m.yaw), fz = -Math.cos(m.yaw)
+      const dx = p.x - m.x, dz = p.z - m.z, along = dx * fx + dz * fz, across = dz * fx - dx * fz
+      if (along < -stern || along > bow || Math.abs(across) >= beam) continue
+      const side = Math.sign((this.from.z - m.z) * fx - (this.from.x - m.x) * fz) || 1, push = side * beam - across
+      p.x -= fz * push
+      p.z += fx * push
+    }
+  }
+  /** A big fish on a hand line takes the canoe with it: she is dragged along after its runs, bow swinging to follow */
+  private pulled(dt: number, h: Hooked) {
+    const s = this.s, j = s.j
+    const on = s.sailing && j.aboard < 4 && h.kg > 24 && (h.mood === 'run' || h.mood === 'dive')
+    this.tow = mix(this.tow, on ? Math.min(2.2, (0.4 + h.load) * 0.75 * Math.sqrt(h.kg / 20)) : 0, clamp(dt * 1.6))
+    if (this.tow < 0.15) return
+    const b = angle(j, this.float), p = step(j, b, this.tow * dt)
+    if (ground(p) < -1.4 && s.hullClear(p)) j.x = p.x, j.z = p.z
+    s.boatYaw += Math.sin(b - s.boatYaw) * dt * 0.5
+    // the hull's wake and spray follow this
+    s.speed = Math.max(s.speed, this.tow)
+    if (Math.floor(this.t * 3) !== Math.floor((this.t - dt) * 3)) s.pulse('spray', 0.8 + this.tow * 0.4, step(j, s.boatYaw, 1.6), 0xeafff8)
+    if (!h.towed && this.tow > 0.5) {
+      h.towed = true
+      s.brief('It is towing you', 1.8, true)
+      s.shake = Math.max(s.shake, 0.12)
+      sound.play('water')
+    }
   }
   private land(h: Hooked) {
     const s = this.s, j = s.j, save = this.w.saveNow, g = Math.round(h.kg * 1000), had = save.fish[h.fish.id]
@@ -423,7 +562,7 @@ export class Angling {
     save.fish[h.fish.id] = { n: (had?.n ?? 0) + 1, best: Math.max(g, had?.best ?? 0) }
     this.last = { fish: h.fish, legend: h.legend, kg: h.kg, long: h.long, record, first, t: s.time }
     this.phase = 'landed'
-    this.t = 0
+    this.t = this.tow = 0
     this.hold.face = this.show(angle(j, this.float))
     s.marine.catchCount++
     const meat = Math.min(6, 1 + Math.floor(h.kg / 5))

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { itemName, rarityLabel, RARITY_COLORS } from '@/game/items'
 import type { FeedArt } from '@/game/living'
 import type { Simulation } from '@/game/simulation'
+import { jobsOf } from '@/game/water/jobs'
 import { islands } from '@/game/world'
 import { hasStackArt, ItemIcon, StackIcon } from '@/ui/armory/ItemIcon'
 import { plate } from '@/game/packs'
@@ -83,10 +84,14 @@ export function Board({ sim }: { sim: Simulation }) {
   const event = sim.events.view ?? sim.wilds.view,
     contracts = sim.contracts.view,
     quests = sim.errands.view,
-    sig = contracts.map((c) => c.id + ':' + c.n).join()
+    sig = contracts.map((c) => c.id + ':' + c.n).join(),
+    // two of this harbour's open sea jobs, the started ones first; one a tracked errand already names is not said twice,
+    // and sea work takes three lines at most
+    done = sim.water.save.jobs ?? {},
+    jobs = (sim.location < 8 ? jobsOf(sim.location) : []).filter((v) => done[v.id] >= 0 && !quests.some((q) => q.job === v.id)).sort((a, b) => done[b.id] / b.goal - done[a.id] / a.goal).slice(0, Math.max(0, Math.min(2, 3 - quests.filter((q) => q.job).length)))
   const [wake, setWake] = useState({ sig, at: sim.time })
   if (wake.sig !== sig) setWake({ sig, at: sim.time })
-  if (!event && !contracts.length && !quests.length) return null
+  if (!event && !contracts.length && !quests.length && !jobs.length) return null
   return (
     <div className="board">
       {event && (
@@ -98,8 +103,18 @@ export function Board({ sim }: { sim: Simulation }) {
       )}
       {quests.map((q) => (
         <p key={q.id} className="board-quest">
-          <b>{q.name}</b> · {q.step}
-          {q.of > 1 && ` ${q.n}/${q.of}`} · {q.d > 900 ? islands[q.site].name : `${q.d} m`}
+          <span>
+            <b>{q.name}</b> · {q.step}
+          </span>
+          {/* never cut: the count and the way to go */}
+          <em>
+            {q.of > 1 && ` ${q.n}/${q.of}`} · {q.d > 900 ? islands[q.site].name : `${q.d} m`}
+          </em>
+        </p>
+      ))}
+      {jobs.map((v) => (
+        <p key={v.id} className="board-quest">
+          <b>{v.name}</b> · {done[v.id]}/{v.goal}
         </p>
       ))}
       <ul className={'contracts' + (sim.time - wake.at > IDLE ? ' idle' : '')} aria-label="Contracts">

@@ -784,7 +784,8 @@
 }
 .race-timer {
   position: absolute;
-  right: var(--margin);
+  left: 50%;
+  translate: -50%; /* under the compass: at the right edge it lay on the minimap */
   top: calc(6% + 54px);
   display: flex;
   gap: 12px;

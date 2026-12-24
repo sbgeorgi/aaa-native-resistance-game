@@ -145,5 +145,73 @@ for (const [site, tier] of [[0, 1], [0, 2], [2, 3]]) {
   const kept = K.mendSea(bad)
   say(K.validSea(kept) && kept.trials['sail:0'].medal === 3 && !kept.trials['swim:0'] && kept.xp.dive === s.j.sea.xp.dive && K.mendSea(undefined) === undefined && K.mendSea('x') === undefined, 'save: a damaged record keeps its good parts')
 }
+// the shore: the water is found without being told
+{
+  const near = W.place(0, -7.4, -30), s = world((j) => { Object.assign(j, near); j.sea = K.freshSea(); j.sea.xp.swim = 9 })
+  let said = 0, id = -1
+  for (let k = 0; k < 1200; k++) { s.combat.mobs = []; s.step(); if (s.notice.id !== id && ((id = s.notice.id), /harbour board on any pier/.test(s.notice.title))) said++ }
+  say(said === 1, 'hint: said once, practice XP does not silence it', `${said}`)
+  const read = world((j) => Object.assign(j, near)); read.water.readBoard(0)
+  for (let k = 0; k < 300; k++) read.step()
+  say(!read.recent.some((t) => /harbour board on any pier/.test(t)), 'hint: silent once a board has been read')
+}
+{
+  const off = [], shut = []
+  for (let site = 0; site < 8; site++) for (const t of R.trialsOf(site)) {
+    const s = world((j) => Object.assign(j, { x: t.start.x, z: t.start.z })), wet = t.craft !== 'helm'
+    if (wet) (s.warp(t.start, t.start.yaw), (s.y = s.surface(t.start) - 0.74), (s.swimming = true))
+    else s.board(0, t.start, t.start.yaw)
+    for (let k = 0; k < 4; k++) { s.combat.mobs = []; s.step() }
+    const label = s.prompt?.label ?? ''
+    const pin = s.water.pins(120, site).find((p) => p.id === `start:${t.id}`)
+    // shut: it says why, on the toast and the chart, and leaves E to the boat
+    if (t.kind === 'tour') { if (label.startsWith(t.name) || !s.recent.some((v) => /Silver in the dash/.test(v)) || !/Silver/.test(pin?.label ?? '')) shut.push(`${t.id}: ${label}`) }
+    else if (!label.startsWith(t.name)) off.push(`${t.id}: ${label || 'no prompt'}`)
+    if (!s.water.pins(120, site).some((p) => p.id === `start:${t.id}` && p.kind === 'trial')) off.push(`${t.id}: no pin`)
+    if (!label.startsWith(t.name)) continue
+    s.prompt.use()
+    if (s.water.regatta.run?.trial.id !== t.id) off.push(`${t.id}: E did not start it`)
+  }
+  say(!off.length, 'start posts: E at every start of every harbour begins it', off.join('; '))
+  say(!shut.length, 'start posts: a shut tour says what opens it', shut.join(', '))
+}
+{
+  // during a story beat on the water the posts are silent
+  const t = R.trialsOf(0)[0], at = (mission) => {
+    const s = world((j) => Object.assign(j, { mission, beat: mission ? 0 : 3, x: t.start.x, z: t.start.z }))
+    s.board(0, t.start, t.start.yaw)
+    for (let k = 0; k < 4; k++) { s.combat.mobs = []; s.step() }
+    return { task: s.task?.kind, said: s.water.storyAfloat, offer: (s.water.prompt()?.label ?? '').startsWith(t.name) }
+  }
+  const story = at(0), after = at(3)
+  say(story.task === 'race' && story.said && !story.offer && !after.said && after.offer, 'start posts: silent while the story sails', JSON.stringify([story, after]))
+  // accepting one sea errand takes on its job and no other; a post start takes on only what a race counts for
+  const s = world((j) => Object.assign(j, W.place(0, 0, -6))), E = g('errand-list.ts')
+  s.errands.accept(E.errands().find((q) => q.id === 'sea_helm'))
+  const one = Object.keys(s.j.sea.jobs)
+  s.board(0, t.start, t.start.yaw); s.step(); s.water.prompt()?.use()
+  say(one.join() === 'helm:0' && s.water.regatta.run && Object.keys(s.j.sea.jobs).join() === 'helm:0', 'a sea errand and a post start take on their own job only', JSON.stringify([one, s.j.sea.jobs]))
+  // the courses come one a call, the same as all at once
+  delete require.cache[require.resolve(path.join(src, 'game', 'water/regatta.ts'))]
+  const L = g('water/regatta.ts'), n = []
+  while (L.layNext(7)) n.push(L.laidOf(7).length)
+  say(n[0] === 1 && n.every((v, k) => !k || v - n[k - 1] <= 1) && L.laidOf(7).length === 6, 'courses: laid one a call at most', `${n.length} calls`)
+}
+{
+  const foe = (runs, heat, difficulty) => {
+    const s = world((j) => { j.sea = K.freshSea(); if (difficulty) j.settings.difficulty = difficulty; if (runs) j.sea.trials['hunt:0'] = { best: 60, medal: 3, runs, heat } })
+    const gold = s.water.bounty(0), bold = s.water.bolder(0); s.water.hunt(0)
+    return { gold, hp: s.combat.mobs[0].max, power: s.combat.mobs[0].power, bold, s }
+  }
+  const a = foe(2), old = foe(30), b = foe(4, 1), c = foe(9, 2), story = foe(9, 2, 'Story'), note = (x) => JSON.stringify({ ...x, s: undefined })
+  say(a.bold === 0 && old.bold === 0 && old.hp === a.hp && old.gold === a.gold, 'hunt: a save from before starts at the bottom', note(old))
+  say(b.bold === 1 && c.bold === 2 && c.hp === Math.round(a.hp * 1.1) && b.hp > a.hp && c.power >= b.power && c.gold === Math.round(a.gold * 1.2), 'hunt: repeats grow, two small steps at most', note(c))
+  say(story.bold === 0 && story.hp === a.hp, 'hunt: Story never grows', note(story))
+  const won = (runs, heat) => { const { s } = foe(runs, heat); s.water.huntWon('hunt_0_3'); return s.water.save.trials['hunt:0'].heat ?? 0 }
+  say(won(0) === 0 && won(1) === 0 && won(2) === 1 && won(5, 1) === 2 && won(9, 2) === 2, 'hunt: each win after the second is a step, up to two')
+  const { s } = foe(9, 2)
+  s.water.guns.beaten(); s.paused = false; s.update(1 / 60)
+  say(s.water.save.trials['hunt:0'].heat === 1, 'hunt: a loss takes a step back')
+}
 console.log(fails.length ? `\n${fails.length} failed` : '\nall good')
 process.exit(fails.length ? 1 : 0)

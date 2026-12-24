@@ -1,5 +1,6 @@
 """Cargo afloat after a sea fight, for public/water/flotsam.glb (+ -lod).   kiln run flotsam.py --sheet
-A barrel lying in the water, a corded crate, a snapped spar with a strip of red-striped canvas. Origin on the waterline, one node, 'base'."""
+A barrel lying in the water, a corded crate, a snapped spar with a strip of red-striped canvas, a roped sack and a small red powder keg.
+Origin on the waterline. One node each ('barrel', 'crate', 'spar', 'sack', 'keg'): the game shows the ones that fit the cargo (water/view.ts)"""
 import numpy as np
 import kiln as k
 import sea as s
@@ -17,8 +18,8 @@ def sailcloth():
     return k.Mat(base=base, rough=.9, height=weave * .0015 + fade * .006, sided=True)
 
 
-def barrel():
-    wood, iron = mat('wood_dark', tint='#ffb870'), mat('iron')
+def barrel(tint='#ffb870'):
+    wood, iron = mat('wood_dark', tint=tint), mat('iron')
     prof = [(0, -.42), (.27, -.42), (.31, -.30), (.345, 0), (.31, .30), (.27, .42), (0, .42)]
     body = s.lathe(prof, wood, 3, lo_seg=14, hi_seg=112, soften=1, lo_push=False, disp=lambda th, a, v: -.010 * (1 - s.smooth(np.abs(np.sin(th * 9)), 0, .16)))
     hoops = [s.lathe([(r, z - .032), (r + .016, z), (r, z + .032)], iron, 5 + i, lo_seg=14, hi_seg=64, soften=0) for i, (r, z) in enumerate(((.296, -.34), (.337, -.13), (.337, .13), (.296, .34)))]
@@ -58,9 +59,19 @@ def spar():
     return sum([pole, *lash, Piece([cut(36, 18)], [cut(8, 4)])])
 
 
-@k.asset('flotsam', tris=2400, lod=[900], cls='prop', ground=None, size=768, maps={'normal': 512, 'orm': 256}, cap_kb=220, lod_cap_kb=100, cage=.014, depth=.05)
+def sack():
+    cloth, cord = mat('rope', algae=.05, tint='#e8c98a'), mat('rope', algae=.3, tint='#5a3c22')
+    prof = [(0, -.31), (.19, -.30), (.25, -.17), (.24, .06), (.17, .19), (.07, .25), (.10, .32), (0, .33)]
+    body = s.lathe(prof, cloth, 60, lo_seg=12, hi_seg=72, soften=2, disp=lambda th, a, v: .012 * np.sin(th * 5))
+    neck = s.rope([(.078, 0, .25), (0, .078, .25), (-.078, 0, .25), (0, -.078, .25)], .018, cord, 61, closed=True)
+    return sum([body, neck])
+
+
+@k.asset('flotsam', tris=3200, lod=[1300], cls='prop', ground=None, size=768, maps={'normal': 512, 'orm': 256}, cap_kb=220, lod_cap_kb=100, cage=.014, depth=.05)
 def flotsam():
     b = barrel().at(-.45, .18, .03, rx=0, ry=90, rz=28)
     c = crate().at(.42, -.22, .02, rx=9, ry=-7, rz=-18)
     sp = spar().at(.05, .42, .02, rz=8)
-    return s.nodes(base=(b + c + sp).part(cull=False))
+    keg = barrel('#d0432c').at(0, 0, .02, rz=-40, ry=90, s=.66)
+    return s.nodes(barrel=b.part(cull=False), crate=c.part(cull=False), spar=sp.part(cull=False),
+                   sack=sack().at(.05, -.5, .05, ry=90, rz=25).part(cull=False), keg=keg.part(cull=False))

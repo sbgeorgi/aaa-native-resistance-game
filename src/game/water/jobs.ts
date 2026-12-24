@@ -1,7 +1,11 @@
 // Side quests of the harbours: people who want something from the sea. Each counts by itself while you play and pays when it is done.
 // Three-free and sim-free; the count lives in SeaSave.jobs (-1 = paid).
+import { place } from '../world'
 import type { TrialKind } from './regatta'
 import type { Craft } from './skills'
+
+/** Where the harbour board of a main island stands */
+export const boardAt = (site: number) => place(site, -7.4, 6)
 
 /** What just happened on the water, for the side quests to count */
 export type Deed =

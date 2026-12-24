@@ -56,6 +56,14 @@ for (const [name, sea] of Object.entries(broken)) {
   }
 }
 
+// 0.31: a line off all eight harbours and down all four blue holes is twelve records, and all of them load
+{
+  const j = fresh({ ...defaults }), mark = { best: 20, medal: 3, runs: 1 }
+  j.sea = { ...good, lines: Object.fromEntries([...[0, 1, 2, 3, 4, 5, 6, 7].map((n) => `line:${n}`), ...[1, 3, 5, 7].map((n) => `hole:${n}`)].map((k) => [k, mark])) }
+  const r = load(j)
+  say(r.ok && Object.keys(r.slot.sea?.lines ?? {}).length === 12 && r.slot.sea.xp.angling === 900, 'every line record, blue holes included, loads')
+}
+
 // ---- a save in the middle of each activity, then loaded
 const reload = (s) => { const r = load(s.j); const t = open(r.slot); t.position(); t.run(2); return { t, ok: r.ok } }
 const sound = (t) => !t.drowning && !t.diving && !t.below && (t.sailing ? t.j.hull > 0 : t.floor(t.j) > -0.6 || t.swimming)

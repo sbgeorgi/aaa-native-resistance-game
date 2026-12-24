@@ -14,6 +14,40 @@ const { dist, bare, step } = require('../src/game/world.ts')
   w.sample(10.5, 0, 0, 0, () => rivals, [canoe])
   assert.equal(drawn().length, 3, 'three rivals leave no slot for a canoe')
 }
+// The wake lies astern of the hull whatever her heading, not mirrored across the compass
+{
+  const { step } = require('../src/game/world.ts'), line = fs.readFileSync(require.resolve('../src/game/sea.ts'), 'utf8').match(/vec2 along = vec2\((.+?), (.+?)\);/)
+  const along = new Function('rel', 'cs', 'sn', `return { x: ${line[1]}, y: ${line[2]} }`)
+  for (const yaw of [0, 0.4, -1.4, 2.2, 3.1]) {
+    const at = (q) => along({ x: q.x, y: q.z }, Math.cos(yaw), Math.sin(yaw)), astern = at(step({ x: 0, z: 0 }, yaw, -5)), starboard = at(step({ x: 0, z: 0 }, yaw + Math.PI / 2, 5))
+    assert.ok(Math.abs(astern.y - 5) < 1e-9 && Math.abs(astern.x) < 1e-9 && Math.abs(starboard.x - 5) < 1e-9, `wake frame at heading ${yaw}`)
+  }
+}
+// The storm's steep seas are drawn, not sailed: under every hull in a slot the water stays the game's own height; far out they stand tall, but never over a gate's light
+{
+  const text = fs.readFileSync(require.resolve('../src/game/sea.ts'), 'utf8'), body = text.match(/vec3 stormSea\(.+?\) \{([^]+?)\n\}`/)[1]
+  const lull = text.match(/lull \*= smoothstep\((.+?), (.+?), distance\(pos\.xz, uKeels\[i\]\.xy\)\)/).slice(1).map(Number)
+  const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+  const [phases, crests] = [body.match(/float s1 = ([^;]+);/)[1], body.match(/vec3 f = vec3\((.+?), (.+?), (.+?)\) \* exp\((.+?) \*/).slice(1, 5)]
+  const height = new Function('p', 't', 'away', 'storm', 'smoothstep', 'dot', 'vec2', `
+    const s1 = ${phases}, tall = ${body.match(/float tall = ([^;]+);/)[1]}
+    const f = [${crests.slice(0, 3)}].map((a, i) => a * Math.exp(${crests[3]} * (Math.sin([s1, s2, s3][i]) - 1)))
+    return (f[0] + f[1] + f[2] ${body.match(/f\.x \+ f\.y \+ f\.z ([^,]+),/)[1]})${body.match(/\n {4}(\* storm[^;]+);/)[1]}`)
+  const drawn = (away, hull) => { // tallest crest and deepest trough within a few minutes, `hull` metres from the middle of a boat
+    let top = -9, low = 9
+    for (let k = 0; k < 4000; k++) {
+      const h = height({ x: (k * 7.3) % 500, y: (k * 3.1) % 500 }, k * 0.21, away, 1, smoothstep, (a, b) => a.x * b.x + a.y * b.y, (x, y) => ({ x, y })) * smoothstep(...lull, hull)
+      top = Math.max(top, h); low = Math.min(low, h)
+    }
+    return { top, low }
+  }
+  for (const away of [5, 30, 60, 140]) for (const hull of [0, 3.7, 10.6]) {
+    const d = drawn(away, hull)
+    assert.ok(d.top < 0.05 && d.low > -0.05, `a hull ${away} m off stays on the water it is drawn on: ${JSON.stringify(d)}`)
+  }
+  const near = drawn(9, 99), far = drawn(150, 99)
+  assert.ok(near.top === 0 && far.top > 2.4 && far.top < 4 && far.low > -2.4, `storm crests ${JSON.stringify({ near, far })}`)
+}
 // The mirror on the sea: drawn with the sea itself hidden, every second frame for one camera, at once for a new one, never on a phone
 {
   const T = require('three'), { makeOcean, makeWake } = require('../src/game/sea.ts')

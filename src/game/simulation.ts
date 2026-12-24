@@ -1271,7 +1271,7 @@ export class Simulation {
       }
     }
     if (this.sailing) {
-      const line = this.water.line.prompt()
+      const line = this.water.prompt() // the deep line's buoy, or the start posts of a race
       if (line) {
         offer(line.label, line.use)
         return
@@ -1462,6 +1462,7 @@ export class Simulation {
       const ship = j.aboard >= 4
       const target = this.marine.update(j, dt, t, this.swell > 2, this.boatYaw, this.sailSpeed, ship,
         forward, rudder, Number(i.holding('storm') && this.task?.key !== 'storm') - Number(i.holding('crouch')), sprint, !this.field || this.field.mode === 'fishing', cap)
+        * (this.inBattle ? 1 : 1 + 0.12 * this.marine.groove) // the groove of a hand-trimmed sail; ship fights keep their old speeds
       const helm = 1 + 0.012 * this.water.level('helm')
       const turn = (ship ? this.marine.rudder * (.47 + .33 * clamp(Math.abs(this.sailSpeed) / 5)) : this.marine.rudder * 1.6 * (Math.abs(this.sailSpeed) < 3 ? 1.18 : 1)) * helm
       this.sailSpeed = ship ? mix(this.sailSpeed, target, 1 - Math.exp(-dt * .82)) : this.water.paddle(dt, this.sailSpeed, cap, forward, sprint, turn)
@@ -1549,6 +1550,8 @@ export class Simulation {
     if (!water || line.dive) this.dove = this.gasped = false
     else if (i.hit('dive') && this.breath > 0) this.dove = !this.dove
     if (water && this.sent?.o.deep && this.breath > 0) this.dove = true // a clicked chest on the sea floor
+    // rise held to the top of the dive (capped 1.9 m under) means up and out: she breathes instead of hanging there
+    if (this.dove && i.holding('jump') && this.y > seaHeight - 2.1 && !this.water.regatta.run) this.dove = false
     this.diving = water && (line.dive ? line.turn(i.hit('dive')) : this.dove || i.holding('dive') || this.drowning)
     if (!this.diving) this.lift = 0
     if (!prevWater && water) {

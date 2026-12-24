@@ -187,6 +187,20 @@
   .hud.hud.at-sea .touch-actions, .hud.hud.at-sea .touch-focus { display: none; }
 }
 
+/* Shore: the next gate's tag on the water (the panel's own distance steps aside for it), the trial pin, the log's harbour lines */
+.gate-tag { position: absolute; translate: -50% -100%; padding: 2px 9px; font: 800 12px Manrope, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; color: #ffe7a8; background: rgba(6, 18, 22, .78); border: 1px solid #ffd45e99; border-radius: 12px; pointer-events: none; }
+.hud:has(.gate-tag, .wh-turn) .wh-nav > span:first-child b { display: none; }
+.hud:has(.gate-tag) .wh-turn span { display: none; }
+.mark.g-trial { background: #ffb0a0; border-radius: 1px; clip-path: polygon(0 0, 100% 25%, 30% 50%, 30% 100%, 0 100%); }
+.harbours { --craft: #7fe0d6; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; align-items: start; }
+.harbours details { padding: 4px 10px; border: 1px solid rgba(200, 180, 130, .3); border-radius: 10px; color: #b9c2bb; font-size: 12.5px; }
+.harbours li.done details { color: #ffe2a0; border-color: rgba(255, 210, 120, .7); }
+.harbours summary { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; } .harbours summary svg { width: 13px; height: 13px; }
+.harbours table { width: 100%; margin: 4px 0 6px; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.harbours th { text-align: left; font-weight: 700; padding: 2px 4px 2px 0; } .harbours th small { display: block; color: #8fe3c2; }
+.harbours td { padding: 2px 0 2px 5px; white-space: nowrap; opacity: .6; } .harbours td:nth-child(2), .harbours td.won { opacity: 1; }
+.harbours td i { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 50%; } .harbours td i.g { background: #ffcf62; } .harbours td i.s { background: #e8f0f4; } .harbours td i.b { background: #e29a60; }
+
 /* Harbour board and the Seamanship page */
 .harbour { display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 14px 2px; }
 .harbour > * { flex: none; }
@@ -264,10 +278,15 @@
 @media (max-height: 480px) {
   .water-hud { --floor: 80px; } .hud.sea-calm .water-hud { --floor: 10px; }
   .wh-stack { max-width: calc(100vw - 340px); }
+  /* the sheets go up under the compass, or they lie on the great ship's hull (no translate on the stack, so fixed means the screen) */
+  .wh-stack { left: 0; right: 0; margin-inline: auto; translate: none; }
+  .hud:not(.sea-race):not(.sea-guns) .wh-trim { position: fixed; top: 64px; left: calc(50% - 120px); }
+  .wh-trim small svg { display: inline; }
   .hud.hud.afloat { --msg: 150px; } .hud.hud.at-sea, .hud.hud.sea-result { --msg: 8px; }
   .hud.hud.afloat > .herald-live, .hud.hud.afloat > .game-toast, .hud.hud.at-sea .game-toast { max-width: min(56vw, calc(100vw - 460px)) !important; }
   .wh-race { scale: .72; } .hud.hud.sea-race { --msg: 104px; } .hud.hud.sea-guns { --msg: 90px; }
   .wh-fight, .wh-result, .wh-catch { top: 8px; } .wh-fight { scale: .66; } .wh-catch img { height: 52px; } .wh-catch p { display: none; }
+  .wh-result { scale: .84; transform-origin: left top; } /* a four-boat table still ends above the move stick */
   .wh-lungs { top: 8px; } .wh-tape { height: 150px; } .wh-ears div { height: 60px; }
   .wh-gain { left: auto; right: 6px; top: 136px; bottom: auto; transform-origin: right top; }
 }

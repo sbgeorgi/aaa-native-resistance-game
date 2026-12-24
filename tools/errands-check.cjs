@@ -29,6 +29,8 @@ function world(site, journey) {
   s.paused = false
   return s
 }
+const { jobsOf } = require('../src/game/water/jobs.ts')
+const DEEDS = { 'angling:0': { kind: 'fish', id: 'yellowtail', kg: 1 }, 'helm:0': { kind: 'trial', trial: 'sail', site: 0, medal: 1 }, 'dive:0': { kind: 'line', site: 0, depth: 13, medal: 1 }, 'gunnery:0': { kind: 'sunk' } }
 const all = errands(), land = all.filter((q) => !/^S-/.test(q.id))
 const byId = (id) => all.find((q) => q.id === id)
 
@@ -171,7 +173,15 @@ function playOne(s, q, pick) {
     else if (st.kind === 'see') use(s, pts[0], st.label)
     else if (st.kind === 'go') for (const p of pts) { put(s, p); tick(s, 0.5, () => kill(s, p)) }
     else if (st.kind === 'dive') { dive(s, pts[0]); tick(s, 0.3, () => { s.combat.mobs = [] }) }
-    else if (st.kind === 'night') { put(s, at.home); s.j.hour = 23; tick(s, 0.2) }
+    else if (st.kind === 'sea') {
+      // the harbour's own job, done out on the water (water-check plays the water itself)
+      const job = jobsOf(q.site).find((v) => v.id === st.job)
+      assert.equal(s.j.sea.jobs[job.id], 0, `${q.id}: taking it did not take on the job`)
+      assert.equal(s.errands.log.open.find((r) => r.id === q.id).of, job.goal)
+      for (let k = 0; k < job.goal; k++) s.water.note(DEEDS[job.id])
+      put(s, at.home)
+      tick(s, 0.2)
+    } else if (st.kind === 'night') { put(s, at.home); s.j.hour = 23; tick(s, 0.2) }
     else if (st.kind === 'tooth') { put(s, at.home); (s.j.deep ??= { lungs: 0, open: {}, found: [] }).found.push('oldtooth'); tick(s, 0.2) } // deep-check plays the shark
     else if (st.kind === 'clear') {
       const bed = deepSites(q.site).find((d) => dist(d, pts[0]) < 1)
@@ -252,7 +262,7 @@ console.log(`${paid.length} play-throughs (${paid.length - all.length} of them t
 {
   const s = world(0)
   for (const q of all.filter((o) => o.site === 0)) s.errands.accept(q)
-  assert.equal(Object.keys(s.j.errands.on).length, 5, 'more than three may be open')
+  assert.equal(Object.keys(s.j.errands.on).length, 9, 'more than three may be open')
   assert.equal(s.errands.view.length, 3)
   const v = s.errands.view[0]
   assert.ok(v.name && v.step && Number.isFinite(v.d))
@@ -278,6 +288,22 @@ console.log(`${paid.length} play-throughs (${paid.length - all.length} of them t
   s.errands.people = [{ ...step(s.j, 0, 0.3), name: 'Someone', yaw: 0, speed: 0, small: false, index: 0, sign: 'offer', use: () => assert.fail() }]
   s.seek(0)
   assert.equal(s.prompt.label, own, 'a side quest took the story’s prompt')
+}
+
+// ---- A sea job done before anyone asked closes at once, and pays no guanin twice ----
+{
+  const q = byId('sea_angling'), s = world(0)
+  s.water.readBoard(0)
+  for (let k = 0; k < 3; k++) s.water.note(DEEDS['angling:0'])
+  assert.equal(s.j.sea.jobs['angling:0'], -1)
+  put(s, spotsOf(q).home)
+  s.errands.accept(q)
+  const gold = s.j.gold
+  tick(s, 0.5)
+  assert.equal(s.j.errands.on[q.id], 1, 'the paid job was not seen')
+  use(s, spotsOf(q).home, 'Speak with ' + q.giver)
+  while (answer(s, 'a')) tick(s, 0.1)
+  assert.ok(s.errands.isDone(q.id) && s.j.gold === gold, 'the errand paid guanin again')
 }
 
 // ---- 6. Damaged records ----

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { BookOpen, ChevronDown, ChevronsDown, Crosshair, Footprints, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
+import { Anchor, BookOpen, ChevronDown, ChevronsDown, Crosshair, Footprints, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
@@ -119,10 +119,11 @@ function Hold({
 /** What the water asks of a thumb: the beat, the line, the ears and the two broadsides, on the same input names as the keys */
 function SeaButtons({ s }: { s: Engine['sim'] }) {
   const w = s.water, input = s.input, small = s.sailing && s.j.aboard < 4, deck = s.sailing && s.j.aboard >= 4 && s.combat.live.some((m) => m.boat)
+  const rig = s.sailing && s.j.aboard >= 4 && !deck && !s.inBattle
   const fishing = w.angling.active, cast = small && !s.inBattle && !w.regatta.run && Math.abs(s.sailSpeed) <= 1.75
   // in a race, on the line or with a rod or guns out, water.css puts the land buttons away: these are then all the thumb has
   const busy = !!(w.regatta.run || w.line.dive || fishing || deck)
-  if (!small && !deck && !s.swimming && !fishing) return null
+  if (!small && !deck && !rig && !s.swimming && !fishing) return null
   return (
     <div className="sea-actions">
       {(fishing || cast) && (
@@ -140,6 +141,11 @@ function SeaButtons({ s }: { s: Engine['sim'] }) {
           {small ? 'Paddle' : s.diving ? 'Kick' : 'Stroke'}
         </Hold>
       )}
+      {small && w.regatta.run && (
+        <Hold input={input} action="dodge" label="Spend half the surge meter">
+          Surge
+        </Hold>
+      )}
       {busy && s.swimming && (
         <Hold input={input} action="dive" label={s.diving ? 'Rise' : 'Dive'}>
           {s.diving ? 'Rise' : 'Dive'}
@@ -154,6 +160,16 @@ function SeaButtons({ s }: { s: Engine['sim'] }) {
         <Hold input={input} action="dodge" label="Dash under water">
           Dash
         </Hold>
+      )}
+      {rig && !fishing && (
+        <>
+          <Hold input={input} action="storm" label="Ease the sail out">
+            Ease
+          </Hold>
+          <Hold input={input} action="crouch" label="Haul the sail in">
+            Haul
+          </Hold>
+        </>
       )}
       {deck && (
         <>
@@ -195,6 +211,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const marker = !s.delve?.run ? frame.marker : active && engine.project(active, Math.max(0.01, s.floor(active)) + 2.06)
+  // the next gate of a race carries its own number and distance, out on the water
+  const gate = s.water.regatta.goal, gateAt = gate && engine.project(gate, (gate.y || s.surface(gate)) + 3)
   // in a crowded hall plain foes keep their life bar and level but drop the name, so elites stay readable
   const crowd = frame.labels.filter((v) => v.danger).length > 3,
     nameless = (v: (typeof frame.labels)[number]) => crowd && !!v.danger && !v.rank && !v.warning
@@ -360,6 +378,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           </em>
           {cards > 0 && <i />}
         </button>
+        {j.sea && !s.below && !s.water.busy && (
+          <button title="Seamanship" aria-label="Seamanship" onClick={() => { if (!s.paused) (s.store(), s.menu({ type: 'harbour', value: -1 })) }}>
+            <Anchor />
+          </button>
+        )}
         <button title="Pause" aria-label="Pause" onClick={() => engine.pause('pause')}>
           <Menu />
         </button>
@@ -371,6 +394,11 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         >
           <GoldDiamond size={26} />
           <ChevronDown size={18} />
+        </div>
+      )}
+      {gateAt && gateAt.visible && gateAt.d >= 8 && (
+        <div className="gate-tag" style={{ left: gateAt.x * 100 + '%', top: `max(${gateAt.y * 100}%, 126px)` /* never under the race panel */ }}>
+          {s.water.regatta.run!.next + 1}/{s.water.regatta.run!.trial.marks.length} · {gateAt.d} m
         </div>
       )}
       {frame.labels.map((v, k) => {

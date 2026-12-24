@@ -1030,6 +1030,7 @@ export class Engine {
     const s = this.sim,
       j = s.j,
       eye = this.eye
+    if (!Number.isFinite(s.pitch)) s.pitch = 0.14 // a NaN here blacks the whole picture, and dragging never heals it
     let rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
       pitch = under ? clamp(s.pitch, -0.5, 0.24) : s.pitch
     // a sea fight: round to the side of the nearest enemy, so your own canvas does not stand before her; your own look holds it
@@ -1112,8 +1113,14 @@ export class Engine {
         // she stands before the temple's mouth: the camera does not go into it
         mouthed = door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12,
         // the island's trees and walls run to thousands: only those the boom can touch are tested at each step along it
-        span = this.boom + Math.abs(this.side) + 0.5,
-        near = aboard ? [] : s.barriers.filter((w) => Math.abs(j.x - w.x) < w.r + span && Math.abs(j.z - w.z) < w.r + span)
+        span = this.boom + Math.abs(this.side) + 1.5,
+        near = aboard ? [] : s.barriers.filter((w) => Math.abs(j.x - w.x) < w.r + span && Math.abs(j.z - w.z) < w.r + span),
+        // a hut's thatch hangs a third past its wall barrier (EAVE, villagers.ts): no lens in it. A wild camp's huts carry
+        // no kind, only the radius. The reach grows as she steps away, so the boom does not snap to her back at the eave
+        eave = (w: Barrier, y: number) =>
+          w.h === 99 && (w.k === 'hut' ? s.islandId !== 7 && (w.s ?? 0) < 2 : w.r === 3.04) && y < ground(w) + 3.4
+            ? Math.min(w.r * 0.32, dist(j, w) - w.r - 1.2)
+            : 0
       const clear = (tilt: number) => {
         for (let k = 0.61; k < this.boom; k += 0.31) {
           const p = step(j, rad + Math.PI, k * Math.cos(tilt)),
@@ -1124,17 +1131,14 @@ export class Engine {
           p.x += Math.cos(rad) * out
           p.z += Math.sin(rad) * out
           if (
-            ground(p) > y - 0.29 ||
+            s.floor(p) > y - 0.29 || // not ground(): down a blue hole the bed is 12 m under it
             (!aboard &&
               ((mouthed && Math.abs(p.x - door.x) < 6 && p.z > door.z - (y > ground(door) + 3.2 ? 1.7 : 0.4)) || // and under its lintel
-                near.some(
-                  (w) =>
-                    w.h > y &&
-                    Math.abs(p.x - w.x) < w.r + pad &&
-                    Math.abs(p.z - w.z) < w.r + pad &&
-                    dist(p, w) < w.r + pad &&
-                    (!w.tree || way.some((c) => dist(w, c) < c.r)),
-                )))
+                near.some((w) => {
+                  if (w.h <= y) return false
+                  const r = w.r + Math.max(pad, eave(w, y))
+                  return Math.abs(p.x - w.x) < r && Math.abs(p.z - w.z) < r && dist(p, w) < r && (!w.tree || way.some((c) => dist(w, c) < c.r))
+                })))
           ) return Math.max(0.76, k - 0.48)
         }
         return this.boom

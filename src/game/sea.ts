@@ -172,7 +172,9 @@ const wakeGlsl = (n: number, life: number) => `
       if (dot(rel, rel) > r * r) continue;
       float n = texture2D(uFoam, rel * 0.16 + s.xy * 0.07 + vec2(0.0, t * 0.05)).r;
       float body = 1.0 - smoothstep(0.15, 1.0, length(rel) / r);
-      float left = clamp(body * (1.0 - age) * (1.15 - 0.65 * age * thin), 0.0, 1.0);
+      // a great ship's road is lace from the start: two arms and a solid middle read as painted bands
+      float lace = uKeels[3].w < 0.0 ? 0.32 + 0.3 * age : 0.0;
+      float left = clamp(body * (1.0 - age) * (1.15 - (0.3 + 0.4 * age) * thin - lace), 0.0, 1.0);
       LAY(foamCol, smoothstep(1.0 - left, 1.35 - left, n + 0.2) * 0.9)
     }
     // Impact rings: a bright front that travels out and thins
@@ -195,6 +197,17 @@ const wakeGlsl = (n: number, life: number) => `
     }
 `
 
+// Open water in a storm carries three steep seas of its own, running down the wind: height and slope at one spot (x, dx, dz).
+// They start some way off and lie down round every hull, so the water a boat floats on stays the one Simulation.surface() knows.
+// Past the gates and the fight they stand up to their full height, against the sky
+const STORM_GLSL = `vec3 stormSea(vec2 p, float t, float away, float storm) {
+  float s1 = 0.165 * dot(p, vec2(-0.771, 0.637)) - 1.27 * t, s2 = 0.233 * dot(p, vec2(-0.978, 0.208)) - 1.51 * t, s3 = 0.121 * dot(p, vec2(-0.429, 0.903)) - 1.09 * t;
+  float tall = 1.0 + 0.9 * smoothstep(42.0, 130.0, away);
+  vec3 f = vec3(1.25 * tall, 0.6, 0.95 * tall) * exp(1.7 * (sin(vec3(s1, s2, s3)) - 1.0)), g = 1.7 * f * cos(vec3(s1, s2, s3)) * vec3(0.165, 0.233, 0.121);
+  return vec3(f.x + f.y + f.z - 0.65 * tall - 0.17, g.x * vec2(-0.771, 0.637) + g.y * vec2(-0.978, 0.208) + g.z * vec2(-0.429, 0.903))
+    * storm * storm * smoothstep(14.0, 50.0, away) * (1.0 - smoothstep(300.0, 520.0, away));
+}`
+
 const oceanFragment = `
   ${SKY_GLSL}
   uniform sampler2D uSea;
@@ -204,6 +217,7 @@ const oceanFragment = `
   uniform sampler2D uDepth;
   uniform sampler2D uMirror;
   uniform sampler2D uFlow;
+  uniform sampler2D uWaves;
   uniform mat4 uMirrorMatrix;
   uniform float uMirrorOn;
   uniform vec3 fogColor;
@@ -219,6 +233,12 @@ const oceanFragment = `
   varying float vCrest;
 
   ${GUST_GLSL}
+  ${STORM_GLSL}
+  // The wind sea: slope (xy) and height (z) of our own wave tile, laid down the wind and running with it
+  vec3 windSea(vec2 p, vec2 dir, float size, float run) {
+    vec3 s = texture2D(uWaves, vec2(dot(p, dir) - run * clock, dot(p, vec2(-dir.y, dir.x))) / size).rgb - 0.5;
+    return vec3(s.x * dir - s.y * vec2(-dir.y, dir.x), s.z);
+  }
 
   void main() {
     float t = clock;
@@ -255,11 +275,10 @@ const oceanFragment = `
     vec2 ripple = (a.rg + b.gr * detailFade + c.rg - (1.0 + 0.5 * detailFade)) * vec2(0.34, 0.54);
     ripple += (m.rg - 0.5) * 0.18 * microFade * (0.7 + 0.4 * wind);
     #ifdef FLOW
-      // four sizes of real ripples from a wave normal map, from hand-wide to boat-long: crisp close by, quiet far out
+      // small ripples from a wave normal map, hand-wide to arm-long: crisp close by, quiet far out
       vec2 w0 = texture2D(uFlow, uv / 1.45 + vec2(t * 0.105, -t * 0.074)).rg - 0.5;
       vec2 w1 = texture2D(uFlow, uv / 5.6 + vec2(t * 0.042, t * 0.029)).rg + texture2D(uFlow, uv.yx / 3.7 - vec2(t * 0.047, -t * 0.036)).rg - 1.0;
-      vec2 w2 = texture2D(uFlow, uv / 21.0 + vec2(-t * 0.012, t * 0.017)).rg + texture2D(uFlow, uv.yx / 34.0 + vec2(t * 0.009, t * 0.011)).rg - 1.0;
-      ripple = ripple * 0.34 + (w0 * 0.20 * microFade + w1 * 0.19 * detailFade + w2 * mix(0.12, 0.22, detailFade)) * (0.72 + 0.34 * wind);
+      ripple = ripple * 0.34 + (w0 * 0.20 * microFade + w1 * 0.19 * detailFade) * (0.72 + 0.34 * wind);
     #endif
     // gusts roughen the water in patches and leave slicks between them
     ripple *= 0.7 + 0.6 * smoothstep(0.3, 0.7, texture2D(uCloud, uv * 0.0047 + t * 0.0021).g);
@@ -273,6 +292,19 @@ const oceanFragment = `
     float streak = smoothstep(0.34, 0.68, texture2D(uCloud, downwind * vec2(0.014, 0.096) + 0.31).g * 0.62 + texture2D(uCloud, downwind * vec2(0.045, 0.23) + 0.73).g * 0.38);
     float paw = smoothstep(-0.25, 0.7, gustField(uv, t) + (torn - 0.5) * 1.5) * (0.3 + 0.7 * streak) * (1.0 - smoothstep(220.0, 520.0, distEye));
     ripple += skin * paw * (0.07 + 0.15 * microFade);
+    float crest = 0.0;
+    #ifdef FLOW
+      // wind waves in three lengths, 18 m to 2 m, sharp at the crest: they stand up in the gusts and lie down in the slicks
+      float gust = 0.62 + 0.5 * texture2D(uCloud, uv * 0.0041 - vec2(0.006, 0.003) * t).r + 0.9 * paw;
+      vec3 k1 = windSea(uv, vec2(-0.886, 0.463), 47.0, 3.2), k2 = windSea(uv, vec2(-0.491, 0.871), 17.0, 2.2), k3 = windSea(uv, vec2(-0.923, 0.384), 6.1, 1.4);
+      ripple -= (k1.xy * 0.52 + k2.xy * 0.50 * mix(0.5, 1.0, detailFade) + k3.xy * 0.42 * detailFade) * (0.78 + 0.22 * wind) * gust;
+      crest = (k1.z * 0.7 + k2.z * 0.5) * gust;
+      vec3 heavy = stormSea(uv, t, max(34.0, distEye), storm); // close by it is only shaded: the water there keeps to the hull
+      ripple -= heavy.yz * 3.2;
+      // from high above, waves some way off are a texture of small dabs: they lie down to the eye there
+      ripple *= 1.0 - 0.35 * smoothstep(0.2, 0.5, view.y) * smoothstep(16.0, 60.0, distEye);
+      crest += heavy.x * 0.35;
+    #endif
     vec2 slope = ripple - 3.6 * swell;
     vec3 normal = normalize(vec3(slope.x, 1.0, slope.y));
 
@@ -322,7 +354,7 @@ const oceanFragment = `
     color *= 1.0 - cloudShadow * 0.22 * skyLight.w;
 
     // What the water mirrors is taken off a calmer surface, calmer still far out: smooth bands of colour, not confetti. A storm stays rough
-    vec2 calmed = slope * mix(mix(0.6, 0.22, smoothstep(10.0, 150.0, distEye)), 1.0, storm);
+    vec2 calmed = slope * mix(mix(0.72, 0.36, smoothstep(10.0, 150.0, distEye)), 1.0, storm);
     vec3 calm = normalize(vec3(calmed.x, 1.0, calmed.y));
 
     // Schlick Fresnel (F0 = 0.02 for water)
@@ -358,7 +390,14 @@ const oceanFragment = `
       fresnel *= mix(1.0, 0.72, smoothstep(40.0, 260.0, distEye));
       gloss = 0.06 * smoothstep(0.6, 4.5, d);
     }
-    LAY(reflected, min(0.92, 0.02 + gloss + 0.86 * fresnel))
+    // a face tilted to the eye shows the deep water, one tilted away shows the sky: this is what makes waves stand up
+    float tilt = dot(normal.xz, view.xz) * (0.5 + 0.5 * detailFade);
+    LAY(reflected, min(0.92, 0.02 + gloss + 0.86 * fresnel) * clamp(1.0 - (1.5 + 1.2 * storm - 0.6 * sunset) * tilt, 0.3, 1.45))
+    color *= 1.0 + storm * clamp(crest * 0.9, -0.4, 0.5);
+    #ifdef FLOW
+      // a storm sea stands up as a dark face under a thin lip that the light comes through
+      color = color * (1.0 + clamp(heavy.x * 0.4, -0.42, 0.1)) + vec3(0.004, 0.085, 0.085) * smoothstep(0.5, 1.9, heavy.x);
+    #endif
 
     // GGX-inspired sun specular + sparkling micro-glint path (HDR for bloom)
     vec3 halfV = normalize(sun + view);
@@ -371,10 +410,10 @@ const oceanFragment = `
     spark.y = max(0.015, spark.y);
     float rSun = max(0.0, dot(spark, sun));
     // glitter keeps to the road under the sun and dies out with distance
-    float road = smoothstep(0.6, 0.98, dot(normalize(-view.xz + 1e-5), normalize(sun.xz + 1e-5)));
-    float glint = (pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034) * (0.1 + 0.9 * road) * (1.0 - 0.7 * smoothstep(40.0, 240.0, distEye));
+    float road = smoothstep(0.72, 0.98, dot(normalize(-view.xz + 1e-5), normalize(sun.xz + 1e-5)));
+    float glint = (pow(rSun, 360.0) * 1.8 + pow(rSun, 1400.0) * 5.2 + ggx * 0.034) * (0.05 + 0.95 * road) * (1.0 - 0.7 * smoothstep(40.0, 240.0, distEye) * skyLight.w);
     vec3 specCol = mix(vec3(1.0, 0.92, 0.76), vec3(1.0, 0.64, 0.30), sunset);
-    color += specCol * (glint + 0.07 * pow(rSun, 18.0) * (0.3 + 0.7 * road)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
+    color += specCol * mix(0.7, 1.0, sunset) * (glint + 0.07 * pow(rSun, 18.0) * (0.3 + 0.7 * road)) * (1.0 - storm * 0.75) * (1.0 - cloudShadow * 0.55);
     LAY(color * vec3(0.40, 0.55, 0.71), paw * (0.95 + 0.6 * skin.y))
 
     // Surf: swells steepen over the shallows, break in a white line, and leave a sheet of foam that thins into lace as it drains.
@@ -389,6 +428,12 @@ const oceanFragment = `
     float drain = pow(roll, 1.6) * smoothstep(2.6, 0.1, surf) * 0.62;
     float waterline = 1.0 - smoothstep(-0.02, 0.20 + 0.1 * sin(setIn), surf);
     float whitecap = smoothstep(0.55, 1.15, vCrest + (c.b - 0.45) * 0.7) * clamp((wind - 0.8) * 0.5, 0.0, 0.62) * detailFade;
+    // white horses: a few in the gusts of a fair day, everywhere in a storm
+    #ifdef FLOW
+    whitecap = max(whitecap, smoothstep(0.34 - 0.2 * storm, 0.68 - 0.2 * storm, crest + (k3.z + k2.z) * 0.3) * (0.55 + 0.12 * storm) * smoothstep(1.5, 4.0, d));
+    whitecap = max(whitecap, 0.62 * smoothstep(1.0, 1.9, heavy.x + (streak - 0.5) * 1.1)); // the lip breaks in lengths
+    whitecap = max(whitecap, 0.42 * storm * smoothstep(0.35, 0.9, streak) * smoothstep(-0.15, 0.25, crest)); // spindrift, drawn out down the wind
+    #endif
     float cover = clamp(max(max(breaker, waterline * 0.78), max(drain, whitecap)), 0.0, 1.0);
     float foam = smoothstep(1.0 - cover, 1.32 - cover, froth) * smoothstep(0.0, 0.12, cover);
     vec3 foamCol = mix(vec3(0.88, 0.94, 0.94), vec3(1.0, 0.86, 0.72), sunset * 0.42) * (0.72 + 0.34 * froth) * (1.0 - cloudShadow * 0.3);
@@ -403,9 +448,9 @@ const oceanFragment = `
       vec2 rel = uv - boat.xy;
       if (dot(rel, rel) > 3900.0) continue;
       float cs = cos(boat.z), sn = sin(boat.z);
-      vec2 along = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
-      // slots 0..2 are great ships; her own slot is below zero aboard one, above zero in a canoe
-      float big = (i < 3 || boat.w < 0.0) ? 1.0 : 0.0;
+      vec2 along = vec2(rel.x * cs + rel.y * sn, rel.y * cs - rel.x * sn); // x to starboard, y astern
+      // slots 0..2 are great ships, or rival canoes in a race (heading + 20 pi); her own slot is below zero aboard a ship, above zero in a canoe
+      float big = ((i < 3 && boat.z < 50.0) || boat.w < 0.0) ? 1.0 : 0.0;
       float hull = length(along / mix(vec2(1.35, 3.7), vec2(4.4, 10.6), big));
       float wakeNoise = texture2D(uFoam, along * vec2(0.14, 0.09) + vec2(0.0, t * 0.36)).r;
       float shadow = length((along + vec2(cs * 3.0, sn * -3.0) * mix(0.35, 1.0, big)) / mix(vec2(2.0, 4.6), vec2(6.4, 13.0), big));
@@ -413,25 +458,30 @@ const oceanFragment = `
       float churn = 1.0 - smoothstep(0.04, 0.42, abs(hull - 0.94 + wobble * 0.18));
       float sail = clamp(abs(boat.w) * 0.13, 0.0, 1.0);
       if (big < 0.5) {
-        // a canoe: thin torn arms off the bow and a short boil astern, bright close in; speed draws them longer
-        float tear = texture2D(uFoam, along * vec2(0.47, 0.21) - vec2(0.0, t * 0.8)).r;
+        // a canoe: a half-size Kelvin wake with a boil astern
         float aft = max(0.0, along.y);
-        float arm = 1.0 - smoothstep(0.03, 0.34 + aft * 0.06, abs(abs(along.x) - max(0.0, along.y + 2.6) * 0.3 - 0.35 + (wakeNoise - 0.4) * 0.9));
-        arm *= smoothstep(-3.6, -2.0, along.y) * exp(-aft / (5.0 + 17.0 * sail));
-        float boil = (1.0 - smoothstep(0.15, 0.7 + aft * 0.07, abs(along.x) + (wakeNoise - 0.4) * 0.6)) * smoothstep(2.2, 3.4, along.y) * exp(-max(0.0, along.y - 3.2) / (2.5 + 9.0 * sail));
-        float froth = clamp(churn * 0.45 * smoothstep(-4.0, 3.0, along.y) + arm * 0.95 + boil, 0.0, 1.0) * sail;
-        LAY(waterBody * 1.6 + vec3(0.05, 0.12, 0.11), boil * sail * 0.45)
-        LAY(foamCol, smoothstep(1.0 - froth, 1.3 - froth, tear * 0.55 + wakeNoise * 0.3 + 0.16) * 0.92)
+        float spread = abs(along.x) - max(0.0, along.y + 3.5) * 0.31 - 0.6;
+        float tear = texture2D(uFoam, along * vec2(0.47, 0.25) - vec2(0.0, t * 0.8)).r;
+        float arm = (1.0 - smoothstep(0.04, 0.75 + aft * 0.06, abs(spread + (wakeNoise - 0.5) * 1.4))) * exp(-aft / 13.0);
+        float stern = (1.0 - smoothstep(0.0, 1.3, abs(along.x))) * smoothstep(-1.0, 2.5, along.y) * (1.0 - smoothstep(2.0, 15.0, along.y));
+        float churned = smoothstep(-4.0, 1.0, along.y) * (1.0 - smoothstep(6.0, 30.0, along.y));
+        float bubbles = clamp(churn * (0.1 + 0.8 * sail) + (arm + stern * 0.62 + 0.34 * smoothstep(0.5, -1.2, spread) * exp(-aft / 16.0)) * sail * churned, 0.0, mix(0.95, 0.74, smoothstep(2.5, 6.0, along.y)));
+        // milky water under it, torn foam on top: at half strength white would lie there as grey smoke
+        LAY(waterBody * 1.6 + vec3(0.05, 0.13, 0.13), bubbles * 0.55)
+        LAY(foamCol, smoothstep(1.0 - bubbles, 1.42 - bubbles, tear * 0.5 + wakeNoise * 0.42 + 0.12) * 0.9)
         continue;
       }
-      // Kelvin V-arms (~19.5 deg half-angle)
+      // a great ship: Kelvin V-arms (~19.5 deg half-angle) that come in broken lengths and thin out astern
+      float aft = max(0.0, along.y);
       float spread = abs(along.x) - max(0.0, along.y + 7.5) * 0.31 - 1.75;
-      float vArm = 1.0 - smoothstep(0.04, 1.55 + max(0.0, along.y) * 0.055, abs(spread + (wakeNoise - 0.5) * 2.2));
-      float sternWash = (1.0 - smoothstep(0.0, 2.2, abs(along.x))) * smoothstep(-4.0, 2.0, along.y) * (1.0 - smoothstep(2.0, 22.0, along.y));
-      float churned = smoothstep(-9.0, 2.0, along.y) * (1.0 - smoothstep(8.0, 42.0, along.y));
-      float bubbles = churn * (0.10 + 0.90 * sail) + (vArm * 0.85 + sternWash * 0.65) * sail * churned;
-      float wet = clamp(bubbles, 0.0, 1.0);
-      LAY(foamCol, smoothstep(1.0 - wet, 1.35 - wet, wakeNoise + 0.2) * 0.94)
+      float tear = texture2D(uFoam, along * vec2(0.33, 0.19) - vec2(0.0, t * 0.55)).r;
+      float gaps = smoothstep(0.36, 0.62, texture2D(uCloud, along * vec2(0.021, 0.034) - vec2(0.0, t * 0.05)).g);
+      float arm = (1.0 - smoothstep(0.04, 1.3 + aft * 0.075, abs(spread + (wakeNoise - 0.5) * 2.8))) * (0.5 + 0.5 * gaps) * exp(-aft / 32.0);
+      float sternWash = (1.0 - smoothstep(0.0, 2.6, abs(along.x))) * smoothstep(-4.0, 2.0, along.y) * exp(-aft / 11.0);
+      float churned = smoothstep(-9.0, 2.0, along.y) * (1.0 - smoothstep(30.0, 60.0, along.y));
+      float wet = clamp(churn * (0.10 + 0.72 * sail) + (arm + sternWash * 0.78) * sail * churned, 0.0, mix(0.86, 0.64, smoothstep(6.0, 26.0, along.y)));
+      LAY(waterBody * 1.6 + vec3(0.05, 0.13, 0.13), wet * 0.5)
+      LAY(foamCol, smoothstep(1.0 - wet, 1.42 - wet, tear * 0.5 + wakeNoise * 0.42 + 0.12) * 0.9)
     }
 
     WAKE_SLOT
@@ -440,7 +490,7 @@ const oceanFragment = `
     vec3 hazeCol = mix(tint, tint * vec3(1.10, 0.92, 0.76), sunset * 0.55);
     hazeCol += specCol * 0.30 * pow(max(0.0, dot(-view, normalize(vec3(sun.x, 0.0, sun.z)))), 5.0) * (1.0 - storm);
     LAY(hazeCol, haze * 0.80)
-    vec3 nightWater = color * vec3(0.045, 0.14, 0.22) + vec3(0.35, 0.58, 0.88) * glint * 0.08;
+    vec3 nightWater = color * vec3(0.045, 0.14, 0.22) + vec3(0.35, 0.58, 0.88) * (glint * 0.4 + 0.2 * pow(rSun, 34.0) * road) * (1.0 - storm * 0.8); // the moon's road
     color = mix(nightWater, color, skyLight.w);
     color *= 1.0 - storm * 0.26;
 
@@ -505,6 +555,7 @@ export function makeOcean(
         skyStorm: { value: textures['sky-storm'] },
         uMirror: { value: null as T.Texture | null },
         uFlow: { value: textures.flow },
+        uWaves: { value: textures.waves },
         uMirrorMatrix: { value: new T.Matrix4() },
         uMirrorOn: { value: 0 },
         fogColor: { value: new T.Color() }, // three fills both from scene.fog
@@ -522,8 +573,11 @@ export function makeOcean(
       uniform vec4 skyLight;
       uniform vec3 tint;
       uniform float wind;
+      uniform sampler2D uDepth;
+      uniform vec4 uKeels[4];
       varying vec3 vSurface;
       varying float vCrest;
+      ${STORM_GLSL}
       void main() {
         vec3 pos = position;
         // Concentrate radial resolution near the camera for crisp close-up Gerstner waves
@@ -551,6 +605,12 @@ export function makeOcean(
         float chop = (sin(pos.x * 0.21 - pos.z * 0.16 + clock * 1.85) * 0.032
                     + cos(pos.x * 0.15 + pos.z * 0.24 - clock * 2.12) * 0.024) * wind * nearW;
         pos.y += h + chop;
+        #ifdef FLOW
+          float storm = clamp((wind - 1.0) * 0.42, 0.0, 1.0);
+          float lull = 1.0; // round a hull
+          if (storm > 0.1) for (int i = 0; i < 4; i++) lull *= smoothstep(9.0, 36.0, distance(pos.xz, uKeels[i].xy));
+          if (storm > 0.1) pos.y += lull * stormSea(pos.xz, clock, distCam, storm).x * smoothstep(1.0, 6.0, (textureLod(uDepth, (pos.xz + vec2(${SEA_MAP}.5)) / ${SEA_MAP * 2}.0, 0.0).r - 0.8) * -10.0);
+        #endif
 
         vCrest = clamp((h + chop) / max(0.25, wind * 0.36), -1.0, 1.0);
         vSurface = pos;

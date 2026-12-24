@@ -1,27 +1,31 @@
+import { useState } from 'react'
 import { Anchor, Check, Circle, Fish as FishIcon, Lock, Medal, Sailboat, ShipWheel, Swords, Waves } from 'lucide-react'
 import type { Engine } from '@/game/engine'
 import type { Journey } from '@/game/journey'
 import { CRAFT_CAP, CRAFT_INFO, CRAFTS, craftShare, craftXpAt, freshSea, levelOf, type Craft, type SeaSave } from '@/game/water/skills'
-import { FISHES, LEGENDS, weigh } from '@/game/water/species'
+import { BAITS, FISHES, LEGENDS, weigh, type Fish } from '@/game/water/species'
 import { HUNTS } from '@/game/water/waters'
-import { allJobs, jobsOf, type Job } from '@/game/water/jobs'
-import { MEDALS, trialsOf, type Trial } from '@/game/water/regatta'
+import { allJobs, boardAt, jobsOf, type Job } from '@/game/water/jobs'
+import { HEATS, heatOf, MEDALS, trialsOf, type Trial } from '@/game/water/regatta'
 import { islands } from '@/game/world'
 import './water.css'
 
 const secs = (t: number) => (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : `${t.toFixed(1)} s`)
 const LOOK = {
   sail: { craft: 'helm', tag: 'Regatta', Icon: Sailboat }, tour: { craft: 'helm', tag: 'Grand tour', Icon: ShipWheel },
+  slalom: { craft: 'helm', tag: 'Slalom', Icon: Sailboat }, fleet: { craft: 'helm', tag: 'Great-ship cup', Icon: ShipWheel },
   swim: { craft: 'swim', tag: 'Open-water swim', Icon: Waves }, dive: { craft: 'dive', tag: 'Freedive', Icon: Anchor },
 } as const
+/** A trial of a kind with no look of its own still gets a card */
+const lookOf = (t: Trial) => (LOOK as Partial<Record<string, (typeof LOOK)[keyof typeof LOOK]>>)[t.kind] ?? { craft: t.craft, tag: 'Sea trial', Icon: Sailboat }
 const tint = (c: Craft) => ({ ['--craft' as string]: CRAFT_INFO[c].color })
 const Won = ({ medal }: { medal: number }) => (medal ? <span className={'won-medal m' + medal} title={MEDALS[medal as 1 | 2 | 3]}><Medal />{MEDALS[medal as 1 | 2 | 3]}</span> : null)
 
 function TrialCard({ t, game, go }: { t: Trial; game: Engine; go: (fn: () => void) => void }) {
-  const w = game.sim.water, had = w.save.trials[t.id], look = LOOK[t.kind], shut = w.regatta.locked(t), medal = had?.medal ?? 0
+  const w = game.sim.water, had = w.save.trials[t.id], look = lookOf(t), shut = w.regatta.locked(t), medal = had?.medal ?? 0, heat = heatOf(had)
   return (
     <article className="trial" style={tint(look.craft)}>
-      <small><look.Icon />{look.tag} · {Math.round(t.length)} m<Won medal={medal} /></small>
+      <small><look.Icon />{look.tag} · {Math.round(t.length)} m{heat > 0 && ` · ${HEATS[heat]}`}<Won medal={medal} /></small>
       <h3>{t.name}</h3>
       <p>{t.blurb}</p>
       <div className="pars">
@@ -86,8 +90,8 @@ export function HarbourBoard({ game, site, close }: { game: Engine; site: number
           <article className="trial" style={tint('gunnery')}>
             <small><Swords />Corsair hunt · {['I', 'II', 'III'][tier - 1]}<Won medal={hunt?.medal ?? 0} /></small>
             <h3>{HUNTS[tier - 1]}</h3>
-            <p>{s.j.ship.type >= 4 ? 'Seen off the harbour. Take your own ship out and clear the water.' : 'Seen off the harbour. The council lends you a ship with twelve guns until the water is clear.'}</p>
-            <div className="pars"><span className="won">{Math.round(70 * tier * (1 + site * 0.25))} guanín</span><span className="won">Ship parts</span></div>
+            <p>{s.j.ship.type >= 4 ? 'Seen off the harbour. Take your own ship out and clear the water.' : 'Seen off the harbour. The council lends you a ship with twelve guns until the water is clear.'}{w.bolder(site) > 0 && ' Each win brings them back stronger, and richer.'}</p>
+            <div className="pars"><span className="won">{w.bounty(site)} guanín</span><span className="won">Ship parts</span></div>
             <footer>
               <button onClick={() => go(() => w.hunt(site))}>Cast off</button>
               {!!hunt?.best && <em>Best {secs(hunt.best)}</em>}
@@ -129,6 +133,44 @@ function SeaAsks({ v }: { v: SeaSave }) {
   )
 }
 
+/** One harbour's line in the log; it opens to its trials, their times and a mark for the chart */
+function HarbourRow({ j, v, site }: { j: Journey; v: SeaSave; site: number }) {
+  const [open, setOpen] = useState(false), [, setMarks] = useState(0)
+  const a = islands[site], master = v.master.includes(site), label = `${a.name} harbour board`, marked = j.pin?.label === label
+  const won = ['sail', 'tour', 'slalom', 'fleet', 'swim', 'dive', 'hunt'].reduce((n, k) => n + (v.trials[`${k}:${site}`]?.medal ?? 0), 0)
+  return (
+    <li className={master ? 'done' : ''}>
+      {/* the courses are only laid out once somebody looks */}
+      <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>{master ? <Check /> : <Circle />}{a.name} · {won}/21 medals</summary>
+        {open && (
+          <>
+            <table>
+              <tbody>
+                {trialsOf(site).map((t) => {
+                  const had = v.trials[t.id], heat = heatOf(had)
+                  return (
+                    <tr key={t.id}>
+                      <th>{t.name}{heat > 0 && <small>{HEATS[heat]}</small>}</th>
+                      <td>{had?.best ? secs(had.best) : 'not run'}</td>
+                      {t.par.map((p, n) => <td key={n} className={(had?.medal ?? 0) >= 3 - n ? 'won' : ''}><i className={'gsb'[n]} />{secs(p)}</td>)}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <button disabled={marked} onClick={() => { j.pin = { ...boardAt(site), label }; setMarks((n) => n + 1) }}>{marked ? 'Marked on the chart' : 'Mark on chart'}</button>
+          </>
+        )}
+      </details>
+    </li>
+  )
+}
+
+const WATERS = { flat: 'shallows', reef: 'reef', open: 'open water' } as const, WHEN = { any: 'any hour', day: 'day', dusk: 'dawn and dusk', night: 'night' } as const
+/** Where, when, on what and how deep: what the log knows of a fish nobody has landed yet */
+export const fishHint = (f: Fish) => [f.where.map((h) => WATERS[h]).join(', '), WHEN[f.hours], f.bait.map((b) => BAITS[b]).join(', '), `${f.depth[0]}-${f.depth[1]} m`].join(' · ')
+
 /** The journal's Seamanship page: crafts, side quests, medals and the angler's log */
 export function Seamanship({ j }: { j: Journey }) {
   const v = j.sea ?? freshSea()
@@ -148,11 +190,8 @@ export function Seamanship({ j }: { j: Journey }) {
       </div>
       <SeaAsks v={v} />
       <h2>Harbours</h2>
-      <ul className="duties">
-        {islands.slice(0, 8).map((a) => {
-          const won = ['sail', 'tour', 'swim', 'dive', 'hunt'].reduce((n, k) => n + (v.trials[`${k}:${a.id}`]?.medal ?? 0), 0)
-          return <li key={a.id} className={v.master.includes(a.id) ? 'done' : ''}>{v.master.includes(a.id) ? <Check /> : <Circle />}{a.name} · {won}/15 medals</li>
-        })}
+      <ul className="harbours">
+        {islands.slice(0, 8).map((a) => <HarbourRow key={a.id} j={j} v={v} site={a.id} />)}
       </ul>
       <h2>Angler’s log<small>{FISHES.filter((f) => v.fish[f.id]).length}/{FISHES.length}</small></h2>
       <div className="fishlog">
@@ -161,7 +200,7 @@ export function Seamanship({ j }: { j: Journey }) {
           return (
             <figure key={f.id} className={had ? '' : 'unknown'}>
               <img src={`/water/log/${f.id}.webp`} alt="" loading="lazy" />
-              <figcaption><b>{had ? f.name : f.taino}</b><small>{had ? `${had.n} landed · best ${weigh(had.best / 1000)}` : `${f.where.map((h) => ({ flat: 'shallows', reef: 'reef', open: 'open water' })[h]).join(', ')}`}</small></figcaption>
+              <figcaption><b>{had ? f.name : f.taino}</b><small>{had ? `${had.n} landed · best ${weigh(had.best / 1000)}` : fishHint(f)}</small></figcaption>
             </figure>
           )
         })}

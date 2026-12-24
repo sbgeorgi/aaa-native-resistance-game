@@ -59,17 +59,25 @@ export class Marine {
   catchCount = 0
 
   reset() {
-    this.hook = this.drop = null; this.trim = .46; this.canvas = .48; this.manual = false; this.recoil = 0; this.leeway = 0; this.rudder = 0; this.fired.fill(-9)
+    this.hook = this.drop = null; this.trim = .46; this.canvas = .48; this.manual = false; this.groove = this.idle = 0; this.recoil = 0; this.leeway = 0; this.rudder = 0; this.fired.fill(-9)
   }
+  /** 0..1: how settled a great ship trimmed by hand is in the groove; simulation.ts gives her up to an eighth more speed for it */
+  groove = 0
+  /** Seconds since the sheets were last touched: after twenty the crew take them back */
+  private idle = 0
   update(p: Point, dt: number, time: number, storm: boolean, heading: number, speed: number, large: boolean, fwd: number, rudder: number, sheet: number, full: boolean, assisted: boolean, cap: number) {
     this.wind = windAt(p, time, storm, heading, Math.max(0, speed))
     this.rudder = mix(this.rudder, rudder, 1 - Math.exp(-dt * 4.6))
     this.recoil = mix(this.recoil, 0, 1 - Math.exp(-dt * 3.8))
-    if (sheet) { this.manual = true; this.trim = clamp(this.trim + sheet * dt * .65, .045, 1) }
+    // only a great ship is trimmed by hand
+    if (sheet && large) { this.manual = true; this.idle = 0; this.trim = clamp(this.trim + sheet * dt * .65, .045, 1) }
+    else if ((this.idle += dt) > 20) this.manual = false
     if ((assisted && !this.manual) || !large) this.trim = mix(this.trim, this.wind.desired, 1 - Math.exp(-dt * 1.7))
     const load = fwd > 0 ? (full ? 1 : .84) : fwd < 0 ? .07 : 0
     this.canvas = mix(this.canvas, load, 1 - Math.exp(-dt * 1.65))
-    const trimEfficiency = .35 + .65 * Math.exp(-8.5 * (this.trim - this.wind.desired) ** 2)
+    const eff = Math.exp(-8.5 * (this.trim - this.wind.desired) ** 2), trimEfficiency = .35 + .65 * eff
+    const want = large && this.manual && fwd > 0 ? clamp((eff - .84) / .14) : 0
+    this.groove = want > this.groove ? Math.min(want, this.groove + .42 * dt) : Math.max(want, this.groove - .7 * dt)
     const drive = this.wind.drive * trimEfficiency * clamp(this.wind.strength / 8.3, .74, 1.36)
     this.leeway = large ? -Math.sin(this.wind.relative) * Math.max(0, speed) * (.035 + .13 * (1 - drive)) : 0
     return cap * (fwd < 0 ? -.25 : fwd > 0 ? (.13 + drive) * this.canvas : 0)

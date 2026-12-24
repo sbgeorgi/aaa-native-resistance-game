@@ -8,9 +8,9 @@ import type { Simulation } from '../simulation'
 import { angle, clamp, dist, ground, islands, mix, place, step, tau, tide, type Point } from '../world'
 import { Angling } from './angling'
 import { Gunnery } from './gunnery'
-import { jobsOf, type Deed } from './jobs'
+import { boardAt, jobsOf, type Deed, type Job } from './jobs'
 import { DeepLine } from './line'
-import { Regatta, trialsOf } from './regatta'
+import { laidOf, layNext, Regatta, trialsOf, type Trial } from './regatta'
 import { CRAFT_INFO, CRAFTS, freshSea, levelOf, perkById, Stroke, type Craft, type SeaSave } from './skills'
 import { FISHES, LEGENDS, type Fish } from './species'
 
@@ -60,6 +60,10 @@ export class Waters {
   private dive = { deep: 0, time: 0, shift: false }
   private was = false
   private spent = false
+  /** The board has been pointed out once this session */
+  private told = false
+  /** The shut post last explained */
+  private shut = ''
   constructor(readonly sim: Simulation) {}
 
   /** A trial, a line dive, a fish on or a hunt has your whole attention: the HUD puts the quest tracker and the land hints away */
@@ -88,10 +92,10 @@ export class Waters {
       s.persist()
     }
   }
-  /** Reading a harbour board takes on what its people ask */
-  readBoard(site: number) {
+  /** Reading a harbour board takes on what its people ask; an errand or a start post takes on only its own */
+  readBoard(site: number, asked: (job: Job) => unknown = () => true) {
     const done = (this.saveNow.jobs ??= {})
-    for (const job of jobsOf(site)) done[job.id] ??= 0
+    for (const job of jobsOf(site)) if (asked(job)) done[job.id] ??= 0
   }
 
   // ---- Crafts ----
@@ -146,6 +150,7 @@ export class Waters {
     if (s.input.hit('sprint') && going) {
       const q = k.tap(this.window)
       if (q >= 0) {
+        if (q > 0.8) this.regatta.fill(0.03)
         j.stamina = Math.max(0, j.stamina - 1.1)
         sound.play('oar')
         for (const side of [-1, 1]) {
@@ -163,6 +168,11 @@ export class Waters {
     if (sprint) (j.stamina = Math.max(0, j.stamina - 5.5 * dt)), (s.staminaTime = s.time)
     // the little sail helps down the wind and drags against it
     const breeze = 1 - 0.07 * Math.cos(s.marine.wind.relative), r = this.regatta
+    // a surge is earned: clean strokes, a ridden swell and her wash fill the meter, the dodge key spends half of it
+    if (r.run) {
+      if (s.input.hit('dodge')) r.surge()
+      r.fill(dt * ((this.surf > 0.55 ? 0.07 : 0) + (r.run.draft > 0.3 ? 0.12 : 0)))
+    }
     const drive = fwd < 0 ? 0.5 : 0.93 + 0.25 * k.rhythm + 0.07 * k.drive + (sprint ? 0.14 * (1 - k.rhythm) : 0)
     const top = fwd * cap * drive * breeze * (1 + 0.01 * this.level('helm')) * (r.boost > 0 ? 1.2 : 1) * (1 + (r.run?.draft ?? 0) * (this.perk('draft') ? 0.15 : 0.1)) * r.air
     v = mix(v, top, 1 - Math.exp(-dt * (going ? 1.5 : fwd < 0 ? 1.4 : 0.62)))
@@ -268,7 +278,40 @@ export class Waters {
 
   // ---- The harbour board ----
   board(site: number): Point {
-    return place(site, -7.4, 6)
+    return boardAt(site)
+  }
+  /** A story beat that sails or swims: the start posts keep out of its way */
+  get storyAfloat() {
+    const s = this.sim, k = s.task?.kind, g = k && s.goal
+    return k === 'race' || (!!g && ground(g) < -1)
+  }
+  /** The start of a trial within reach, in the craft it is raced in (arms for the swim and the descent) */
+  private starting(): { label: string; d: number; use: () => void } | null {
+    const s = this.sim
+    // a fresh result keeps E for "again"
+    if (this.regatta.run || this.regatta.result || s.inBattle || s.diving || !(s.swimming || s.sailing) || this.storyAfloat) return null
+    let near: { label: string; d: number; use: () => void } | null = null
+    for (const t of laidOf(s.location)) {
+      const d = dist(s.j, t.start)
+      // (from a great ship's deck only the cup is offered)
+      // a swimmer touches the post: a wider reach put a race on E over the wrecks and chests round it
+      if (d >= (near?.d ?? (s.swimming ? 3.5 : 10)) || (t.craft !== 'helm') !== s.swimming || (!s.swimming && s.j.aboard >= 4 && t.kind !== 'fleet')) continue
+      const shut = this.regatta.locked(t)
+      if (shut) {
+        // a shut post is explained once and leaves E to the boat: Disembark stays
+        if (this.shut !== t.id) (this.shut = t.id), s.brief(`${t.name} · ${shut}`, 3.6)
+        continue
+      }
+      near = {
+        d, label: `${t.name} · gold ${t.par[0]} s`,
+        use: () => {
+          // only the job this race counts for: no fishing or gunnery asks nobody took
+          this.readBoard(t.site, (job) => job.count({ kind: 'trial', trial: t.kind, site: t.site, medal: 3 }))
+          this.regatta.begin(t.id)
+        },
+      }
+    }
+    return near
   }
   /** What a fisher of this island wants next: one fish of a size, never one the player cannot hold yet */
   ask(site: number): Ask {
@@ -310,6 +353,16 @@ export class Waters {
     s.pulse('burst', 14, s.j, 0xffcf62)
     sound.play('warden')
   }
+  /** How much bolder the corsairs here have grown: a step for each win after the second, one back for each loss, 2 at most, none on Story.
+   *  Kept in the mark's `heat`, so a save from before starts at the bottom */
+  bolder(site: number) {
+    return this.sim.j.settings.difficulty === 'Story' ? 0 : clamp(this.save.trials[`hunt:${site}`]?.heat ?? 0, 0, 2)
+  }
+  /** What clearing this harbour pays now */
+  bounty(site: number) {
+    const medal = this.save.trials[`hunt:${site}`]?.medal ?? 0, tier = Math.min(3, medal + 1)
+    return Math.round((medal < tier ? 70 : 25) * tier * (1 + site * 0.25) * (1 + 0.1 * this.bolder(site)))
+  }
   /** Raises corsairs off this harbour and puts you on a deck with guns */
   hunt(site: number) {
     const s = this.sim, j = s.j, tier = Math.min(3, (this.save.trials[`hunt:${site}`]?.medal ?? 0) + 1), mine = j.ship.type >= 4
@@ -328,11 +381,11 @@ export class Waters {
     this.lent = !mine
     if (this.lent) this.saveNow.lent = true
     s.refresh()
-    const plan = tier === 1 ? [250, 250] : tier === 2 ? [640] : [820, 320], hard = 1 + site * 0.16
+    const plan = tier === 1 ? [250, 250] : tier === 2 ? [640] : [820, 320], hard = 1 + site * 0.16, bold = this.bolder(site)
     this.huntTier = tier
     s.combat.start('Corsair', plan.length, at, 'bounty', `hunt_${site}_${tier}`)
     s.combat.mobs.forEach((m, k) => {
-      Object.assign(m, step(at, k * 2.4 + 0.6, plan.length > 1 ? 26 : 0), { name: plan[k] > 400 ? 'Corsair nao' : 'Corsair launch', max: Math.round(plan[k] * hard), power: Math.round(11 * (1 + site * 0.1)) })
+      Object.assign(m, step(at, k * 2.4 + 0.6, plan.length > 1 ? 26 : 0), { name: plan[k] > 400 ? 'Corsair nao' : 'Corsair launch', max: Math.round(plan[k] * hard * (1 + 0.05 * bold)), power: Math.round(11 * (1 + site * 0.1) * (1 + 0.025 * bold)) })
       m.hp = m.max
       m.size = 1
       this.guns.ship(m).big = plan[k] > 400
@@ -344,9 +397,11 @@ export class Waters {
   }
   huntWon(reward: string) {
     const [, a, b] = reward.split('_'), site = +a, tier = +b, s = this.sim, v = this.saveNow, id = `hunt:${site}`, had = v.trials[id], first = (had?.medal ?? 0) < tier, time = this.hunting ? s.time - this.hunting.t : 0
-    v.trials[id] = { best: had?.best ? Math.min(had.best, time) : time, medal: Math.max(had?.medal ?? 0, tier), runs: (had?.runs ?? 0) + 1 }
+    const gold = this.bounty(site) // before this win is counted: what was offered is what is paid
+    const runs = (had?.runs ?? 0) + 1, heat = runs > 2 && s.j.settings.difficulty !== 'Story' ? Math.min(2, (had?.heat ?? 0) + 1) : had?.heat
+    v.trials[id] = { best: had?.best ? Math.min(had.best, time) : time, medal: Math.max(had?.medal ?? 0, tier), runs, ...(heat && { heat }) }
     v.rank++
-    s.life.spill(s.j, { gold: Math.round((first ? 70 : 25) * tier * (1 + site * 0.25)), xp: (60 + 60 * tier) * (1 + site * 0.3), rolls: first ? ['elite', 'foot'] : ['foot'], give: { part: 1 + tier } })
+    s.life.spill(s.j, { gold, xp: (60 + 60 * tier) * (1 + site * 0.3), rolls: first ? ['elite', 'foot'] : ['foot'], give: { part: 1 + tier } })
     if (first) s.j.stones++
     this.gain('gunnery', 60 + 50 * tier)
     s.life.herald('The water is clear', `${HUNTS[tier - 1]} · ${islands[site].name}`, 'contract', 3.4)
@@ -383,10 +438,13 @@ export class Waters {
     this.regatta.update(dt)
     this.guns.update(dt)
     this.line.update(dt)
-    // the board says so once, the first time a pilot passes it with the harbour at peace
-    if (!j.sea && s.living && !s.inBattle && s.location < 8 && j.mission > 0 && dist(j, this.board(s.location)) < 26) {
-      this.saveNow.rank = 0
-      s.brief('The harbour board · regattas, fishing, pearl dives and corsair hunts', 5, true)
+    // this harbour's courses, one a tick on the way in
+    layNext(s.location)
+    // the harbour says once what its water offers, until a board there is read (only reading one takes on jobs)
+    if (!this.told && s.living && !s.inBattle && !this.regatta.run && s.location < 8 && j.mission > 0 && s.task?.kind !== 'race' &&
+      !Object.keys(this.save.jobs ?? {}).length && (s.sailing || s.swimming || (!s.below && dist(j, this.board(s.location)) < 60))) {
+      this.told = true
+      s.brief('Races, fishing, dives and hunts: the harbour board on any pier (on your compass)', 5, true)
     }
     // practice: a little for every stretch of water covered
     const d = dist(j, this.from)
@@ -427,11 +485,12 @@ export class Waters {
   }
   prompt(): { label: string; d: number; use: () => void } | null {
     const s = this.sim
-    const line = this.line.prompt()
-    if (line) return line
-    if (s.below || s.location >= 8 || s.swimming) return null
+    const line = this.line.prompt(), start = s.below ? null : this.starting()
+    if (line && !(start && start.d < line.d)) return line // Bastion's dash starts beside the buoy: the nearer one asks
+    if (s.below || s.location >= 8) return null
+    if (s.swimming) return start
     const at = this.board(s.location), d = dist(s.j, at)
-    return d < 3.4 ? { label: 'Harbour board', d, use: () => { this.readBoard(s.location); s.menu({ type: 'harbour', value: s.location }) } } : null
+    return d < 3.4 ? { label: 'Harbour board', d, use: () => { this.readBoard(s.location); s.menu({ type: 'harbour', value: s.location }) } } : start
   }
   /** A line from the shore: only where the sea is right in front of you */
   shore() {
@@ -446,6 +505,10 @@ export class Waters {
       const b = this.board(id)
       if (site !== undefined || dist(s.j, b) < r) out.push({ ...b, id: `harbour:${id}`, kind: ownsPin, label: 'Harbour board · races, fishing, dives, hunts', state: 'ready', color: '#7fe0d6', site: id })
     }
+    // start posts: on the compass once you are on or in the water, on an island's chart always
+    if (id < 8 && !s.below && !this.regatta.run && (site !== undefined || s.sailing || s.swimming))
+      for (const t of site !== undefined ? trialsOf(id) : laidOf(id)) if (site !== undefined || dist(s.j, t.start) < r)
+        out.push({ x: t.start.x, z: t.start.z, id: `start:${t.id}`, kind: 'trial', label: `${t.name} · ${this.regatta.locked(t) || 'start'}`, state: this.regatta.locked(t) ? 'spent' : 'ready', color: '#ffb0a0', site: id })
     const g = this.regatta.goal
     if (g && site === undefined) out.push({ x: g.x, z: g.z, id: 'gate', kind: 'event', label: g.label, state: 'live', color: '#ffd45e' })
     if (site === undefined && s.sailing && !this.regatta.run) for (const [k, o] of this.angling.shoals().entries()) if (dist(s.j, o) < r) out.push({ x: o.x, z: o.z, id: `shoal:${k}`, kind: 'reef', label: 'Shoal', state: 'ready', color: '#bfe9ff' })

@@ -11,6 +11,7 @@ import { CHARM_IDS } from './satchel'
 import { propSites } from './props'
 import type { Prompt, Simulation } from './simulation'
 import { sound } from './sound'
+import { jobsOf } from './water/jobs'
 import { wildSites } from './wilds'
 import { angle, dist, ground, islands, place, rand, road, step, tau, village, type Point, type Site } from './world'
 
@@ -145,6 +146,8 @@ export class Errands {
     e.on[q.id] = 0
     e.track = (e.track ?? []).filter((id) => id in e.on)
     if (e.track.length < TRACKED) e.track.push(q.id)
+    const job = q.steps[0].job
+    if (job) this.sim.water.readBoard(q.site, (v) => v.id === job) // that job counts from now, no other
     this.clock = 0
     sound.play('bell')
     this.sim.brief(`${q.name} · ${q.steps[0].label}`)
@@ -174,15 +177,15 @@ export class Errands {
     delete e.on[q.id]
     e.track = (e.track ?? []).filter((id) => id !== q.id)
     e.done.push(q.id)
-    const { j } = s, al = s.life.al(j), much = q.end || q.unique ? 2 : 1
+    const { j } = s, al = s.life.al(j), much = q.end || q.unique ? 2 : 1, sea = q.steps[0].kind === 'sea' // its job has paid the guanín and the craft
     if (q.stones) j.stones = Math.min(999, j.stones + q.stones)
     if (q.pearl) s.deep.greatPearl(q.pearl)
     s.life.herald(q.name, 'Side quest finished', 'contract', 4)
     s.pulse('storm', 5, j, 0xffcf62)
     sound.play('clear')
     s.life.spill(j, {
-      al, rolls: ['elite'], rarity: q.unique ? 'unique' : q.end ? 'legendary' : 'rare', gold: (60 + 12 * al) * much,
-      xp: Math.max(q.xp ?? 0, killXp(al, 'boss') * 1.5 * much), give: { [CHARM_IDS[hash(q.id) % CHARM_IDS.length]]: 2 * much },
+      al, rolls: ['elite'], rarity: q.unique ? 'unique' : q.end ? 'legendary' : 'rare', gold: sea ? 0 : (60 + 12 * al) * much,
+      xp: sea ? q.xp : Math.max(q.xp ?? 0, killXp(al, 'boss') * 1.5 * much), give: { [CHARM_IDS[hash(q.id) % CHARM_IDS.length]]: 2 * much },
     })
   }
   /** What is said when a step is over, then the next one */
@@ -232,6 +235,10 @@ export class Errands {
         return
       case 'dive':
         if (d < 9 && s.diving && s.y < -1.2 && !s.inBattle) this.close(q, n)
+        return
+      case 'sea':
+        // -1: the job is paid, perhaps before anyone asked
+        if (s.water.save.jobs?.[st.job!] === -1 && !s.inBattle) this.close(q, n)
         return
       case 'night':
         if (s.night) this.close(q, n)
@@ -377,7 +384,9 @@ export class Errands {
   }
   private row(q: Errand) {
     const r = this.run(q), st = q.steps[r.n], at = this.goal(q)
-    return { id: q.id, name: q.name, step: st.label, site: q.site, n: r.hit.size, of: spotsOf(q).steps[r.n].length, d: Math.round(dist(this.sim.j, at)), at, tracked: this.kept.track?.includes(q.id) ?? false }
+    // a sea step counts what its job counts
+    const job = st.job ? jobsOf(q.site).find((v) => v.id === st.job) : undefined, had = job ? (this.sim.water.save.jobs?.[job.id] ?? 0) : 0
+    return { id: q.id, name: q.name, job: job?.id, step: st.label, site: q.site, n: job ? (had < 0 ? job.goal : had) : r.hit.size, of: job?.goal ?? spotsOf(q).steps[r.n].length, d: Math.round(dist(this.sim.j, at)), at, tracked: this.kept.track?.includes(q.id) ?? false }
   }
   /** The tracked ones, three at most */
   get view() {

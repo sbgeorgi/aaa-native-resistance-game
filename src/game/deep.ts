@@ -261,7 +261,7 @@ export class Deep {
     const s = this.sim, d = dist(s.j, o), spent = o.state === 'spent'
     switch (o.kind) {
       case 'vent': case 'airbell':
-        if (this.submerged && d < 2.2 && s.y - o.y < 5) this.air = true
+        if (this.submerged && d < 2.2 && s.y - o.y < 5 && !s.water.line.under) this.air = true
         return
       case 'clam': {
         const up = !spent && this.agape(o)
@@ -437,7 +437,7 @@ export class Deep {
   private battle(dt: number) {
     const s = this.sim, c = s.combat, j = s.j, f = this.fight
     if (!f) {
-      if (!s.diving || s.y > UNDER || c.mobs.length || s.time < this.calm || s.dying > 0) return
+      if (!s.diving || s.y > UNDER || c.mobs.length || s.time < this.calm || s.dying > 0 || s.water.line.under) return
       for (const p of this.near) {
         if (dist(j, p) > 12 || !this.guarded(p)) continue
         const squad = SQUAD[this.squadAt(p)!], gate = creatureGate.check([squad])
