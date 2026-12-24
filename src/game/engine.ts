@@ -586,11 +586,7 @@ export class Engine {
    *  for a shader) but whole, shadows and mirror included, until nothing new turns up; then the game starts. */
   private async ready(signal: AbortSignal) {
     const programs = this.gl.info.programs as unknown as { isReady(): boolean }[]
-    let drawn = false
     await settle(() => {
-      // the first frame has asked for what it needs: more of them only slow the decoding of what arrives
-      if (fetching && drawn) return false
-      drawn = true
       const before = programs.length
       this.renderFrame(false, true, true)
       return !this.gate!(false) && !fetching && programs.length === before && programs.every((p) => p.isReady())
