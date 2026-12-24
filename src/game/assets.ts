@@ -549,6 +549,8 @@ async function loadAll(
   models.forEach((name) =>
     meshes[name].traverse((m) => {
       if (!(m instanceof T.Mesh)) return
+      // glTF pictures come in at anisotropy 1 and smear at a slant
+      for (const t of Object.values(m.material)) if (t instanceof T.Texture) t.anisotropy = compact ? 2 : 8
       if (!compact && (name === 'amana' || name === 'villager' || name === 'expedition' || (name === 'sovereign' && !/Watch|Lintel/.test(m.name)))) soften(m.geometry)
       if (name === 'sovereign') {
         const stone = /Watch|Lintel/.test(m.name)
