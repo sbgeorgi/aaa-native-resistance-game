@@ -9,7 +9,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   return { title: `${getScenario(isScenario(mode) ? mode : 'sail').name} | Tideborn Playtest` }
 }
 
-export default async function PlayPage({ searchParams }: { searchParams: Promise<{ mode?: string; quality?: string }> }) {
-  const { mode, quality } = await searchParams
-  return <GamePlay mode={isScenario(mode) ? mode : 'sail'} quality={isQuality(quality) ? quality : 'Balanced'} />
+export default async function PlayPage({ searchParams }: { searchParams: Promise<{ mode?: string; quality?: string; difficulty?: string }> }) {
+  const { mode, quality, difficulty } = await searchParams
+  return <GamePlay mode={isScenario(mode) ? mode : 'sail'} quality={isQuality(quality) ? quality : 'Balanced'} difficulty={difficulty === 'Story' || difficulty === 'Hard' ? difficulty : 'Normal'} />
 }

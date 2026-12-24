@@ -11,7 +11,8 @@ import type { Simulation, Overlay } from '@/game/simulation'
 import type { Control } from '@/game/input'
 import type { FieldMetrics } from '@/game/field'
 import { maxHp, maxSpirit, maxStamina } from '@/game/journey'
-import { vessels } from '@/game/catalog'
+import { vessels, type Settings } from '@/game/catalog'
+import { tellText } from '@/ui/hud/tell'
 import { clamp, dist } from '@/game/world'
 import { ZoneStar } from '@/ui/ZoneStar'
 import { CombatText } from '@/ui/hud/CombatText'
@@ -60,7 +61,7 @@ function Action({ engine, control, children, label }: { engine: RuntimeSurface |
     onClick={(event) => { if (event.detail === 0) { engine?.sim.input.down(control); setTimeout(() => engine?.sim.input.up(control), 150) } }}>{children}</button>
 }
 
-export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQuality }) {
+export function GamePlay({ mode, quality, difficulty = 'Normal' }: { mode: ScenarioId; quality: LabQuality; difficulty?: Settings['difficulty'] }) {
   const trial = getTrial(mode), scenario = getScenario(mode)
   const canvas = useRef<HTMLCanvasElement>(null), gameRoot = useRef<HTMLElement>(null), player = useRef<RuntimeSurface | null>(null)
   const [round, restart] = useState(0)
@@ -84,7 +85,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       try {
         const [{ Engine: Runtime }, { fieldJourney }, { sound: audio }] = await Promise.all([chart ? import('@/game/chart-engine') : import('@/game/engine'), import('@/game/field'), import('@/game/sound')])
         if (!canvas.current || stop.signal.aborted) return
-        const j = fieldJourney(mode, quality)
+        const j = fieldJourney(mode, quality, difficulty)
         audio.configure(j.settings)
         const unlock = () => audio.unlock()
         window.addEventListener('pointerdown', unlock, { signal: stop.signal })
@@ -105,7 +106,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       }
     })()
     return () => { stop.abort(); reportControl.current?.abort(); current?.dispose(); if (player.current === current) player.current = null }
-  }, [mode, quality, round, chart])
+  }, [mode, quality, difficulty, round, chart])
 
   const resume = () => { setPanel(null); player.current?.resume() }
   useEffect(() => {
@@ -170,7 +171,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       </aside>}
       <div className="lab-world-markers" aria-hidden="true">
         {frame.marker?.visible && <div className="lab-waypoint" style={{ left: `${frame.marker.x * 100}%`, top: `${frame.marker.y * 100}%` }}><i /><span>{r.distance !== null ? `${r.distance} m` : 'Waypoint'}</span></div>}
-        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.stunned ? 'STAGGERED · RIPOSTE' : n.warning ? n.heavy ? 'HEAVY · DODGE' : 'PARRY · WIND-UP' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
+        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.stunned ? 'STAGGERED · RIPOSTE' : n.tell && engine ? tellText(n.tell, engine.sim.combat).text : n.warning ? '!' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
       </div>
       <span className="lab-crosshair" aria-hidden="true" />
       {!panel && (r.notice || r.scenePrompt) && <div className="lab-game-notice">{r.notice || r.scenePrompt}</div>}
