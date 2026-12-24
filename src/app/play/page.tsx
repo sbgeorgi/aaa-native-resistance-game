@@ -9,7 +9,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
   return { title: `${getScenario(isScenario(mode) ? mode : 'sail').name} | Tideborn Playtest` }
 }
 
-export default async function PlayPage({ searchParams }: { searchParams: Promise<{ mode?: string; quality?: string; difficulty?: string }> }) {
-  const { mode, quality, difficulty } = await searchParams
-  return <GamePlay mode={isScenario(mode) ? mode : 'sail'} quality={isQuality(quality) ? quality : 'Balanced'} difficulty={difficulty === 'Story' || difficulty === 'Hard' ? difficulty : 'Normal'} />
+export default async function PlayPage({ searchParams }: { searchParams: Promise<{ mode?: string; quality?: string; difficulty?: string; view?: string }> }) {
+  const { mode, quality, difficulty, view } = await searchParams
+  const id = isScenario(mode) ? mode : 'sail' // keyed: the card's Next is a fresh trial
+  return <GamePlay key={id} mode={id} chart={view === 'chart'} quality={isQuality(quality) ? quality : 'Balanced'} difficulty={difficulty === 'Story' || difficulty === 'Hard' ? difficulty : 'Normal'} />
 }

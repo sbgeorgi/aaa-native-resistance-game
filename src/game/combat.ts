@@ -1080,6 +1080,7 @@ export class Combat {
       }
     }
     if (block && half) s.brief('Half block', 1)
+    if (s.field && !block) s.field.taken++
     // A swing from the attacker's left lands on the defender's right
     this.hitZone = melee ? MIRROR[source!.zone] : null // a ranged or world hit must not replay the last blade's side
     if (block) this.blockFx = 0.35

@@ -438,6 +438,7 @@ export class Gunnery {
     const n = v.hit
     const text = n === 6 ? 'Perfect broadside' : n && v.rake ? 'Raked her' : n >= 4 ? 'Well laid' : n ? 'Some strike' : !o ? 'No one in the arc' : v.short >= v.over && v.short >= v.wide ? 'Short' : v.over >= v.wide ? 'Over' : 'Wide'
     this.verdict = { text, n, at: this.s.time }
+    if (n && this.s.field) this.s.field.volleysLanded++
     if (n === 6) this.w.gain('gunnery', 8, true)
     else if (n && v.rake) this.w.gain('gunnery', 6, true)
   }

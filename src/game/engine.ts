@@ -1516,6 +1516,7 @@ export class Engine {
   dispose() {
     if (this.destroyed) return
     this.destroyed = true
+    creatureGate.check = () => 'ready'
     this._ro?.disconnect()
     this._ro = null
     this.cancel.abort()

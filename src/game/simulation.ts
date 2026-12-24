@@ -124,6 +124,7 @@ export type Panel =
   | 'delve' // the temple door: depth and omens; title 'deeper' after a warden falls
   | 'boon'
   | 'tally'
+  | 'result' // a practice trial's result card
   | 'harbour' // the harbour board: races, dives, asks and hunts of island `value`
 export type Overlay = {
   type: Panel

@@ -142,4 +142,49 @@ i.release.add('attack');tick(s,.06);assert.ok(s.combat.pending);const hp=foe.hp;
   s.field.fail('lost'); tick(s,.1)
   assert.ok(overlays.includes('defeat'))
 }
+// The result card: it opens once, a beat after the clear; only hits past the guard count; a lost run has no vitality after a fall and records nothing
+{
+  const { recordBest, rankOf, nextScenario, readMuted, writeMuted } = require('../src/lib/trial-results.ts')
+  const data = new Map(); let store = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)) }
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => store })
+  const won = create('duel'), foe = won.s.combat.mobs[0]
+  Object.assign(foe, step(won.s.j, won.s.facing, 2))
+  won.s.combat.safe = 0; won.s.combat.guard = false; won.s.combat.damage(10, foe)
+  won.s.combat.safe = 0; won.s.combat.guard = true; won.s.combat.guardAt = won.s.time - 2; won.s.combat.guardZone = 'top'; foe.zone = 'top'; won.s.combat.damage(10, foe)
+  assert.equal(won.s.field.taken, 1, 'a blocked blow is not a hit taken')
+  won.s.field.hits = 1; foe.hp = 0; tick(won.s, .5)
+  assert.ok(won.s.field.done && !won.overlays.includes('result'), 'the clear is seen before the card')
+  tick(won.s, 1.5); won.s.paused = false; tick(won.s, 1.5)
+  assert.equal(won.overlays.filter((o) => o === 'result').length, 1)
+  const run = won.s.field.result(won.s, true)
+  assert.ok(won.s.field.joined && run.taken === 1 && run.vitality > 0 && run.vitality < 100 && run.score > 325 && run.score <= 1000 && !run.reason)
+  assert.deepEqual([rankOf(895), rankOf(894), rankOf(805), rankOf(690), rankOf(689)], ['S', 'A', 'A', 'B', 'C'])
+  assert.deepEqual([nextScenario('duel').id, nextScenario('shore')], ['gauntlet', undefined])
+  const clear = (score, seconds, win = true, difficulty = 'Normal') => recordBest('duel', difficulty, { ...run, won: win, score, seconds })
+  assert.deepEqual(clear(700, 30), { best: { score: 700, seconds: 30 }, beaten: false }, 'a first clear beats nothing')
+  assert.deepEqual(clear(650, 10), { best: { score: 700, seconds: 30 }, beaten: false })
+  assert.deepEqual(clear(700, 29), { best: { score: 700, seconds: 29 }, beaten: true }, 'the same score, faster')
+  assert.deepEqual(clear(900, 40), { best: { score: 900, seconds: 40 }, beaten: true })
+  assert.deepEqual(clear(999, 5, false), { best: { score: 900, seconds: 40 }, beaten: false }, 'a lost run records nothing')
+  assert.equal(clear(500, 50, true, 'Hard').beaten, false, 'each difficulty has its own best')
+  assert.deepEqual(clear(1, 999, false).best, { score: 900, seconds: 40 })
+  for (const junk of ['{nope', 'null', '[1]', '7', '{"duel:Normal":{"score":"900","seconds":1}}', '{"duel:Normal":{"score":1e9,"seconds":1}}', '{"duel:Normal":null}']) {
+    data.set('tideborn.trial-bests.v1', junk)
+    assert.deepEqual(clear(600, 20, false), { best: null, beaten: false }, junk)
+    assert.deepEqual(clear(600, 20), { best: { score: 600, seconds: 20 }, beaten: false }, junk)
+  }
+  writeMuted(true); assert.equal(readMuted(), true); writeMuted(false); assert.equal(readMuted(), false)
+  store = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('full') } }
+  assert.deepEqual(clear(600, 20), { best: { score: 600, seconds: 20 }, beaten: false })
+  writeMuted(true); assert.equal(readMuted(), false)
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('SecurityError') } })
+  assert.equal(clear(600, 20).beaten, false); writeMuted(true); assert.equal(readMuted(), false)
+  delete globalThis.localStorage
+  const fell = create('duel'); fell.s.die(); tick(fell.s, 1.5)
+  assert.ok(fell.overlays.includes('defeat') && !fell.s.field.done)
+  assert.equal(fell.s.field.result(fell.s, false).vitality, 0, 'a fall leaves nothing, though she is restored')
+  const sunk = create('broadside'); tick(sunk.s, .2); sunk.s.combat.safe = 0; sunk.s.combat.damage(1e6, sunk.s.combat.mobs[0])
+  const lost = sunk.s.field.result(sunk.s, false)
+  assert.ok(lost.vitality === 0 && /hull/.test(lost.reason))
+}
 console.log('11 trial starts; wind polar, four-point buoyancy, fishing tension, three sailing marks, cannon reload and impact, diving, glide, and timed counter passed.')

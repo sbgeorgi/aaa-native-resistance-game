@@ -89,6 +89,7 @@ const headings: Record<Panel, [string, string]> = {
   boon: ['', 'Choose a boon'],
   tally: ['', 'Back to the light'],
   harbour: ['Races, fish, dives and hunts', 'Harbour board'],
+  result: ['', ''], // the practice screen draws it
 }
 
 function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelProps) {
