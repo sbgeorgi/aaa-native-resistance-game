@@ -15,6 +15,36 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 3. **Test in parallel**: one `tide.exe` runner, one slot per agent or per thing to check, commands to different slots sent at the same time. Slots and browsers open by themselves as free memory allows. See "Parallel Testing".
 4. **Make models in parallel**: name all scripts in one `kiln run`. See "3D assets". It can run beside the tests.
 5. **Finish** (owner, 2026-12-23): when the work is committed and its checks pass, push the branch, then `git push origin HEAD:main`, so that the next clone gets it. Forward only, never `--force`: if it is refused, merge `origin/main` into the branch, check again, push again. Work that is not on `main` is not finished.
+6. **Live page** (testers play it): https://sbgeorgi.github.io/aaa-native-resistance-game/campaign/ . See "Live page". A version is out only when it has been played there.
+
+Everything here is the web game. Native work is on a separate branch, not here.
+
+## How the web game is laid out
+
+`Input` (`src/game/input.ts`) -> `Simulation` (`src/game/simulation.ts`, the rules, no drawing) -> `GameEngine` (`src/game/engine.ts`, draws what the simulation says). Panels are React in `src/ui`. Rules get time as a step and never touch the screen: that is what lets the checks run them without a browser.
+
+| Part | Files | Checks (`node tools/<name>-check.cjs`) |
+|---|---|---|
+| Races, fishing, dives, ship fights | `src/game/water/`, `src/ui/water/`, save field `j.sea` | `water`, `water-*` |
+| Fights on land | `combat.ts`, `field.ts` | `field`, `motion`, `spawn` |
+| Practice trials, ranks | `src/lib/trials.ts`, `trial-results.ts`, `src/ui/lab/` | `field`, `ui` |
+| Drawn size, 1080p to 4K | `governor.ts` picks it, `upscale.ts` brings it to the screen | `resolution` |
+| Frame cost, mirror, shadow turns | `draw-gate.ts`, `scene-walk.ts`, `sea.ts` | `frame`, `look` |
+| Loading | `grid-load.ts` + `grid.worker.ts`, `compact.ts` (phones) | `load`, `props` |
+
+- `tools/tide/tide.exe test` runs all of them. `load`, `props` and `flora-fill` also measure time: if one fails on a busy computer, run it alone before you look for a fault.
+- A material made with `T.PointsMaterial` and its own `onBeforeCompile` must call the prototype's first (`upscale.ts`), or its dots change size with the drawn size.
+- Menus are scaled with CSS `zoom` on large screens: `getBoundingClientRect` is in screen pixels, `style` is not.
+
+## Live page
+
+1. `bash tools/pages/build.sh` builds a commit as it will be online. It needs a checkout of `gh-pages`: it makes one in `.scratch/pages/www`, or takes `SITE=<path>`.
+2. `python -m http.server 8080 -d .scratch/pages/www`, open `http://localhost:8080/aaa-native-resistance-game/campaign/` and play: a new game, an old save, one trial from `/lab/`. The sub-address breaks things that work everywhere else.
+3. In the `gh-pages` checkout: `git add -A`, commit with the version and the commit it was built from, `git push origin gh-pages`. Online after about a minute, but browsers keep the old files for 10 minutes.
+4. Play it online at phone, tablet and desktop size. Scripts that steer the game need `?gfx=full` in the address. Rollback: `git revert` the page commit and push.
+
+- Write asset paths whole (`'/deep/x.glb'`, never `/${folder}/x.glb`): the build stops on the second form.
+- There is no server behind the page: no cloud save, and pages must read the address in the browser (`src/app/play/Play.tsx`).
 
 ## 3D assets: kiln, not Blender
 
