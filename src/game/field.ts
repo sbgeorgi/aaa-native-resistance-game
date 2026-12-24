@@ -116,7 +116,7 @@ export class FieldTrial {
     } else if (mode === 'broadside') {
       s.combat.start('Rival caravel', 1, step(j, j.yaw + 1.57, 50), 'naval')
       const opponent = s.combat.mobs[0]
-      if (opponent) { Object.assign(opponent, water(step(j, j.yaw + 1.29, 43), 5, 30)); opponent.hp = opponent.max = 265; opponent.timer = 3.8; opponent.yaw = j.yaw + .5 }
+      if (opponent) { Object.assign(opponent, water(step(j, j.yaw + 1.42, 47), 4, 30)); opponent.hp = opponent.max = 235; opponent.timer = 3.8; opponent.yaw = j.yaw + .7 }
     } else if (mode === 'duel' || mode === 'gauntlet' || mode === 'magic') {
       s.combat.start(mode === 'magic' ? 'Cage Shade' : 'Officer', mode === 'duel' ? 1 : 3, step(j, j.yaw, mode === 'magic' ? 7 : 5.2), 'optional', '', 1)
       for (const enemy of s.combat.mobs) {
