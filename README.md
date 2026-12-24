@@ -2,6 +2,15 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## Open Water (0.31)
+
+- **The sea**: races have start posts, gusts you can read, a ghost of your best run and a cup against great ships (`src/game/water/`). Fish show their size as shadows, tow, leap and cut the line on coral. Dives follow a guide line, with medals. In a ship fight you ram, grapple, change shot and lay smoke; hunts come in three grades. All of it is saved in `j.sea`; older saves load as they are.
+- **Fights on land**: Focus, target switching, plates and rings that show the next blow. Practice trials end in a rank and a personal best, in Story, Normal or Hard (`src/lib/trials.ts`, `trial-results.ts`).
+- **1080p to 4K**: the governor picks the drawn size, `upscale.ts` brings it to the screen. Settings, Resolution overrides it. Menus grow with the screen.
+- **Phones** play turned sideways by default; upright still works. The choice is asked once and is in Settings.
+- **Speed**: villages in fewer draws, one walk over the scene per frame, the mirror only when the sea shows, ground grids in workers.
+- **Live page**: `tools/pages/build.sh`, steps in `AGENTS.md`.
+
 ## Light and Tide (0.30)
 
 The world is redrawn, and the sea is a place to play. Thirteen visual runs and five water runs of the game were reviewed on film; the best ideas of each are in here.
