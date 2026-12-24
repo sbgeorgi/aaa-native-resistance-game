@@ -517,7 +517,8 @@ export function shadeParts(blob: T.Texture) {
   const eyeGeo = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([-0.045, 1.6, -0.21, 0.045, 1.6, -0.21], 3))
   const eyeMat = new T.PointsMaterial({ color: 0xd8f4ff, map: blob, size: 0.15, transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, fog: false }) // the eyes are what reads across a hall
   // never smaller than 6 px, or they are lost past a few metres
-  eyeMat.onBeforeCompile = (s) => {
+  eyeMat.onBeforeCompile = (s, gl) => {
+    T.PointsMaterial.prototype.onBeforeCompile.call(eyeMat, s, gl)
     s.vertexShader = s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n\tgl_PointSize = max(gl_PointSize, 6.0);')
   }
   const smokeGeo = new T.CylinderGeometry(0.19, 0.34, 1.12, 20, 10, true).translate(0, 0.56, 0)

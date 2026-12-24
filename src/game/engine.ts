@@ -262,6 +262,7 @@ export class Engine {
   private bloomPass: UnrealBloomPass | null = null
   private fxaaPass: ShaderPass | null = null
   private composerSamples = -1
+  private composerFor = ''
   private atmoPass: ShaderPass | null = null
   private pmrem: T.PMREMGenerator
   private envRig = createEnvScene()
@@ -626,12 +627,13 @@ export class Engine {
     }
     // Balanced: no MSAA, FXAA after tone mapping (cheaper than a 2x HalfFloat MSAA target). Cinematic keeps MSAA 2x.
     const samples = this.quality === 'Cinematic' && w * h <= 4.2e6 ? 2 : 0 // above that MSAA costs more than a frame has
-    if (this.composer && this.composerSamples !== samples) {
+    if (this.composer && (this.composerSamples !== samples || this.composerFor !== this.quality)) { // the air and mist passes are built for one quality
       this.composer.dispose()
       this.composer = null
     }
     if (!this.composer) {
       this.composerSamples = samples
+      this.composerFor = this.quality
       const rt = new T.WebGLRenderTarget(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)), {
         type: T.HalfFloatType,
         samples,
@@ -719,13 +721,13 @@ export class Engine {
   }
 
   private stored(): Record<string, number> {
-    try { return JSON.parse(localStorage.getItem('tideborn:res') || '{}') } catch { return {} }
+    try { return JSON.parse(localStorage.getItem('tideborn:res') || '{}') || {} } catch { return {} }
   }
 
   /** The governor moved: apply the step and remember it for this screen. */
   private step() {
     if (this.composer) this.setDrawn()
-    else if (Math.abs(this.governor.at - this.applied) >= 2) this.resize() // a canvas resize is dearer than a viewport
+    else if (Math.abs(this.governor.at - this.applied) >= 2) this.dpr = 0 // the next frame resizes before it draws: a resize now would show this one black
     try { localStorage.setItem('tideborn:res', JSON.stringify({ ...this.stored(), [this.planned]: this.governor.at })) } catch {}
   }
 
@@ -869,11 +871,12 @@ export class Engine {
       return
     }
     const ratio = screenRatio(this.w, this.h, devicePixelRatio), sw = Math.floor(this.w * ratio), sh = Math.floor(this.h * ratio), mp = (sw * sh) / 1e6
-    const p = plan(this.quality, this.resolution, mp), key = `${sw}x${sh}:${this.quality}`
+    const p = plan(this.quality, this.resolution, mp), key = `${sw}x${sh}:${this.quality}${p.fixed ?? ''}`
     this.fixed = p.fixed
     if (key !== this.planned) {
       this.planned = key
-      this.governor.configure(p.out, p.soft, p.hard, this.stored()[key] ?? stepFor(p.start, p.out))
+      const kept = this.stored()[key]
+      this.governor.configure(p.out, p.soft, p.hard, Number.isInteger(kept) && kept >= 0 ? kept : stepFor(p.start, p.out))
     }
     if (fast) {
       this.applied = this.governor.at

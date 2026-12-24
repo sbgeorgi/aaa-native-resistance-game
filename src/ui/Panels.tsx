@@ -27,6 +27,7 @@ import { Atlas } from './Atlas'
 import { Pack } from './Pack'
 import { GLYPH } from './ZoneStar'
 import { lookOf, openLooks } from '@/game/look'
+import { isCompactDevice } from '@/game/compact'
 import { Codex, Journal } from './Journal'
 import { Sun, Heading, Close, GoldDiamond, Key, Stepper } from './Ornaments'
 import { useModalFocus } from './useModalFocus'
@@ -164,10 +165,10 @@ function SettingsMenu({ options: o, configure, open, fullscreen, fs, j }: PanelP
               change={(quality) => configure({ ...o, quality })}
             />
           </div>
-          <div className="setting">
+          {!isCompactDevice() && <div className="setting">
             <span>Resolution<DrawnSize /></span>
             <Stepper name="resolution" options={RESOLUTIONS} value={o.resolution ?? 'Auto'} change={(resolution) => configure({ ...o, resolution })} />
-          </div>
+          </div>}
           <div className="setting">
             <span>Art style{o.quality === 'Performance' ? ' · from Balanced up' : ''}</span>
             <Stepper

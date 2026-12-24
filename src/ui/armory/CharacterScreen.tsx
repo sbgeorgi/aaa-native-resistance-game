@@ -105,12 +105,13 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
       b = r.getBoundingClientRect(),
       w = el.offsetWidth,
       h = el.offsetHeight,
+      z = b.width / r.offsetWidth || 1, // big screens zoom the panel: rects are in screen pixels, styles are not
       visibleW = r.clientWidth,
       visibleH = r.clientHeight
-    let left = side.right - b.left + r.scrollLeft + 8
-    if (left + w > visibleW + r.scrollLeft - 4) left = side.left - b.left + r.scrollLeft - w - 8
+    let left = (side.right - b.left) / z + r.scrollLeft + 8
+    if (left + w > visibleW + r.scrollLeft - 4) left = (side.left - b.left) / z + r.scrollLeft - w - 8
     left = Math.max(r.scrollLeft + 4, Math.min(left, r.scrollLeft + visibleW - w - 4))
-    const top = Math.max(r.scrollTop + 4, Math.min(a.top - b.top + r.scrollTop, r.scrollTop + visibleH - h - 4))
+    const top = Math.max(r.scrollTop + 4, Math.min((a.top - b.top) / z + r.scrollTop, r.scrollTop + visibleH - h - 4))
     el.style.left = left + 'px'
     el.style.top = top + 'px'
     el.style.visibility = 'visible'

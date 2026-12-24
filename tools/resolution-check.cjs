@@ -48,6 +48,16 @@ for (const clock of ['late', 'none']) {
   assert.equal(run(g, { hz: 60, gpu: 5, cpu: 22 }).length, 0)
   assert.equal(g.at, 0)
 }
+{ // a 24 ms card on a 60 Hz screen is a slow card, not a 30 Hz screen
+  const g = make(2.07)
+  run(g, { hz: 60, gpu: 24 })
+  assert.ok(g.goal < 17 && g.at === g.hard, `1080p, 24 ms: goal ${g.goal}, step ${g.at}`)
+}
+{ // frames over 250 ms in a row are a slow machine, not a hidden tab
+  const g = make(), from = g.at
+  run(g, { hz: 60, gpu: 700 })
+  assert.ok(g.at > from, 'the slowest machine is helped too')
+}
 assert.equal(make(2.07).at, 0, '1080p starts native')
 assert.ok(STEPS[make(8.29).at] ** 2 * 8.29 <= 3.76, '4K starts at about 3.7 MP')
 assert.equal(plan('Balanced', '50%', 8.29).fixed, 0.5)

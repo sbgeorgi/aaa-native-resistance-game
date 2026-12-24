@@ -34,6 +34,7 @@ export class Governor {
   private holdNext = 30000
   private starved = 0
   private same = 0
+  private long = 0
   private trial: { from: number; load: number; up: boolean; probe: boolean; age: number } | null = null
 
   /** out: screen pixels in millions. soft and hard: smallest world in millions, normally and when nothing else helps. start: step to begin with */
@@ -75,7 +76,8 @@ export class Governor {
 
   /** One drawn frame. gap: ms since the last one, cpu: our own ms, gpu: ms of a finished timer query or -1. True when `at` changed. */
   frame(gap: number, cpu: number, gpu: number): boolean {
-    if (gap > 250) { // hidden tab, load, debugger
+    if (gap < 125) this.long = 0
+    if (gap > 250 && (++this.long < 5 || gap > 1000)) { // hidden tab, load, debugger; a run of them is a machine this slow
       this.pause()
       return false
     }
@@ -103,7 +105,7 @@ export class Governor {
     const timed = b.length >= Math.min(8, n / 2), gpu = timed ? b[Math.floor(b.length * 0.75)] : -1
     // the screen's beat: no frame can be shorter. A longer one is believed only when neither processor explains it
     if (fast > 3 && fast < 17.5 && (!this.refresh || fast < this.refresh * 0.93)) this.refresh = fast
-    else if (timed && gpu < 0.8 * mid && cpu < 0.8 * mid && slow - fast < 0.12 * mid && mid > (this.refresh || 16.67) * 1.08) {
+    else if (timed && gpu < 0.8 * (this.refresh || 16.67) && cpu < 0.8 * mid && slow - fast < 0.12 * mid && mid > (this.refresh || 16.67) * 1.08) {
       if (++this.same >= 3) {
         this.refresh = mid
         this.same = 0

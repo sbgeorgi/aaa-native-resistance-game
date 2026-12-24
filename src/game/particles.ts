@@ -164,7 +164,8 @@ export function makeFX(scene: T.Scene, low: boolean) {
   bGeo.setAttribute('position', new T.BufferAttribute(bPos, 3))
   bGeo.setAttribute('color', new T.BufferAttribute(bCol, 4)) // four numbers: three.js reads the fourth as opacity
   bGeo.setAttribute('psize', new T.BufferAttribute(bDim, 1))
-  bMat.onBeforeCompile = (shader) => {
+  bMat.onBeforeCompile = (shader, gl) => {
+    T.PointsMaterial.prototype.onBeforeCompile.call(bMat, shader, gl) // the drawn-size factor, upscale.ts
     shader.vertexShader = 'attribute float psize;\n' + shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * psize;')
   }
   const big = new T.Points(bGeo, bMat)
