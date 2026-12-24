@@ -27,9 +27,12 @@ const OWN: Record<string, T.Mesh> = {
   Dust: made(new T.SphereGeometry(0.16, 8, 6).scale(1, 0.5, 1), 0xcbb083, 0.45),
 }
 
+// Looked up once a body; not kept in userData, which clone() would turn into JSON
+const palms = { L: new WeakMap<T.Object3D, T.Object3D>(), R: new WeakMap<T.Object3D, T.Object3D>() }
 // The fist, a little below and ahead of the wrist joint, in the root's space
 function grip(actor: Actor, side: 'L' | 'R', out: T.Vector3) {
-  const palm = actor.figure.getObjectByName('Palm' + side)!
+  let palm = palms[side].get(actor.figure)
+  if (!palm) palms[side].set(actor.figure, (palm = actor.figure.getObjectByName('Palm' + side)!))
   palm.updateWorldMatrix(true, false)
   return actor.root.worldToLocal(out.set(0, -0.07, -0.015).applyMatrix4(palm.matrixWorld))
 }

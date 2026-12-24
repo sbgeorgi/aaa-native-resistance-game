@@ -29,6 +29,7 @@ import { atLandmark, landmarks, trailAt } from './flora-trails'
 import { boulderScan, dressStone, SCANS, scanSpots, wildScans } from './scan-kit'
 import { approachCuts, onPaving, templeApproach } from './temple-approach'
 import { banners, heliconia, potCluster, weatherHuts } from './props-village'
+import { mergeStill } from './still-merge'
 
 export function install(
   parent: T.Object3D,
@@ -518,7 +519,14 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         install(g, src, o, bare(o, a) - (o.name === 'bohio' ? 0.18 : 0), o.yaw, o.size)
         for (const b of o.bars) mark(b, b.r, 0, undefined, true)
       }
-      if (g.children.length) { parent.add(g); camps.push({ at: w, g, clutter: g.children.filter((o) => /^(Supplies|Strongbox|Stakes)$/.test(o.name)) }) }
+      if (!g.children.length) continue
+      const small = new T.Group() // the crates and stakes go at their own range, so they merge apart
+      const crates = g.children.filter((o) => /^(Supplies|Strongbox|Stakes)$/.test(o.name))
+      if (crates.length) small.add(...crates)
+      mergeStill(small)
+      mergeStill(g)
+      parent.add(g.add(small))
+      camps.push({ at: w, g, clutter: [small] })
     }
   }
   // 0.26 Paths and landmarks (flora-trails.ts): what grows on them gives way, then the landmark's rocks, dead tree or flowers go in
@@ -625,6 +633,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const ruin = state >= 2
     h.obj = install(h.par, ruin ? m['bohio-ruin'] : m.bohio, h.p, h.y, ruin ? h.rot + ((id * 0.618) % 1) * tau : h.rot, h.size)
     if (!ruin) h.obj.traverse((o) => { if (o instanceof T.Mesh) o.material = sooty(o.material) })
+    if (!live) (h.par === hill ? hillWatch : watch).add(h.obj) // a later fire must be able to take it away: never merged
     if (h.bar) { h.bar.s = state; if (ruin) { h.bar.r *= 0.75; h.bar.h = ground(h.bar, a) + 2.4 } }
   }
   for (const [id, h] of huts) {
@@ -738,6 +747,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   ]) : null
   const cullTown = batch(village, watch),
     cullHill = batch(hill, hillWatch)
+  // what the instances left single (0.31): fort walls and the like. Nothing watched, so hits and scars work as before
+  mergeStill(town, watch, 32)
+  mergeStill(hill, new Set([...watch, ...hillWatch]), 32)
   parent.updateMatrixWorld(true)
   const f = new T.Frustum(),
     m4 = new T.Matrix4()
