@@ -372,6 +372,7 @@ export const binds = {
   vision: 't',
   storm: 'x',
   lock: 'l',
+  target: '\\',
   kick: 'o',
   camera: 'v',
   eat: 'h',

@@ -53,6 +53,7 @@ function Dialog({ label, close, children, wide }: { label: string; close: () => 
 function TrialDialog({ trial }: { trial: Trial }) {
   const [active, setActive] = useState<ScenarioId>(trial.scenarios[0].id)
   const [quality, setQuality] = useState<LabQuality>('Balanced')
+  const [difficulty, setDifficulty] = useState<'Story' | 'Normal' | 'Hard'>('Normal')
   const scenario = trial.scenarios.find((s) => s.id === active) ?? trial.scenarios[0]
   const Icon = icons[trial.id]
   return <>
@@ -67,7 +68,8 @@ function TrialDialog({ trial }: { trial: Trial }) {
       <div className="lab-mini-keys">{bindings[trial.id].slice(0, 4).map((b) => <span key={b.key}><kbd>{b.key}</kbd>{b.label}</span>)}</div>
       <div className="lab-dialog-actions">
         <label className="lab-quality">Graphics<select value={quality} onChange={(event) => setQuality(event.target.value as LabQuality)}>{qualities.map((q) => <option key={q}>{q}</option>)}</select></label>
-        <Link className="lab-btn lab-btn-gold" href={`/play?mode=${scenario.id}&quality=${quality}`}><Play size={16} fill="currentColor" />Launch Playtest</Link>
+        <label className="lab-quality">Difficulty<select value={difficulty} onChange={(event) => setDifficulty(event.target.value as typeof difficulty)}><option>Story</option><option value="Normal">Standard</option><option>Hard</option></select></label>
+        <Link className="lab-btn lab-btn-gold" href={`/play?mode=${scenario.id}&quality=${quality}&difficulty=${difficulty}`}><Play size={16} fill="currentColor" />Launch Playtest</Link>
       </div>
       <p className="lab-dialog-foot">Free-play session · Does not change your campaign save</p>
     </div>

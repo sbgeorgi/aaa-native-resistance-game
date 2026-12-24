@@ -5,6 +5,8 @@ import { Input } from './input'
 import { Simulation, type Panel } from './simulation'
 import { EXTENT, clamp, dist, type Point } from './world'
 import { sound } from './sound'
+import { isRanged } from './combat'
+import { strikeRange, strikeWidth } from './combat-flow'
 import type { ScenarioId } from '@/lib/trials'
 
 export class Engine {
@@ -86,8 +88,9 @@ export class Engine {
     for (const boat of s.traffic.vessels) if (dist(boat,j) < 115) arrow(boat, boat.yaw, boat.type >= 4 ? 3.0 : 1.0, '#bbd2bf')
     for (const m of s.combat.live) {
       if (m.wind > 0) {
-        const arc = m.heavy ? 1.02 : .42, direction = m.intent-Math.PI/2
-        g.beginPath(); g.moveTo(m.x,m.z); g.arc(m.x,m.z,m.boat?22:m.heavy?4.6:3.1,direction-arc,direction+arc); g.closePath();g.fillStyle=m.heavy?'#ff7a4b59':'#efcc8966';g.fill()
+        // the same reach and arc the hit check uses
+        const ranged = isRanged(m), arc = strikeWidth(m.heavy, ranged, dist(m, j)), direction = m.intent-Math.PI/2
+        g.beginPath(); g.moveTo(m.x,m.z); g.arc(m.x,m.z,strikeRange(m.range,m.heavy,ranged),direction-arc,direction+arc); g.closePath();g.fillStyle=m.heavy?'#ff7a4b59':'#efcc8966';g.fill()
       }
       arrow(m,m.yaw,m.boat?4.6:1.04,'#ef8a76')
     }

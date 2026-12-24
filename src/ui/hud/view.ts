@@ -38,13 +38,13 @@ export const bannerSub = (sub: string, here: string) => (!temples.has(sub) ? sub
 
 /** Foe and folk plates that would print over one another step up, the lowest on screen first. Returns the px to lift each by.
  * Drop and event plates (coloured) keep their place. shortcut: widths are estimated from the text, measure the nodes if names still touch */
-export function liftPlates(labels: { x: number; y: number; name: string; tags?: string; level?: number; danger?: boolean; color?: string }[], W: number, H: number) {
+export function liftPlates(labels: { x: number; y: number; name: string; tags?: string; level?: number; danger?: boolean; color?: string; tell?: object }[], W: number, H: number) {
   const lift = labels.map(() => 0), held: { l: number; r: number; t: number; b: number }[] = []
   for (const k of labels.map((_, k) => k).sort((a, b) => labels[b].y - labels[a].y)) {
     const v = labels[k]
     if (v.color) continue
     const w = Math.max((v.name.length + (v.level === undefined ? 0 : 3)) * 7, (v.tags?.length ?? 0) * 6.5, v.danger ? 70 : 0),
-      h = 16 + (v.tags ? 16 : 0) + (v.danger ? 9 : 0),
+      h = 16 + (v.tags ? 16 : 0) + (v.danger ? 9 : 0) + (v.tell ? 27 : 0),
       l = v.x * W - w / 2, r = l + w
     let b = v.y * H
     for (let hit; (hit = held.find((o) => l < o.r && r > o.l && b - h < o.b && b > o.t)); ) b = hit.t - 2

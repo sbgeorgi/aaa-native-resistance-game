@@ -8,7 +8,7 @@ type Effect = 'hover' | 'select' | 'cast' | 'burst' | 'hit' | 'hurt' | 'bell' | 
   | 'drop-normal' | 'drop-magic' | 'drop-rare' | 'drop-legend' | 'pickup'
   // 0.28 temples: a gate, a trap's warning, the four echo notes, a seal won, a warden's arrival
   // 0.29 the water: a line thrown, a blade taking hold, line coming in over the rail
-  | 'swing' | 'oar' | 'reel'
+  | 'swing' | 'oar' | 'reel' | 'clash' | 'heavy-contact' | 'parry-ready' | 'evade'
   | 'gate' | 'tell' | 'note0' | 'note1' | 'note2' | 'note3' | 'seal' | 'warden'
 
 // Small, locally synthesized score. The wind and surf have independent swells.
@@ -274,6 +274,24 @@ class Soundscape {
       case 'chop': // wood taking a blow
         this.gust(640, 150, 0.16, 0.3)
         this.tone(196 * (0.9 + Math.random() * 0.2), 88, 0.16, 0.2)
+        break
+      case 'clash':
+        this.gust(3750, 1200, .15, .22)
+        this.tone(1060, 760, .16, .15, .002)
+        this.tone(2150, 1620, .10, .046, .002)
+        break
+      case 'heavy-contact':
+        this.gust(1230, 130, .33, .36)
+        this.tone(97, 42, .39, .31, .002)
+        this.tone(340, 180, .13, .13, .002)
+        break
+      case 'parry-ready':
+        this.tone(730, 1090, .085, .12, .002)
+        this.gust(2660, 1480, .07, .06)
+        break
+      case 'evade':
+        this.gust(2300, 430, .37, .15)
+        this.tone(250, 390, .26, .09, .018)
         break
       case 'clink': // stone ringing back
         this.tone(1180 * (0.92 + Math.random() * 0.16), 960, 0.26, 0.1, 0.003)

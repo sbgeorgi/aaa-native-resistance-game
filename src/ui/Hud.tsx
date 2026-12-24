@@ -16,6 +16,7 @@ import { DelveMap, roman } from './delve/DelveMap'
 import { BOON_GLYPH } from './delve/Boon'
 import { boonById, omenById } from '@/game/delve/rules'
 import { ZoneStar } from './ZoneStar'
+import { tellText } from './hud/tell'
 import { plain, seaClass, WaterHud } from './water/WaterHud'
 import { noteFind } from './delve/finds'
 import { header } from '@/game/places'
@@ -80,7 +81,7 @@ function Hold({
   children: ReactNode
   label: string
   className?: string
-  aim?: boolean // dragging from the button aims the attack zone (touch Strike)
+  aim?: boolean // dragging from the button aims the zone (touch Strike and Guard)
 }) {
   const origin = useRef<{ x: number; y: number } | null>(null)
   return (
@@ -405,7 +406,8 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         const up = lift[k]
         // the top bar carries this foe's name and life; its plate keeps only the attack warning
         const barred = !!boss && v.danger && v.health === boss.hp / boss.max && v.name === (boss.title ?? boss.name)
-        if (barred && !v.warning) return null
+        if (barred && !v.warning && !v.tell) return null
+        const tell = v.tell, cue = tell && tellText(tell, c)
         return (
         <div
           className={'actor-label' + (v.warning ? ' hostile' : v.color ? ' loot' : '') + (v.rank ? ' ' + v.rank : '') + (nameless(v) ? ' nameless' : '')}
@@ -418,12 +420,14 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
             translate: v.color ? `${-v.x * 100}% -100%` : up ? `-50% calc(-100% - ${up}px)` : undefined,
           }}
         >
+          {tell && <span className={`actor-tell tell-${cue!.kind}`}>{cue!.text}</span>}
           {barred ? (
-            <span>!</span>
+            !tell && <span>!</span>
           ) : (
             <>
               <span>
-                {v.warning ? '! ' : ''}
+                {v.warning && !tell ? '! ' : ''}
+                {v.focused && <span className="actor-focus" aria-label="Focused target">&#9671;</span>}
                 {v.level !== undefined && <em className={v.threat}>{v.level}</em>}
                 {!nameless(v) && v.name}
               </span>
@@ -445,7 +449,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       )}
       {/* afloat, the prompt is a line of the water's own column, so nothing lies on it */}
       <WaterHud sim={s}>{afloat && prompt}</WaterHud>
-      {s.inBattle && !s.sailing && <ZoneStar c={c} />}
+      {s.inBattle && !s.sailing && <ZoneStar c={c} showText={!frame.labels.some((v) => v.tell && v.warning)} />}
       <BossBar sim={s} />
       <Banner
         sim={s}
@@ -687,6 +691,9 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
                 <Key>{s.key('lock')}</Key> Focus
               </span>
               <span>
+                <Key>{s.key('target')}</Key> Next foe
+              </span>
+              <span>
                 <Key>{zoneHint()}</Key> Zones
               </span>
             </>
@@ -743,7 +750,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <Hold input={input} action="dodge" label="Dodge">
             <Art skill="dash" />
           </Hold>
-          <Hold input={input} action="guard" label="Guard">
+          <Hold input={input} action="guard" label="Guard · drag to aim" aim>
             <Art skill="aegis" />
           </Hold>
           <Hold input={input} action="attack" label="Strike · drag to aim" aim>
@@ -752,7 +759,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         </div>
         <SeaButtons s={s} />
         {s.inBattle && (
-          <Hold input={input} action="lock" label="Focus" className="touch-focus">
+          <Hold input={input} action="touchFocus" label="Focus" className="touch-focus">
             <Crosshair />
           </Hold>
         )}
@@ -763,7 +770,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         )}
         {!j.settings.coached && j.playtimeMs < 60000 && (
           <button className="coach" onClick={coached}>
-            Stick to move, past its rim to sprint · drag Strike to aim · tap a chest or a prompt to use it
+            Stick to move, past its rim to sprint · drag Strike or Guard to aim · tap a chest or a prompt to use it
             <b>Got it</b>
           </button>
         )}

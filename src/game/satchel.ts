@@ -113,7 +113,7 @@ export class Satchel {
   private foe(r: number, cone = Math.PI, skip?: Mob) {
     const s = this.sim, j = s.j,
       pick = (list: Mob[], arc: number) =>
-        list.filter((m) => m !== skip && dist(m, j) < r && Math.abs(delta(j.yaw, angle(j, m))) <= arc && !s.blocked(j, m, false)).sort((a, b) => dist(a, j) - dist(b, j))[0] as Mob | undefined
+        list.filter((m) => m !== skip && dist(m, j) < r && Math.abs(delta(j.yaw, angle(j, m))) <= arc && !s.blocked(j, m, false)).sort((a, b) => (dist(a, j) - (a === s.combat.focus ? .5 : 0)) - (dist(b, j) - (b === s.combat.focus ? .5 : 0)))[0] as Mob | undefined
     return pick(s.combat.live, s.combat.lock ? Math.PI : cone) ?? pick(s.packs.idle, cone)
   }
   private reach(id: 'storm_glass' | 'thunder_conch') {

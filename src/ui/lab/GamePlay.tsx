@@ -11,7 +11,8 @@ import type { Simulation, Overlay } from '@/game/simulation'
 import type { Control } from '@/game/input'
 import type { FieldMetrics } from '@/game/field'
 import { maxHp, maxSpirit, maxStamina } from '@/game/journey'
-import { vessels } from '@/game/catalog'
+import { vessels, type Settings } from '@/game/catalog'
+import { tellText } from '@/ui/hud/tell'
 import { clamp, dist } from '@/game/world'
 import { ZoneStar } from '@/ui/ZoneStar'
 import { CombatText } from '@/ui/hud/CombatText'
@@ -33,7 +34,7 @@ const gameTips: Record<ScenarioId, string> = {
 }
 
 type Readout = {
-  region: string; notice: string; objective: string; distance: number | null; done: boolean; pace: number; sail: boolean;
+  region: string; notice: string; objective: string; distance: number | null; done: boolean; battle: boolean; pace: number; sail: boolean;
   hp: number; stamina: number; spirit: number; breath: number; water: boolean; glide: boolean;
   wind: number; relative: number; heading: number; trim: number; desired: number; angle: number; port: number; starboard: number; hull: number;
   hook: { phase: string; tension: number; progress: number } | null; elapsed: number; scenePrompt: string;
@@ -42,7 +43,7 @@ function read(s: Simulation): Readout {
   const boat = s.sailing, field = s.field, prospect = field?.goal, line = s.marine.hook, j = s.j
   return {
     region: s.landName, notice: s.notice.time > 0 ? s.notice.title : '', objective: prospect?.label ?? '', distance: prospect ? Math.round(dist(j, prospect)) : null,
-    done: !!field?.done, pace: boat ? Math.abs(s.sailSpeed) : s.speed, sail: boat, hp: clamp(j.hp / maxHp(j)), stamina: clamp(j.stamina / maxStamina(j)), spirit: clamp(j.spirit / maxSpirit(j)), breath: clamp(s.breath / s.maxBreath), water: s.swimming, glide: s.glide,
+    done: !!field?.done, battle: s.inBattle, pace: boat ? Math.abs(s.sailSpeed) : s.speed, sail: boat, hp: clamp(j.hp / maxHp(j)), stamina: clamp(j.stamina / maxStamina(j)), spirit: clamp(j.spirit / maxSpirit(j)), breath: clamp(s.breath / s.maxBreath), water: s.swimming, glide: s.glide,
     wind: s.marine.wind.strength, relative: s.marine.wind.relative, heading: s.boatYaw, trim: s.marine.trim, desired: s.marine.wind.desired, angle: s.marine.wind.relative, port: s.water.guns.reload[0], starboard: s.water.guns.reload[1], hull: boat ? clamp(j.hull / (vessels[j.aboard].hull + 100 * j.ship.tiers[0])) : 0,
     hook: line ? { phase: line.phase, tension: line.tension, progress: line.progress } : null,
     elapsed: Math.round(field?.elapsed ?? 0), scenePrompt: s.prompt && s.prompt.key !== 'F' ? `${s.prompt.key} · ${s.prompt.label}` : '',
@@ -53,14 +54,16 @@ function Meter({ title, value, tone, caption }: { title: string; value: number; 
   return <div className="lab-meter" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}><div><span>{title}</span><b>{caption ?? `${Math.round(value * 100)}%`}</b></div><i><span className={`meter-${tone}`} style={{ width: `${clamp(value) * 100}%` }} /></i></div>
 }
 
-function Action({ engine, control, children, label }: { engine: RuntimeSurface | null; control: Control; children: ReactNode; label: string }) {
+function Action({ engine, control, children, label, aim }: { engine: RuntimeSurface | null; control: Control; children: ReactNode; label: string; aim?: boolean }) {
+  const origin = useRef({ x: 0, y: 0 })
   return <button className="lab-touch-key" type="button" aria-label={label}
-    onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); engine?.sim.input.down(control) }}
+    onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); origin.current = { x: event.clientX, y: event.clientY }; engine?.sim.input.down(control) }}
+    onPointerMove={(event) => { if (aim && event.currentTarget.hasPointerCapture(event.pointerId)) engine?.sim.input.thumb(event.clientX - origin.current.x, event.clientY - origin.current.y) }}
     onLostPointerCapture={() => engine?.sim.input.up(control)} onPointerCancel={() => engine?.sim.input.up(control)}
     onClick={(event) => { if (event.detail === 0) { engine?.sim.input.down(control); setTimeout(() => engine?.sim.input.up(control), 150) } }}>{children}</button>
 }
 
-export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQuality }) {
+export function GamePlay({ mode, quality, difficulty = 'Normal' }: { mode: ScenarioId; quality: LabQuality; difficulty?: Settings['difficulty'] }) {
   const trial = getTrial(mode), scenario = getScenario(mode)
   const canvas = useRef<HTMLCanvasElement>(null), gameRoot = useRef<HTMLElement>(null), player = useRef<RuntimeSurface | null>(null)
   const [round, restart] = useState(0)
@@ -84,7 +87,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       try {
         const [{ Engine: Runtime }, { fieldJourney }, { sound: audio }] = await Promise.all([chart ? import('@/game/chart-engine') : import('@/game/engine'), import('@/game/field'), import('@/game/sound')])
         if (!canvas.current || stop.signal.aborted) return
-        const j = fieldJourney(mode, quality)
+        const j = fieldJourney(mode, quality, difficulty)
         audio.configure(j.settings)
         const unlock = () => audio.unlock()
         window.addEventListener('pointerdown', unlock, { signal: stop.signal })
@@ -105,7 +108,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       }
     })()
     return () => { stop.abort(); reportControl.current?.abort(); current?.dispose(); if (player.current === current) player.current = null }
-  }, [mode, quality, round, chart])
+  }, [mode, quality, difficulty, round, chart])
 
   const resume = () => { setPanel(null); player.current?.resume() }
   useEffect(() => {
@@ -170,7 +173,7 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       </aside>}
       <div className="lab-world-markers" aria-hidden="true">
         {frame.marker?.visible && <div className="lab-waypoint" style={{ left: `${frame.marker.x * 100}%`, top: `${frame.marker.y * 100}%` }}><i /><span>{r.distance !== null ? `${r.distance} m` : 'Waypoint'}</span></div>}
-        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.stunned ? 'STAGGERED · RIPOSTE' : n.warning ? n.heavy ? 'HEAVY · DODGE' : 'PARRY · WIND-UP' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
+        {frame.labels.map((n, i) => <div key={`${n.name}-${i}`} className={`lab-enemy ${n.warning ? n.heavy ? 'heavy' : 'warning' : ''}`} style={{ left: `${n.x * 100}%`, top: `${n.y * 100}%` }}><b>{n.focused && <span aria-label="Focused target">&#9671; </span>}{n.stunned ? 'STAGGERED · RIPOSTE' : n.tell && engine ? tellText(n.tell, engine.sim.combat).text : n.warning ? '!' : n.name}</b>{typeof n.health === 'number' && <i><span style={{ width: `${clamp(n.health) * 100}%` }} /></i>}{typeof n.poise === 'number' && n.poise > 0.02 && <i style={{ height: 2, marginTop: 2, background: '#1b2224' }}><span style={{ width: `${clamp(n.poise) * 100}%`, background: '#f0c45a' }} /></i>}</div>)}
       </div>
       <span className="lab-crosshair" aria-hidden="true" />
       {!panel && (r.notice || r.scenePrompt) && <div className="lab-game-notice">{r.notice || r.scenePrompt}</div>}
@@ -191,8 +194,9 @@ export function GamePlay({ mode, quality }: { mode: ScenarioId; quality: LabQual
       {!panel && <div className="lab-touch-controls">
         <div className="lab-touch-dir"><Action control="forward" engine={engine} label="Move forward"><ArrowUp size={17} /></Action><Action control="left" engine={engine} label="Move left"><ArrowLeft size={17} /></Action><Action control="back" engine={engine} label="Move back"><ArrowDown size={17} /></Action><Action control="right" engine={engine} label="Move right"><ArrowRight size={17} /></Action></div>
         <div className="lab-touch-actions">
-          {forward ? <><Action control="crouch" engine={engine} label="Sheet in">Trim −</Action><Action control="storm" engine={engine} label="Ease sheet">Trim ＋</Action><Action control="sunburst" engine={engine} label="Fire port broadside">Port</Action><Action control="call" engine={engine} label="Fire starboard broadside">Starboard</Action><Action control="tidecall" engine={engine} label="Cast or reel">Reel</Action></> : <><Action control="jump" engine={engine} label="Jump or glide">Jump</Action><Action control="dodge" engine={engine} label="Dodge">Dodge</Action><Action control={mode === 'swim' ? 'dive' : 'guard'} engine={engine} label={mode === 'swim' ? 'Dive' : 'Guard'}>{mode === 'swim' ? 'Dive' : 'Guard'}</Action><Action control={mode === 'magic' ? 'tidecall' : 'attack'} engine={engine} label={mode === 'magic' ? 'Tidecall' : 'Strike'}>{mode === 'magic' ? 'Tide' : 'Strike'}</Action>{mode === 'magic' && <><Action control="sunburst" engine={engine} label="Sunburst">Sun</Action><Action control="vision" engine={engine} label="Spirit vision">Vision</Action></>}</>}
+          {forward ? <><Action control="crouch" engine={engine} label="Sheet in">Trim −</Action><Action control="storm" engine={engine} label="Ease sheet">Trim ＋</Action><Action control="sunburst" engine={engine} label="Fire port broadside">Port</Action><Action control="call" engine={engine} label="Fire starboard broadside">Starboard</Action><Action control="tidecall" engine={engine} label="Cast or reel">Reel</Action></> : <><Action control="jump" engine={engine} label="Jump or glide">Jump</Action><Action control="dodge" engine={engine} label="Dodge">Dodge</Action><Action control={mode === 'swim' ? 'dive' : 'guard'} engine={engine} label={mode === 'swim' ? 'Dive' : 'Guard'} aim={mode !== 'swim'}>{mode === 'swim' ? 'Dive' : 'Guard'}</Action><Action control={mode === 'magic' ? 'tidecall' : 'attack'} engine={engine} label={mode === 'magic' ? 'Tidecall' : 'Strike'}>{mode === 'magic' ? 'Tide' : 'Strike'}</Action>{mode === 'magic' && <><Action control="sunburst" engine={engine} label="Sunburst">Sun</Action><Action control="vision" engine={engine} label="Spirit vision">Vision</Action></>}</>}
           <Action control="interact" engine={engine} label="Interact">Use</Action>
+          {!forward && readout?.battle && <Action control="touchFocus" engine={engine} label="Focus">Focus</Action>}
         </div>
       </div>}
     </>}

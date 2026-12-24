@@ -351,7 +351,7 @@ assert.equal(pickZone('Halberdier', 0.9), 'thrust')
   c.gear = gearOf({ attackSpeed: 25 })
   c.strikeDelay = 0; c.safe = 0
   c.action(false, false, true, 'top')
-  assert.ok(Math.abs(c.strikeDelay - 0.38 / 1.25) < 1e-9, 'attackSpeed shortens the strike delay')
+  assert.ok(Math.abs(c.strikeDelay - require('../src/game/combat-flow.ts').FLOW.lightRecovery / 1.25) < 1e-9, 'attackSpeed shortens the strike delay')
   const taken = (gear, guard) => {
     const { c, j } = duel()
     c.gear = gear; c.safe = 0; c.guard = guard; j.hp = 100
