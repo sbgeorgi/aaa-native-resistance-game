@@ -1,4 +1,4 @@
-// The frame savings give the same answers as the slow way: barrier cells, the one matrix walk, the shader gate. No WebGL.
+// The frame savings give the same answers as the slow way: barrier cells, the one matrix walk, the shader gate, mirror and shadow turns. No WebGL.
 const fs = require('node:fs'), ts = require('typescript')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const T = require('three')
@@ -134,5 +134,61 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
   ok(drew(reef, reef.material) && !drew(reef, reef.material, mirror), 'a reef under water stays out of the mirror')
   reef.count = 2
   ok(drew(reef, reef.material, mirror), 'until more of it stands above water')
+}
+// ---- the sea's mirror and the shadows' turns: the real sea and the real renderFrame on stand-in renderers
+{
+  const Module = require('node:module'), load = Module._load
+  Module._load = function (name, ...rest) { return name.startsWith('@/') ? {} : load.call(this, name, ...rest) }
+  const { makeOcean } = require('../src/game/sea.ts'), { Engine } = require('../src/game/engine.ts')
+  Module._load = load
+
+  const textures = new Proxy({}, { get: () => new T.Texture() })
+  const [surface, sky, reflect] = makeOcean(textures, new T.Texture(), { value: 0 }, [], { value: new T.Vector4() }, { value: new T.Color() }, { value: 0 }, { uniforms: () => ({}) })
+  let visible = true
+  const context = { QUERY_RESULT_AVAILABLE: 'ready', QUERY_RESULT: 'result', createQuery: () => ({}), beginQuery() {}, endQuery() {}, getQueryParameter: (q, what) => what === 'ready' || visible }
+  globalThis.WebGL2RenderingContext = { ANY_SAMPLES_PASSED_CONSERVATIVE: 'any' }
+  let draws = 0
+  const gl = {
+    getContext: () => context, getRenderTarget: () => null, setRenderTarget() {}, getClearColor() {}, setClearColor() {}, getClearAlpha: () => 1,
+    clear() {}, render: () => draws++, autoClear: true, xr: { enabled: false }, shadowMap: { autoUpdate: true, needsUpdate: false },
+    state: { buffers: { depth: { setMask() {} } }, viewport() {} },
+  }
+  const eye = new T.PerspectiveCamera(), scene = new T.Scene()
+  eye.position.y = 5; eye.updateMatrixWorld()
+  const frame = (fresh) => { const drew = reflect(gl, scene, eye, true, fresh); surface.onBeforeRender(gl); surface.onAfterRender(gl); return drew }
+  const run = (n) => Array.from({ length: n }, () => frame()).filter(Boolean).length
+  ok(run(20) === 10, 'the sea in view: its mirror every second frame')
+  visible = false; run(2)
+  const unseen = run(64)
+  ok(unseen > 0 && unseen <= 8, `no sea in view: ${unseen} mirrors in 64 frames`)
+  ok(frame(true) && frame(true), 'a paused resize redraws it all the same')
+  visible = true; run(2)
+  ok(run(20) === 10, 'and it comes back with the sea')
+
+  // shadows: how often each pass draws them over 40 frames, with the mirror every second frame
+  const drive = (ticking, pace, auto = true) => {
+    const count = { mirror: 0, main: 0 }, map = { autoUpdate: auto, needsUpdate: false }
+    const pass = (name) => { if (map.autoUpdate || map.needsUpdate) { count[name]++; map.needsUpdate = false } }
+    let turn = false
+    const self = Object.assign(Object.create(Engine.prototype), {
+      sim: { settings: {}, j: { mission: 0, x: 0, z: 0 }, combat: { mobs: [], impact: 0 }, y: 0, swimming: false, floor: () => 0 },
+      gl: { info: { reset() {}, autoReset: true, render: {} }, shadowMap: map, render: () => pass('main'), getPixelRatio: () => 1 },
+      scene: new T.Scene(), eye, shaded: false, drawnAt: 0, pace, underwaterBlend: 0,
+      terrain: { sky: { visible: true }, reflect: () => (turn = !turn) && (pass('mirror'), true) },
+    })
+    const clock = performance.now
+    let now = 0
+    performance.now = () => (now += pace / 2) // two readings a frame
+    try { for (let i = 0; i < 40; i++) { map.autoUpdate = auto; self.renderFrame(ticking) } } finally { performance.now = clock }
+    return `${count.mirror}+${count.main}`
+  }
+  let got = drive(true, 16)
+  ok(got === '0+20', `at 60 fps the shadows take turns with the mirror: ${got}`)
+  got = drive(true, 33)
+  ok(got === '0+40', `at 30 fps they stay at full rate, once a frame: ${got}`)
+  got = drive(false, 16)
+  ok(got === '20+40', `a loading or paused picture is drawn as before: ${got}`)
+  got = drive(true, 16, false)
+  ok(got === '0+0', `no shadows where the light has none: ${got}`)
 }
 process.exit(fail ? 1 : 0)
