@@ -1,7 +1,7 @@
 // The phone screen decision (src/game/phone-screen.ts): who is asked, when the turn cue shows, pauses and resumes, when to lock.
 const fs = require('node:fs'), ts = require('typescript'), assert = require('node:assert/strict')
 require.extensions['.ts'] = (module, p) => module._compile(ts.transpileModule(fs.readFileSync(p, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, p)
-const { phoneScreen, isPhone } = require('../src/game/phone-screen.ts')
+const { phoneScreen, isPhone, seen } = require('../src/game/phone-screen.ts')
 const { validSettings, upgradeSettings } = require('../src/game/journey.ts')
 const { defaults } = require('../src/game/catalog.ts')
 
@@ -27,6 +27,14 @@ assert.equal(at({ mode: 'turned', portrait: false, held: true }).resume, true)
 assert.equal(at({ mode: 'upright', held: true }).resume, true) // "Play upright instead"
 assert.equal(at({ mode: 'turned', portrait: false, held: false }).resume, false)
 assert.equal(at({ mode: 'turned', portrait: false, held: true, dialog: true }).resume, false)
+
+// a lost context while the cue is up must not wake the game behind the error screen
+assert.equal(at({ mode: 'turned', playing: false, held: true }).resume, false)
+assert.equal(at({ mode: 'turned', portrait: false, playing: false, held: true }).resume, false)
+// the second tap of a double tap does not answer the first-start choice
+assert.equal(seen(1000, 1120), false)
+assert.equal(seen(1000, 1400), true)
+assert.equal(seen(Infinity, 1400), false) // not mounted yet
 
 // a phone is a coarse pointer with a short side under 500
 for (const [coarse, width, height, want] of [[true, 390, 844, true], [true, 844, 390, true], [true, 768, 1024, false], [false, 400, 700, false]]) {

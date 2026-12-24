@@ -898,4 +898,38 @@
       padding: 12px;
     }
   }
+
+/* a short screen (a turned phone): the chart keeps to the panel, so its zoom and centre buttons stay in sight */
+@media (max-height: 500px) {
+  :scope .panel-atlas .atlas-content {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :scope .panel-atlas .atlas-content > * {
+    min-height: 0;
+  }
+  :scope .panel-atlas .atlas-card {
+    overflow: auto;
+  }
+  :scope .panel-atlas .chart-clip .chart-legend {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    touch-action: pan-x;
+  }
+  :scope .panel-atlas .chart-legend button {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+/* touch: small marks and craft buttons still take a thumb */
+@media (pointer: coarse) {
+  :scope .chart-pin::after,
+  :scope .island-label.wild::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+  :scope .recipe-grid section > button {
+    min-height: 44px;
+  }
+}
 }

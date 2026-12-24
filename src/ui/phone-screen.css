@@ -24,7 +24,8 @@
   font-size: 14px;
   color: var(--muted);
 }
-.campaign-theme .phone-screen .secondary {
+.campaign-theme .phone-screen :is(.primary, .secondary) {
+  flex: none;
   min-height: 48px;
 }
 .campaign-theme .phone-choice {
@@ -113,7 +114,7 @@
 }
 .campaign-theme .pause-layer .screen-switch {
   position: absolute;
-  top: 20px;
+  top: max(20px, env(safe-area-inset-top));
   right: max(74px, calc(env(safe-area-inset-right) + 74px));
   display: flex;
   align-items: center;
@@ -125,6 +126,17 @@
   background: #020e11d9;
   color: var(--cream);
   font: 600 13px var(--ui);
+}
+/* a tall upright phone: level with Close. A short one has no room over its heading, and Settings has the row */
+@media (orientation: portrait) and (min-height: 700px) {
+  .campaign-theme .pause-layer .screen-switch {
+    top: max(34px, env(safe-area-inset-top));
+  }
+}
+@media (orientation: portrait) and (max-height: 620px) {
+  .campaign-theme .pause-layer .screen-switch {
+    display: none;
+  }
 }
 .campaign-theme .pause-layer .screen-switch:focus-visible {
   outline: 2px solid var(--teal);

@@ -25,9 +25,12 @@ export function phoneScreen(s: {
     lock: turned, // on the tap that starts: full screen and landscape
     cue,
     pause: cue && !s.paused,
-    resume: !cue && !!s.held && !s.dialog,
+    resume: !cue && s.playing && !!s.held && !s.dialog, // never behind the error screen
   }
 }
+
+/** A double tap on Continue must not answer the question it has just opened */
+export const seen = (shownAt: number, now: number) => now - shownAt >= 400
 
 /** From a tap only. Android locks in full screen; iPhone has neither, so there the cue does the asking. Never an error */
 export function turnPhone(box: HTMLElement | null) {

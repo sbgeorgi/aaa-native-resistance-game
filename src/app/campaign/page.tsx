@@ -398,7 +398,7 @@ function Campaign() {
         />
       )}
       {ask && <ScreenChoice pick={choose} />}
-      {cue && <TurnCue still={!options.motion} upright={() => configure({ ...options, screen: 'upright' })} />}
+      {cue && <TurnCue still={!options.motion} turn={document.fullscreenEnabled ? () => turnPhone(app.current) : undefined} upright={() => configure({ ...options, screen: 'upright' })} />}
       {notice && (
         <div className="banner-toast" role="status">
           {notice}

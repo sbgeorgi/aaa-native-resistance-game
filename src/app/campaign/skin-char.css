@@ -585,4 +585,18 @@
     box-shadow: 0 0 0 2px var(--gold), 0 0 4px rgba(234, 192, 121, 0.3);
   }
 }
+
+/* a short screen (a turned phone): the filters keep their own row, or Rarity and Best gear cover them */
+@media (max-height: 500px) {
+  :scope .chr-tools {
+    flex-wrap: wrap;
+  }
+  :scope .chr-chips {
+    flex-basis: 100%;
+  }
+  :scope .chr-tools > .chr-btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
 }

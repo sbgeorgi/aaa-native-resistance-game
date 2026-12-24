@@ -1,6 +1,6 @@
-import { useId, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Smartphone } from 'lucide-react'
-import type { ScreenMode } from '@/game/phone-screen'
+import { seen, type ScreenMode } from '@/game/phone-screen'
 import { useModalFocus } from './useModalFocus'
 import './phone-screen.css'
 
@@ -37,14 +37,17 @@ function Phone({ turned = false }: { turned?: boolean }) {
 
 /** First start on a phone: the one question, before play begins */
 export function ScreenChoice({ pick }: { pick: (mode: ScreenMode) => void }) {
-  const box = useRef<HTMLDivElement>(null), title = useId()
+  const box = useRef<HTMLDivElement>(null), title = useId(), shown = useRef(Infinity)
   useModalFocus(box)
+  useEffect(() => {
+    shown.current = performance.now()
+  }, [])
   return (
     <div ref={box} tabIndex={-1} className="phone-screen" role="dialog" aria-modal="true" aria-labelledby={title}>
       <h2 id={title}>How will you hold your phone?</h2>
       <div className="phone-choice">
         {modes.map(([mode, name]) => (
-          <button key={mode} type="button" className={mode} onClick={() => pick(mode)}>
+          <button key={mode} type="button" className={mode} onClick={() => seen(shown.current, performance.now()) && pick(mode)}>
             <Phone turned={mode === 'turned'} />
             <b>{name}</b>
             {mode === 'turned' && <small>Recommended</small>}
@@ -57,8 +60,16 @@ export function ScreenChoice({ pick }: { pick: (mode: ScreenMode) => void }) {
 }
 
 /** Turned is chosen and the phone is upright. It lies over whatever is open and touches none of it */
-export function TurnCue({ still, upright }: { still: boolean; upright: () => void }) {
+export function TurnCue({ still, turn, upright }: { still: boolean; turn?: () => void; upright: () => void }) {
   const box = useRef<HTMLDivElement>(null), title = useId()
+  // the HUD or menu underneath is out of reach of Tab and screen readers. Before useModalFocus, so that focus can go back
+  useEffect(() => {
+    const under = [...(box.current?.parentElement?.children ?? [])].filter((e): e is HTMLElement => e instanceof HTMLElement && e !== box.current && !e.inert)
+    for (const e of under) e.inert = true
+    return () => {
+      for (const e of under) e.inert = false
+    }
+  }, [])
   useModalFocus(box)
   return (
     <div ref={box} tabIndex={-1} className="phone-screen" role="alertdialog" aria-modal="true" aria-labelledby={title}>
@@ -66,7 +77,12 @@ export function TurnCue({ still, upright }: { still: boolean; upright: () => voi
         <Phone />
       </div>
       <h2 id={title}>Turn your phone</h2>
-      <p>The game is paused.</p>
+      <p>The game is paused. Nothing happens? Turn off your phone’s rotation lock.</p>
+      {turn && (
+        <button type="button" className="primary" onClick={turn}>
+          Turn it for me
+        </button>
+      )}
       <button type="button" className="secondary" onClick={upright}>
         Play upright instead
       </button>
