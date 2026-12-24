@@ -387,6 +387,7 @@ export class Engine {
     })
     fn.progress(0.04)
     const grids = loadGrids() // terrain heights, worked out beside the asset loading
+    let engine: Engine | undefined
     try {
       // the scanned ground loads beside the rest; without it (or on phones) the older ground material stands in
       const land = compact || j.settings.quality === 'Performance' ? undefined : loadLandScans(gl, j.settings.quality === 'Cinematic').catch((e) => { console.warn('ground scans', e); return undefined })
@@ -403,21 +404,24 @@ export class Engine {
         return
       }
       await beat()
-      const engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true, scans)
+      engine = new Engine(gl, canvas, a, j, fn, compact, scenario, opts?.autoPause ?? true, scans)
       if (signal.aborted) {
         engine.dispose()
         return
       }
       await engine.ready(signal)
-      if (signal.aborted) {
+      const lost = gl.getContext().isContextLost() // a phone can drop the context in the heavy last part of loading
+      if (lost || signal.aborted) {
         engine.dispose()
+        if (lost && !signal.aborted) fn.lost()
         return
       }
       fn.progress(1)
       if (gfx) Object.assign(window, { __eng: engine, __pl: { ...PLACES, ...WORLD } }) // for the film script of the visual checks: ?gfx=full
       return engine
     } catch (e) {
-      gl.dispose()
+      if (engine) engine.dispose()
+      else gl.dispose()
       throw e
     }
   }
@@ -592,7 +596,7 @@ export class Engine {
       this.renderFrame(false, true, true)
       return !this.gate!(false) && !fetching && programs.length === before && programs.every((p) => p.isReady())
     }, () => !signal.aborted && !this.gl.getContext().isContextLost())
-    if (signal.aborted) return
+    if (signal.aborted || this.gl.getContext().isContextLost()) return
     this.renderFrame(false, true)
     this.display()
     this.live = true

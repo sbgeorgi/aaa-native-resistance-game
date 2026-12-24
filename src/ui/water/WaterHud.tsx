@@ -361,8 +361,9 @@ function Roll({ at, up }: { at: number; up?: boolean }) {
 function Guns({ s }: { s: Simulation }) {
   const g = s.water.guns, all = g.shots(), touch = onTouch()
   // the how-to is said for the first two fights, the alarms always
-  const [fought] = useState(() => (typeof localStorage === 'undefined' ? 0 : +(localStorage.getItem('tideborn.gunfights') ?? 0)))
-  useEffect(() => localStorage.setItem('tideborn.gunfights', String(fought + 1)), [fought])
+  // a browser that blocks storage throws here: the hint then shows every time
+  const [fought] = useState(() => { try { return +(localStorage.getItem('tideborn.gunfights') ?? 0) || 0 } catch { return 0 } })
+  useEffect(() => { try { localStorage.setItem('tideborn.gunfights', String(fought + 1)) } catch {} }, [fought])
   const uproll = s.water.perk('uproll'), rising = (side: number) => uproll && g.rise * side > 0.004
   const told = g.verdict && s.time - g.verdict.at < 1.8 ? g.verdict : null
   // a ram or a grapple is told once, by the call at the top of the screen and on her plate

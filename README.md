@@ -4,9 +4,9 @@ The homepage launches sixteen isolated scenarios across sailing, tactics, moveme
 
 ## Open Water (0.31)
 
-- **The sea**: races have start posts, gusts you can read, a ghost of your best run and a cup against great ships (`src/game/water/`). Fish show their size as shadows, tow, leap and cut the line on coral. Dives follow a guide line, with medals. In a ship fight you ram, grapple, change shot and lay smoke; hunts come in three grades. All of it is saved in `j.sea`; older saves load as they are.
+- **The sea**: races have start posts, gusts you can read, a ghost of your best run and a cup against great ships (`src/game/water/`). Fish show their size as shadows, tow, leap and cut the line on coral. Dives follow a guide line, with medals. In a ship fight you ram, grapple and change shot; hunts come in three grades. All of it is saved in `j.sea`; older saves load as they are.
 - **Fights on land**: Focus, target switching, plates and rings that show the next blow. Practice trials end in a rank and a personal best, in Story, Normal or Hard (`src/lib/trials.ts`, `trial-results.ts`).
-- **1080p to 4K**: the governor picks the drawn size, `upscale.ts` brings it to the screen. Settings, Resolution overrides it. Menus grow with the screen.
+- **Up to 4K**: the governor picks the drawn size (on Balanced a 1080p screen is drawn whole, and smaller only while the machine cannot keep up), `upscale.ts` brings it to the screen. Settings, Resolution overrides it. Menus grow with the screen.
 - **Phones** play turned sideways by default; upright still works. The choice is asked once and is in Settings.
 - **Speed**: villages in fewer draws, one walk over the scene per frame, the mirror only when the sea shows, ground grids in workers.
 - **Live page**: `tools/pages/build.sh`, steps in `AGENTS.md`.

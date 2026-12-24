@@ -119,6 +119,9 @@ async function main() {
   })
   await starter.ready({ aborted: false })
   ok(drawn > 12 && drawn < 20, `a file asked for before ready() is waited for, then the start goes on (${drawn} frames)`)
+  const dropped = Object.assign(Object.create(Engine.prototype), { gl: { info: { programs: [] }, getContext: () => ({ isContextLost: () => true }) }, renderFrame() {}, gate: () => 0, display() {}, tick() {} })
+  await dropped.ready({ aborted: false })
+  ok(starter.live === true && !dropped.live, 'a graphics context lost while loading does not start the game')
 
   // rules that need a browser to run: held by their text
   const text = (f) => fs.readFileSync(require('node:path').join(__dirname, '../src', f), 'utf8')

@@ -171,14 +171,16 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [flash, setFlash] = useState<string[]>([]), // pieces just put on
     // shortcut: looked-at gear is kept per browser, not in the save; move it into the journey if saves ever sync between devices
     [seen, setSeen] = useState<Set<string>>(() => {
-      const old = new Set<string>(JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')),
+      let kept: string[] = []
+      try { kept = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') } catch {} // storage blocked or damaged: all gear counts as seen
+      const old = new Set<string>(Array.isArray(kept) ? kept : []),
         ids = j.stash.map((it) => it.uid)
       // nothing in common with this journey (first visit, another save): none of its gear counts as new
       const known = [...ids, ...Object.values(j.equipped).map((it) => it?.uid ?? '')].some((id) => old.has(id))
       return known ? old : new Set([...old, ...ids])
     })
   useEffect(() => {
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-500)))
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-500))) } catch {}
   }, [seen])
   const see = (uid: string) => setSeen((old) => (old.has(uid) ? old : new Set(old).add(uid)))
   const root = useRef<HTMLDivElement>(null),
