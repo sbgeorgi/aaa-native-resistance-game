@@ -1823,16 +1823,50 @@ export class Simulation {
     this.kicks = 0
     this.apex = this.y
   }
+  // The island's list is cut into and grown in place: its own count of those calls says when the cells are stale
+  private turns(list: Barrier[] & { turns?: number }) {
+    if (list.turns === undefined) {
+      Object.defineProperty(list, 'turns', { value: 0, writable: true })
+      for (const name of ['push', 'pop', 'shift', 'unshift', 'splice'] as const)
+        Object.defineProperty(list, name, { configurable: true, writable: true, value(this: { turns: number }, ...a: unknown[]) {
+          this.turns++
+          return (Array.prototype[name] as (...a: unknown[]) => unknown).apply(this, a)
+        } })
+    }
+    return list.turns!
+  }
+  // An island holds thousands of barriers and every walker asks each tick: each 8 m cell keeps the few in reach (circles only ever shrink)
+  private cells = new Map<number, Barrier[]>()
+  private celled: Barrier[] = []
+  private count = 0
+  private turn = 0
+  private around(p: Point) {
+    const all = this.barriers, turn = this.turns(all)
+    if (all !== this.celled || turn !== this.turn || all.length !== this.count) { this.cells.clear(); this.celled = all; this.turn = turn; this.count = all.length }
+    const x = Math.round(p.x / 8), z = Math.round(p.z / 8), key = x * 65536 + z
+    let near = this.cells.get(key)
+    // 8: the half cell, a step's reach, and room for being pushed from one circle to the next (further: clearOf starts over)
+    if (!near) this.cells.set(key, (near = all.filter((w) => Math.abs(w.x - x * 8) < w.r + 8 && Math.abs(w.z - z * 8) < w.r + 8)))
+    return near
+  }
+  // Out of every barrier stood in, in the list's order
+  private clearOf(next: Point, reach: number, y: number) {
+    const x = next.x, z = next.z, cx = Math.round(x / 8) * 8, cz = Math.round(z / 8) * 8
+    let list = this.around(next)
+    for (let i = 0; i < list.length; i++) {
+      const w = list[i]
+      if (Math.abs(next.x - w.x) >= w.r + reach || Math.abs(next.z - w.z) >= w.r + reach || y >= w.h) continue
+      this.resolve(next, w)
+      // pushed past what the cell is sure to hold (out of a big circle): once more over the whole island
+      if (list !== this.barriers && (Math.abs(next.x - cx) > 7.5 || Math.abs(next.z - cz) > 7.5)) { next.x = x; next.z = z; list = this.barriers; i = -1 }
+    }
+  }
   // Walking's bounds, cave walls and pillars, and barriers (not in water); lunges share it
   confine(next: Point, water: boolean) {
     next.x = clamp(next.x, -LIMIT, LIMIT)
     next.z = clamp(next.z, -LIMIT, LIMIT)
     if (this.below) this.temple.confine(next)
-    else if (!water) {
-      for (const w of this.barriers)
-        if (Math.abs(next.x - w.x) < w.r + 0.45 && Math.abs(next.z - w.z) < w.r + 0.45 && this.y < w.h)
-          this.resolve(next, w)
-    }
+    else if (!water) this.clearOf(next, 0.45, this.y)
   }
   // A lunge is a step: same confinement as walking, and it must not end in water or need a climb
   lungeSpot(p: Point): Point | null {
@@ -1858,7 +1892,7 @@ export class Simulation {
       d.confine(to)
       return !d.sight(m, to) // a long knock must not jump a thin wall
     } else {
-      for (const w of this.barriers) if (Math.abs(w.x - to.x) < w.r + 0.46 && Math.abs(w.z - to.z) < w.r + 0.46) this.resolve(to, w)
+      this.clearOf(to, 0.46, -Infinity)
       if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
     return true

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { drawGate } from './draw-gate'
+import { walkShown } from './scene-walk'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -527,6 +529,7 @@ export class Engine {
       this._ro.observe(canvas)
     }
     this.t = this.sim.time
+    this.gate = drawGate(this.gl, this.scene, () => this.eye)
     this.resize()
     this.updateScene(0)
     // Everything built so far, seen yet or not, and what the sea and the crabs load later: no first sight may wait for shaders
@@ -644,18 +647,38 @@ export class Engine {
     this.crisp!.uniforms.amount.value = this.quality === 'Cinematic' ? 0.25 : 0.34
   }
 
-  private renderFrame() {
+  private gate?: (on: boolean) => void
+  private shaded = false // the sun's shadows were drawn last frame
+  private pace = 16 // ms between the game's own frames, smoothed
+  private drawnAt = 0
+  /** ticking: one of the game's own frames, where a late shader or the shadows may wait a frame; a paused or loading picture
+   *  has no next one, so it is drawn whole. fresh: redraw the mirror now, not in its turn */
+  private renderFrame(ticking = false, fresh = false) {
     const t0 = performance.now()
+    if (ticking) { this.pace += (Math.min(t0 - this.drawnAt, 100) - this.pace) * 0.05; this.drawnAt = t0 }
     const s = this.sim, look = lookOf(s.settings, campaign[s.j.mission]?.act)
     this.look?.set(look, this.gl.getPixelRatio(), this.underwaterBlend, s.settings.motion && s.combat.impact > 0.084, undefined, s.settings.look === 'Story')
     this.look?.around({ x: s.j.x, y: s.y, z: s.j.z, swimming: s.swimming }, s.combat.mobs, (p) => s.floor(p))
     if (this.fxaaPass) this.fxaaPass.enabled = this.composerSamples === 0 || look !== 'Natural'
-    this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible)
+    this.gate?.(ticking)
+    const info = this.gl.info
+    info.autoReset = false; info.reset() // the draw count is the whole frame's, not the last pass's
+    // one walk of the scene's matrices serves the mirror, the shadows and the picture
+    walkShown(this.scene)
+    this.scene.matrixWorldAutoUpdate = false
+    const shadows = this.gl.shadowMap, own = shadows.autoUpdate, ours = ticking && own
+    if (ours) shadows.autoUpdate = shadows.needsUpdate = false // the mirror pass would draw them a second time
+    const mirrored = this.terrain.reflect(this.gl, this.scene, this.eye, !!this.composer && this.terrain.sky.visible, fresh)
+    // the sun's shadows are drawn in the frames the mirror is not; under 40 fps half the rate would leave feet behind
+    if (ours) shadows.needsUpdate = this.shaded = this.pace >= 25 || (!mirrored && !this.shaded)
     if (this.composer) {
       this.film!.uniforms.exposure.value = this.gl.toneMappingExposure
       this.crisp!.uniforms.time.value = this.t
       this.composer.render()
     } else this.gl.render(this.scene, this.eye)
+    this.scene.matrixWorldAutoUpdate = true
+    shadows.autoUpdate = own
+    info.autoReset = true
     this._lastFrameMs = performance.now() - t0
   }
 
@@ -1435,7 +1458,7 @@ export class Engine {
     ) {
       this.adaptive = 1
       this.resize()
-      if (this.sim.paused) this.renderFrame()
+      if (this.sim.paused) this.renderFrame(false, true)
     }
     if (this.sim.paused) return
     const dt = this.previous ? clamp((at - this.previous) / 1000, 0.001, this.low ? 0.29 : 0.097) : 0.016
@@ -1491,7 +1514,7 @@ export class Engine {
     )
     sound.situation(true, this.sim.inBattle)
     this.updateScene(dt)
-    this.renderFrame()
+    this.renderFrame(!this.sim.paused)
     if (at - this.lastUI > 45 || this.sim.paused) this.display()
   }
 
