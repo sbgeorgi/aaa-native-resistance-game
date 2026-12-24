@@ -19,7 +19,7 @@ export function combatRings(scene: Scene) {
       focus.visible = !!target && s.inBattle && !s.sailing && !s.swimming && target.y === undefined
       if (focus.visible && target) {
         const r = Math.max(.63, (target.size ?? 1) * .57)
-        focus.position.set(target.x, s.floor(target) + .044, target.z)
+        focus.position.set(target.x, s.floor(target) + .11, target.z)
         focus.scale.set(r, 1, r)
         focus.material.opacity = target.staggered > 0 ? .86 : .53
         focus.material.color.setHex(target.staggered > 0 ? 0x89e5cd : 0xf5d796)
@@ -28,7 +28,7 @@ export function combatRings(scene: Scene) {
       danger.visible = !!m && !!tell && tell.kind === 'dodge' && !tell.release && !m.script && !m.dash && !SPECIES[m.name]?.lunge && !s.below && !s.swimming
       if (danger.visible && m && tell) {
         const k = clamp(1 - tell.left / tell.total), r = 4.6
-        danger.position.set(m.x, s.floor(m) + .066, m.z)
+        danger.position.set(m.x, s.floor(m) + .12, m.z)
         danger.scale.set(r, 1, r)
         danger.material.opacity = .27 + .57 * k
       }

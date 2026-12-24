@@ -662,7 +662,6 @@ export class Director implements DelveView {
   }
   private stagger(m: Mob) {
     m.stun = 2.6
-    m.staggered = Math.max(m.staggered, 2.6)
     m.ward = false
     m.recoverAt = this.sim.time
     m.recoverUntil = this.sim.time + 2.6

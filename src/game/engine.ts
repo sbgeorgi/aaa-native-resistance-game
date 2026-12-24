@@ -1405,7 +1405,7 @@ export class Engine {
           poise: clamp(m.poise / (m.boss || m.unique ? 100 : 60)),
           stunned: m.staggered > 0,
           focused: m === focus,
-          tell: m === next || m === focus || m.staggered > 0 ? c.tell(m) : undefined,
+          tell: m === next || m === focus || m.staggered > 0 || (m.script && m.stun > 1) ? c.tell(m) : undefined,
         })
     }
     for (const { m, plate: v } of idlePlates(s)) {

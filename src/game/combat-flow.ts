@@ -2,7 +2,7 @@ import { MIRROR, type Zone } from './zones'
 
 export const FLOW = {
   lightStart: .085, heavyStart: .18, counterStart: .065, inputBuffer: .25,
-  charge: .38, guardTap: .115, guardReset: .13, guardBreak: .62,
+  charge: .38, guardTap: .115, guardReset: .13, guardFresh: .5, guardBreak: .62,
   lightRecovery: .31, heavyRecovery: .56, focusRange: 21,
 } as const
 

@@ -223,6 +223,7 @@ export class Combat {
   lock = false
   private lockedOn?: Mob
   private picked = false // the player cycled to this foe; hold it
+  private cycles = 0 // presses since the automatic pick
   private turnReadyAt = 0
   private guardRearmAt = 0
   private guardTapUntil = 0
@@ -253,7 +254,7 @@ export class Combat {
   hazards: Hazard[] = []
   pack = false // the current fight is a roaming pack's: it leaves no record in j.fights, has a leash, and more packs may join
   // Ranged shots in flight: they hurt when they arrive (distance / 22 m/s), and a dodge during the flight still avoids them
-  volleys: { delay: number; power: number; from: Mob }[] = []
+  volleys: { delay: number; total: number; power: number; from: Mob }[] = []
   impact = 0
   chain = false
   vision = 0
@@ -501,7 +502,10 @@ export class Combat {
     if (!cycle && current && this.picked && dist(j, current) < 25 && seen(current)) return
     const pool = this.foes()
     if (cycle) {
-      this.lockedOn = pool[(pool.indexOf(current!) + 1) % pool.length]
+      // a ring that does not reorder as they move, or two foes can swap places for ever
+      const ring = [...pool].sort((a, b) => this.mobs.indexOf(a) - this.mobs.indexOf(b)), at = ring.indexOf(current!)
+      this.cycles = this.picked ? this.cycles + 1 : 1
+      this.lockedOn = at < 0 ? pool[0] : ring[(at + 1) % ring.length]
       this.picked = !!this.lockedOn
       if (this.lockedOn) s.lastLook = s.time - 2
       return
@@ -526,8 +530,14 @@ export class Combat {
   }
   tell(m: Mob): CombatTell | undefined {
     const t = this.sim.time
-    if (m.hp <= 0 || m.boat) return
+    if (m.boat) return
+    // a shot in the air is cued until it lands, whatever has happened to the shooter since
+    const shot = this.volleys.find((v) => v.from === m)
+    if (shot) return { kind: 'projectile', left: shot.delay, total: shot.total }
+    if (m.hp <= 0) return
     if (m.staggered > 0) return { kind: 'staggered', left: m.staggered, total: 2.1 }
+    // a guardian's stagger is an opening, not a Takedown: it gets the word but no `staggered`
+    if (m.script && m.stun > 1) return { kind: 'staggered', left: m.stun, total: 2.6 }
     if (m.script || m.rank) {
       const next = this.hazards.filter((h) => h.from === m && h.left > 0 && this.covers(h)).sort((a, b) => a.left - b.left)[0]
       if (next) return { kind: 'dodge', left: next.left, total: next.total }
@@ -535,11 +545,11 @@ export class Combat {
     if (m.stun <= 0 && m.readUntil && m.readUntil > t) return { kind: 'dodge', left: m.readUntil - t, total: m.readTotal ?? 1 }
     if (m.stun <= 0 && m.dash) {
       const d = m.dash, left = Math.min(d.left, Math.max(.02, (dist(this.sim.j, m) - 1.15) / d.v))
-      return m.heavy ? { kind: 'dodge', left, total: d.total, release: true } : { kind: 'guard', left, total: d.total, zone: tellZone(m.zone), release: true }
+      return m.heavy ? { kind: 'dodge', left, total: d.total, zone: tellZone(m.zone), release: true } : { kind: 'guard', left, total: d.total, zone: tellZone(m.zone), release: true }
     }
     if (m.stun <= 0 && m.wind > 0) {
       const kind = m.heavy ? 'dodge' : isRanged(m) ? 'projectile' : 'guard'
-      return { kind, left: m.wind, total: m.windMax ?? m.wind, zone: kind === 'guard' ? tellZone(m.zone) : undefined }
+      return { kind, left: m.wind, total: m.windMax ?? m.wind, zone: kind === 'projectile' ? undefined : tellZone(m.zone) }
     }
     if (!m.ward && (m.recoverAt ?? 0) <= t && (m.recoverUntil ?? 0) > t)
       return { kind: 'exposed', left: m.recoverUntil! - t, total: m.recoverAt ? m.recoverUntil! - m.recoverAt : .78 }
@@ -1029,7 +1039,7 @@ export class Combat {
       source.timer = Math.max(source.timer, .45)
       source.poise = Math.min(source.boss || source.unique ? 100 : 60, source.poise + 35 * (1 + S.poiseDmg / 100))
       this.counter = 2.4
-      this.counterFoe = source
+      this.counterFoe = source && dist(j, source) < 6 ? source : undefined
       if (!s.input.holding('guard')) { this.guardTapUntil = s.time; this.guard = false }
       this.parryFlash = 1
       this.impact = 0.095
@@ -1910,7 +1920,7 @@ export class Combat {
     if (this.hazards.length) this.blasts(dt)
     // the thumb's Focus button cycles while locked and releases after the last foe
     const thumb = i.hit('touchFocus'), held = this.focus, row = thumb && held ? this.foes() : []
-    const onward = !!held && row.indexOf(held) >= 0 && row.indexOf(held) < row.length - 1
+    const onward = !!held && row.includes(held) && (this.picked ? this.cycles : 0) < row.length - 1
     if ((i.hit('lock') || thumb && !onward) && !s.sailing) {
       this.lock = !this.lock
       s.brief(this.lock ? 'Focus locked' : 'Focus released', .9)
@@ -1951,7 +1961,8 @@ export class Combat {
       const manual = s.time - this.aimAt <= .85 || s.settings.difficulty !== 'Story'
       if (!wasGuard) {
         this.guardAt = s.time
-        const incoming = manual ? undefined : this.incoming
+        // guardRearmAt is the last release plus guardReset
+        const incoming = manual || s.time < this.guardRearmAt - FLOW.guardReset + FLOW.guardFresh ? undefined : this.incoming
         this.guardZone = incoming && incoming.tell.kind === 'guard' && Math.abs(delta(s.facing, angle(j, incoming.foe))) < 1.44
           ? incoming.tell.zone ?? this.aim : this.aim
       } else if (manual) this.guardZone = this.aim
@@ -2222,7 +2233,7 @@ export class Combat {
           const reach = strikeRange(m.range, m.heavy, ranged), halfArc = strikeWidth(m.heavy, ranged, d)
           const connects = (m.boat || !s.blocked(m, j, !ranged)) && d <= reach &&
             (m.heavy ? s.air < .22 : Math.abs(delta(m.intent, turn)) <= halfArc)
-          if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, power: m.power, from: m })
+          if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, total: d / 22, power: m.power, from: m })
           else if (connects && this.dodge <= .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
           else {
             const from = this.evadeFrom, escaped = from && dist(m, from) <= reach && Math.abs(delta(m.intent, angle(m, from))) <= halfArc

@@ -81,7 +81,7 @@ function Hold({
   children: ReactNode
   label: string
   className?: string
-  aim?: boolean // dragging from the button aims the attack zone (touch Strike)
+  aim?: boolean // dragging from the button aims the zone (touch Strike and Guard)
 }) {
   const origin = useRef<{ x: number; y: number } | null>(null)
   return (
@@ -722,7 +722,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
           <Hold input={input} action="dodge" label="Dodge">
             <Art skill="dash" />
           </Hold>
-          <Hold input={input} action="guard" label="Guard">
+          <Hold input={input} action="guard" label="Guard · drag to aim" aim>
             <Art skill="aegis" />
           </Hold>
           <Hold input={input} action="attack" label="Strike · drag to aim" aim>
@@ -742,7 +742,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         )}
         {!j.settings.coached && j.playtimeMs < 60000 && (
           <button className="coach" onClick={coached}>
-            Stick to move, past its rim to sprint · drag Strike to aim · tap a chest or a prompt to use it
+            Stick to move, past its rim to sprint · drag Strike or Guard to aim · tap a chest or a prompt to use it
             <b>Got it</b>
           </button>
         )}
