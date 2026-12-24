@@ -319,7 +319,7 @@ function heliconiaSkin() {
     t.magFilter = T.LinearFilter
     t.minFilter = T.LinearMipmapLinearFilter
     t.generateMipmaps = true
-    t.anisotropy = 4
+    t.anisotropy = 8
     t.needsUpdate = true
     t.userData.sharedAsset = true
     return t

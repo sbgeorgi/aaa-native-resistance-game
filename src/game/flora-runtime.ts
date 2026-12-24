@@ -155,21 +155,21 @@ function pack(habitat: Habit, rich: boolean) {
 }
 // The leaf atlas: scanned leaves composed into twigs (tools/scans/pack-leaves.py), shared by every island
 let atlas: { map: T.Texture; normal: T.Texture } | undefined
-function leafAtlas() {
+function leafAtlas(compact: boolean) {
   if (atlas) return atlas
   const load = new T.TextureLoader(), map = load.load('/flora/leaves.webp'), normal = load.load('/flora/leaves-n.webp')
   map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
+  map.anisotropy = compact ? 4 : 8
   for (const t of [map, normal]) t.userData.sharedAsset = true
   return (atlas = { map, normal })
 }
 let trunk: T.Texture | undefined
-function trunkBark() {
+function trunkBark(compact: boolean) {
   if (trunk) return trunk
   trunk = new T.TextureLoader().load('/textures/trunk.jpg')
   trunk.colorSpace = T.SRGBColorSpace
   trunk.wrapS = trunk.wrapT = T.RepeatWrapping
-  trunk.anisotropy = 6
+  trunk.anisotropy = compact ? 6 : 8
   trunk.userData.sharedAsset = true
   return trunk
 }
@@ -188,7 +188,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
     loaded = true
     pack(habitat, !compact).then((models) => {
       if (!alive || !models.length) return
-      const art = leafAtlas()
+      const art = leafAtlas(compact)
       const leaf = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .6, metalness: 0.0, envMapIntensity: 0.55, map: art.map, alphaTest: .42,
         ...(compact ? {} : { normalMap: art.normal, normalScale: new T.Vector2(.8, .8) }) })
       const bark = new T.MeshStandardMaterial({ vertexColors: true, roughness: .88, metalness: 0.0, envMapIntensity: 0.62, color: 0xf4e5cc, side: T.FrontSide })
@@ -262,7 +262,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
         }
         material.customProgramCacheKey = () => `flora30-${gain}-${bend}-${grain ? 1 : 0}`
       }
-      flutter(leaf, .195, !compact); flutter(bark, .16, false, wood ? trunkBark() : undefined) // understory leaves part for the hero (desktop)
+      flutter(leaf, .195, !compact); flutter(bark, .16, false, wood ? trunkBark(compact) : undefined) // understory leaves part for the hero (desktop)
       const types = compact ? 9 : 17
       const offset = Math.floor(rng() * models.length)
       const list = Array.from({ length: types }, (_, k) => ({ model: models[(offset + 13 * k) % models.length], points: [] as Scatter[] }))

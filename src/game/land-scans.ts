@@ -30,10 +30,10 @@ async function picture(url: string, size: number, srgb: boolean) {
   return { t, free: () => { t.dispose(); bitmap.close() } }
 }
 
-/** fine: 1536 px colour (Cinematic); else 1024 px, which already is one texel a pixel at the camera's distance on a 1440p screen */
+/** fine: Cinematic. Colour ships at 1536 px (about 173 MB with mips for both arrays); Performance and phones load no scans at all */
 export function loadLandScans(gl: T.WebGLRenderer, fine: boolean, progress: (n: number) => void = () => {}) {
   if (cached?.gl === gl && cached.fine === fine) return cached.scans
-  const size = fine ? 1536 : 1024, small = 1024
+  const size = 1536, small = 1024
   const make = (s: number, srgb: boolean) => {
     const rt = new T.WebGLArrayRenderTarget(s, s, LAYERS.length, { depthBuffer: false, type: T.UnsignedByteType, format: T.RGBAFormat })
     const t = rt.texture
@@ -42,7 +42,7 @@ export function loadLandScans(gl: T.WebGLRenderer, fine: boolean, progress: (n: 
     t.minFilter = T.LinearMipmapLinearFilter
     t.magFilter = T.LinearFilter
     t.wrapS = t.wrapT = T.RepeatWrapping
-    t.anisotropy = Math.min(fine ? 12 : 6, gl.capabilities.getMaxAnisotropy())
+    t.anisotropy = Math.min(fine ? 16 : 8, gl.capabilities.getMaxAnisotropy())
     t.userData.sharedAsset = true
     return rt
   }
