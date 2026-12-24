@@ -20,6 +20,7 @@ class TestInput {
 const gauntlet = () => {
   const s = new Simulation(fieldJourney('gauntlet', 'Balanced'), new TestInput(), () => {}, 'gauntlet')
   s.paused = false
+  s.field.done = true // the bodies are under test, not the trial's next wave or its end
   return s
 }
 const advance = (s, seconds, dt = 0.1) => { for (let n = 0; n < Math.round(seconds / dt); n++) s.update(dt) }

@@ -20,6 +20,7 @@ function start(mode = 'duel', flat = true) {
   s.y = s.floor(s.j)
   const foe = s.combat.mobs[0]
   s.combat.mobs = [] // nobody to focus on: a locked camera turns the run
+  s.field.done = true // or the emptied trial ends and pauses the run
   return { s, i, foe, seen: new Set() }
 }
 const run = (g, n, each) => { for (let f = 0; f < n; f++) { g.s.update(H); g.i.clean(); if (g.s.act) g.seen.add(g.s.act.id); each?.(f) } }

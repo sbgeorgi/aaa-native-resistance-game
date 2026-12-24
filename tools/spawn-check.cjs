@@ -89,8 +89,10 @@ tick(s, 0.1)
 ok(s.combat.mobs.length === 3 && s.combat.al === 1, 'ready: the pack spawns')
 creatureGate.check = () => 'failed'
 s = lab('sounder')
+let card
+s.menu = (m) => { card ??= m }
 tick(s, 0.5)
-ok(s.combat.mobs.length === 0 && /could not|failed/i.test(s.notice.title), `failed: the player is briefed (${s.notice.title})`)
+ok(s.combat.mobs.length === 0 && card?.type === 'defeat' && /could not load/.test(card.lines[0]), `failed: the trial ends and says why (${card?.lines[0]})`)
 creatureGate.check = ready
 tick(s, 1)
 ok(s.combat.mobs.length === 0, 'failed: nothing starts afterwards')
