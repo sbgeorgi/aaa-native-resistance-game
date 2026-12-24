@@ -100,6 +100,7 @@ fn ws_client_connect(port: u16, ws_path: &str) -> io::Result<TcpStream> {
         }
         buf.extend_from_slice(&tmp[..n]);
         if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            s.set_read_timeout(None)?; // a quiet browser is not a lost one
             return Ok(s);
         }
     }
@@ -433,6 +434,20 @@ fn push_log(logs: &Mutex<Vec<String>>, line: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiet_browser_stays_connected() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let _ = c.read(&mut [0u8; 1024]);
+            c.write_all(b"HTTP/1.1 101 Switching Protocols\r\n\r\n").unwrap();
+        });
+        let s = ws_client_connect(port, "/devtools/page/x").unwrap();
+        server.join().unwrap();
+        assert_eq!(s.read_timeout().unwrap(), None);
+    }
 
     #[test]
     fn emulate_payload_touch_and_media() {
