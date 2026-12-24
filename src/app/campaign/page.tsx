@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Front, type MenuCommand } from '@/ui/Title'
 import { Sun } from '@/ui/Ornaments'
 import { readSlot, save, fresh, upgradeSettings, validSettings, settingsKey, type Journey } from '@/game/journey'
@@ -108,7 +108,8 @@ function Campaign() {
     }
     app.current.requestFullscreen().catch(() => note('Fullscreen is unavailable in this browser window.'))
   }
-  useEffect(() => {
+  // before anything can be clicked: a click that beat this started (or overwrote) a journey with the default settings
+  useLayoutEffect(() => {
     let config = defaults
     try {
       const raw = localStorage.getItem(settingsKey)
@@ -119,14 +120,10 @@ function Campaign() {
       if (validSettings(o)) config = o
     } catch {}
     sound.configure(config)
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      const { journey, error: e } = readSlot(config)
-      setOptions(config)
-      setSlot(journey)
-      setSlotError(e)
-    })
+    const { journey, error: e } = readSlot(config)
+    setOptions(config)
+    setSlot(journey)
+    setSlotError(e)
     const sync = () => setFs(!!document.fullscreenElement),
       unlock = () => sound.unlock(),
       focus = () => sound.focus(document.hidden)
@@ -135,13 +132,27 @@ function Campaign() {
     document.addEventListener('keydown', unlock)
     document.addEventListener('visibilitychange', focus)
     return () => {
-      active = false
       clearTimeout(timeout.current)
       document.removeEventListener('fullscreenchange', sync)
       document.removeEventListener('pointerdown', unlock)
       document.removeEventListener('keydown', unlock)
       document.removeEventListener('visibilitychange', focus)
     }
+  }, [])
+  // Fetch, parse and decode while the title screen is read. On touch only after the first tap: who only looks pays nothing
+  useEffect(() => {
+    const load = () => {
+      void import('@/game/engine').catch(() => {})
+      void Promise.all([import('@/game/assets'), import('@/game/compact'), import('@/game/grid-load')])
+        .then(([a, c, g]) => { void g.loadGrids(); return a.loadAssets(() => {}, c.isCompactDevice()) })
+        .catch(() => {})
+    }
+    if (matchMedia('(pointer: coarse)').matches) {
+      addEventListener('pointerdown', load, { once: true })
+      return () => removeEventListener('pointerdown', load)
+    }
+    const id = setTimeout(load, 300)
+    return () => clearTimeout(id)
   }, [])
   useEffect(() => {
     if (!playing || !canvas.current) return

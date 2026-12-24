@@ -217,7 +217,7 @@ export function banners(tx: Assets['textures'], time: T.IUniform<number>) {
 }
 
 // ---------------------------------------------------------------- huts: grounded, shaded under the eaves, each aged its own way
-type Weather = { roof?: boolean; eave?: boolean; warm?: number }
+type Weather = { roof?: boolean; eave?: boolean; warm?: number; strands?: boolean }
 function weathered(mat: T.MeshStandardMaterial, o: Weather) {
   const prior = mat.onBeforeCompile, key = mat.customProgramCacheKey()
   mat.onBeforeCompile = (shader, gl) => {
@@ -247,9 +247,17 @@ function weathered(mat: T.MeshStandardMaterial, o: Weather) {
         float foot = 1. - smoothstep(.05, 1., vHut.y - blot * .45);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.56, .43, .3), foot);
         ${o.eave ? 'diffuseColor.rgb *= 1. - .42 * smoothstep(1.35, 2.15, vHut.y) * (1. - smoothstep(2.45, 2.7, vHut.y));' : ''}
-      }`)
+      }${o.strands ? `
+      #ifdef USE_MAP
+      {
+        // close up the thatch picture is stretched: the same strands again, finer, only while it is magnified
+        float near = 1. - smoothstep(.35, 1., length(fwidth(vMapUv)) * float(textureSize(map, 0).x));
+        vec3 fine = texture2D(map, vMapUv * 3.7).rgb, mean = textureLod(map, vMapUv, 12.).rgb;
+        diffuseColor.rgb *= mix(vec3(1.), fine / max(mean, vec3(.02)), .45 * near);
+      }
+      #endif` : ''}`)
   }
-  mat.customProgramCacheKey = () => `${key}|tb-hut-030-${o.roof ? 1 : 0}${o.eave ? 1 : 0}`
+  mat.customProgramCacheKey = () => `${key}|tb-hut-031-${o.roof ? 1 : 0}${o.eave ? 1 : 0}${o.strands ? 1 : 0}`
   if (o.warm !== undefined) mat.color.multiply(new T.Color(o.warm))
   mat.needsUpdate = true
 }
@@ -262,8 +270,9 @@ export function weatherHuts(assets: Assets) {
   assets.house.traverse((o) => {
     if (!(o instanceof T.Mesh) || !(o.material instanceof T.MeshStandardMaterial)) return
     const m = o.material, kind = m.name
-    if (kind === 'cane') for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap]) if (t) { t.repeat.set(2, 2); t.anisotropy = assets.compact ? 2 : 8; t.needsUpdate = true }
-    weathered(m, kind === 'thatch' ? { roof: true, warm: 0xf0e2c4 } : kind === 'cane' ? { eave: true, warm: 0xf2ddb8 } : { eave: true, warm: 0xc49a72 })
+    // a glTF picture loads with anisotropy 1, which smears a roof or wall seen at a slant
+    for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap]) if (t) { if (kind === 'cane') t.repeat.set(2, 2); t.anisotropy = assets.compact ? 2 : 8; t.needsUpdate = true }
+    weathered(m, kind === 'thatch' ? { roof: true, strands: !assets.compact, warm: 0xf0e2c4 } : kind === 'cane' ? { eave: true, warm: 0xf2ddb8 } : { eave: true, warm: 0xc49a72 })
   })
   // the bohio shares its cloth-atlas material with the pier and the stall: it takes a copy of its own
   const own = new Map<T.Material, T.MeshStandardMaterial>()
@@ -319,7 +328,7 @@ function heliconiaSkin() {
     t.magFilter = T.LinearFilter
     t.minFilter = T.LinearMipmapLinearFilter
     t.generateMipmaps = true
-    t.anisotropy = 4
+    t.anisotropy = 8
     t.needsUpdate = true
     t.userData.sharedAsset = true
     return t

@@ -643,11 +643,30 @@ export function makeOcean(
   const clear = new T.Color()
   let last: T.Camera | null = null,
     skip = false
-  const reflect = (gl: T.WebGLRenderer, scene: T.Scene, eye: T.Camera, on: boolean) => {
+  // Does any of the sea reach the screen? The card says so (a few frames late). Behind trees and hills its mirror is only kept warm.
+  let query: WebGLQuery | null = null, open = false, asked = false, seen = true, idle = 0
+  surface.onBeforeRender = (gl) => {
+    if (asked || compact) return
+    const c = gl.getContext() as WebGL2RenderingContext
+    query ??= c.createQuery()
+    if (query) { c.beginQuery(c.ANY_SAMPLES_PASSED_CONSERVATIVE, query); open = true }
+  }
+  surface.onAfterRender = (gl) => {
+    if (!open) return
+    ;(gl.getContext() as WebGL2RenderingContext).endQuery(WebGL2RenderingContext.ANY_SAMPLES_PASSED_CONSERVATIVE)
+    open = false
+    asked = true
+  }
+  const reflect = (gl: T.WebGLRenderer, scene: T.Scene, eye: T.Camera, on: boolean, fresh = false) => {
     u.uMirrorOn.value = mirror && on ? 1 : 0
-    if (!mirror || !on) return
+    if (!mirror || !on) return false
+    if (asked) {
+      const c = gl.getContext() as WebGL2RenderingContext
+      if (c.getQueryParameter(query!, c.QUERY_RESULT_AVAILABLE)) { seen = !!c.getQueryParameter(query!, c.QUERY_RESULT); asked = false }
+    }
+    if (!fresh && !seen && last === eye && ++idle % 8) return false
     // a rippled mirror holds for a frame: one camera redraws it every second frame, a new camera (another test slot) at once
-    if (last === eye && (skip = !skip)) return
+    if (!fresh && last === eye && (skip = !skip)) return false
     last = eye
     const due = gl.shadowMap.needsUpdate
     gl.shadowMap.needsUpdate = false // the main pass draws due shadows; here they would be drawn twice
@@ -659,6 +678,7 @@ export function makeOcean(
     sky.visible = dome; scene.background = back; gl.setClearColor(clear, alpha)
     surface.visible = true
     gl.shadowMap.needsUpdate = due
+    return true
   }
   return [surface, sky, reflect] as const
 }

@@ -1,40 +1,130 @@
-// The pages load in real module order. The other checks load CommonJS, where a circular import reads undefined and
-// moves on; a browser stops with "Cannot access 'x' before initialization" and the game never starts.
-// (A bundler will not do here: esbuild turns top-level const into var, which hides the same mistake.)
-const { execFile } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url')
-const root = path.join(__dirname, '..')
-const hooks = `
-import fs from 'node:fs'; import { createRequire } from 'node:module'; import { fileURLToPath, pathToFileURL } from 'node:url'
-const root = ${JSON.stringify(root.replace(/\\/g, '/'))}, ts = createRequire(root + '/package.json')('typescript')
-export async function resolve(spec, ctx, next) {
-  if (/\\.(css|webp|png|jpg|svg)$/.test(spec)) return { url: 'data:text/javascript,export default {}', shortCircuit: true }
-  if (/^[.@]\\.?\\//.test(spec)) {
-    const base = spec.startsWith('@/') ? root + '/src/' + spec.slice(2) : fileURLToPath(new URL(spec, ctx.parentURL))
-    const file = ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((f) => /\\.tsx?$/.test(f) && fs.existsSync(f))
-    if (file) return { url: pathToFileURL(file).href, shortCircuit: true }
-  }
-  return next(/^next\\/[a-z/]+$/.test(spec) ? spec + '.js' : spec, ctx)
+// The start: grids from workers are the main thread's own, a silent or broken worker costs nothing, one compact rule, one asset
+// load at a time, and settling ends after three complete frames. No WebGL.
+const fs = require('node:fs'), ts = require('typescript')
+require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8').replace('import.meta.url', "'file:'"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
+let fail = 0
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ }
+const fresh = (...names) => {
+  for (const k of Object.keys(require.cache)) if (/[\\/]src[\\/]game[\\/]/.test(k)) delete require.cache[k]
+  return names.map((n) => require('../src/game/' + n + '.ts'))
 }
-export async function load(url, ctx, next) {
-  if (url.startsWith('file:') && url.endsWith('.json')) return { format: 'module', shortCircuit: true, source: 'export default ' + fs.readFileSync(fileURLToPath(url), 'utf8') }
-  if (!/\\.tsx?$/.test(url)) return next(url, ctx)
-  const o = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-  return { format: 'module', shortCircuit: true, source: ts.transpileModule(fs.readFileSync(fileURLToPath(url), 'utf8'), { compilerOptions: o, fileName: url }).outputText }
-}`
-const boot = (entry) => `
-import { register } from 'node:module'
-register('data:text/javascript,' + ${JSON.stringify(encodeURIComponent(hooks))})
-globalThis.window ??= globalThis; globalThis.self ??= globalThis
-globalThis.document ??= { documentElement: { dataset: {}, getAttribute: () => null, removeAttribute() {} }, createElement: () => ({ style: {} }), addEventListener() {} }
-await import(${JSON.stringify(pathToFileURL(path.join(root, entry)).href)})
-process.exit(0)`
-// one process a page: the order modules load in depends on which one is asked for first
-const entries = ['src/app/campaign/page.tsx', 'src/app/play/page.tsx', 'src/app/tide-host/page.tsx', 'src/app/lab/page.tsx', 'src/game/engine.ts', 'src/game/tide-host.ts'].filter((e) => fs.existsSync(path.join(root, e)))
-Promise.all(entries.map((e) => new Promise((done) =>
-  execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', boot(e)], { cwd: root, timeout: 60000 }, (err, _, said) => {
-    console.log(err ? `FAIL ${e}\n${said.slice(0, 700)}` : `ok   ${e}`)
-    done(!err)
-  })))).then((all) => {
-  console.log(all.every(Boolean) ? 'load-check: every page loads' : `load-check: ${all.filter((x) => !x).length} pages do not load`)
-  process.exit(all.every(Boolean) ? 0 : 1)
-})
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 8 }, configurable: true, writable: true })
+
+async function main() {
+  // what the main thread works out, and what the real worker file posts
+  const [world] = fresh('world')
+  const main = world.islands.map((a) => world.groundGrid(a))
+  const posted = new Map()
+  globalThis.self = { postMessage: (m) => posted.set(m.id, m) }
+  fresh('grid.worker')
+  self.onmessage({ data: world.islands.map((a) => a.id) })
+  const same = (a, b) => a.w === b.w && a.rx === b.rx && a.rz === b.rz && Buffer.from(a.heights.buffer).equals(Buffer.from(b.heights.buffer))
+  ok(posted.size === main.length && world.islands.every((a, i) => same(posted.get(a.id), main[i])), `the worker posts all ${main.length} islands, one at a time, bit for bit`)
+
+  // `each` decides what a fake worker does with the islands it was given
+  const run = async (each, quiet = 150) => {
+    const [w, load] = fresh('world', 'grid-load'), made = []
+    const t0 = Date.now()
+    await load.loadGrids(() => {
+      const fake = { terminated: false, terminate() { this.terminated = true }, postMessage(ids) { each(fake, ids) } }
+      made.push(fake)
+      return fake
+    }, quiet)
+    const ms = Date.now() - t0
+    const primed = w.islands.filter((a) => w.groundGrid(a).heights === posted.get(a.id).heights).length
+    const right = w.islands.every((a, i) => same(w.groundGrid(a), main[i]))
+    return { primed, right, made, ms }
+  }
+  const send = (fake, id) => { if (!fake.terminated) fake.onmessage({ data: posted.get(id) }) }
+
+  let r = await run((f, ids) => ids.forEach((id) => send(f, id)))
+  ok(r.primed === main.length && r.right && r.made.every((f) => f.terminated) && r.ms < 140, `${r.made.length} workers deliver ${r.primed} islands and end`)
+  r = await run(async (f, ids) => { for (const id of ids) { await sleep(60); send(f, id) } }, 110)
+  ok(r.primed === main.length && r.ms > 110, `a slow worker is not given up while it keeps posting (${r.ms} ms, limit 110 of silence)`)
+  r = await run((f, ids) => send(f, ids[0]))
+  ok(r.primed === r.made.length && r.right && r.made.every((f) => f.terminated), `silent after one island each: given up, the rest worked out here (${r.primed} primed)`)
+  for (const kind of ['onerror', 'onmessageerror']) {
+    r = await run((f) => queueMicrotask(() => f[kind]?.({})), 5000)
+    ok(r.primed === 0 && r.right && r.ms < 1000, `${kind}: main thread, at once`)
+  }
+  const [w2, l2] = fresh('world', 'grid-load')
+  await l2.loadGrids(() => { throw new Error('no workers') })
+  ok(same(w2.groundGrid(w2.islands[0]), main[0]), 'no workers at all: main thread')
+
+  const [gate] = fresh('draw-gate')
+  const frames = [false, true, true, false, true, true, true, true]
+  let n = 0
+  await gate.settle(() => frames[n++], () => true, 5000, () => sleep(1))
+  ok(n === 7, `settling ends on the third complete frame in a row (${n} frames)`)
+  n = 0
+  const t0 = Date.now()
+  await gate.settle(() => (n++, false), () => true, 60, () => sleep(5))
+  ok(n > 2 && Date.now() - t0 < 500, 'never complete: the time limit ends it')
+  n = 0
+  await gate.settle(() => (n++, true), () => false, 60, () => sleep(1))
+  ok(n === 0, 'abandoned load: nothing is drawn')
+  globalThis.requestAnimationFrame = () => 0 // a hidden tab: asked, never answered
+  n = 0
+  await gate.settle(() => (n++, true), () => true, 5000)
+  ok(n === 3, 'a hidden tab settles too')
+
+  // the gate says how many draws it left out
+  let built = false
+  const programs = [], gl = { info: { programs }, extensions: { has: () => true }, renderBufferDirect: () => programs[0].getUniforms() }
+  const arm = gate.drawGate(gl, {}, () => null)
+  programs.push({ isReady: () => built, getUniforms: () => ({}) })
+  const draw = () => gl.renderBufferDirect(null, null, {}, { side: 0 }, {})
+  arm(true); draw(); draw()
+  const left = arm(true)
+  built = true; draw()
+  ok(left === 2 && arm(false) === 0, `two draws waiting on a shader are counted (${left}), none once it is built`)
+
+  // one compact rule: the query overrides, ui-renderer hands out the same function
+  let narrow = false
+  globalThis.location = { search: '' }
+  globalThis.matchMedia = () => ({ matches: narrow })
+  globalThis.document = { createElement: () => ({ getContext: () => null }) }
+  const [c, ui] = fresh('compact', 'ui-renderer')
+  const at = (search, tight) => { location.search = search; narrow = tight; return c.isCompactDevice() }
+  ok(!at('', false) && at('', true) && !at('?gfx=full', true) && at('?gfx=light', false), 'compact follows the screen unless the query says')
+  ok(ui.isCompactDevice === c.isCompactDevice, 'the previews use the same rule')
+  for (const f of ['engine', 'shared-world']) ok(!/swiftshader/.test(fs.readFileSync(`src/game/${f}.ts`, 'utf8').replace(/^.*gpuRenderer\s*=.*$/gm, '')), `${f}.ts has no rule of its own`)
+
+  // the click joins the load the title screen started
+  const { GLTFLoader } = require('three/addons/loaders/GLTFLoader.js'), T = require('three')
+  let fetched = 0
+  const never = () => (fetched++, new Promise(() => {}))
+  GLTFLoader.prototype.loadAsync = never
+  T.TextureLoader.prototype.loadAsync = never
+  T.ImageLoader.prototype.loadAsync = never
+  T.FileLoader.prototype.loadAsync = never
+  const [assets] = fresh('assets')
+  const first = assets.loadAssets(() => {}, false), one = fetched
+  const second = assets.loadAssets(() => {}, false)
+  ok(one > 0 && first === second && fetched === one, `asked twice, fetched once (${one} files)`)
+  ok(assets.loadAssets(() => {}, true) !== first && fetched > one, 'the other quality is its own load')
+
+  // the engine's constructor asks for files before ready() runs: they are waited for all the same, and not drawn over
+  const Module = require('node:module'), real = Module._load
+  Module._load = function (name, ...rest) { return name.startsWith('@/') ? {} : real.call(this, name, ...rest) }
+  const [{ Engine }] = fresh('engine')
+  Module._load = real
+  globalThis.requestAnimationFrame = (f) => setTimeout(f, 1)
+  T.DefaultLoadingManager.itemStart('late.glb')
+  let drawn = 0, done = false
+  const starter = Object.assign(Object.create(Engine.prototype), {
+    gl: { info: { programs: [] }, getContext: () => ({ isContextLost: () => false }) },
+    renderFrame: () => { drawn++ }, gate: () => 0, display() {}, tick() {},
+  })
+  const starting = starter.ready({ aborted: false }).then(() => { done = true })
+  await sleep(300)
+  ok(!done && drawn === 1, `a file asked for before ready() is waited for, with one frame drawn (${drawn})`)
+  T.DefaultLoadingManager.itemEnd('late.glb')
+  await starting
+  ok(done && drawn > 3, 'and the start goes on when it has arrived')
+
+  console.log(fail ? `${fail} failed` : 'load check passed')
+  process.exit(fail ? 1 : 0)
+}
+main().catch((e) => { console.error(e); process.exit(1) })

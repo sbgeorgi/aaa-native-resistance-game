@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+export { isCompactDevice } from './compact'
 
 /**
  * Shared pooled WebGL2 renderer for all UI preview widgets (HeroDoll, Item3DViewer).
@@ -16,21 +17,6 @@ let refCount = 0
 let curW = 0
 let curH = 0
 let curDpr = 1
-let cachedCompact: boolean | null = null
-
-export function isCompactDevice(): boolean {
-  if (cachedCompact !== null) return cachedCompact
-  const probe = document.createElement('canvas').getContext('webgl2')
-  const info = probe?.getExtension('WEBGL_debug_renderer_info')
-  const slow =
-    !!info && /swiftshader|llvmpipe|software/i.test(String(probe!.getParameter(info.UNMASKED_RENDERER_WEBGL)))
-  probe?.getExtension('WEBGL_lose_context')?.loseContext()
-  cachedCompact =
-    slow ||
-    navigator.hardwareConcurrency <= 2 ||
-    (typeof matchMedia === 'function' && matchMedia('(max-width:720px), (pointer:coarse)').matches)
-  return cachedCompact
-}
 
 export function getUiRenderer(): T.WebGLRenderer {
   if (!sharedRenderer) {

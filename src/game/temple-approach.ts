@@ -260,20 +260,27 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
   const slabs: T.BufferGeometry[] = []
   for (let z = -1.5; z > -27; z -= 1.18)
     for (let x = -1.2; x <= 1.2; x += 1.2) {
-      const side = Math.sign(x), p = at(x, z)
+      // the middle row breaks joint and each side slab reaches its own way in: butted alike they drew ruled lines down the whole path
+      const side = Math.sign(x), p = at(x, side ? z : z + 0.59), inner = 0.56 - 0.3 * (Math.abs(p.z * 0.77 + side * 0.31) % 1)
       // the middle row is wider than its spacing and jittered; the sides butt exactly (an overlap would darken in the fade)
       const g = new T.BoxGeometry(1.28, 0.14, side ? 1.18 : 1.25, 3, 1, 3)
       if (!side) g.rotateY((rng() - 0.5) * 0.06).translate((rng() - 0.5) * 0.06, 0, (rng() - 0.5) * 0.08)
       g.translate(p.x, 0.005 + (side ? 0.006 : 0), p.z) // proud enough that the terrain between its vertices stays under
       const v = g.attributes.position, shade = 0.82 + rng() * 0.22, colors = new Float32Array(v.count * 4)
+      // every slab cut from its own part of the stone: the default 0..1 showed one picture 66 times with a hard join at each edge
+      const uv = g.attributes.uv, du = Math.abs(p.x * 0.371) % 1, dv = Math.abs(p.z * 0.613) % 1
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 0.6 + du, uv.getY(k) * 0.6 + dv)
       for (let k = 0; k < v.count; k++) {
         const out = side ? (side * (v.getX(k) - p.x)) / 1.28 + 0.5 : 0, rz = v.getZ(k) - d.z // out: 0 by the middle row, 1 at the rim
-        v.setX(k, (side ? d.x + side * (0.56 + out * (edge(rz, side) - 0.56)) : v.getX(k)) + pavingBend(i, rz))
+        v.setX(k, (side ? d.x + side * (inner + out * (edge(rz, side) - inner)) : v.getX(k)) + pavingBend(i, rz))
         v.setY(k, v.getY(k) + y({ x: v.getX(k), z: v.getZ(k) }))
         colors.set([shade, shade, shade, out > 0.99 || rz < -26.7 ? 0 : 1], k * 4)
       }
       g.setAttribute('color', new T.BufferAttribute(colors, 4))
       g.computeVertexNormals()
+      const top = g.groups[2] // the top face alone: a 6 mm side face showed as a dark ruled line
+      g.setIndex(Array.from(g.index!.array.slice(top.start, top.start + top.count)))
+      g.clearGroups()
       slabs.push(g)
     }
   if (!worn) { const m = (worn = stone.clone()) as T.MeshStandardMaterial; m.color.setHex(0xf2e2bd); m.vertexColors = true; m.transparent = true }
