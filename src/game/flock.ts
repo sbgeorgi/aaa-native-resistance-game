@@ -5,7 +5,7 @@ import type { Barrier, Pulse, Simulation } from './simulation'
 import { moving } from './look'
 import { soften } from './materials'
 import { berth } from './places'
-import { STEP, changes, free, gap, topAt, type Part as Solid } from './solids'
+import { STEP, changes, free, gap, reach, topAt, type Part as Solid } from './solids'
 import { perIsland } from './wildlife'
 import { clamp, dist, ground, islands, nearSite, rand, step, tau, type Point } from './world'
 
@@ -56,9 +56,8 @@ function topOf(parts: Solid[], x: number, z: number) {
 /** Nothing of w comes within `room` of a sandpiper at q. A pebble is a step for her but not for a bird: a side is read at the sand, where it is widest */
 function offOf(w: Barrier, q: Point, room: number) {
   if (!w.parts) return dist(w, q) >= w.r + room
-  if (Math.abs(w.x - q.x) >= w.r + room || Math.abs(w.z - q.z) >= w.r + room) return true
   const y = ground(q)
-  for (const o of w.parts) if (o.lo < y + 0.3 && (o.mould ? o.hi : topAt(o, q.x, q.z)) > y + 0.02 && gap(o, q.x, q.z, y) < room) return false
+  for (const o of w.parts) if (Math.abs(o.x - q.x) < reach(o) + room && Math.abs(o.z - q.z) < reach(o) + room && o.lo < y + 0.3 && (o.mould ? o.hi : topAt(o, q.x, q.z)) > y + 0.02 && gap(o, q.x, q.z, y) < room) return false
   return true
 }
 
@@ -75,7 +74,7 @@ export function solidAt(w: Barrier, x: number, y: number, z: number, crown?: Cro
   if (Math.abs(x - cx) > far || Math.abs(z - cz) > far) return -Infinity
   // a stall roof, wider than what the hero bumps into; with exact parts under it, it carries only what comes from above
   if (w.top !== undefined && Math.hypot(x - cx, z - cz) < w.r * (w.parts ? 0.72 : 1.8) && (!w.parts || y > w.top - 1.5)) return w.top
-  if (w.parts) {
+  if (w.parts && w.k !== 'palm') {
     // only what reaches down to the bird: thatch and lintels overhead are flown under
     let top = -Infinity
     for (const o of w.parts) if (o.lo <= y + 0.1 && gap(o, x, z, y) < 0.02) top = Math.max(top, topAt(o, x, z))

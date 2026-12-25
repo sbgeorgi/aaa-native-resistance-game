@@ -351,7 +351,7 @@ async function loadAll(
       .catch((e) => console.warn('scans not loaded; boulders stay procedural', e))]),
     ...models.map(async (name) => {
       const detail =
-        compact && ['sovereign', 'amana', 'villager', 'expedition', 'bohio', 'bohio-ruin', 'stall', 'fire', 'caravel'].includes(name)
+        compact && ['sovereign', 'amana', 'villager', 'expedition', 'fire', 'caravel'].includes(name)
           ? '-lod'
           : ''
       meshes[name] = (await gltf.loadAsync(`/models/${name}${detail}.glb`)).scene

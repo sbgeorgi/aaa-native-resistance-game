@@ -116,6 +116,7 @@ export class Director implements DelveView {
       rim = Math.min(b.w, b.d) / 2 - 2.4
     for (let i = 0; i < (run ? (TEMPLES[this.site].kegs ?? 0) : 0); i++) spots.push(plan.nearest(step(b, Math.PI / 4 + (i * Math.PI) / 2, rim)))
     this.kegs = spots.map((p, id) => ({ id, x: p.x, z: p.z, y: plan.floor(p), fuse: 0, gone: false, home: { x: p.x, z: p.z }, back: 0 }))
+    for (const k of this.kegs) this.stand(k)
     this.warden = run ? { name: LORE[this.site].warden.name, title: LORE[this.site].warden.title, phase: 1, alive: !this.done('warden') } : null
     this.objective = this.guide()
     // a banner still waiting from another temple is dropped
@@ -537,14 +538,22 @@ export class Director implements DelveView {
     if (this.carried) Object.assign(this.carried, { x: j.x, z: j.z, y: plan.floor(j) + 0.9 })
     for (const keg of this.kegs) {
       if (keg.gone) {
-        if ((keg.back -= dt) <= 0) Object.assign(keg, keg.home, { y: plan.floor(keg.home), gone: false, fuse: 0 })
+        if ((keg.back -= dt) <= 0) {
+          Object.assign(keg, keg.home, { y: plan.floor(keg.home), gone: false, fuse: 0 })
+          this.stand(keg)
+        }
       } else if (keg.fuse > 0 && (keg.fuse -= dt) <= 0) this.burst(keg)
     }
+  }
+  /** A keg at rest holds bodies off; in her arms or burst it does not */
+  private stand(k: Point) {
+    this.dungeon.plan.addSolid({ x: k.x, z: k.z, r: 0.36, h: 0.85 })
   }
   private burst(keg: Director['kegs'][number]) {
     const s = this.sim,
       c = s.combat,
       plan = this.dungeon.plan
+    if (this.carried !== keg) plan.dropSolid(keg)
     Object.assign(keg, { gone: true, fuse: 0, back: 7 })
     if (this.carried === keg) this.carried = null // a charge can burst it in your arms
     s.pulse('burst', KEG.foeR, keg, 0xffab62)
@@ -703,6 +712,7 @@ export class Director implements DelveView {
       return {
         label: 'Lift the powder keg',
         use: () => {
+          this.dungeon.plan.dropSolid(keg)
           this.carried = keg
         },
         fight: true,
@@ -756,6 +766,7 @@ export class Director implements DelveView {
       p = step(j, this.sim.facing, 1.1)
     this.sim.confine(p, j)
     Object.assign(keg, p, { y: this.dungeon.plan.floor(p), fuse: 1.6 })
+    this.stand(keg)
     this.carried = null
     sound.play('tell')
   }

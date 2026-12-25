@@ -122,7 +122,7 @@ function kinds(lib, id, barriers) {
   const props = lib.wildSites(id).flatMap(lib.wildProps), out = new Map()
   for (const b of barriers) {
     const prop = props.find((o) => o.bars.some((q) => Math.hypot(q.x - b.x, q.z - b.z) < 0.05) || Math.hypot(o.x - b.x, o.z - b.z) < 0.05)
-    out.set(b, prop ? prop.name : b.parts?.some((o) => o.mould) ? 'stone' : b.k ?? (b.h === 99 && b.r > 0.25 && b.r < 0.5 && !b.parts ? 'tree' : b.parts ? 'built' : 'circle'))
+    out.set(b, prop ? prop.name : b.parts?.some((o) => o.mould) ? 'stone' : b.k ?? (b.h >= 99 && b.r > 0.25 && b.r < 0.5 && !b.parts ? 'tree' : b.parts ? 'built' : 'circle'))
   }
   return out
 }

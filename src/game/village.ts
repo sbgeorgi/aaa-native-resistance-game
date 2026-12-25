@@ -32,7 +32,7 @@ import { floraFill, type FillKind } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
 import { boulderScan, dressStone, logEnds, SCANS, scanSpots, wildScans } from './scan-kit'
 import { woodForm, woodWide } from './wood-forms'
-import { approachCuts, onPaving, templeApproach } from './temple-approach'
+import { approachCuts, onPaving, stairFoot, templeApproach } from './temple-approach'
 import { banners, heliconia, potCluster, weatherHuts } from './props-village'
 import { mergeStill } from './still-merge'
 
@@ -271,7 +271,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const rebin = () => { bins.clear(); barriers.forEach(file) }
   // k and id say what a swing hit; solid props (house, stall, fire) are too tall for any jump to clear
   const mark = (p: Point, r: number, h: number, k?: Kind, solid = false) => {
-    const b: Barrier = { ...p, r, h: solid ? 99 : h + ground(p, a), ...(k && { k, id: barrierId(i, p.x, p.z, k) }) }
+    // too tall is a height in the world, not above the ground: the mountains go past 99
+    const b: Barrier = { ...p, r, h: solid ? Math.max(99, ground(p, a) + 30) : h + ground(p, a), ...(k && { k, id: barrierId(i, p.x, p.z, k) }) }
     barriers.push(b)
     file(b)
     return b
@@ -521,6 +522,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       if (score < best) { best = score; top = test; y = Math.min(foot - 0.15, low + 3.3) }
     }
     solid('temple', install(hill, m.temple, top, y, 0.6, size))
+    const foot = stairFoot(top, y, 0.6, size, (p) => bare(p, a), stone)
+    if (foot) { hill.add(foot.mesh); barriers.push(foot.barrier) }
     pyramid = top
   }
   if (i < 26) {

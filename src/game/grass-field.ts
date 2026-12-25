@@ -3,6 +3,7 @@ import { touchDecl, touchUniforms } from './foliage'
 import type { Part } from './solids'
 import { onPaving } from './temple-approach'
 import { digSite, ground, groundGrid, type Point, type Site } from './world'
+import { woodForm } from './wood-forms'
 
 // Real blades of grass round the camera (0.29, desktop). One instanced mesh holds a square of clumps; the vertex shader lays each clump on
 // the very triangles of the near ground tile (its heights and turf cover travel in one small float texture), so nothing is placed, culled or
@@ -29,7 +30,11 @@ export function keepOut(blocks: readonly Block[], at: Point, reach: number, room
       continue
     }
     for (const o of b.parts) {
-      if (o.mould) { add(o.x, o.z, 0, 0, 1, 0, b.r * 0.7, 1000); continue }
+      if (o.mould) { // grass grows up between roots and lies close along a log
+        if (o.mould === woodForm('dead_tree_trunk_02')) add(o.x, o.z, o.size, 0.24 * o.size, o.c, o.s, 0, 1000)
+        else if (o.mould !== woodForm('root_cluster_01')) add(o.x, o.z, 0, 0, 1, 0, b.r * 0.7, 1000)
+        continue
+      }
       // a roof or a rail overhead keeps nothing off; a thin post stands among the blades
       if (Math.hypot(o.w, o.d) + o.round < 0.25 || o.lo > ground(o) + 1) continue
       add(o.x, o.z, o.w, o.d, o.c, o.s, o.round, 0)

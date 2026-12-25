@@ -59,7 +59,7 @@ export const SHAPES: Record<string, readonly Piece[]> = {
   stall: [
     [-1.72, -1.28, 0.07, 0.07, 0, 0, 2.6, 0], [1.72, -1.28, 0.07, 0.07, 0, 0, 2.6, 0], [-1.72, 1.29, 0.07, 0.07, 0, 0, 2.6, 0], [1.72, 1.29, 0.07, 0.07, 0, 0, 2.6, 0],
     [0, 0.95, 1.83, 0.52, 0, 0, 0.95, 0], [1.62, -0.05, 0.4, 0.38, 0.06, 0, 0.55, 0], [2.2, 0.1, 0.3, 0.25, 0.08, 0, 0.5, 0], // counter and crates of goods carry nobody
-    [-1.52, -0.58, 0, 0, 0.25, 0, 0.4, 1], [2.1, -0.58, 0, 0, 0.24, 0, 0.3, 1], // what lies low round it is stepped on
+    [-1.52, -0.58, 0, 0, 0.25, 0, 0.4, 1], [-1.155, -0.88, 0, 0, 0.17, 0, 0.16, 1], [2.1, -0.58, 0, 0, 0.24, 0, 0.3, 1], // what lies low round it is stepped on
   ],
 }
 /** The parts of a model that stands at (x, y, z) turned by `yaw` (three's rotation.y) and `size` times as large; none for a model without a shape */

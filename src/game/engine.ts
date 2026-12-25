@@ -334,6 +334,10 @@ export class Engine {
   private reach = 1 // below ground: the share of that distance the stone leaves, how narrow it is
   private tight = 0
   private side = 0.34
+  private lid = 1.2 // how far down the view may look: less under water, eased
+  private wet = false // was `under` at the last frame, the lens's height then, and what is still to be crossed of a change
+  private lastY = 0
+  private ease = 0
   private duel?: Point & { size: number; t: number } // the warden last framed: held 3 s past its death, not dropped into the body
   private hoard?: Point & { t: number } // a chest being opened: the shot stays up and aside while the loot comes out
   private lens = lens() // above ground: where the boom leaves room (lens.ts)
@@ -985,7 +989,7 @@ export class Engine {
     const s = this.sim,
       h = s.j.hour,
       inside = s.below,
-      water = !inside && (s.diving || (s.swimming && s.y < s.surface(s.j) - 1.3)) && this.eye.position.y < s.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051,
+      water = !inside && this.eye.position.y < s.surface({ x: this.eye.position.x, z: this.eye.position.z }) - 0.051, // by the lens: it comes up after her
       light = daylight(h),
       storm = s.storm,
       dim = 1 - light,
@@ -1169,7 +1173,7 @@ export class Engine {
       eye = this.eye
     if (!Number.isFinite(s.pitch)) s.pitch = 0.14 // a NaN here blacks the whole picture, and dragging never heals it
     let rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0),
-      pitch = under ? clamp(s.pitch, -0.5, 0.24) : s.pitch
+      pitch = under ? Math.max(-0.5, s.pitch) : s.pitch
     // a sea fight: round to the side of the nearest enemy, so your own canvas does not stand before her; your own look holds it
     let foe: Point | undefined, near = 140
     if (s.sailing && j.aboard >= 4 && !s.first) for (const m of s.combat.mobs) if (m.boat && m.hp > 0 && dist(j, m) < near) (foe = m), (near = dist(j, m))
@@ -1241,6 +1245,9 @@ export class Engine {
       this.locked = true
     }
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
+    const over = cut < 1 ? clamp(1 - Math.exp(-dt * 4)) : 1 // gentler than `cut`: a dive's two changes add up
+    this.lid += ((under ? 0.24 : 1.2) - this.lid) * over
+    pitch = Math.min(pitch, this.lid)
 
     let d = this.boom,
       high = pitch,
@@ -1330,7 +1337,13 @@ export class Engine {
     if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
     else if (!under) eye.position.y = Math.max(s.surface(eye.position) + 0.24, eye.position.y) // a ship's boom is long: the wave under the lens, not the one at her feet
     else if (s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
+    // going under or coming up, the water line lets go of the lens or takes it: it crosses that over a few frames, not in one
+    if (under !== this.wet) this.ease = this.lastY - eye.position.y
+    this.ease *= 1 - over
+    eye.position.y += this.ease
     if (outside) clearLens(this.things, this.lensFloor, v.head, eye.position)
+    this.wet = under
+    this.lastY = eye.position.y
 
     // the warden's ring is long, and at a temple's mouth she stands close: look down until her feet clear the skill bar
     const clearFeet = warden || hoard ? 1 : s.below || person || aboard || swim ? 0 : clamp(3 - d)

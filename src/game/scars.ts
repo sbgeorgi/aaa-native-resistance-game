@@ -228,7 +228,7 @@ export class World {
         if (next > was) {
           w.s = next
           changes.n++
-          if (k === 'palm' && next === 2) { w.r = 0.25; w.h = s.floor(w) + 0.6 } // a stump is a low circle
+          if (k === 'palm' && next === 2) { w.r = 0.25; w.h = s.floor(w) + 0.6; w.parts = undefined } // a stump is a low circle
           if (k === 'prop') s.barriers.splice(s.barriers.indexOf(w), 1)
           scarId(j, island, w.id!, next, this.keep)
           this.events.push(e)

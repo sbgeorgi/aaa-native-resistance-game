@@ -2,13 +2,54 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { grove, touchDecl, touchGlsl, touchUniforms, type Scatter } from './foliage'
-import { part as post, type Part } from './solids'
+import { mould, part as post, rock, type Mould, type Part } from './solids'
 import { rand, smooth, type Site } from './world'
 import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
 type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number; palm: boolean } // crown: where the leaves start above the ground
+
+type Spread = { wide: number; form: Mould }
+const spreads = new WeakMap<Plant, Map<number, Spread>>()
+/** The bark of a model from its foot to `cut` (model units) as one height field: roots, forks and low limbs, shared by all its trees */
+function barkSpread(model: Plant, cut: number): Spread {
+  let cuts = spreads.get(model)
+  if (!cuts) spreads.set(model, (cuts = new Map()))
+  let known = cuts.get(cut)
+  if (known) return known
+  const at: number[] = [], v = [new T.Vector3(), new T.Vector3(), new T.Vector3()], q = new T.Vector3()
+  let wide = 0, far = 0
+  for (const { geometry, bark } of model.meshes) {
+    if (!bark) continue
+    const pos = geometry.getAttribute('position'), index = geometry.index
+    for (let t = 0; t + 2 < (index ?? pos).count; t += 3) {
+      v.forEach((p, k) => p.fromBufferAttribute(pos, index ? index.getX(t + k) : t + k))
+      if (Math.min(v[0].y, v[1].y, v[2].y) > cut) continue
+      const n = Math.max(1, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])) / 0.12))
+      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+        q.copy(v[0]).multiplyScalar(1 - (a + b) / n).addScaledVector(v[1], a / n).addScaledVector(v[2], b / n)
+        if (q.y > cut) continue
+        at.push(q.x, q.y, q.z)
+        wide = Math.max(wide, Math.hypot(q.x, q.z))
+        far = Math.max(far, Math.abs(q.x), Math.abs(q.z))
+      }
+    }
+  }
+  const n = Math.max(8, Math.min(30, Math.ceil(far / 0.11) + 3)), half = (far * (n - 1)) / (n - 3), top = new Array<number>(n * n).fill(-9) // a bare rim
+  for (let i = 0; i < at.length; i += 3) {
+    const k = Math.round(((at[i + 2] + half) * (n - 1)) / (2 * half)) * n + Math.round(((at[i] + half) * (n - 1)) / (2 * half))
+    top[k] = Math.max(top[k], at[i + 1])
+  }
+  known = { wide, form: mould(n, half || 1, -0.05, top) }
+  cuts.set(cut, known)
+  return known
+}
+/** What the post round a broad-leaved trunk does not hold of the tree as it is drawn, up to over a head; nothing for a clean trunk */
+function spread(model: Plant, tree: Scatter): Part[] {
+  const { wide, form } = barkSpread(model, Math.ceil(1.9 / tree.scale / 0.7) * 0.7)
+  return (wide - model.trunk) * tree.scale > 0.25 ? [rock(form, tree.x, tree.y, tree.z, tree.yaw, tree.scale)] : []
+}
 type Twin = { x: number; z: number; crown: boolean; hide: () => void }
 // Forest sight lines (0.20): leaves start this high on an inland tree, and tree plates closer than PLATE_NEAR (view depth) fade over their last 10 m
 export const CROWN_BASE = 4.4, PLATE_NEAR = 30
@@ -279,11 +320,12 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           const age = .57 + rng() * .58
           // a tree stands on its collision circle (the rng draws stay, so the picks after it do not move)
           const jx = (rng() - .5) * 1.1, jz = (rng() - .5) * 1.1, scale = age * (wantTree ? .82 : .96)
-          entry.points.push({ x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 })
+          const plant: Scatter = { x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 }
+          entry.points.push(plant)
           if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
-          // this tree stands in the palm's place beside its trunk: an upright post as thick as its own, on to the palm's height
+          // this tree stands in the palm's place beside its trunk: an upright post as thick as its own, on to the palm's height, and what spreads from it
           const palm = p.bar as { parts?: Part[]; h: number; s?: number } | undefined
-          if (wantTree && palm?.parts && palm.s !== 2) palm.parts.push(post(p.x, p.z, 0, 0, entry.model.trunk * scale, 0, -99, palm.h))
+          if (wantTree && palm?.parts && palm.s !== 2) palm.parts.push(post(p.x, p.z, 0, 0, entry.model.trunk * scale, 0, -99, palm.h), ...spread(entry.model, plant))
         }
       }
       // The forest (0.20): a trunk to walk around and a crown lifted clear of the camera boom. Picked last, so the picks above do not move

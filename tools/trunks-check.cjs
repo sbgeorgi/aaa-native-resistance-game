@@ -1,6 +1,6 @@
 // What grows and is solid: palms, the dead trees, driftwood, logs, stumps and roots must stop a body where they are drawn, from the knee to
 // the shoulder, and nowhere much beyond. Real islands with their real models and Simulation.near, every instance, no walkers.
-//   node tools/trunks-check.cjs [island...] [--list] [--mutant]    default islands 8 9 20 (and the forms); --mutant takes the palm and wood parts away
+//   node tools/trunks-check.cjs [island...] [--list] [--mutant]    default islands 5 8 9 20 (5: the high one); --mutant takes the palm and wood parts away
 //   node tools/trunks-check.cjs --bake      writes src/game/wood-forms.ts from the scans (after a change of scan-kit.ts bakeScan)
 const fs = require('fs'), path = require('path'), Module = require('module'), ROOT = path.join(__dirname, '..')
 const args = process.argv.slice(2), MUTANT = args.includes('--mutant'), LIST = args.includes('--list')
@@ -10,7 +10,9 @@ bake.filename = file
 bake.paths = Module._nodeModulePaths(__dirname)
 bake._compile(fs.readFileSync(file, 'utf8').replace('module.exports = {', 'module.exports = { fit,'), file)
 const M = bake.exports
-const N = { dead_tree_trunk_02: 24, tree_stump_01: 20, root_cluster_01: 28 }, LO = -0.05
+const N = { dead_tree_trunk_02: 24, tree_stump_01: 20, root_cluster_01: 28 }
+// a root cluster on a slope hangs in the air on the downhill side: its underside counts too
+const LO = { root_cluster_01: -0.15 }
 const DEEP = 0.12, R = 0.34, TALL = 1.7, STEP = 0.42
 const FAT = 0.2 // metres a palm's part may reach past the bark: the root flutes and the capsule over the lean
 
@@ -23,7 +25,7 @@ async function stones() {
 async function write() {
   const { tris, solids } = await stones(), rows = []
   for (const [name, n] of Object.entries(N)) {
-    const f = M.fit(tris[name], n, LO, true), e = M.off(solids, solids.mould(f.n, f.half, f.lo, f.top), tris[name])
+    const f = M.fit(tris[name], n, LO[name] ?? -0.05, true), e = M.off(solids, solids.mould(f.n, f.half, f.lo, f.top), tris[name])
     console.log(name.padEnd(20), 'n', f.n, 'half', f.half, ...Object.entries(e).map(([k, v]) => `${k} ${v.toFixed(3)}`))
     const lines = Array.from({ length: f.n }, (_, k) => '    ' + f.top.slice(k * f.n, k * f.n + f.n).join(', ') + ',')
     rows.push(`  ${name}: { n: ${f.n}, half: ${f.half}, lo: ${f.lo}, wide: ${f.wide}, top: [\n${lines.join('\n')}\n  ] },`)
@@ -61,11 +63,12 @@ function held(S, list, x, z, y, up) {
 
 async function main() {
   const F = require('./shape-fit.cjs'), game = await F.boot({ land: true, apart: true }), lib = game.lib, S = lib.solids, T = lib.T
-  const ids = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [8, 9, 20]
+  const ids = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [5, 8, 9, 20]
   global.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 }
   let failed = 0
   const fail = (text) => { failed++; console.log('FAIL', text) }
   for (const id of ids) {
+    if (!lib.world.islands.some((o) => o.id === id)) { fail(`there is no island ${id}`); continue }
     const t0 = Date.now(), { a, scene, barriers, land } = await game.island(id)
     const built = Date.now() - t0
     const j = Object.assign(lib.fresh(), { x: a.x, z: a.z, cave: -1 }), sim = new lib.Simulation(j, { keys: new Set(), holding: () => false, hit: () => false, lifted: () => false, clean() {} }, () => {})
@@ -88,20 +91,24 @@ async function main() {
     const sum = {}, tally = (kind) => (sum[kind] ??= { n: 0, points: 0, bare: 0, fat: 0, worst: 0, at: '' })
     const inst = new T.Matrix4(), mat = new T.Matrix4(), v = new T.Vector3()
     const palmAt = new Set(palms.map((b) => `${b.x.toFixed(2)},${b.z.toFixed(2)}`)), seen = new Set()
+    const woods = new Set(barriers.filter((b) => b.tree && !b.k && b.r > 0 && b.h >= 99).map((b) => `${b.x.toFixed(2)},${b.z.toFixed(2)}`))
     scene.traverse((mesh) => {
       if (!mesh.isInstancedMesh) return
-      const m = [mesh.material].flat()[0].name || mesh.name, scan = /dead_tree|tree_stump|root_cluster/.exec(m) && m
+      const skin = [mesh.material].flat()[0], m = skin.name || mesh.name, scan = /dead_tree|tree_stump|root_cluster/.exec(m) && m
       // the palm trunk: the one instanced mesh whose geometry is palmGeometry(false)
       mesh.geometry.computeBoundingBox()
       const bb = mesh.geometry.boundingBox, trunk = !scan && Math.abs(bb.min.y + 0.26) < 0.01 && Math.abs(bb.max.y - 7.99) < 0.2 && bb.max.x < 1.75
-      if (!scan && !trunk) return
+      // the bark of a broad-leaved tree: whatever else is opaque, where it stands in a palm's place or in the forest
+      if (!scan && !trunk && (skin.transparent || skin.alphaTest > 0 || /rock|boulder|moss/.test(m))) return
       const pos = mesh.geometry.getAttribute('position'), index = mesh.geometry.index, n = index ? index.count : pos.count
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, inst)
         mat.multiplyMatrices(mesh.matrixWorld, inst)
         const e = mat.elements, x0 = e[12], z0 = e[14], size = Math.hypot(e[0], e[1], e[2])
         if (size < 0.01) continue // hidden
-        const kind = trunk ? (palmAt.has(`${x0.toFixed(2)},${z0.toFixed(2)}`) ? 'palm' : 'dead tree') : scan.replace(/_0\d$/, (q) => (q === '_01' ? '' : q))
+        const spot = `${x0.toFixed(2)},${z0.toFixed(2)}`
+        const kind = trunk ? (palmAt.has(spot) ? 'palm' : 'dead tree') : scan ? scan.replace(/_0\d$/, (q) => (q === '_01' ? '' : q)) : palmAt.has(spot) ? 'tree on a palm' : woods.has(spot) ? 'forest tree' : null
+        if (!kind) continue
         const c = tally(kind)
         c.n++
         seen.add(`${x0.toFixed(2)},${z0.toFixed(2)}`)
@@ -160,9 +167,12 @@ async function main() {
       if (share > 0.03) fail(`island ${id}: ${kind}: ${(share * 100).toFixed(1)}% of what is drawn between knee and shoulder lets a body in (limit 3%)`)
       if (c.fat) fail(`island ${id}: ${kind}: ${c.fat} stand wider than drawn by over ${FAT} m (at ${c.at})`)
     }
+    // "too tall to clear" is a height in the world: on a mountain it must still stand over the head
+    const sunk = barriers.filter((b) => !b.parts && b.r > 0 && b.h >= 99 && sim.floor(b) + TALL > b.h)
+    if (sunk.length) fail(`island ${id}: ${sunk.length} solids end below the head of a body beside them (first at ${sunk[0].x.toFixed(2)},${sunk[0].z.toFixed(2)})`)
     // no dead tree (or its circle) inside the stone of the wild pyramid
     const temple = barriers.filter((b) => b.parts && b.parts.length > 6)
-    for (const b of barriers) if (b.tree && b.h === 99 && b.r > 0.2 && b.r < 0.5 && temple.some((t) => t.parts.some((o) => !o.mould && o.hi - o.lo > 2 && S.gap(o, b.x, b.z) < 0))) fail(`island ${id}: a trunk stands in stone at ${b.x.toFixed(2)},${b.z.toFixed(2)}`)
+    for (const b of barriers) if (b.tree && b.h >= 99 && b.r > 0.2 && b.r < 0.5 && temple.some((t) => t.parts.some((o) => !o.mould && o.hi - o.lo > 2 && S.gap(o, b.x, b.z) < 0))) fail(`island ${id}: a trunk stands in stone at ${b.x.toFixed(2)},${b.z.toFixed(2)}`)
     // a felled palm is a stump: nothing tall left where it stood
     const at = palms.find((b) => !b.s && seen.has(`${b.x.toFixed(2)},${b.z.toFixed(2)}`))
     if (at) {

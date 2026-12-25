@@ -6,6 +6,7 @@ import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
 import { HERO, deckAt, deepest, reach, type Girth, type Part } from './solids'
+import { tread } from './wildlife'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -81,7 +82,17 @@ type Mind = {
   lie: number // which way a knocked-down body stretches out from where it stood
   detour: number // held up on the way: until this time a few steps elsewhere, then another try
   loose: number // standing free of every solid: looked at again at this time
+  way: Point[] // the corners still to walk to `wayTo`, when the straight way did not do
+  wayTo: Point
+  asked: boolean // a way to this goal has been looked for
+  stand: Point | null // porter: where he can stand at the stall
 }
+
+/** A way on foot, looked for a few places a tick from where someone stands: looking 1.6 m ahead leads nobody out of a hollow between stones */
+type Search = { k: number; near: number; goal: Point; from: Point; at: Map<number, number>; x: number[]; z: number[]; y: number[]; far: number[]; back: number[]; done: boolean[]; open: number[]; best: number; left: number }
+const CELL = 0.45, SPAN = 4096
+// wider than the body, so that the way found is walked without scraping along it
+const WALKER: Girth = { r: 0.38, tall: HERO.tall }
 
 // A hut's thatch reaches this far past its wall barrier (measured on the drawn houses); a hut with exact parts needs no such guess
 const EAVE = 1.32
@@ -102,6 +113,7 @@ export function createVillagers() {
   const near: Barrier[] = [], works: Point[] = [], exact: Part[] = []
   const centre = { x: 0, z: 0 }, fire = { x: 0, z: 0 }, shop = { x: 0, z: 0 }, sea = { x: 0, z: 0 }, dock = { x: 0, z: 0 }, sight = { x: 0, z: 0 }, next = { x: 0, z: 0 }, body = { x: 0, z: 0 }
   const party = { x: 0, z: 0, yaw: 0, from: 0, until: 0 }
+  let seek: Search | null = null
   let fought = false, wasBoat = false, wasStorm = false, told = -99
 
   const set = (p: Point, x: number, z: number) => { p.x = x; p.z = z; return p }
@@ -121,11 +133,13 @@ export function createVillagers() {
     return h > low && h < high && clear(p, gap)
   }
   const sweep = (s: Simulation) => {
+    const n = near.length
     near.length = 0
     for (const w of s.barriers) if (Math.abs(w.x - centre.x) < 80 && Math.abs(w.z - centre.z) < 80) near.push(w)
     // the old weaver's bench (village.ts) had no barrier, so nobody would walk round it
     const bench = place(site, -9, 24)
     if (!near.some((w) => w.parts && dist(w, bench) < 1.5)) near.push({ ...bench, r: 1, h: 1 })
+    if (near.length !== n) for (const m of minds) m.stand = null // something was built or taken away
   }
   /** Somebody else's work place: idlers keep out of it, so each trade reads by itself */
   const taken = (p: Point, own: Point) => works.some((w) => dist(w, own) > 0.5 && dist(w, p) < 2)
@@ -170,6 +184,7 @@ export function createVillagers() {
     dancers = children = 0
     folk = all = []
     minds = []
+    seek = null
     for (let k = 0; k < count; k++) {
       const role = ROLES[k % ROLES.length]
       const home = spot(k, role)
@@ -182,7 +197,7 @@ export function createVillagers() {
       minds.push({
         i: role === 'dance' ? dancers++ : role === 'child' ? children++ : 0, pair: -1, leads: false,
         face: NaN, focus: TOWARD[k] ? place(id, TOWARD[k][0], TOWARD[k][1]) : null, stuck: 0, side: 0, past: 1e9, aim: { x: 0, z: 0 }, best: 1e9, since: 0, boxed: 0, follow: 0, cool: 0,
-        job: 0, wait: 0, to: -1, holds: false, meet: -1, meetEnd: 0, pointFrom: -1, wary: 0, cover: null, covered: false, refuge: null, lie: 0, detour: 0, loose: 0,
+        job: 0, wait: 0, to: -1, holds: false, meet: -1, meetEnd: 0, pointFrom: -1, wary: 0, cover: null, covered: false, refuge: null, lie: 0, detour: 0, loose: 0, way: [], wayTo: { x: 0, z: 0 }, asked: false, stand: null,
       })
     }
     // talkers stand face to face, in order of appearance
@@ -254,11 +269,14 @@ export function createVillagers() {
     if (m.job === 0) {
       v.partner = -1
       m.holds = false
-      const x = shop.x + (v.k % 2 ? 0.2 : -2), z = shop.z - (v.k % 2 ? 2 : 0.4)
-      // the counter or rocks may cover that spot: take the first open place round it, never one that two stones push back and forth
-      set(next, x, z)
-      for (let n = 1; n < 32 && !dry(next, -0.1, 14, HERO.r); n++) set(next, x + Math.sin(n * 2.4) * (0.3 + n * 0.1), z - Math.cos(n * 2.4) * (0.3 + n * 0.1))
-      if (!goTo(v, m, next.x, next.z, 'gather', angle(v, shop))) { m.wait = 2; return }
+      if (!m.stand) {
+        const x = shop.x + (v.k % 2 ? 0.2 : -2), z = shop.z - (v.k % 2 ? 2 : 0.4)
+        // the counter or rocks may cover that spot: take the first open place round it, never one that two stones push back and forth
+        set(next, x, z)
+        for (let n = 1; n < 32 && !dry(next, -0.1, 14, HERO.r); n++) set(next, x + Math.sin(n * 2.4) * (0.3 + n * 0.1), z - Math.cos(n * 2.4) * (0.3 + n * 0.1))
+        m.stand = { x: next.x, z: next.z }
+      }
+      if (!goTo(v, m, m.stand.x, m.stand.z, 'gather', angle(v, shop))) { m.wait = 2; return }
       if ((m.wait -= dt) > 0) return
       const n = folk.length, from = Math.floor(rng() * n)
       for (let i = 0; i < n; i++) {
@@ -441,7 +459,7 @@ export function createVillagers() {
       return
     }
     // barged: at a sprint or a roll they go down, at a run they stagger
-    if (d < 0.65 && !s.sailing && (s.speed > 3.4 || s.combat.dodge > 0.06) && Math.abs(ground(v) - s.y) < 1) {
+    if (d < 0.65 && !s.sailing && (s.speed > 3.4 || s.combat.dodge > 0.06) && Math.abs((v.on ?? ground(v)) - s.y) < 1) {
       const a = angle(j, v), hard = s.speed > 6.4 || s.combat.dodge > 0.06, force = s.speed * (hard ? 0.45 : 0.55)
       v.push.x = Math.sin(a) * force
       v.push.z = -Math.cos(a) * force
@@ -609,26 +627,101 @@ export function createVillagers() {
     wasStorm = storm
   }
 
-  /** One step of a body, however small: led along by what stands in its way at the height of its feet, out of what it is caught in, and only to where
-   *  there is room for the head as well: on a slope that climbs into an overhang the ground does the lifting. False: it stays */
-  function tread(s: Simulation, v: Villager, to: Point) {
+  /** One step of theirs (see tread). False: it stays */
+  function walk(s: Simulation, v: Villager, to: Point, dt: number) {
     if (s.below) { if (!s.shove(v, to)) return false; set(v, to.x, to.z); return true }
-    const y = v.on ?? s.footing(v, ground(v)), way = dist(v, to)
-    v.on = y
-    s.confine(to, v, y, HERO)
-    let foot = s.footing(to, y)
-    if (foot > y && deepest(s.near(to), to.x, to.z, foot, HERO) > 0.04) {
-      // once more as high as the ground lifts them there: along the overhang, never flung out from under it. Whoever is caught already only has to get freer
-      const caught = deepest(s.near(v), v.x, v.z, y, HERO)
-      s.confine(to, v, foot, HERO)
-      foot = s.footing(to, foot)
-      const left = deepest(s.near(to), to.x, to.z, foot, HERO)
-      if (caught > 0.04 ? left >= caught : left > 0.04 || dist(v, to) > way + 0.03) return false
+    const x = v.x, z = v.z, y = v.on ?? s.footing(v, ground(v))
+    v.on = tread(s, v, to, y, HERO, dt)
+    if (ground(v) <= -0.1) { set(v, x, z); v.on = y }
+    return v.x !== x || v.z !== z
+  }
+
+  /** The height of the feet after walking straight from (x, z) by (dx, dz), or NaN when a stone, a drop or the sea is in the way */
+  function leg(s: Simulation, x: number, z: number, y: number, dx: number, dz: number) {
+    const n = Math.ceil(Math.hypot(dx, dz) / 0.25)
+    for (let k = 1; k <= n; k++) {
+      set(body, x + (dx * k) / n, z + (dz * k) / n)
+      const list = s.near(body), h = ground(body), foot = Math.max(h, deckAt(list, body.x, body.z, y))
+      if (h < 0 || foot < y - 1.2 || deepest(list, body.x, body.z, foot, WALKER) > 0 || (foot > y && deepest(list, body.x, body.z, y, WALKER) > 0)) return NaN
+      y = foot
     }
-    if (ground(to) <= -0.1) return false
-    set(v, to.x, to.z)
-    if (foot > y) v.on = foot
+    return y
+  }
+  /** Look for a way to where v is going, unless that has been done or someone else's is being looked for */
+  function ask(s: Simulation, v: Villager, m: Mind, to: Point = v.goal, near = CELL * 0.75) {
+    if (seek || s.below || m.asked || dist(v, to) > 45) return false
+    m.asked = true
+    m.way.length = 0
+    set(m.wayTo, to.x, to.z)
+    seek = { k: v.k, near, goal: { x: to.x, z: to.z }, from: { x: v.x, z: v.z }, at: new Map([[0, 0]]), x: [v.x], z: [v.z], y: [v.on ?? ground(v)], far: [0], back: [-1], done: [false], open: [0], best: 0, left: 2500 }
     return true
+  }
+  /** Some more of it, the most hopeful place first (A*). shortcut: a place is judged as it was first reached, so a way that needs a certain side of a stone can be missed; judge it from every side when that matters */
+  function search(s: Simulation, q: Search) {
+    const off = (i: number) => Math.hypot(q.x[i] - q.goal.x, q.z[i] - q.goal.z)
+    for (let n = 0; n < 6; n++) {
+      let pick = -1, least = 1e9
+      for (let i = 0; i < q.open.length; i++) {
+        const f = q.far[q.open[i]] + off(q.open[i])
+        if (f < least) { least = f; pick = i }
+      }
+      if (pick < 0 || off(q.best) < q.near || --q.left < 0) { found(s, q, off(q.best)); return }
+      const c = q.open[pick]
+      q.open[pick] = q.open[q.open.length - 1]
+      q.open.pop()
+      q.done[c] = true
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        if (!a && !b) continue
+        const x = q.x[c] + a * CELL, z = q.z[c] + b * CELL, key = Math.round((x - q.from.x) / CELL) * SPAN + Math.round((z - q.from.z) / CELL)
+        const was = q.at.get(key), far = q.far[c] + Math.hypot(a, b) * CELL
+        if (was !== undefined) {
+          if (was >= 0 && !q.done[was] && far < q.far[was]) { q.far[was] = far; q.back[was] = c }
+          continue
+        }
+        const y = leg(s, q.x[c], q.z[c], q.y[c], a * CELL, b * CELL)
+        if (y !== y) { q.at.set(key, -1); continue }
+        const i = q.x.length
+        q.at.set(key, i)
+        q.x.push(x)
+        q.z.push(z)
+        q.y.push(y)
+        q.far.push(far)
+        q.back.push(c)
+        q.done.push(false)
+        q.open.push(i)
+        if (off(i) < off(q.best)) q.best = i
+      }
+    }
+  }
+  /** The way back from the best place, only its corners */
+  function found(s: Simulation, q: Search, near: number) {
+    seek = null
+    const m = minds[q.k], v = folk[q.k]
+    const stall = dist(q.goal, shop) < 0.01
+    if (!m || !v || (stall ? m.job !== 0 : dist(v.goal, q.goal) > 0.5)) return // meanwhile he has something else to do
+    let c = q.best
+    const end = { x: q.x[c], z: q.z[c] }, way: Point[] = [end]
+    while (c > 0) {
+      let to = q.back[c]
+      // as far back as can be walked in one line
+      while (to > 0) {
+        const up = q.back[to], y = leg(s, q.x[up], q.z[up], q.y[up], q.x[c] - q.x[up], q.z[c] - q.z[up])
+        if (y !== y) break
+        to = up
+      }
+      c = to
+      if (c > 0) way.push({ x: q.x[c], z: q.z[c] })
+    }
+    way.reverse()
+    m.way = way
+    m.since = s.time
+    m.best = 1e9
+    // nobody gets there: the porter fetches from as near as he can come, or takes it to somebody else
+    if (stall && near < 4) { m.stand = end; return }
+    if (stall || v.role !== 'carry' || near <= q.near) return
+    if (m.job === 1) { if (near > 0.9) m.wait = 0 }
+    else if (near < 0.9) m.stand = end
+    else { m.asked = false; ask(s, v, m, shop, 2.2) }
   }
 
   /** Bodies are solid: whoever still overlaps another is moved out of them, not merely urged */
@@ -654,7 +747,7 @@ export function createVillagers() {
     // at a sprint she bowls them over instead (think); otherwise she never passes through anyone
     const d = dist(next, j)
     if (d < 0.75 && d > 0.01 && !s.sailing && !s.swimming && s.speed <= 3.4) set(next, next.x + ((next.x - j.x) / d) * (0.75 - d), next.z + ((next.z - j.z) / d) * (0.75 - d))
-    if (next.x !== v.x || next.z !== v.z) tread(s, v, next)
+    if (next.x !== v.x || next.z !== v.z) walk(s, v, next, 0)
   }
 
   function move(v: Villager, m: Mind, s: Simulation, dt: number) {
@@ -678,11 +771,22 @@ export function createVillagers() {
         }
       }
       if (far > 0.15) {
-        const k = Math.min(pace, far * 2.2) / far
-        dx = (v.goal.x - v.x) * k
-        dz = (v.goal.z - v.z) * k
+        // along the way that was found, corner by corner
+        if (m.way.length && (v.state !== 'walk' || dist(m.wayTo, v.goal) > 0.5)) m.way.length = 0
+        while (m.way.length) {
+          const off = dist(v, m.way[0]), next = m.way.length > 1 ? m.way[1] : null
+          if (off > 0.35) break
+          // round the corner early only where the next stretch can be walked from here too
+          const y = next && off > 0.08 ? leg(s, v.x, v.z, v.on ?? ground(v), next.x - v.x, next.z - v.z) : 0
+          if (y !== y) break
+          m.way.shift()
+          m.since = t
+        }
+        const aim = m.way.length ? m.way[0] : v.goal, off = dist(v, aim), k = Math.min(pace, far * 2.2) / Math.max(off, 0.01)
+        dx = (aim.x - v.x) * k
+        dz = (aim.z - v.z) * k
         // exact things in the straight way: the first heading beside it that is open, the same side until it is clear
-        const look = Math.min(far - 0.3, 1.6)
+        const look = Math.min(off - (m.way.length ? 0 : 0.3), 1.6)
         let turned = false
         if (look > 0.1) {
           // only what has exact parts: circles are steered round below, and both at once push to and fro for ever
@@ -701,7 +805,7 @@ export function createVillagers() {
             }
             return true
           }
-          if (!open(straight)) {
+          if (exact.length && !open(straight)) {
             const side = m.side || (v.k % 2 ? 1 : -1)
             for (const off of m.side ? COMMITTED : ASIDE) {
               const a = straight + off * side
@@ -716,7 +820,7 @@ export function createVillagers() {
           }
         }
         // round the huts rather than into them; let go near the end so a spot by a wall can be reached
-        const give = clamp((far - 0.4) / 1.2)
+        const give = m.way.length ? 0 : clamp((far - 0.4) / 1.2)
         if (give > 0) {
           const heading = Math.atan2(dx, -dz)
           let walls = 0
@@ -744,7 +848,7 @@ export function createVillagers() {
     if (v.down > 0 && d < 1.2 && !s.sailing) {
       const a = d > 0.01 ? angle(j, v) : m.lie
       set(next, v.x + Math.sin(a) * 2.5 * dt, v.z - Math.cos(a) * 2.5 * dt)
-      tread(s, v, next)
+      walk(s, v, next, 0)
       d = dist(v, j)
     }
     if (!held) {
@@ -786,19 +890,15 @@ export function createVillagers() {
     v.push.x *= grip
     v.push.z *= grip
     const x = v.x, z = v.z, mx = (v.vx + v.push.x) * dt, mz = (v.vz + v.push.z) * dt, moved = Math.abs(mx) + Math.abs(mz) > 1e-5
-    // over an edge the feet come down as a foe's do, before the step: lower down a stone is wider
-    if (!s.below && v.on !== undefined) {
-      const bed = s.floor(v, v.on), y = v.on <= bed + 0.01 ? bed : Math.max(s.footing(v, v.on), v.on - 8 * dt)
-      if (y < v.on) m.loose = 0
-      v.on = y
-    }
     // now and then also while standing still: a solid may have been built round them
-    if ((moved || t >= m.loose) && !tread(s, v, set(next, x + mx, z + mz))) {
+    const on = v.on
+    if ((moved || t >= m.loose) && !walk(s, v, set(next, x + mx, z + mz), dt) && moved) {
       v.vx = v.vz = v.push.x = v.push.z = 0
       if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
     }
     const gone = Math.hypot(v.x - x, v.z - z)
-    if (!moved && gone < 0.001 && t >= m.loose) m.loose = t + 0.5
+    if (moved || gone > 0.001 || v.on !== on) m.loose = 0
+    else if (t >= m.loose) m.loose = t + 0.5
     if (!held) part(v, m, s)
     v.speed = Math.hypot(v.vx, v.vz)
     // getting nowhere (a wall, the sea, a crowd): give it up
@@ -806,12 +906,18 @@ export function createVillagers() {
     else m.stuck = Math.max(0, m.stuck - dt * 2)
     // walking but getting no nearer for a long while (to and fro at a corner) is stuck too, however busy the legs are
     if (held || v.state !== 'walk') { m.since = t; m.best = 1e9 }
-    else if (far < m.best - 0.25 || dist(m.aim, v.goal) > 0.5) { m.since = t; m.best = far; set(m.aim, v.goal.x, v.goal.z) }
+    else if (far < m.best - 0.25 || dist(m.aim, v.goal) > 0.5) {
+      if (dist(m.aim, v.goal) > 0.5) { m.asked = false; if (v.role === 'carry' && far > 2) ask(s, v, m) } // who goes there and back all day knows the way
+      m.since = t
+      m.best = far
+      set(m.aim, v.goal.x, v.goal.z)
+    }
     if (m.stuck > (v.state === 'flee' ? 0.5 : 2.5) || t - m.since > 8) {
       m.stuck = 0
       m.since = t
       m.side = -m.side
       if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
+      else if (v.state === 'walk' && far > 1 && ask(s, v, m)) m.side = 0 // first a proper look for a way; only when that does not do, a few steps elsewhere
       else if (dist(v.goal, v.home) > 0.3 || v.role === 'carry') { wander(v, v, 3); if (v.state === 'walk') m.detour = t + 2.5 }
       else set(v.home, v.x, v.z)
       v.timer = 0
@@ -859,6 +965,7 @@ export function createVillagers() {
       last = s.time
       if (dt <= 0) return folk
       watch(s)
+      if (seek) search(s, seek)
       const hour = s.j.hour, areito = id === 0 && (hour >= 17 || hour < 5), captive = id === 7 && !has(s.j, 'liani_free')
       guarded = captive
       for (const v of folk) {

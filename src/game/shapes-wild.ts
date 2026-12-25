@@ -20,7 +20,7 @@ export const WILD_SHAPES: Record<string, Rows> = {
   // wheels and axle, barrel, trail
    Falconet: [[0, -0.1, 0.54, 0.42, 0.08, -0.3, 0.85, 0], [-0.04, 0.45, 0.12, 0.42, 0.08, -0.3, 0.9, 0], [-0.04, -0.75, 0.1, 0.24, 0.08, -0.3, 0.8, 0], [0.03, 1.08, 0.34, 0.14, 0.1, -0.3, 0.4, 0], [0.03, 1.45, 0.3, 0.12, 0.1, -0.9, 0, 0], [1.05, -0.32, 0.15, 0.08, 0.1, -0.9, 0, 0]],
   // the chest, its lower ledge, and the coins spilled before it, which are walked over
-  Strongbox: [[0, 0, 0.41, 0.16, 0.04, -0.3, 0.74, 1], [0, 0.01, 0.41, 0.26, 0.04, -0.3, 0.55, 1], [0, 0.42, 0.46, 0.04, 0.08, -0.9, 0.02, 1]],
+  Strongbox: [[0, 0, 0.41, 0.16, 0.04, -0.3, 0.74, 1], [0, 0.01, 0.41, 0.26, 0.04, -0.3, 0.55, 1], [-0.025, 0.445, 0.5, 0.09, 0.09, -0.9, 0.02, 1]],
   // crates and barrels in a heap
   // two crates and two barrels: the outline a body meets, and on each a top no wider than what is drawn under the feet. The low barrel and the bundle stand a little high: she cannot walk into them from ground just under them
   Supplies: [

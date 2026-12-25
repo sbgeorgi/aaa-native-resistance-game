@@ -17,24 +17,77 @@ export type Animal = ReturnType<typeof makeAnimal>
 export function makeAnimal(species: Species, at: Point, seed: number, troop = 0) {
   const rng = rand(Math.floor(seed * 7919) + 17)
   return {
-    species, troop, seed, rng, y: ground(at), p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, goal: { x: at.x, z: at.z },
+    species, troop, seed, rng, placed: false, stuck: 0, tries: 0, veer: 0, veerT: 0, y: ground(at), p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, goal: { x: at.x, z: at.z },
     yaw: rng() * tau, speed: 0, fear: 0, state: 'stand' as State, t0: 0, until: rng() * 3, side: rng() < 0.5 ? -1 : 1,
     g: { speed: 0, turn: 0, graze: false, alert: false, lie: false, flee: false, skid: false, act: '' as Act, k: 0, look: 0, hop: -1 } as Gesture,
   }
 }
 
-// Dry, not a cliff, and nothing solid in the way, from p out to d along yaw; `up` is what the feet stand above the ground
-function clear(p: Point, yaw: number, d: number, body: Girth, up: number, s: Simulation) {
-  const h0 = ground(p)
+// Dry, not a cliff, and nothing solid in the way, from p out to d along yaw, with the feet at y now
+function clear(p: Point, yaw: number, d: number, body: Girth, y: number, s: Simulation) {
+  const h0 = ground(p), low = Math.min(0.12, h0) // low: from the water's edge it still gets up the beach
+  // not head-on into what it is touching, nor onto a low stone under an overhang
+  for (let k = 0; k < 2; k++) {
+    const q = step(p, yaw, k ? 0.15 : 0.02)
+    if (into(s, q, Math.max(y, s.footing(q, y)), body) > 0.05) return false
+  }
   // from the body's own length on: the far samples alone step over what it is touching
   for (let k = 0; k <= 3; k++) {
     const r = Math.max(body.r, (d * k) / 3), q = step(p, yaw, r), h = ground(q)
-    if (h < 0.12 || Math.abs(h - h0) > r * 0.9 + 0.08) return false
-    if (deepest(s.near(q), q.x, q.z, h + up, body) > 0) return false
+    if (h < low || Math.abs(h - h0) > r * 0.9 + 0.08) return false
+    if (into(s, q, s.footing(q, y + h - h0), body) > 0) return false
   }
   return true
 }
-const GIRTH: Girth = { r: 0, tall: 0 }, FROM = { x: 0, z: 0 }
+const GIRTH: Girth = { r: 0, tall: 0 }, FROM = { x: 0, z: 0 }, GOAL = { x: 0, z: 0 }, ASIDE = { x: 0, z: 0 }
+const TOUCH = 0.03 // no deeper than this in a side a body stands beside it
+const into = (s: Simulation, p: Point, y: number, body: Girth) => deepest(s.near(p), p.x, p.z, y, body)
+
+/** One step of a body that walks, whatever its size: from `p` towards `to`, stopped and led along at the height of its feet `y` as a foe is. Neither the way up nor
+ *  the way down may bring it into a stone: ground that climbs under an overhang leads it along that, and what stands on a narrow top slides off before it comes down.
+ *  Moves p (`to` is used up) and gives the new height of its feet. dt 0: a push in between, the feet do not come down */
+export function tread(s: Simulation, p: Point, to: Point, y: number, body: Girth, dt: number) {
+  const under = dt > 0 ? s.footing(p, y) : y, bed = s.floor(p, y)
+  // no room lower down: it slides off what it stands on
+  if (under < y && !sinks(s, p, y, Math.max(under, y - 8 * dt), body)) {
+    ASIDE.x = p.x; ASIDE.z = p.z
+    s.confine(ASIDE, p, Math.max(under, y - 8 * dt), body)
+    const by = Math.min(1, (3 * dt) / Math.max(dist(p, ASIDE), 1e-6))
+    to.x += (ASIDE.x - p.x) * by
+    to.z += (ASIDE.z - p.z) * by
+  }
+  const most = dist(p, to) + 3 * dt
+  s.confine(to, p, y, body)
+  let foot = s.footing(to, y), left = foot > y ? into(s, to, foot, body) : 0
+  for (let n = 0; n < 3 && left > TOUCH; n++) {
+    s.confine(to, p, foot, body)
+    foot = s.footing(to, y)
+    left = into(s, to, Math.max(foot, y), body)
+  }
+  const far = dist(p, to)
+  if (left > TOUCH || far > most) {
+    const held = into(s, p, y, body)
+    if (held <= TOUCH && left <= TOUCH) { // led aside, never flung
+      to.x = p.x + ((to.x - p.x) * most) / far
+      to.z = p.z + ((to.z - p.z) * most) / far
+      left = into(s, to, Math.max(s.footing(to, y), y), body)
+    }
+    // no room there: it stays, but whoever is caught already only has to get freer
+    if (left > Math.max(TOUCH, held)) { to.x = p.x; to.z = p.z }
+    foot = s.footing(to, y)
+  }
+  p.x = to.x
+  p.z = to.z
+  if (foot >= y || dt <= 0) return Math.max(foot, y)
+  // over an edge it falls at 8 m/s like a foe, and as much faster as the ground falls away under it: nothing runs through the air down a mountainside
+  const low = Math.max(foot, y - 8 * dt - Math.max(0, bed - s.floor(p, y)))
+  return sinks(s, p, y, low, body) ? low : y
+}
+/** Can feet at y come down to `low` here? */
+function sinks(s: Simulation, p: Point, y: number, low: number, body: Girth) {
+  const deep = into(s, p, low, body)
+  return deep <= TOUCH || deep <= into(s, p, y, body)
+}
 
 const go = (a: Animal, state: State, t: number, span: number) => { a.state = state; a.t0 = t; a.until = t + span }
 
@@ -65,7 +118,23 @@ function idle(a: Animal, herd: Animal[], t: number) {
 export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number, dt: number): Gesture {
   const g = a.g
   if (dt <= 0) return g
-  const k = KIN[a.species], j = s.j, d = dist(a.p, j), toHero = angle(a.p, j), away = angle(j, a.p)
+  const k = KIN[a.species], j = s.j
+  GIRTH.r = k.body; GIRTH.tall = k.tall
+  if (!a.placed) { // it was put near its herd, not on the ground there and perhaps in a stone
+    a.placed = true
+    if (!s.below) s.confine(a.p, undefined, ground(a.p), GIRTH)
+    a.y = s.footing(a.p, ground(a.p))
+    // wedged between stones: the nearest place with room, or it would run on the spot there for good
+    const at = { x: a.p.x, z: a.p.z }
+    for (let n = 1; n < 60 && !s.below && into(s, a.p, a.y, GIRTH) > TOUCH; n++) {
+      const q = step(at, n * 2.4, 0.45 * Math.sqrt(n)), h = ground(q)
+      if (h < 0.12) continue
+      a.p.x = q.x
+      a.p.z = q.z
+      a.y = s.footing(q, h)
+    }
+  }
+  const d = dist(a.p, j), toHero = angle(a.p, j), away = angle(j, a.p)
   const hidden = s.sailing || s.diving // a hull or deep water is not a hunter
   const loud = s.crouch ? 0.28 : s.speed > 6 ? 1.7 : s.speed > 0.6 ? 0.85 : 0.35
   const heard = !hidden && d < k.hear * loud, saw = !hidden && d < k.see * (s.crouch ? 0.45 : 1) && Math.abs(delta(a.yaw, toHero)) < 1.95
@@ -118,17 +187,19 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
   if (skid) pace = 0
 
   // ---- whiskers: look ahead and go round
-  GIRTH.r = k.body; GIRTH.tall = k.tall
   FROM.x = a.p.x; FROM.z = a.p.z
-  if (pace > 0) {
-    const up = Math.max(0, a.y - ground(a.p))
+  const hurry = a.state === 'flee' && pace > 0
+  if (hurry && t < a.veerT) want = a.veer
+  else if (pace > 0) {
     // whoever already stands in something is led out below, whichever way it goes
     const caught = deepest(s.near(a.p), a.p.x, a.p.z, a.y, GIRTH) > 0.01
     const probe = 1.2 + 0.55 * a.speed
     let found = false
-    for (const off of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.7]) {
+    // nothing open that far ahead: in a nook between stones a short way out has to do
+    for (const far of [probe, 2.5 * k.body]) for (const off of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.7]) {
+      if (found) break
       const yaw = want + off * a.side
-      if (!caught && !clear(a.p, yaw, probe, GIRTH, up, s)) continue
+      if (!caught && !clear(a.p, yaw, far, GIRTH, a.y, s)) continue
       want = yaw; found = true
       if (Math.abs(off) > 0.5) a.side = Math.sign(off * a.side) // keeps to the side it chose
       break
@@ -145,7 +216,7 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
 
   if (a.speed > 0.01) {
     const next = step(a.p, a.yaw, a.speed * dt), h = ground(next), h0 = ground(a.p)
-    if (h < 0.08 || Math.abs(h - h0) > a.speed * dt * 1.3 + 0.03) a.speed = 0
+    if (h < Math.min(0.08, h0) || Math.abs(h - h0) > a.speed * dt * 1.3 + 0.03) a.speed = 0
     else { a.p.x = next.x; a.p.z = next.z }
   }
   // the lizard's place is where the field guide sends you: it never gets out of reach of it
@@ -160,14 +231,27 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
     if (ground(next) > 0.08) { a.p.x = next.x; a.p.z = next.z }
   }
   // the whole way of this tick against the solids, then onto whatever carries it there
-  if (!s.below) s.confine(a.p, FROM, a.y, GIRTH)
+  if (s.below) a.y = s.footing(a.p, a.y)
+  else {
+    GOAL.x = a.p.x; GOAL.z = a.p.z
+    a.p.x = FROM.x; a.p.z = FROM.z
+    a.y = tread(s, a.p, GOAL, a.y, GIRTH, dt)
+  }
   // held by what it ran into: the legs go no faster than the body, and it tries the other way round
   const made = dist(FROM, a.p) / dt
   if (made < a.speed * 0.3) {
     if (a.speed > 1) a.side = -a.side
-    a.speed = made
+    a.speed = t < a.veerT ? Math.max(made, Math.min(a.speed, 1)) : made // it struggles free: from a dead stop every tick it would never get past a stone's edge
   }
-  a.y = s.footing(a.p, a.y)
+  // the whiskers see no way, or one it cannot get through: it tries the headings one after another, and runs on along the first that lets it go
+  if (!hurry || made > 0.3) a.stuck = 0
+  else if (t > a.veerT || Math.abs(delta(a.yaw, want)) < 0.4) a.stuck += dt // once it has turned that way
+  if (a.stuck > 0.3) {
+    a.stuck = 0
+    a.tries++
+    a.veer = away + (a.tries % 8) * 2.4
+    a.veerT = t + 0.8
+  }
 
   const span = Math.max(0.01, a.until - a.t0), kk = Math.max(0, Math.min(1, (t - a.t0) / span))
   g.speed = a.speed
@@ -241,9 +325,8 @@ export function thinkCrab(c: Crab, s: Simulation, t: number, dt: number, scared 
       const left = delta(c.yaw, heading - Math.PI / 2), right = delta(c.yaw, heading + Math.PI / 2)
       c.yaw += (Math.abs(left) < Math.abs(right) ? left : right) * Math.min(1, dt * 12)
     }
-    if (!s.below) s.confine(next, c.p, c.y, CRAB)
-    c.p = next
-    c.y = s.footing(next, c.y)
+    if (s.below) { c.p = next; c.y = s.footing(next, c.y) }
+    else c.y = tread(s, c.p, next, c.y, CRAB, dt)
     return
   }
   c.dir = -c.dir; c.speed = 0

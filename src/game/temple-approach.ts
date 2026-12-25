@@ -10,9 +10,43 @@ import { shrineSpot, steleSpots } from './places'
 import { lighten, type ScanSpots } from './scan-kit'
 import { height, shape } from './shapes'
 import { stoneForm } from './moulds'
-import { rock } from './solids'
+import { part, rock } from './solids'
 import type { Barrier } from './simulation'
 import { digSite, islands, rand, roadX, smooth, type Point, type Site } from './world'
+
+/** The wild pyramid (village.ts: model temple, its stair front 11.6 model units out, its lowest tread 0.044 over the base) stands on
+ * a slope that can fall away under one side of that stair: there steeper steps carry it on down until they meet the ground. null where not needed */
+export function stairFoot(t: Point, y: number, yaw: number, size: number, ground: (p: Point) => number, stone: T.Material) {
+  // K: metres down a metre out, steeper than the slope. The steps set in a little proud (top): a body .34 from the old stair's face has to
+  // stand within a STEP (.42) under it, and .34 m down these steps is .46
+  const front = 11.6 * size, top = y + 0.044 * size + 0.06, half = 1.7 * size, K = 1.35, c = Math.cos(yaw), s = Math.sin(yaw)
+  const at = (u: number, v: number) => ({ x: t.x + u * c + v * s, z: t.z + v * c - u * s })
+  let low = top
+  /** How far the steps, d metres out, stand over the lowest ground across their width */
+  const gap = (d: number) => {
+    let most = -99
+    for (let n = -4; n <= 4; n++) { const g = ground(at((half * n) / 4, front + d)); low = Math.min(low, g); most = Math.max(most, top - K * d - g) }
+    return most
+  }
+  if (gap(0) <= 0.3) return null
+  let d = 0.2
+  while (d < 10 && gap(d) > 0.2) d += 0.2
+  const lo = Math.min(low, top - K * d) - 0.4, mid = at(0, front + d / 2)
+  const solid = part(mid.x, mid.z, half, d / 2, 0, yaw, lo, top - (K * d) / 2, true)
+  solid.tilt = -K
+  const n = Math.ceil((d * K) / 0.3), tread = d / n, steps: T.BufferGeometry[] = []
+  for (let i = 0; i < n; i++) {
+    const hi = top - K * (i + 0.5) * tread, g = new T.BoxGeometry(half * 2, hi - lo, tread).translate(0, (hi + lo) / 2, front + (i + 0.5) * tread)
+    const p = g.attributes.position, uv = g.attributes.uv, up = g.attributes.normal
+    for (let k = 0; k < p.count; k++) uv.setXY(k, (Math.abs(up.getX(k)) > 0.5 ? p.getZ(k) : p.getX(k)) / 2, (Math.abs(up.getY(k)) > 0.5 ? p.getZ(k) : p.getY(k)) / 2)
+    steps.push(g.rotateY(yaw).translate(t.x, 0, t.z))
+  }
+  const mesh = new T.Mesh(mergeGeometries(steps)!, stone)
+  for (const g of steps) g.dispose()
+  mesh.castShadow = mesh.receiveShadow = true
+  const barrier: Barrier = { x: mid.x, z: mid.z, r: Math.hypot(half, d / 2), h: top, parts: [solid] }
+  return { mesh, barrier }
+}
 
 /** East of the door's line, z metres out from it (negative): the flagstones leave the door straight and swing out to
  * meet the worn road where it wanders. Island 0's dig is nowhere near the end of its road: straight there. */

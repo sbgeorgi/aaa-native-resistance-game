@@ -1,6 +1,6 @@
 // How well the solid shapes (shapes.ts, shapes-wild.ts, moulds.ts) match the drawn models, on the real meshes.
 //   node tools/shape-fit.cjs --mutant             breaks rows on purpose: each must be caught
-//   node tools/shape-fit.cjs [name...] [-v]      name: a row of SHAPES or a mould; "rocks" for all moulds
+//   node tools/shape-fit.cjs [name...] [-v] [--compact|--desktop]   default: both model sets;      name: a row of SHAPES or a mould; "rocks" for all moulds
 // For a standing body (r .34, feet to 1.7):
 //   sink  how deep drawn triangles 0.35..1.6 m over the feet reach into a body that stands as close as the parts allow
 //         (walked in from 72 directions; "deck" is the same for a body standing on top of each walkable part)
@@ -201,7 +201,7 @@ function clip(poly, at, keepAbove) {
   return out
 }
 /** Metres from any point seen from above to what is drawn between the heights lo and hi: a distance map on 2 cm squares */
-function nearness(tris, box, lo, hi) {
+function nearness(tris, box, lo, hi, skip) {
   const x0 = box[0] - 2, z0 = box[2] - 2, w = Math.ceil((box[1] - x0 + 2) / CELL), h = Math.ceil((box[3] - z0 + 2) / CELL)
   const FAR = 1e12, d = new Float64Array(w * h).fill(FAR)
   const dot = (x, z) => { const i = Math.round(x), k = Math.round(z); if (i >= 0 && k >= 0 && i < w && k < h) d[k * w + i] = 0 }
@@ -210,7 +210,7 @@ function nearness(tris, box, lo, hi) {
     if (Math.max(...ys) < lo || Math.min(...ys) > hi) continue
     let poly = [0, 3, 6].map((k) => [tris[t + k], tris[t + k + 1], tris[t + k + 2]])
     poly = clip(clip(poly, lo, true), hi, false)
-    if (!poly.length) continue
+    if (!poly.length || (skip && skip(poly))) continue
     const p = poly.map((q) => [(q[0] - x0) / CELL, (q[2] - z0) / CELL])
     let top = Infinity, bottom = -Infinity
     for (let i = 0; i < p.length; i++) {
@@ -282,7 +282,7 @@ function measure(S, tris, parts, out, size, filled) {
   const box = bounds(tris)
   for (const o of parts) { const far = Math.hypot(o.w, o.d) + o.round; box[0] = Math.min(box[0], o.x - far); box[1] = Math.max(box[1], o.x + far); box[2] = Math.min(box[2], o.z - far); box[3] = Math.max(box[3], o.z + far) }
   // what she sinks into counts up to the shoulder (1.6); what may rightly hold her off reaches the top of her head (S.HERO.tall)
-  const maps = new Map(), at = (y, tall = 1.6, low = 0.35) => { const k = Math.round(y / 0.05), key = k + ' ' + tall + ' ' + low; if (!maps.has(key)) maps.set(key, nearness(tris, box, k * 0.05 + low, filled ? Infinity : k * 0.05 + tall)); return maps.get(key) }
+  const maps = new Map(), at = (y, tall = 1.6, low = 0.35, reach) => { const k = Math.round(y / 0.05), key = k + ' ' + tall + ' ' + low + (reach ? ' ' + reach.map((o) => parts.indexOf(o)) : ''); if (!maps.has(key)) maps.set(key, nearness(tris, box, k * 0.05 + low, filled ? Infinity : k * 0.05 + tall, reach?.length && ((poly) => poly.every((q) => reach.some((o) => S.gap(o, q[0], q[2]) < SINK && q[1] <= S.topAt(o, q[0], q[2]) + SINK))))); return maps.get(key) }
   const note = (list, value, x, y, z) => list.push({ value, at: [x / size, y, z / size] })
   const cx = (box[0] + box[1]) / 2, cz = (box[2] + box[3]) / 2, start = Math.hypot(box[1] - cx, box[3] - cz) + 0.8
   for (const into of out.walk) {
@@ -294,11 +294,8 @@ function measure(S, tris, parts, out, size, filled) {
         const nx = cx + c * (start - t), nz = cz + s * (start - t), deck = S.deckAt(parts, nx, nz, y), ny = Math.max(ground, deck)
         if (S.deepest(parts, nx, nz, ny, S.HERO) > 0.005) { held = true; break }
         x = nx; z = nz; y = ny
-        // what is drawn no higher than a top she is stepping up onto (it carries, within her width, a step at most) is not walked into
-        let low = 0.35
-        for (const o of parts) if (o.deck && !o.mould && S.gap(o, x, z) < R) { const top = S.topAt(o, x, z); if (top <= y + S.STEP) low = Math.max(low, top - y + SINK) }
-        low = Math.ceil(low * 20 - 1e-9) / 20
-        const near = at(y, 1.6, low)(x, z)
+        // what is drawn on a top within a step of her feet (no higher than it, at that same point) she walks up: it is not walked into
+        const near = at(y, 1.6, 0.35, parts.filter((o) => o.deck && !o.mould && o.hi - o.dome <= y + S.STEP))(x, z)
         if (near <= CELL && crossed < 0) crossed = t
         const deep = near > CELL && crossed < 0 ? R - near : Math.min(3, R + t - crossed) // past a drawn face: it keeps going in
         if (deep > sink) { sink = deep; where = [x, y, z] }
@@ -419,6 +416,8 @@ function mutants(game) {
   const rows = game.lib.SHAPES, map = (i, to) => (list) => list.map((q) => q.map((v, k) => (k === i ? to(v, q) : v))) // a row's piece: x, z, w, d, round, lo, hi, deck
   const broken = [
     ['house', 'its row is lost', () => undefined],
+    ['stall', 'one corner post lost', (list) => list.slice(1)], // one part of many: the step rule must not hide it
+    ['stall', 'the other front post lost', (list) => list.filter((q, k) => k !== 1)],
     ['Cage', 'no part at all', () => []],
     ['Palisade', '0.5 m too thick', map(3, (d) => d + 0.5)],
     ['Palisade', 'half as long', map(2, (w) => w * 0.5)],
@@ -443,5 +442,16 @@ function mutants(game) {
 module.exports = { boot, run, context, find, triangles, clip, EXCEPTIONS }
 if (require.main === module) {
   const args = process.argv.slice(2)
-  boot().then((game) => process.exit((args.includes('--mutant') ? mutants(game) : run(game, args.filter((a) => a[0] !== '-'), args.includes('-v'))) ? 1 : 0), (e) => { console.error(e.stack || e); process.exit(2) })
+  // phones load other, lighter models under the same rows: both sets are measured unless one is asked for
+  const passes = args.includes('--compact') ? [true] : args.includes('--desktop') || args.includes('--mutant') ? [false] : [false, true]
+  const all = async () => {
+    let bad = 0
+    for (const compact of passes) {
+      const game = await boot({ compact })
+      console.log(`== ${compact ? 'phone (compact)' : 'desktop'} models`)
+      bad += args.includes('--mutant') ? mutants(game) : run(game, args.filter((a) => a[0] !== '-'), args.includes('-v'))
+    }
+    return bad
+  }
+  all().then((bad) => process.exit(bad ? 1 : 0), (e) => { console.error(e.stack || e); process.exit(2) })
 }

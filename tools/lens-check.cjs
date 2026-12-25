@@ -177,13 +177,18 @@ function check(L, say) {
 }
 const load = () => { delete require.cache[FILE]; return require(FILE) }
 // the engine's own camera() on a great ship, looking up: a crest far back, higher than the sea at her feet, does not wash over the lens
-function ship(L, change = (s) => s) {
+function engine(L, change, over) {
   const T = require('three'), W = require('../src/game/world.ts'), src = change(fs.readFileSync(path.join(__dirname, '../src/game/engine.ts'), 'utf8'))
   const env = { T, glow: { uWall: { value: 99 } }, innerWidth: 1920, innerHeight: 1080, clamp: W.clamp, mix: W.mix, delta: W.delta, angle: W.angle, dist: W.dist, step: W.step, ground: W.ground, approachCuts: null, digSite: W.digSite, part: S.part, follow: L.follow, gather: L.gather, clearLens: L.settle }
   const text = src.slice(src.indexOf('  private camera(dt: number)'), src.indexOf('  private updateScene(dt: number)'))
   const camera = new Function(...Object.keys(env), ts.transpileModule('class C{' + text + '}', O).outputText + '\nreturn C.prototype.camera')(...Object.values(env))
   const sim = { j: { x: 0, z: 0, yaw: 0, aboard: 4 }, y: 0, pitch: -0.2, sailing: true, dip: 0, speed: 0, facing: 0, settings: {}, islandId: -1, barriers: [], time: 0, lastLook: 0, shake: 0, bank: 0, boatYaw: 0, combat: { impact: 0, charge: 0, mobs: [], live: [] }, flow: { n: 0, until: 0 }, water: { guns: { cam: { k: 0 } }, angling: { shot: { k: 0 } } }, deep: { near: [] }, floor: () => -20, surface: (p) => Math.sin(p.z * 0.15) }
-  const r = { sim, eye: new T.PerspectiveCamera(55, 16 / 9, 0.046, 1300), h: 1080, w: 1920, seaK: 0, seaYaw: 0, seaSide: 1, lookAhead: new T.Vector3(), _tmpV1: new T.Vector3(), _tmpV2: new T.Vector3(), _tmpQ: new T.Quaternion(), t: 0, boom: 4.05, side: 0.34, anchor: new T.Vector3(), tight: 0, reach: 1, camTrauma: 0, camRoll: 0, lastUI: 0, lens: L.lens(), things: L.things(), view: { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 } }, lensFloor: sim.floor }
+  Object.assign(sim, over)
+  const r = { sim, eye: new T.PerspectiveCamera(55, 16 / 9, 0.046, 1300), h: 1080, w: 1920, seaK: 0, seaYaw: 0, seaSide: 1, lookAhead: new T.Vector3(), _tmpV1: new T.Vector3(), _tmpV2: new T.Vector3(), _tmpQ: new T.Quaternion(), t: 0, boom: 4.05, side: 0.34, anchor: new T.Vector3(), tight: 0, reach: 1, lid: 1.2, wet: false, lastY: 0, ease: 0, camTrauma: 0, camRoll: 0, lastUI: 0, lens: L.lens(), things: L.things(), view: { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 } }, lensFloor: sim.floor }
+  return { camera, r, sim }
+}
+function ship(L, change = (s) => s) {
+  const { camera, r, sim } = engine(L, change)
   let low = 99, far = 0
   for (let f = 0; f < 600; f++) {
     sim.j.z -= 6 / 60
@@ -195,6 +200,28 @@ function ship(L, change = (s) => s) {
   }
   assert(far > 30, `the ship's boom is only ${far.toFixed(0)} m`)
   assert(low > 0.2, `from a ship the lens comes ${(0.24 - low).toFixed(2)} m too low on the water`)
+}
+// into a dive and up again, looking up or down: the lens crosses the water line, and the view its limit, over a few frames
+function surfacing(L, change = (s) => s) {
+  for (const pitch of [-0.45, 0.8]) {
+    const { camera, r, sim } = engine(L, change, { j: { x: 0, z: 0, yaw: 0, aboard: -1 }, y: -0.3, pitch, sailing: false, swimming: true, diving: false, surface: () => 0 })
+    let step = 0, turn = 0, was, high, deep = 99
+    for (let f = 0; f < 600; f++) {
+      sim.diving = f >= 60 && f < 360
+      sim.y = f < 60 ? -0.3 : f < 360 ? Math.max(-5, sim.y - 2 / 60) : Math.min(-0.3, sim.y + 2 / 60)
+      r.t = sim.time += 1 / 60
+      camera.call(r, 1 / 60)
+      const e = r.eye.position
+      deep = Math.min(deep, e.y)
+      if (f) step = Math.max(step, e.distanceTo(was)), turn = Math.max(turn, Math.abs(r.eye.rotation.x - high))
+      was = e.clone()
+      high = r.eye.rotation.x
+    }
+    assert(deep < -2, `the lens was only ${-deep.toFixed(2)} m under`)
+    assert(step < 0.5, `the lens jumps ${step.toFixed(2)} m at the water line, pitch ${pitch}`)
+    assert(turn < 0.15, `the view jumps ${turn.toFixed(2)} rad at the water line, pitch ${pitch}`)
+    assert(was.y > 0.2, `the lens stays ${(0.24 - was.y).toFixed(2)} m too low after a dive`)
+  }
 }
 if (process.argv[2] === 'mutant') {
   for (const [name, a, b] of [
@@ -219,4 +246,8 @@ if (process.argv[2] === 'mutant') {
   edit = (s) => s
   assert.throws(() => ship(load(), (s) => s.replace('s.surface(eye.position) + 0.24', 's.surface(j) + 0.24')), /too low on the water/)
   console.log('noticed: the sea is taken at her feet')
-} else { check(load(), console.log); ship(load()); console.log('lens-check ok') }
+  assert.throws(() => surfacing(load(), (s) => s.replace('this.ease *= 1 - over', 'this.ease = 0')), /the lens jumps/)
+  console.log('noticed: the lens is thrown across the water line')
+  assert.throws(() => surfacing(load(), (s) => s.replace('pitch = Math.min(pitch, this.lid)', 'if (under) pitch = Math.min(pitch, 0.24)')), /(lens|view) jumps/)
+  console.log('noticed: the view is thrown down under water')
+} else { check(load(), console.log); ship(load()); surfacing(load()); console.log('lens-check ok') }
