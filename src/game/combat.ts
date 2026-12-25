@@ -591,7 +591,8 @@ export class Combat {
       s.confine(next, from, y, b)
       const foot = s.footing(next, y)
       if (foot < -0.6 && foot < y) return false
-      if (foot >= y - STEP) y = foot // over an edge: settle() brings it down
+      // over an edge, or down the side of a stone it is not clear of yet: settle() brings it down
+      if (foot >= y - 0.04 || (foot >= y - STEP && deepest(s.near(next), next.x, next.z, foot, b) <= 0.03)) y = foot
       from = next
     }
     to.x = from.x

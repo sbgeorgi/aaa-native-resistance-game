@@ -1195,10 +1195,10 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     else reuse('glyph', () => moving(kit('SunRelief')), o, h + 1, t * 0.46, 0.38 * sc)
   }
   // Rest on the highest ground under a lying body so the torso lies on the terrain, not in it
-  const lieHeight = (s: Simulation, b: Point & { yaw: number }, fall: number) => {
+  const lieHeight = (s: Simulation, b: Point & { yaw: number; on?: number }, fall: number) => {
     const wx = Math.sin(fall) * Math.cos(-b.yaw) + Math.cos(fall) * Math.sin(-b.yaw),
       wz = -Math.sin(fall) * Math.sin(-b.yaw) + Math.cos(fall) * Math.cos(-b.yaw),
-      bed = s.floor(b),
+      bed = b.on ?? s.floor(b),
       mid = s.footing(b, bed),
       top = Math.max(mid, s.footing({ x: b.x + wx * 0.9, z: b.z + wz * 0.9 }, bed), s.footing({ x: b.x - wx * 0.9, z: b.z - wz * 0.9 }, bed))
     return Math.max((mid + top) / 2, -0.72)

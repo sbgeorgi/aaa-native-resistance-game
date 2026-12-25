@@ -10,7 +10,7 @@ What you see is what stops you, for everybody in the world.
 - **One rule for all**: the hero, foes (`combat.ts`: `seek`, `follow`), villagers, animals, birds, the camera (`lens.ts`) and hulls (`water/hull.ts`) read the same shapes.
 - **Ground**: steps, stairs and slopes are walked at the height of the feet; from about 50 degrees on she has to climb.
 - **Phones** load the full huts and stall, so that picture and wall agree (about 1.4 MB more).
-- **Known**: huts stay closed. On some islands a body can still end a few centimetres inside a rock, a few foes in a boulder field do not find the way out, and the upper braces of the watchtower let a jumping head through.
+- **Known**: huts stay closed. On some islands a body can still end a few centimetres inside a rock, a few foes in a boulder field do not find the way out, and the upper braces of the watchtower let a jumping head through. Rarely, a great ship called in right beside rocks is stuck there (leave it and call it from another spot), and a villager walks on the spot for some seconds.
 
 ## Open Water (0.31)
 
