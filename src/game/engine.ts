@@ -339,7 +339,7 @@ export class Engine {
   private lens = lens() // above ground: where the boom leaves room (lens.ts)
   private things = things()
   private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, want: 0 }
-  private lensFloor = (p: Point) => this.sim.floor(p) // not ground(): down a blue hole the bed is 12 m under it
+  private lensFloor = (p: Point) => this.sim.floor(p, this.sim.y) // not ground(): down a blue hole the bed is 12 m under it
   private camRoll = 0
   private camTrauma = 0
   private locked = false

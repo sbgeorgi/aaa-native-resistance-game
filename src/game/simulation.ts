@@ -2121,7 +2121,7 @@ export class Simulation {
   shove(m: Point, to: Point) {
     if (this.below) {
       const d = this.temple
-      d.confine(to)
+      d.confine(to, m)
       return !d.sight(m, to) // a long knock must not jump a thin wall
     } else {
       this.confine(to, m, (m as { y?: number }).y ?? (m as { on?: number }).on ?? this.floor(m))

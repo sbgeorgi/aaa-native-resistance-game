@@ -573,7 +573,7 @@ export class Combat {
   private settle(m: Walker, dt: number) {
     const s = this.sim
     if (s.below || m.y !== undefined) return
-    const y = m.on ?? s.floor(m), bed = s.floor(m)
+    const y = m.on ?? s.floor(m), bed = s.floor(m, y)
     m.on = y <= bed + 0.01 ? (m.on === undefined ? s.footing(m, bed) : bed) : Math.max(s.footing(m, y), y - 8 * dt)
     if (s.time < (m.loose ?? 0)) return
     const to = { x: m.x, z: m.z }
