@@ -22,7 +22,7 @@ const feet = (s, m) => m.y ?? m.on ?? s.floor(m)
 const depth = (s, m, b = MAN, y = feet(s, m)) => S.deepest(s.near(m), m.x, m.z, y, b)
 const steep = (s, p) => [0, 1, 2, 3].some((k) => Math.abs(s.floor(W.step(p, k * 1.5708, 0.5)) - s.floor(p)) > 0.75)
 
-for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 7, 9])) {
+for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 7, 9, 31])) {
   const a = W.islands[id], s = game(), c = s.combat, rng = W.rand(5 + id)
   c.rng = W.rand(9 + id)
   s.barriers = landscape(new T.Scene(), a, assets, { value: 0 }, false, { value: 0 }, undefined, undefined, wildSites(a.id)).barriers
@@ -56,7 +56,7 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
   // shooters that never hit her, as they were found: the line cut inside the rock (0, and the first and third of 9)
   const dealt = c.rng
   c.rng = W.rand(9 + id)
-  for (const [hx, hz, fx, fz, rate, name = 'Marksman'] of { 0: [[-164.6, 400.9, -169.7, 381.2, 60], [-293.6, 172.3, -297.2, 181.5, 60, 'Alchemist']], 4: [[-1176.2, 797.9, -1185.7, 795.3, 60, 'Alchemist']], 9: [[313.3, -593.3, 331.6, -584.3, 250], [261.1, -469.6, 253.6, -485.4, 250], [263.62805524052106, -472.58869912652204, 242.9063757337303, -478.2619895812585, 250]] }[id] ?? []) {
+  for (const [hx, hz, fx, fz, rate, name = 'Marksman'] of { 0: [[-164.6, 400.9, -169.7, 381.2, 60], [-293.6, 172.3, -297.2, 181.5, 60, 'Alchemist']], 4: [[-1176.2, 797.9, -1185.7, 795.3, 60, 'Alchemist']], 27: [[-793.59, 920.06, -783.28, 916.24, 60, 'Raider'], [-793.59, 920.06, -783.13, 916.39, 60, 'Raider']], 31: [[1414.04, 114.94, 1422.59, 117.39, 60, 'Alchemist'], [1414.04, 114.94, 1422.44, 117.39, 60, 'Alchemist'], [1414.07, 113.44, 1422.67, 120.88, 60, 'Raider'], [1414.07, 113.44, 1422.82, 120.88, 60, 'Raider']], 9: [[313.3, -593.3, 331.6, -584.3, 250], [261.1, -469.6, 253.6, -485.4, 250], [263.62805524052106, -472.58869912652204, 242.9063757337303, -478.2619895812585, 250]] }[id] ?? []) {
     const hero = { x: hx, z: hz }, from = { x: fx, z: fz }
     put(hero)
     Object.assign(fight(name, 1, from)[0], from, { on: undefined, hp: 1e6, max: 1e6 })
@@ -76,7 +76,7 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
     say(`Marksman behind a ridge, never hits her from 7 starts (longest ${Math.max(...longest).toFixed(1)} s)`, longest.filter((t) => t >= 25).length, 0)
   }
   c.rng = dealt
-  if (id === 9 && process.argv.length < 3) continue // here for its rocks alone
+  if ((id === 9 || id === 31) && process.argv.length < 3) continue // here for its rocks alone
 
   // spawns: every pack spot, and a story ring laid right at every kind of solid
   let n = 0, inside = 0, wet = 0, cliff = 0

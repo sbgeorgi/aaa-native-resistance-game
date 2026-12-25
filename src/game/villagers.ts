@@ -5,8 +5,8 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
-import { HERO, deckAt, deepest, reach, type Girth, type Part } from './solids'
-import { tread } from './wildlife'
+import { HERO, changes, deckAt, deepest, reach, type Girth, type Part } from './solids'
+import { reaches, tread } from './wildlife'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -111,14 +111,24 @@ export function createVillagers() {
   let folk: Villager[] = [], all: Villager[] = [], minds: Mind[] = [], dancers = 0, children = 0, roofed = false
   let rng = rand(17)
   const near: Barrier[] = [], works: Point[] = [], exact: Part[] = []
+  // an island has thousands of trunks: each 8 m square keeps those that matter to someone in it. Looked up again when the list itself changes
+  const cells = new Map<number, Barrier[]>()
+  let listed: Barrier[] | null = null, counted = 0, turned = 0
   const centre = { x: 0, z: 0 }, fire = { x: 0, z: 0 }, shop = { x: 0, z: 0 }, sea = { x: 0, z: 0 }, dock = { x: 0, z: 0 }, sight = { x: 0, z: 0 }, next = { x: 0, z: 0 }, body = { x: 0, z: 0 }
   const party = { x: 0, z: 0, yaw: 0, from: 0, until: 0 }
   let seek: Search | null = null
   let fought = false, wasBoat = false, wasStorm = false, told = -99
 
   const set = (p: Point, x: number, z: number) => { p.x = x; p.z = z; return p }
+  /** What of `near` can matter to someone at p: up to a hut's eaves and 2 m round it */
+  const close = (p: Point) => {
+    const x = Math.round(p.x / 8), z = Math.round(p.z / 8), key = x * 65536 + z
+    let list = cells.get(key)
+    if (!list) cells.set(key, (list = near.filter((w) => Math.abs(w.x - x * 8) < w.r * EAVE + 6.1 && Math.abs(w.z - z * 8) < w.r * EAVE + 6.1)))
+    return list
+  }
   const clear = (p: Point, gap: number) => {
-    for (const w of near) {
+    for (const w of close(p)) {
       if (w.parts) { if (!outside(w, p, gap)) return false; continue }
       const r = w.k === 'hut' ? Math.max(w.r + gap, w.r * EAVE) : w.r + gap
       if (Math.abs(w.x - p.x) < r && Math.abs(w.z - p.z) < r && dist(w, p) < r) return false
@@ -132,7 +142,12 @@ export function createVillagers() {
     const h = ground(p)
     return h > low && h < high && clear(p, gap)
   }
-  const sweep = (s: Simulation) => {
+  const sweep = (s: Simulation, anew = false) => {
+    if (!anew && s.barriers === listed && listed.length === counted && changes.n === turned) return
+    listed = s.barriers
+    counted = listed.length
+    turned = changes.n
+    cells.clear()
     const n = near.length
     near.length = 0
     for (const w of s.barriers) if (Math.abs(w.x - centre.x) < 80 && Math.abs(w.z - centre.z) < 80) near.push(w)
@@ -175,7 +190,7 @@ export function createVillagers() {
     set(shop, market(id).x, market(id).z)
     set(sea, place(id, 0, -60).x, place(id, 0, -60).z)
     set(dock, dockPoint(id).x, dockPoint(id).z)
-    sweep(s)
+    sweep(s, true)
     roofed = huts(s)
     works.length = 0
     for (const [u, v] of Object.values(AT)) works.push(place(id, u, v))
@@ -636,12 +651,25 @@ export function createVillagers() {
     return v.x !== x || v.z !== z
   }
 
+  // a search looks at the same places over and over in one tick: each 2 m square keeps the shapes in reach of a walker in it for that long
+  const squares = new Map<number, Part[]>()
+  let squared = -1
+  function round(s: Simulation, p: Point) {
+    if (squared !== s.time) { squares.clear(); squared = s.time }
+    const x = Math.round(p.x / 2), z = Math.round(p.z / 2), key = x * 65536 + z
+    let list = squares.get(key)
+    if (!list) {
+      const mid = { x: x * 2, z: z * 2 }
+      squares.set(key, (list = s.near(mid).filter((o) => reaches(o, mid, WALKER.r + 1.1))))
+    }
+    return list
+  }
   /** The height of the feet after walking straight from (x, z) by (dx, dz), or NaN when a stone, a drop or the sea is in the way */
   function leg(s: Simulation, x: number, z: number, y: number, dx: number, dz: number) {
     const n = Math.ceil(Math.hypot(dx, dz) / 0.25)
     for (let k = 1; k <= n; k++) {
       set(body, x + (dx * k) / n, z + (dz * k) / n)
-      const list = s.near(body), h = ground(body), foot = Math.max(h, deckAt(list, body.x, body.z, y))
+      const list = round(s, body), h = ground(body), foot = Math.max(h, deckAt(list, body.x, body.z, y))
       if (h < 0 || foot < y - 1.2 || deepest(list, body.x, body.z, foot, WALKER) > 0 || (foot > y && deepest(list, body.x, body.z, y, WALKER) > 0)) return NaN
       y = foot
     }
@@ -791,7 +819,7 @@ export function createVillagers() {
         if (look > 0.1) {
           // only what has exact parts: circles are steered round below, and both at once push to and fro for ever
           exact.length = 0
-          for (const w of near) if (w.parts && Math.abs(w.x - v.x) < w.r + 2 && Math.abs(w.z - v.z) < w.r + 2) for (const o of w.parts) if (dist(o, v) < reach(o) + 2) exact.push(o)
+          for (const w of close(v)) if (w.parts && Math.abs(w.x - v.x) < w.r + 2 && Math.abs(w.z - v.z) < w.r + 2) for (const o of w.parts) if (dist(o, v) < reach(o) + 2) exact.push(o)
           const straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz), looks = Math.ceil(look / 0.3)
           // walked in thought with the same body: what the ground lifts them into is in the way too
           const open = (a: number) => {
@@ -824,7 +852,7 @@ export function createVillagers() {
         if (give > 0) {
           const heading = Math.atan2(dx, -dz)
           let walls = 0
-          for (const w of near) {
+          for (const w of close(v)) {
             if (w.parts) continue // those are walked round above, by looking
             const reach = (w.k === 'hut' ? w.r * 1.2 : w.r) + 1.5
             if (Math.abs(w.x - v.x) > reach || Math.abs(w.z - v.z) > reach) continue

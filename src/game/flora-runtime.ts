@@ -2,8 +2,8 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { grove, touchDecl, touchGlsl, touchUniforms, type Scatter } from './foliage'
-import { mould, part as post, rock, type Mould, type Part } from './solids'
-import { rand, smooth, type Site } from './world'
+import { mould, part as post, rock, STEP, type Mould, type Part } from './solids'
+import { bare, rand, smooth, type Site } from './world'
 import { clearLens } from './materials'
 
 type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
@@ -46,9 +46,71 @@ function barkSpread(model: Plant, cut: number): Spread {
   return known
 }
 /** What the post round a broad-leaved trunk does not hold of the tree as it is drawn, up to over a head; nothing for a clean trunk */
-function spread(model: Plant, tree: Scatter): Part[] {
-  const { wide, form } = barkSpread(model, Math.ceil(1.9 / tree.scale / 0.7) * 0.7)
-  return (wide - model.trunk) * tree.scale > 0.25 ? [rock(form, tree.x, tree.y, tree.z, tree.yaw, tree.scale)] : []
+function spread(model: Plant, tree: Scatter, island: Site): Part[] {
+  const cut = Math.ceil(1.9 / tree.scale / 0.7) * 0.7, { wide, form } = barkSpread(model, cut), thick = model.trunk * tree.scale
+  if ((wide - model.trunk) * tree.scale <= 0.25) return limbs(model, tree, island, thick, 0)
+  return [rock(form, tree.x, tree.y, tree.z, tree.yaw, tree.scale), ...limbs(model, tree, island, thick, cut)]
+}
+type Limb = { key: number; x0: number; x1: number; z0: number; z1: number; lo: number; hi: number; far: number } // a short piece of bark, model units; far: its reach from the axis
+const limbLists = new WeakMap<Plant, Limb[]>(), PIECE = 0.35, LIMBS = 5 // solids a tree's limbs get at most: every step beside it goes through them
+/** The bark of a model in short pieces, as far up as a hillside can meet it (shortcut: ground that climbs up to 1.3 m a metre) */
+function limbsOf(model: Plant): Limb[] {
+  let list = limbLists.get(model)
+  if (list) return list
+  const cells = new Map<number, Limb>(), v = [new T.Vector3(), new T.Vector3(), new T.Vector3()], q = new T.Vector3()
+  for (const { geometry, bark } of model.meshes) {
+    if (!bark) continue
+    const pos = geometry.getAttribute('position'), index = geometry.index
+    for (let t = 0; t + 2 < (index ?? pos).count; t += 3) {
+      v.forEach((p, k) => p.fromBufferAttribute(pos, index ? index.getX(t + k) : t + k))
+      if (v.every((p) => p.y > 4.5 + 1.3 * Math.hypot(p.x, p.z))) continue
+      const n = Math.max(1, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])) / (PIECE / 2)))
+      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+        q.copy(v[0]).multiplyScalar(1 - (a + b) / n).addScaledVector(v[1], a / n).addScaledVector(v[2], b / n)
+        const key = (Math.floor(q.x / PIECE) + 512) * 1048576 + (Math.floor(q.z / PIECE) + 512) * 1024 + Math.floor(q.y / PIECE) + 512, c = cells.get(key), far = Math.hypot(q.x, q.z)
+        if (!c) cells.set(key, { key, x0: q.x, x1: q.x, z0: q.z, z1: q.z, lo: q.y, hi: q.y, far })
+        else { c.x0 = Math.min(c.x0, q.x); c.x1 = Math.max(c.x1, q.x); c.z0 = Math.min(c.z0, q.z); c.z1 = Math.max(c.z1, q.z); c.lo = Math.min(c.lo, q.y); c.hi = Math.max(c.hi, q.y); c.far = Math.max(c.far, far) }
+      }
+    }
+  }
+  list = [...cells.values()].sort((a, b) => a.key - b.key) // column by column, from below
+  limbLists.set(model, list)
+  return list
+}
+/** Forks and limbs that a body beside the tree meets between knee and head, over the ground they are above: a hillside comes up to limbs that hang
+ *  high over the foot. `thick`: radius of the trunk's own post, `held`: up to here (model units) spread() holds the bark */
+function limbs(model: Plant, tree: Scatter, island: Site, thick: number, held: number): Part[] {
+  const out: Part[] = [], c = Math.cos(tree.yaw) * tree.scale, s = Math.sin(tree.yaw) * tree.scale, at = { x: 0, z: 0 }
+  let last: Limb | undefined
+  const place = (l: Limb) => {
+    const x = (l.x0 + l.x1) / 2, z = (l.z0 + l.z1) / 2
+    out.push(post(tree.x + x * c + z * s, tree.z + z * c - x * s, 0, 0, Math.max(0.05, (Math.hypot(l.x1 - l.x0, l.z1 - l.z0) / 2) * tree.scale - 0.06), 0, tree.y + l.lo * tree.scale, tree.y + l.hi * tree.scale))
+  }
+  for (const l of limbsOf(model)) {
+    if (l.hi <= held || l.far * tree.scale < thick + 0.12) continue
+    const x = (l.x0 + l.x1) / 2, z = (l.z0 + l.z1) / 2
+    at.x = tree.x + x * c + z * s
+    at.z = tree.z + z * c - x * s
+    const g = bare(at, island) - tree.y
+    if (l.lo * tree.scale > g + 1.75 || l.hi * tree.scale < g + STEP) continue
+    if (last && l.key === last.key + 1) last = { key: l.key, x0: Math.min(last.x0, l.x0), x1: Math.max(last.x1, l.x1), z0: Math.min(last.z0, l.z0), z1: Math.max(last.z1, l.z1), lo: last.lo, hi: l.hi, far: 0 } // on top of the last: one post
+    else { if (last) place(last); last = l }
+  }
+  if (last) place(last)
+  while (out.length > LIMBS) { // the closest two become one post round both
+    let a = 0, b = 1, wide = Infinity
+    for (let i = 0; i < out.length; i++) for (let k = i + 1; k < out.length; k++) {
+      const w = Math.hypot(out[i].x - out[k].x, out[i].z - out[k].z) + out[i].round + out[k].round
+      if (w < wide) { a = i; b = k; wide = w }
+    }
+    const o = out[a], [p] = out.splice(b, 1), d = Math.hypot(p.x - o.x, p.z - o.z), r = Math.max(o.round, p.round, wide / 2), t = d ? (r - o.round) / d : 0
+    out[a] = post(o.x + (p.x - o.x) * t, o.z + (p.z - o.z) * t, 0, 0, r, 0, Math.min(o.lo, p.lo), Math.max(o.hi, p.hi))
+  }
+  return out
+}
+/** Barriers are looked up by their circle and 8 m cells: one whose limbs reach further than that margin gets a wider circle */
+function widen(bar: { r: number }, tree: Scatter, parts: Part[]) {
+  for (const o of parts) bar.r = Math.max(bar.r, Math.max(Math.abs(o.x - tree.x), Math.abs(o.z - tree.z)) - 3.5)
 }
 type Twin = { x: number; z: number; crown: boolean; hide: () => void }
 // Forest sight lines (0.20): leaves start this high on an inland tree, and tree plates closer than PLATE_NEAR (view depth) fade over their last 10 m
@@ -325,7 +387,11 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
           // this tree stands in the palm's place beside its trunk: an upright post as thick as its own, on to the palm's height, and what spreads from it
           const palm = p.bar as { parts?: Part[]; h: number; s?: number } | undefined
-          if (wantTree && palm?.parts && palm.s !== 2) palm.parts.push(post(p.x, p.z, 0, 0, entry.model.trunk * scale, 0, -99, palm.h), ...spread(entry.model, plant))
+          if (wantTree && p.bar && palm?.parts && palm.s !== 2) {
+            const more = spread(entry.model, plant, island)
+            palm.parts.push(post(p.x, p.z, 0, 0, entry.model.trunk * scale, 0, -99, palm.h), ...more)
+            widen(p.bar, plant, more)
+          }
         }
       }
       // The forest (0.20): a trunk to walk around and a crown lifted clear of the camera boom. Picked last, so the picks above do not move
@@ -339,7 +405,11 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
         const scale = Math.min(9, Math.max(.55, CROWN_BASE / entry.model.crown)) * (.95 + rng() * .3) * (high ? 1.35 : 1)
         const tree: Scatter = { x: p.x, z: p.z, y: p.y - .055, yaw: p.yaw, scale, light: .79 + rng() * .27, reach: compact ? 60 : 90 }
         entry.points.push(tree); rooted.add(tree)
-        if (p.bar) p.bar.r = Math.max(.34, entry.model.trunk * scale)
+        if (p.bar) {
+          p.bar.r = Math.max(.34, entry.model.trunk * scale)
+          const bar = p.bar as { r: number; h: number; parts?: Part[] }, more = limbs(entry.model, tree, island, bar.r, 0)
+          if (more.length) { bar.parts = [post(p.x, p.z, 0, 0, bar.r, 0, -99, bar.h), ...more]; widen(bar, tree, more) }
+        }
       }
       if (rooted.size && wood) wood.plateNear.value = PLATE_NEAR
       for (const { model, points } of list) if (points.length) for (const part of model.meshes) {

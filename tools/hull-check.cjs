@@ -10,7 +10,7 @@ globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v
 const pen = new Proxy({}, { get: () => () => pen })
 globalThis.document = { createElement: () => ({ getContext: () => pen }) }
 const g = (n) => require(path.join(src, 'game', n))
-const W = g('world.ts'), S = g('solids.ts'), { Simulation } = g('simulation.ts'), { fresh } = g('journey.ts'), { defaults } = g('catalog.ts')
+const W = g('world.ts'), S = g('solids.ts'), { Simulation } = g('simulation.ts'), { fresh } = g('journey.ts'), { defaults } = g('catalog.ts'), H = g('water/hull.ts')
 const report = process.argv[2] === 'report', failed = []
 const want = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failed.push(what) }
 
@@ -469,18 +469,18 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
 
 // a reef: whatever she sailed into she can leave again by plain helms, nothing throws her, and a save among the rocks loads where she can sail off
 {
-  const reef = (n) => { seed = 5000 + n; return Array.from({ length: 16 }, (_, k) => { const a = rnd() * 6.283, d = 2 + rnd() * 15; return boulder(SEA.x + Math.sin(a) * d, SEA.z + Math.cos(a) * d, .7 + rnd() * 1.8, k + 1) }) }
+  const reef = (n, least = .7, more = 1.8) => { seed = 5000 + n; return Array.from({ length: 16 }, (_, k) => { const a = rnd() * 6.283, d = 2 + rnd() * 15; return boulder(SEA.x + Math.sin(a) * d, SEA.z + Math.cos(a) * d, least + rnd() * more, k + 1) }) }
   /** The farthest she gets with full helm astern, ahead and with the rudder over, 5 s each */
-  const off = (s, most, each) => {
+  const off = (s, most, each, secs = 5) => {
     const x = s.j.x, z = s.j.z
     let far = 0
     s.pad.keys.clear()
-    for (const [f, k] of [[-1, 0], [1, 0], [-1, 1], [1, -1], [-1, -1], [1, 1], [-1, 0], [1, 0]]) { s.pad.z = f; s.pad.x = k; for (let t = 0; t < 5 && far < most; t += 1 / 30) { each(); far = Math.max(far, Math.hypot(s.j.x - x, s.j.z - z)) } }
+    for (const [f, k] of [[-1, 0], [1, 0], [-1, 1], [1, -1], [-1, -1], [1, 1], [-1, 0], [1, 0]]) { s.pad.z = f; s.pad.x = k; for (let t = 0; t < secs && far < most; t += 1 / 30) { each(); far = Math.max(far, Math.hypot(s.j.x - x, s.j.z - z)) } }
     return far
   }
   for (let type = 0; type < 6; type++) {
     let runs = 0, pinned = 0, bad = 0, thrown = 0, loads = 0, caught = 0, wet = 0
-    for (let n = 0; n < 24; n++) {
+    for (const n of [...Array(24).keys(), 31, 42]) { // 31 and 42: only her own way back in leads out
       const rocks = reef(n * 7 + type), s = world(0, rocks), th = rnd() * 6.283, from = at(SEA.x, SEA.z, th, -34, (rnd() - .5) * 12)
       sail(s, type, from.x, from.z, th, 8)
       if (inside(s, type).rock) continue
@@ -510,6 +510,38 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
     want(runs >= 18 && !pinned, `type ${type}: reef: ${pinned}/${runs} hulls that sailed in cannot get 4 m away`)
     want(!bad && !thrown, `type ${type}: reef: ${bad}/${runs} over 0.15 m into rock, ${thrown} thrown over 0.3 m in a tick`)
     want(!caught && !wet, `type ${type}: reef: ${caught}/${loads} saves cannot get 6 m away, ${wet} load inside a rock`)
+  }
+  // a ship put down among rocks narrow enough to stand between two rows of her points: no stone stands up through her deck, however far from her side, and the way out is no closed pocket
+  const planks = (s, type) => {
+    const [form, size] = FORMS[type], stones = s.barriers.flatMap((w) => w.parts)
+    for (let i = 0; i + 1 < form.length; i++) for (let a = form[i][0]; a > form[i + 1][0]; a -= .25) {
+      const half = form[i][1] + (form[i + 1][1] - form[i][1]) * (form[i][0] - a) / (form[i][0] - form[i + 1][0])
+      for (let b = -half; b <= half; b += .25) { const q = at(s.j.x, s.j.z, s.boatYaw, a * size, b * size); if (stones.some((o) => o.hi > -.25 && S.gap(o, q.x, q.z, -.25) < 0)) return true }
+    }
+    return false
+  }
+  for (const type of [4, 5]) {
+    let speared = 0, shut = 0
+    for (let n = 0; n < 60; n++) {
+      const s = world(0, reef(900 + n * 7 + type, .4, .6)), p = at(SEA.x, SEA.z, rnd() * 6.283, rnd() * 16, 0)
+      if (n % 2) { const yaw = rnd() * 6.283, b = H.berth(s, type, p, yaw); s.board(type, b, b.yaw) } else { sail(s, type, p.x, p.z, rnd() * 6.283, 0); s.position() }
+      s.step(1 / 30)
+      if (planks(s, type)) speared++
+      if (off(s, 25, () => s.step(1 / 30), 15) < 25) shut++
+    }
+    want(!speared && !shut, `type ${type}: put down among rocks: ${speared}/60 with a stone through the deck, ${shut}/60 cannot get 25 m away`)
+  }
+  // rocks as close as pillars for further than berth() looks: she comes to lie at the pier, not shut in among them
+  {
+    const mid = W.place(0, 0, -200), pillars = []
+    for (let x = -72; x <= 72; x += 9) for (let z = -72; z <= 72; z += 9) pillars.push(boulder(mid.x + x, mid.z + z, 2, pillars.length + 1))
+    for (const type of [4, 5]) {
+      const s = world(0, pillars)
+      sail(s, type, mid.x + 4, mid.z + 4, .5, 0)
+      s.position(); s.step(1 / 30)
+      const v = s.j.z - W.place(0, 0, 0).z, u = s.j.x - W.place(0, 0, 0).x, hit = inside(s, type), far = off(s, 25, () => s.step(1 / 30), 15)
+      want(Math.hypot(u, v + 11) < 25 && !hit.rock && !hit.pier && !hit.land && far >= 25, `type ${type}: a save shut in by rock: she lies ${Math.hypot(u, v + 11).toFixed(1)} m from the pier and gets ${far.toFixed(0)} m away`)
+    }
   }
 }
 // a knock does not leave an underwater foe in a wall, nor beyond it

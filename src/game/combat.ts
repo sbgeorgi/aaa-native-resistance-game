@@ -91,7 +91,12 @@ const BULK: Record<string, number> = {
 const DROP: Girth = { r: 0.25, tall: 0.4 } // a thing on the ground
 const APART = 1.6 // feet this far apart in height are out of a blade's reach, both ways
 const AHEAD = 3.2 // metres a foe looks along its way
-const INWARD = 1.6 // how far back towards the solid it goes round it looks for its next step, so that it follows the end of a wall
+const CELL = 0.45 // metres between the places the search for a way round looks at
+const LOOKS = 120 // places it looks at in one tick; a longer search goes on in the next
+const MOST = 2500 // and in all: there is no way, or none worth walking
+const KEEN = 1.4 // over 1 it looks towards the goal first: fewer places, a way at most that much longer
+const STRIDES = [7, 4, 2, 1]
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 const WAYS_DOWN = [3, 6, 9] // metres it looks for the edge of what it stands on, right over your head
 const PATIENCE = 5 // seconds it tries to get at someone up on a stone before it backs off
 type Walker = Point & { name: string; size?: number; y?: number; on?: number; loose?: number }
@@ -108,6 +113,8 @@ const PLAIN: Style = { circle: 0.84, retreat: 0.4, accel: 16 }, CAPTAIN: Style =
 // A blast that is announced on the ground first: it hurts whoever still stands in the ring when it fills
 // shape: a delve shape (delve/hazards) bites by its outline at total - left seconds instead of as a ring that fills; next: when it may bite each body again
 export type Hazard = Point & { r: number; left: number; total: number; power: number; color: number; by: string; shape?: Shape; from?: object; next?: Map<Point, number>; burst?: boolean }
+type Cell = { gx: number; gz: number; y: number; gone: number; left: number; deep: number; back: number }
+type Hunt = { who?: Mob; at: number; goal: Point; from: Point; cells: Cell[]; open: number[]; seen: Map<number, number>; best: number }
 export type Windup = { left: number; total: number; heavy: boolean; wave: boolean; zone: Zone }
 // The story bosses that drop a War Cache: the Prologue's and each act's last one (spec 4.4); every Tide trial boss does too
 const WAR_CACHE_BOSSES = ['Captain Vela', 'The Ash Warden', 'The Salt Baron', 'Captain Ibarra', 'Governor Valderrama']
@@ -182,12 +189,20 @@ export type Mob = Point & {
   // Height of a walker's feet: the ground, or the step, rock or deck it has walked onto (walk). loose: when it is next looked at for being caught in a solid
   on?: number
   loose?: number
-  // Going round a solid: by which side (1 its right hand), kept until sideUntil, taken at sideAt. kept: seconds you have stood where it cannot get at you
-  side?: number
-  sideUntil?: number
-  sideAt?: number
-  bend?: number // how far its way round has turned away from the direction to its goal (`ahead`), towards that side; whole turns count
-  ahead?: number
+  // The way round to `goal`: its places, the one it walks to, how far that one was when it last came nearer (gapAt), when the way was last used and searched, and the goal it was searched for. lost: it ends short of it
+  route?: Point[]
+  leg?: number
+  gap?: number
+  routeTo?: Point
+  routeAt?: number
+  sought?: number
+  soughtFor?: Point
+  lost?: boolean
+  gapAt?: number
+  stood?: Point // where it was when it last got on (stoodAt), walking straight
+  stoodAt?: number
+  shun?: Point[] // places of its last ways that it could not get to
+  // seconds you have stood where it cannot get at you
   grazed?: number // until then it does not trust its line of fire: its last shot ended in stone
   kept?: number
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
@@ -500,10 +515,11 @@ export class Combat {
       return
     }
     const mob = (m as Mob).hp === undefined ? undefined : (m as Mob), want = { x: m.x, z: m.z }, yaw = angle(from, m)
-    for (let r = 0; r < 9; r += 0.6)
+    // on a low shore there may be nothing that is well above the water: then any dry place, or it would stand on you
+    for (const dry of mob ? [0.1, 0.005] : [0]) for (let r = 0; r < 9; r += 0.6)
       for (let k = 0; k < (r ? 12 : 1); k++) {
         const q = step(want, yaw + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * tau) / 12, r)
-        if (!this.fits(q, from, mob)) continue
+        if (!this.fits(q, from, mob, dry)) continue
         m.x = q.x
         m.z = q.z
         if (mob) mob.on = undefined
@@ -514,9 +530,9 @@ export class Combat {
     s.confine(m, undefined, this.feet(from), mob ? this.girth(mob) : DROP)
   }
   // Can a foe (or a dropped thing) be put here: dry, not on a cliff, in no solid and on nobody. A thing also has to be able to fly there
-  private fits(q: Point, from: Point, m?: Mob) {
+  private fits(q: Point, from: Point, m?: Mob, dry = 0.1) {
     const s = this.sim, bed = s.floor(from), h = s.floor(q)
-    if (h < Math.max(m && bed > 0 ? 0.1 : -99, Math.min(m ? 0.2 : -0.3, bed - (bed < -0.6 ? 1.5 : 0.1))) || Math.abs(h - bed) > 0.6 + 1.2 * dist(from, q)) return false
+    if (h < Math.max(m && bed > 0 ? dry : -99, Math.min(m ? 0.2 : -0.3, bed - (bed < -0.6 ? 1.5 : 0.1))) || Math.abs(h - bed) > 0.6 + 1.2 * dist(from, q)) return false
     for (let k = 0; k < 4; k++) if (Math.abs(s.floor(step(q, (k * tau) / 4, 0.5)) - h) > 0.7) return false
     const y = m ? h : s.footing(q, this.feet(from))
     if (deepest(s.near(q), q.x, q.z, y, m ? this.girth(m) : DROP) > 0) return false
@@ -589,7 +605,7 @@ export class Combat {
     if (s.below || m.y !== undefined) return
     const y = m.on ?? s.floor(m), bed = s.floor(m, y)
     m.on = y <= bed + 0.01 ? (m.on === undefined ? s.footing(m, bed) : bed) : Math.max(s.footing(m, y), y - 8 * dt)
-    if (s.time < (m.loose ?? 0)) return
+    if (s.time < (m.loose ?? 0) && m.on > y - 0.03) return // lower down a stone may be wider
     const to = { x: m.x, z: m.z }
     s.confine(to, m, m.on, this.girth(m))
     if (dist(to, m) < 0.001) m.loose = s.time + 0.5
@@ -638,6 +654,12 @@ export class Combat {
       if (deepest(this.bars, q.x, q.z, y, b) > 0.05) return d - 0.35
       const foot = Math.max(s.floor(q), deckAt(this.bars, q.x, q.z, y))
       if (!wade && foot < -0.6 && foot < y) return d - 0.35
+      if (foot < y - 0.1) { // down beside a stone that is wider below, here or half a look back
+        if (deepest(this.bars, q.x, q.z, foot, b) > 0.12) return d - 0.35
+        q.x -= sx * 0.175
+        q.z -= sz * 0.175
+        if (deepest(this.bars, q.x, q.z, Math.max(s.floor(q), deckAt(this.bars, q.x, q.z, y)), b) > 0.12) return d - 0.35
+      }
       this.foot = y = foot
     }
     return far
@@ -648,85 +670,164 @@ export class Combat {
     const left = dist(p, goal) - 0.7, far = Math.min(AHEAD, left)
     return this.clearWay(p, y, b, angle(p, goal), far, wade) >= far && (far < left || this.foot > this.up - APART)
   }
-  private room = 0
-  private bend = 0
-  private ahead = 0
-  // Along the solid on one side: the smallest turn from the goal's direction that opens a way (bend), and how far that way goes (room). False: straight on.
-  // It heads for the goal again only when it has turned back as far as it turned away: at the end of a wall that is bent round it, "open for a few metres" leads back inside
-  private lead(p: Point, y: number, b: Girth, goal: Point, side: number, wade: boolean) {
-    const yaw = angle(p, goal)
-    this.bend -= side * delta(this.ahead, yaw)
-    this.ahead = yaw
-    if (this.straight(p, y, b, goal, wade) && (this.bend < INWARD || dist(p, goal) - 0.7 <= AHEAD)) {
-      this.bend = 0
-      return false
+  // Can it walk the whole line to within `short` of a place? `foot` is the height its feet end at
+  private walkable(from: Point, y: number, b: Girth, to: Point, short: number, wade: boolean) {
+    const yaw = angle(from, to)
+    this.foot = y
+    let p = from
+    for (let left = dist(from, to) - short; left > 0.05; left -= AHEAD) {
+      const go = Math.min(AHEAD, left)
+      this.around(p)
+      if (this.clearWay(p, this.foot, b, yaw, go, wade) < go) return false
+      p = step(p, yaw, go)
     }
-    const from = Math.max(0.35, this.bend - INWARD)
-    let turn = from
-    this.room = -1
-    for (let a = from; a < from + (from > 0.35 ? 5 : 2.5); a += 0.35) {
-      const free = this.clearWay(p, y, b, yaw + side * a, AHEAD, wade)
-      if (free > this.room) { turn = a; this.room = free }
-      if (free > 1.2) break
-    }
-    this.bend = turn
     return true
   }
-  // Metres to the goal by one side, as far as it can be seen: it walks the way in thought
-  private scout(m: Mob, goal: Point, side: number, b: Girth, wade: boolean) {
-    const s = this.sim
-    let p: Point = m, y = this.feet(m), gone = 0
-    this.bend = 0
-    this.ahead = angle(m, goal)
-    for (let k = 0; k < 14; k++) {
-      this.around(p)
-      if (!this.lead(p, y, b, goal, side, wade)) return gone + dist(p, goal)
-      const go = Math.min(1.6, this.room)
-      if (go < 0.3) return gone + dist(p, goal) + 40
-      p = step(p, this.ahead + side * this.bend, go)
-      y = Math.max(s.floor(p), deckAt(this.bars, p.x, p.z, y))
-      gone += go
-    }
-    return gone + dist(p, goal) + 10
-  }
-  /** In the open: the next point to walk to when something stands on the straight line to the goal. It takes the shorter side and keeps to it */
-  round(m: Mob, goal: Point): Point | undefined {
-    const s = this.sim, yaw = angle(m, goal), wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
-    this.around(m)
-    if (!m.side || s.time >= (m.sideUntil ?? 0)) {
-      if (this.straight(m, y, b, goal, wade)) return
-      m.side = this.scout(m, goal, 1, b, wade) < this.scout(m, goal, -1, b, wade) ? 1 : -1
-      m.sideAt = s.time
-      m.bend = 0
+  // One search at a time, spread over ticks
+  private readonly ample: Girth = { r: 0, tall: 0 }
+  private hunt: Hunt = { who: undefined, at: 0, goal: { x: 0, z: 0 }, from: { x: 0, z: 0 }, cells: [], open: [], seen: new Map(), best: 0 }
+  // The shortest way on a grid round where it stands (A*). True: the search is over and its route is set; false: not yet
+  private seek(m: Mob, goal: Point, b: Girth, wade: boolean): boolean {
+    const s = this.sim, h = this.hunt
+    if (h.who !== m || s.time - h.at > 0.3 || dist(h.goal, goal) > 2) {
+      if (h.who && h.who !== m && h.who.hp > 0 && s.time - h.at < 0.3) return false
+      h.who = m
+      h.goal = { x: goal.x, z: goal.z }
+      h.from = { x: m.x, z: m.z }
+      h.cells = [{ gx: 0, gz: 0, y: this.feet(m), gone: 0, left: dist(m, goal), deep: 0, back: -1 }]
       this.around(m)
-    } else if (s.time - (m.sideAt ?? 0) > 18) { // some 55 m, and no way round by here
-      m.side = -m.side
-      m.sideAt = s.time
-      m.bend = 0
+      h.cells[0].deep = deepest(this.bars, m.x, m.z, h.cells[0].y, b)
+      h.open = [0]
+      h.seen.clear()
+      h.seen.set(0, 0)
+      h.best = 0
     }
-    const was = m.ahead ?? yaw
-    this.bend = Math.abs(delta(was, yaw)) < 1.5 ? (m.bend ?? 0) : 0 // another goal: from the start
-    this.ahead = this.bend ? was : yaw
-    const turned = this.lead(m, y, b, goal, m.side, wade)
-    m.bend = this.bend
-    m.ahead = yaw
-    if (!turned) return
-    m.sideUntil = s.time + 1.5
-    const to = step(m, yaw + m.side * m.bend, clamp(this.room, 0.6, 2.4))
-    if (this.room < 0.5) { m.side = -m.side; m.sideAt = s.time; m.bend = 0 } // the other side gets its full time too
-    return to
+    h.at = s.time
+    const { cells, open, seen } = h, p = { x: 0, z: 0 }, q = { x: 0, z: 0 }, half = { x: 0, z: 0 }, mid = { x: 1e9, z: 0 }
+    const sight = goal === s.j && isRanged(m) ? Math.min(12, m.range * 0.75) : 0 // a shooter only has to come where it sees you
+    let end = -1, lost = false
+    for (let looks = 0; looks < LOOKS; ) {
+      if (!open.length || cells.length > MOST) { lost = true; end = h.best; break }
+      let k = 0
+      for (let i = 1; i < open.length; i++) if (cells[open[i]].gone + cells[open[i]].left * KEEN < cells[open[k]].gone + cells[open[k]].left * KEEN) k = i
+      const at = open[k], c = cells[at]
+      open[k] = open[open.length - 1]
+      open.pop()
+      p.x = h.from.x + c.gx * CELL
+      p.z = h.from.z + c.gz * CELL
+      if (c.y > this.up - APART && (c.left < 0.75 || (c.left < 1.6 && this.open(p.x, c.y + 0.9, p.z, goal.x, s.floor(goal) + 0.9, goal.z) === 1))) { end = at; break }
+      if (at && c.left < sight && at % 2 === 0 && this.open(p.x, c.y + 0.9, p.z, goal.x, s.y + 0.9, goal.z, 0.6) === 1) { end = at; break }
+      if (dist(p, mid) > 1.5) { this.around(p); mid.x = p.x; mid.z = p.z }
+      for (const [dx, dz] of SIDES) {
+        const gx = c.gx + dx, gz = c.gz + dz
+        q.x = h.from.x + gx * CELL
+        q.z = h.from.z + gz * CELL
+        const bed = s.floor(q), key = ((gx + 500) * 1000 + gz + 500) * 2
+        // on the ground and on a deck over it are two places; one that is shut from below may be open from a step (kept as the height it was tried from)
+        const level = c.y > bed + 0.6 ? 1 : 0, was = seen.get(key + level)
+        if (was !== undefined && (was >= 0 || c.y < -was - 1 + 0.2)) continue
+        looks++
+        // with a margin first: a corner between two places can only be in the way where a solid is that near
+        this.ample.r = b.r + 0.13
+        this.ample.tall = b.tall
+        let toll = 0, deep = deepest(this.bars, q.x, q.z, c.y, this.ample) - 0.13
+        const near = deep > -0.13
+        half.x = (p.x + q.x) / 2
+        half.z = (p.z + q.z) / 2
+        if (near && deep <= 0.05) { looks++; deep = Math.max(deep, deepest(this.bars, half.x, half.z, c.y, b)) }
+        // out of a stone it was pushed into it may go, and where it got stuck it does not go again
+        const shut = (deep > 0.05 && deep >= c.deep) || !!m.shun?.some((o) => dist(o, q) < 0.35)
+        const y = shut ? 0 : Math.max(bed, deckAt(this.bars, q.x, q.z, c.y))
+        if (near && !shut) { // down from an edge: not so close that it stands in the side of it, and past a narrow place only if there is no other way
+          const dip = Math.max(s.floor(half), deckAt(this.bars, half.x, half.z, c.y))
+          if (y < c.y - 0.1) { looks++; deep = Math.max(deep, deepest(this.bars, q.x, q.z, y, b)) }
+          if (dip < c.y - 0.1) { looks++; if (deepest(this.bars, half.x, half.z, dip, b) > 0.08) toll = 3 }
+        }
+        if (shut || (deep > 0.12 && deep >= c.deep) || (!wade && y < -0.6 && y < c.y)) { seen.set(key + level, -1 - Math.max(0, c.y)); continue }
+        seen.set(key + level, cells.length)
+        const left = dist(q, goal)
+        if (left < cells[h.best].left) h.best = cells.length
+        open.push(cells.length)
+        cells.push({ gx, gz, y, gone: c.gone + (dx && dz ? 1.414 : 1) * CELL + toll, left, deep, back: at })
+      }
+    }
+    if (end < 0) return false
+    const route: Point[] = []
+    m.lost = lost
+    for (let k = end; k > 0; k = cells[k].back) route.push({ x: h.from.x + cells[k].gx * CELL, z: h.from.z + cells[k].gz * CELL })
+    route.reverse()
+    m.route = route
+    m.leg = -1
+    m.gap = 0
+    m.gapAt = s.time
+    m.sought = s.time
+    m.soughtFor = { x: h.goal.x, z: h.goal.z }
+    m.routeTo = m.soughtFor
+    h.who = undefined
+    return true
+  }
+  /** In the open: the next point to walk to when something stands on the straight line to the goal. It searches the way once and walks it to its end; where the goal walks on, it follows */
+  round(m: Mob, goal: Point): Point | undefined {
+    const s = this.sim, wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
+    const idle = s.time - (m.routeAt ?? 0) > 0.6
+    if (idle) m.route = undefined
+    m.routeAt = s.time
+    if (!m.route) {
+      this.around(m)
+      if (!m.stood || dist(m, m.stood) > 0.3 || m.wind > 0 || idle) { m.stood = { x: m.x, z: m.z }; m.stoodAt = s.time }
+      if (s.time - m.stoodAt! < 0.7 && this.straight(m, y, b, goal, wade)) return // it looks open, and it gets on
+      if (!this.seek(m, goal, b, wade)) { m.wayAt = s.time; return m.way }
+    } else {
+      const went = dist(goal, m.routeTo!), since = s.time - m.sought!
+      if (went > 1) {
+        if (this.walkable(m, y, b, goal, 0.7, wade) && this.foot > this.up - APART) { m.route = undefined; return }
+        if (went < 2.5 && !m.lost) m.route.push({ x: goal.x, z: goal.z })
+        m.routeTo = { x: goal.x, z: goal.z }
+      }
+      if ((since > 1 && dist(goal, m.soughtFor!) > 1.5) || (m.lost && since > 8)) this.seek(m, goal, b, wade) || (m.wayAt = s.time)
+    }
+    return this.follow(m, y, b, wade)
+  }
+  // The next place on its route: as far along as it can walk straight to
+  private follow(m: Mob, y: number, b: Girth, wade: boolean): Point | undefined {
+    const s = this.sim, route = m.route!, last = route.length - 1, leg = m.leg!, left = leg < 0 ? 0 : dist(m, route[leg])
+    if (left < m.gap! - 0.1 || m.wind > 0) { m.gap = left; m.gapAt = s.time }
+    if (leg >= last && left < 0.3) { // there
+      if (!m.lost) m.route = m.shun = undefined
+      return
+    }
+    if (leg >= 0 && s.time - m.gapAt! > 0.7) { // it comes no nearer: another way, not by this place
+      m.shun = [...(m.shun ?? []).slice(-5), route[leg]]
+      m.route = undefined
+      return m.way
+    }
+    if (leg < last && left < 0.6) {
+      this.around(m)
+      for (const on of STRIDES) {
+        const k = Math.min(leg + on, last), far = dist(m, route[k])
+        if (on === 1 ? left > 0.2 : far > AHEAD || this.clearWay(m, y, b, angle(m, route[k]), far, wade) < far) continue // the very next one was found open from this one
+        m.leg = k
+        m.gap = far
+        m.gapAt = s.time
+        break
+      }
+    }
+    m.wayAt = Math.min(m.wayAt ?? 0, s.time + Math.max(0.03, (m.gap! - 0.3) / 3.2)) // aim again before it gets there and stops
+    return route[m.leg!]
   }
   // Where it walks to get at you; undefined: straight on, as its kind does. Stopped by a wall or by the height alone it keeps coming, though it is near enough,
   // and a shooter too close under your stone goes back to where it sees you
   private toward(m: Mob, high: boolean, ranged: boolean): Point | undefined {
-    const j = this.sim.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged) || this.sim.time < (m.grazed ?? 0)
+    const s = this.sim, j = s.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged) || s.time < (m.grazed ?? 0)
     if (m.way && this.falling(m)) return m.way // first down, or it would step back onto the rim
-    if (!shut) return d <= far ? undefined : this.round(m, j)
+    // a shooter's way ends where it sees you with room to spare: at the first glimpse of you it does not stop yet
+    if (!shut && d <= far && !(ranged && d > 4 && m.route && s.time - m.routeAt! < 0.6 && m.leg! < m.route.length - 1)) return
+    if (!shut) return this.round(m, j)
     if (high && ranged && d < far) {
       const back = step(j, angle(j, m), far)
       if (!this.barred(back, j, false)) return this.round(m, back) ?? back
     }
-    const s = this.sim, y = this.feet(m), low = this.feet(j)
+    const y = this.feet(m), low = this.feet(j)
     if (d < 0.6 && y - low >= APART) { // right above you, on stone that juts out over you: the nearest way down, kept until it is there
       const b = this.girth(m)
       this.bars.length = 0
@@ -804,16 +905,7 @@ export class Combat {
   private strikeable(m: Mob) {
     const s = this.sim, j = s.j, q = step(j, angle(j, m), Math.min(dist(j, m), (SPECIES[m.name]?.creature && !SPECIES[m.name].slam ? 1.8 : m.range) * 0.95)), h = s.floor(q), b = this.girth(m)
     if (this.feet(j) - h < APART && deepest(s.near(q), q.x, q.z, h, b) < 0.05) return true
-    let p: Point = m, y = this.feet(m)
-    const yaw = angle(m, q)
-    for (let left = dist(m, q); left > 0.05; left -= AHEAD) {
-      const go = Math.min(AHEAD, left)
-      this.around(p)
-      if (this.clearWay(p, y, b, yaw, go, false) < go) return false
-      p = step(p, yaw, go)
-      y = this.foot
-    }
-    return Math.abs(this.feet(j) - y) < APART
+    return this.walkable(m, this.feet(m), b, q, 0, false) && Math.abs(this.feet(j) - this.foot) < APART
   }
   /** A temple guardian: a foe with its own hp row, size and name, whose `script` adds moves to its melee (stages at 66% and 33%) */
   startBoss(name: string, p: Point, o: { hp: number; scale: number; tint: number; title: string; level: number; reward: string; script: NonNullable<Mob['script']> }) {
@@ -2510,7 +2602,7 @@ export class Combat {
           m.wayAt = s.time + 0.18 + 0.01 * (m.index % 5)
           const ranged = isRanged(m)
           if (m.kept === undefined || !high || ranged || (m.kept < PATIENCE && this.feet(j) - this.feet(m) <= STEP) || this.strikeable(m)) m.kept = 0
-          m.way = this.toward(m, high, ranged)
+          m.way = high && (m.kept ?? 0) > PATIENCE ? undefined : this.toward(m, high, ranged) // it backs off, by a way of its own
         }
       }
       const d = dist(m, j),

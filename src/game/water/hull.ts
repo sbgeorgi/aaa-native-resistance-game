@@ -1,7 +1,8 @@
 // The waterline of every hull as drawn (measured off the models) and how it meets rock, pier and shore. Rules only
 import type { Simulation } from '../simulation'
 import { gap } from '../solids'
-import { bare, nearSite, type Point } from '../world'
+import { berth as slip } from '../places'
+import { bare, nearSite, place, type Point } from '../world'
 
 // stations from bow to stern: metres ahead of the keel point, half width there
 const CANOE = [4, 0.1, 3, 0.55, 2, 1.98, -2, 1.98, -3, 0.6, -4, 0.1] // with her outrigger
@@ -136,11 +137,11 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
   const put = kind !== type || !trail.length || Math.hypot(HELM.x - from.x, HELM.z - from.z) + Math.abs(HELM.yaw - yaw0) * HULLS[type].ahead > 0.5
   HELM.x = from.x; HELM.z = from.z; HELM.yaw = yaw0; HELM.into = 0; HELM.rock = false
   if (put) {
-    // put here by a save, a landing or a call, not sailed here: where no straight way leads out she comes to lie in the nearest water with one
+    // put here by a save, a landing or a call, not sailed here: where no way leads out she comes to lie in the nearest water with one
     kind = type
     trail.length = 0
     lost[0] = lost[1] = 0
-    if (!leaves(s, type, from.x, from.z, yaw0)) {
+    if (!leaves(s, type, from.x, from.z, yaw0, BENDS)) {
       const at = berth(s, type, from, yaw0)
       HELM.x = at.x; HELM.z = at.z; HELM.yaw = at.yaw
       mark()
@@ -160,7 +161,7 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
     if (k && trail.length) mark()
     const x = HELM.x, z = HELM.z, yaw = HELM.yaw
     if (take(s, type, x + dx, z + dz, yaw + turn)) continue
-    const len = Math.hypot(HIT.x, HIT.z) || 1, nx = HIT.x / len, nz = HIT.z / len, swing = (Math.sign(HIT.turn) * run) / HULLS[type].ahead
+    const len = Math.hypot(HIT.x, HIT.z) || 1, nx = HIT.x / len, nz = HIT.z / len, swing = (HIT.turn > 0 ? run : HIT.turn < 0 ? -run : 0) / HULLS[type].ahead
     const head = run > 1e-6 ? Math.max(0, -(dx * nx + dz * nz) / run) : 0, ax = x + dx + nx * run * head, az = z + dz + nz * run * head
     HELM.into = Math.max(HELM.into, head)
     HELM.rock = HELM.rock || HIT.rock
@@ -184,31 +185,38 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
   return HELM
 }
 
-/** A straight way out of here, ahead or astern: not a pocket among the rocks she could never leave. Out of what she touches, never further in */
-function leaves(s: Simulation, type: number, x: number, z: number, yaw: number) {
-  const here = overlap(s, type, x, z, yaw)
-  for (const way of [0.5, -0.5]) {
-    let k = 1, was = here
-    for (; k <= 20; k++) {
-      const now = overlap(s, type, x + Math.sin(yaw) * way * k, z - Math.cos(yaw) * way * k, yaw)
+/** A way out of here, ahead or astern, longer than she is: a stone standing inside her would have to come out through her side, and a pocket among the rocks shuts her in.
+ *  With `bends` she may turn up to a right angle on the way. Out of what she touches, never further in */
+function leaves(s: Simulation, type: number, x: number, z: number, yaw: number, bends: number[]) {
+  const here = overlap(s, type, x, z, yaw), far = (HULLS[type].ahead + HULLS[type].astern + 10) * 2
+  for (const bend of bends) for (const way of [0.5, -0.5]) {
+    let k = 0, was = here, px = x, pz = z, a = yaw
+    for (; k < far; k++) {
+      if (k * BEND < Math.abs(bend)) a += bend < 0 ? -BEND : BEND
+      px += Math.sin(a) * way
+      pz -= Math.cos(a) * way
+      const now = overlap(s, type, px, pz, a)
       if (now > was + 1e-9) break
       was = now
     }
-    if (k > 20) return true
+    if (k >= far) return true
   }
   return false
 }
+const BEND = 0.05, STRAIGHT = [0], BENDS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5] // radians in half a metre: a circle of 10 m, as a great ship turns; how far round
 
-const roomy = (s: Simulation, type: number, x: number, z: number, yaw: number) => !overlap(s, type, x, z, yaw) && leaves(s, type, x, z, yaw)
+const roomy = (s: Simulation, type: number, x: number, z: number, yaw: number) => !overlap(s, type, x, z, yaw) && leaves(s, type, x, z, yaw, STRAIGHT)
 
-/** Where a called or claimed hull comes to lie: at p, or the nearest free water round it */
+/** Where a called or claimed hull comes to lie: at p, or the nearest free water round it; from a lake too small for her, at the pier */
 export function berth(s: Simulation, type: number, p: Point, yaw: number) {
   if (roomy(s, type, p.x, p.z, yaw)) return { x: p.x, z: p.z, yaw }
-  for (let r = 1; r <= 40; r++)
-    for (let k = 0; k < 16; k++) {
-      const a = yaw + (k * Math.PI) / 8, x = p.x + Math.sin(a) * r, z = p.z - Math.cos(a) * r
-      if (roomy(s, type, x, z, yaw)) return { x, z, yaw }
-      if (roomy(s, type, x, z, a)) return { x, z, yaw: a } // bow to the open side
-    }
+  const pier = place(nearSite(p).id, slip(type), -11)
+  for (const c of [p, pier])
+    for (let r = c === p ? 1 : 0; r <= 40; r++)
+      for (let k = 0; k < 16; k++) {
+        const a = yaw + (k * Math.PI) / 8, x = c.x + Math.sin(a) * r, z = c.z - Math.cos(a) * r
+        if (roomy(s, type, x, z, yaw)) return { x, z, yaw }
+        if (roomy(s, type, x, z, a)) return { x, z, yaw: a } // bow to the open side
+      }
   return { x: p.x, z: p.z, yaw }
 }
