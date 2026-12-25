@@ -88,7 +88,7 @@ export function WarCache({ j, done, onClose }: { j: Journey; done: (msg?: string
             Cannot take it: {refused}. Make room, the cache will wait.
           </p>
         )}
-        <div className="cache-cards">
+        <div className="cache-cards" key={cards[0]?.uid /* the next cache starts at its first card */}>
           {cards.map((item, i) => {
             const need = BASE_BY_ID[item.baseId]?.reqLevel ?? 1
             return (
