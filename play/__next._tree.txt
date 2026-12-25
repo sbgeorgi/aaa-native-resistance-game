@@ -4,4 +4,4 @@
 :HL["/aaa-native-resistance-game/_next/static/css/d27275536b355666.css","style"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"play","h":96,"c":"$Q2"}]]
-0:{"b":"SAbW2y4Bs0Q3IXrYQaUcO","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"uvYjtORlsrDIAuUwewVGS","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
