@@ -45,7 +45,7 @@ globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
       assert(o && Math.abs(o.size - size) < 1e-3 && Math.abs(o.c * size - m[0]) < 1e-3 && Math.abs(-o.s * size - m[2]) < 1e-3 && o.mould === form[n], `a ${n} of size ${size.toFixed(2)} at ${x.toFixed(1)}, ${z.toFixed(1)} (island ${id}) is not solid as drawn`)
       stones++
     }
-    if (id === 9) islands.push([a, fast, land.barriers.filter((b) => b.parts?.some((o) => o.mould))])
+    if (id === 9) islands.push([a, fast, land.barriers.filter((b) => b.parts?.some((o) => names.some((n) => form[n] === o.mould)))])
     const fill = land.fill.meshes
     scene.traverse((o) => {
       if (!o.isInstancedMesh || fill.includes(o)) return

@@ -552,7 +552,7 @@ export class SlotRuntime {
       pitch += l.climb
       eye.position.set(l.x, l.y, l.z)
     } else l.climb = l.swing = l.room = l.whole = 0
-    if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(eye.position) + 0.24, eye.position.y)
     else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
     if (outside) clearLens(this.things, floor, v.head, eye.position)
     eye.rotation.set(-pitch, -rad, this.camRoll, 'YXZ')

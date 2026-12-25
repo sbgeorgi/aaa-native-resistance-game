@@ -1812,10 +1812,8 @@ export function buildStage({ dungeon, depth, kit, theme, mural, low }: StageInpu
             })
           })
       if (cages.length) {
-        const q = s.j, freed = q.flags.includes(site === 7 ? 'araya_free' : 'court_itana')
-        // 3-2 appends beats after the cages; once past them all three stay open
-        const opened = s.task?.inside && site === 5 ? (s.task.label === 'Open the three cages' ? q.done : 3) : s.task?.inside && s.task.kind === 'touch' ? q.done : 0
-        cages.forEach((c, n) => (c.visible = !freed && n >= opened))
+        // dungeonFor() opens them as the journey goes on: what is drawn is what stops her
+        cages.forEach((c, n) => (c.visible = n >= dungeon.plan.opened))
       }
     },
     dispose() {
