@@ -74,7 +74,7 @@ import { Errands } from './errands'
 import { Deep } from './deep'
 import { Satchel } from './satchel'
 import { Waters } from './water/waters'
-import { berth, HIT, overlap, sailTo } from './water/hull'
+import { FENDER, HIT, berth, overlap, sailTo } from './water/hull'
 import { Life } from './living'
 import { bank, Director } from './delve/director'
 import { discoverLandmarks, readStele, touchShrine } from './temple-lore'
@@ -619,6 +619,15 @@ export class Simulation {
     this.settle()
     this.refresh()
   }
+  private refloat() {
+    const j = this.j
+    overlap(this, j.aboard, j.x, j.z, this.boatYaw)
+    if (HIT.deep <= FENDER) return // only touching: she can still be sailed off
+    const at = berth(this, j.aboard, j, this.boatYaw)
+    j.x = at.x
+    j.z = at.z
+    j.yaw = this.boatYaw = this.facing = at.yaw
+  }
   /** Puts her on what is here: the ground, a deck, or the water, where she floats at `least` */
   private alight(least: number) {
     const low = Math.max(least, this.floor(this.j))
@@ -629,6 +638,7 @@ export class Simulation {
     const j = this.j
     this.held = this.raised && !this.barriers.length && !this.below ? this.y : -Infinity
     this.seated = this.barriers
+    if (this.sailing && !this.below) this.refloat() // a save from before hulls met rock may hold one inside it
     if (this.below || this.sailing || this.swimming || this.drowning || this.act?.id === 'vault') return
     let list = this.near(j)
     if (deepest(list, j.x, j.z, this.y, HERO) <= 0.03) return
@@ -732,23 +742,25 @@ export class Simulation {
   }
   board(type: number, p: Point, yaw = 0, keepHull = false) {
     const j = this.j,
-      hull = keepHull ? j.hull : vessels[type].hull + 100 * j.ship.tiers[0]
-    if (!this.sailing && dist(j, p) < 14) this.slideTo(j, 0.6, 0.5) // climbs over the gunwale instead of jumping aboard
+      hull = keepHull ? j.hull : vessels[type].hull + 100 * j.ship.tiers[0],
+      at = berth(this, type, p, yaw) // a panel, a story line or an old mooring may ask for rock or pier
+    if (!this.sailing && dist(j, at) < 14) this.slideTo(j, 0.6, 0.5) // climbs over the gunwale instead of jumping aboard
     Object.assign(j, {
-      x: p.x,
-      z: p.z,
-      yaw,
+      x: at.x,
+      z: at.z,
+      yaw: at.yaw,
       cave: -1,
       aboard: type,
       hull,
       moored: null, // the ship you board is the one that was waiting, never a second copy
     })
-    this.boatYaw = this.facing = yaw
+    this.boatYaw = this.facing = at.yaw
     this.marine.reset()
     this.sailSpeed = this.vx = this.vz = this.vy = 0
     this.pitch = 0.19
     this.dockTimer = 0.5
     this.diving = this.swimming = this.raised = false
+    this.held = -Infinity
     this.y = 0
     this.brief(
       (type === 4 ? j.ship.name : vessels[type].name) + ' · ' + this.key('interact') + ' to disembark',
@@ -1577,6 +1589,7 @@ export class Simulation {
     if (norm > 0) this.recentMove = t
     if (i.hit('camera')) this.first = !this.first
     if (this.sailing) {
+      if (this.barriers !== this.seated) this.settle() // the rocks of a place come after its save
       const sh = vessels[j.aboard],
         cap = applyHook('sail_speed_plus', c.gear(), sh.speed + (this.water.regatta.run ? 0 : j.ship.tiers[1])) * (j.aboard >= 4 ? 1 + 0.01 * this.water.level('helm') : 1) // races are sailed in equal hulls
       const ship = j.aboard >= 4
@@ -1802,9 +1815,10 @@ export class Simulation {
         if (into <= 0 || this.carry(list, next.x, next.z, stand) > stand + 0.05) { next.x = j.x; next.z = j.z }
       }
     }
-    let rise = this.carry(list, next.x, next.z, stand) - stand
+    let rise = this.carry(list, next.x, next.z, stand) - stand, scaling = false
     if (!onFoot && !water && rise > 0) { // the leap lifts her up a steep hillside, running on in the air does not
       const far = Math.max(1e-6, Math.hypot(next.x - j.x, next.z - j.z)), over = rise - Math.max(0, (this.vy - 15.7 * dt) * dt - 0.002), s = over > 0 ? this.lie(list, next.x, next.z, stand + rise, LIE2, (next.x - j.x) / far, (next.z - j.z) / far) : 0
+      scaling = s > STEEP && this.vy > 15.7 * dt // the hillside does not end a leap that still rises: a new one each tick would beat the climb
       if (s > STEEP) { next.x -= (LIE2.x * over) / (s * s); next.z -= (LIE2.z * over) / (s * s); rise = this.carry(list, next.x, next.z, stand) - stand }
     }
     if (rise > STEP && !deep) { // flying or swimming into a hillside: no more of it than a step at a time
@@ -1878,8 +1892,8 @@ export class Simulation {
         this.act = null
         if (sliding) { this.vy = 6.9; this.begin('leap', 0.7, 1, 'Long jump') }
         else if (this.speed > 6.5) this.begin('leap', 0.7, 1, 'Leap')
-        if (this.climb && j.stamina > 20) {
-          this.vy = 8
+        if (this.climb) { // with less breath than it takes the leap is short and the last of it goes
+          if (j.stamina > 20) this.vy = 8
           spend(20)
         }
       } else if (this.canCut && !i.holding('jump') && this.vy > 2.2) { // held, not the release event: a quick tap or a buffered one is as short
@@ -1900,7 +1914,8 @@ export class Simulation {
         const a = this.away(perch, this.y)
         this.vx = Math.sin(a) * 3; this.vz = -Math.cos(a) * 3
       }
-      if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && from - under < STEP + 0.02)) {
+      if (scaling && this.vy > 0) this.y = Math.max(this.y, under)
+      if ((this.y <= under && !(scaling && this.vy > 0)) || (this.vy <= 0 && this.air < 0.04 && from - under < STEP + 0.02)) {
         const drop = -this.vy, tuck = !plunging && ((drop > 3 && t - this.wantRoll < 0.45) || (drop > 8.5 && (this.crouch || (sprint && norm > 0.2))))
         const hurt = plunging ? Math.sqrt(31.4 * Math.max(0, this.apex - under)) : drop // the speed this height alone would give
         if (this.act?.id === 'leap') this.act = null

@@ -44,15 +44,23 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     d = new Int32Array(W * D).fill(-1)
     const queue = [target]
     d[target] = 0
-    for (let a = 0; a < queue.length; a++)
+    for (let a = 0; a < queue.length; a++) {
+      if (a && plan.own.has(queue[a])) continue
       for (const m of [queue[a] - 1, queue[a] + 1, queue[a] - W, queue[a] + W])
         if (d[m] < 0 && plan.walk[m]) {
           d[m] = d[queue[a]] + 1
           queue.push(m)
         }
+    }
     if (fields.size >= 24) fields.delete(fields.keys().next().value!)
     fields.set(target, d)
     return d
+  }
+  // the straight walk from here ends where a blow reaches her
+  const lands = (from: Point, to: Point) => {
+    const q = { x: to.x, z: to.z }
+    plan.confine(q, from)
+    return dist(q, to) < 1.5 && plan.sees(q, to)
   }
   const doors = new Map<number, number>()
   // her corner is shut off on the walk grid though a body may stand there: the cell on this side from which one gets nearest to her
@@ -88,6 +96,9 @@ function build(site: number, seed: number, story: boolean): Dungeon {
       const x = a.x + ((b.x - a.x) * i) / n,
         z = a.z + ((b.z - a.z) * i) / n
       if (!plan.walk[plan.at(x, z)] || !plan.open(x + px, z + pz) || !plan.open(x - px, z - pz)) return false
+      // the grid is too coarse for a post: a line through one is not a way, a body may stick on it head-on
+      for (const t of [i - 0.5, i])
+        if (plan.crowded({ x: a.x + ((b.x - a.x) * t) / n, z: a.z + ((b.z - a.z) * t) / n }) > 0.2) return false
     }
     return true
   }
@@ -101,7 +112,8 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     let d = field(goal)
     const cut = d[start] < 0
     if (cut) {
-      if (close && plan.walks(from, to)) return to
+      // as at the door below, or a step past it would send the foe back for good
+      if (dist(from, to) < 8 && lands(from, to)) return to
       const m = door(to, goal, start)
       if (m < 0) return to // shut away: press on the door
       d = field(m)

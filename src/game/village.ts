@@ -1,5 +1,5 @@
 import { around, height, shape } from './shapes'
-import { changes, gap as partGap, HERO, part as boxPart, rock as stonePart, STEP, type Part } from './solids'
+import { changes, deepest, gap as partGap, HERO, part as boxPart, rock as stonePart, STEP, type Part } from './solids'
 import { stoneForm, stoneWide } from './moulds'
 import * as T from 'three'
 import type { Assets } from './assets'
@@ -22,9 +22,10 @@ import {
 import { canopy, grove, palmGeometry, sprays, type Scatter } from './foliage'
 import { nativeGrove } from './flora-runtime'
 import { barrierId, cutKeys, states, subKey, type Kind, type ScarEvent } from './scars'
-import { campfire, market, markers } from './places'
+import { campfire, market, markers, type POI } from './places'
 import type { Barrier } from './simulation'
 import { wildCuts, wildProps } from './wild-scenery'
+import { wildSites } from './wilds'
 import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
 import { floraFill, type FillKind } from './flora-fill'
@@ -215,6 +216,13 @@ export function batch(group: T.Group, watch: Set<T.Object3D> = new Set()) {
   }
   return Object.assign(cull, { edit })
 }
+// where places.ts sowed a pickup that a build has since set out of a hut: each build starts from there again, so it grows the same trees
+const sown = new Map<POI, Point>()
+// What the wild pyramid at t (size 1.36, turned 0.6) covers, m metres round: its terraces and its stair
+const covers = (t: Point, p: Point, m: number) => {
+  const c = Math.cos(0.6), s = Math.sin(0.6), x = p.x - t.x, z = p.z - t.z, u = Math.abs(x * c - z * s) / 1.36, v = (x * s + z * c) / 1.36, e = m / 1.36
+  return (u < 7.82 + e && Math.abs(v) < 7.82 + e) || (u < 3.02 + e && v > 0 && v < 11.94 + e)
+}
 export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUniform<number>, fast: boolean, wind: T.IUniform<number>, clearing?: Point, scars?: { list: number[]; mask: number[] }, wild?: readonly WildSite[]) {
   const { textures: tx, models: m, legacy } = assets,
     i = a.id,
@@ -237,6 +245,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   weatherHuts(assets)
   closeDoors(assets)
   const pots = potCluster(assets) ?? old('pots'), bloom = heliconia()
+  for (const [o, p] of sown) if (o.site === a.id) Object.assign(o, p)
   const barriers: Barrier[] = [],
     palms: Scatter[] = [],
     boulders: Scatter[] = [],
@@ -471,7 +480,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         solid('pennant', install(hill, old('pennant'), p, bare(p, a), 0, 2.16))
         const q = { x: p.x + 4, z: p.z - 2 }
         const hut = install(hill, m.bohio, q, bare(q, a) - 0.5, 0.35, 0.86)
-        const bar: Barrier = { ...q, r: 3.04 * 0.86, h: 99, k: 'hut', id: barrierId(i, q.x, q.z, 'hut') }, entry: Hut = { obj: hut, p: q, y: bare(q, a) - 0.5, rot: 0.35, size: 0.86, par: hill, bar }
+        const bar: Barrier = { ...q, r: -99, h: 99, k: 'hut', id: barrierId(i, q.x, q.z, 'hut') }, entry: Hut = { obj: hut, p: q, y: bare(q, a) - 0.5, rot: 0.35, size: 0.86, par: hill, bar }
         barriers.push(bar) // not filed: no scatter moves
         huts.set(bar.id!, entry)
         shaped.push({ b: bar, parts: () => hutParts(entry) })
@@ -479,7 +488,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       }
     }
   }
+  let pyramid: Point | undefined
   if (i === 8 || i === 9 || i === 19 || i === 24) {
+    const camp = wildSites(i).flatMap(wildProps) // the same in the story, where none of it is built
     // The pyramid is climbed: of the same samples it takes a flat dry one clear of the pickups, and stands so that its stair meets the
     // ground (at the foot) and its foundation (3.47 m deep) is nowhere left hanging
     const size = 1.36, c = Math.cos(0.6), s = Math.sin(0.6), at = { x: 0, z: 0 }
@@ -494,10 +505,11 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         low = Math.min(low, g)
         high = Math.max(high, g)
       }
-      const score = high - low - 0.1 * h + (h < 1.5 ? 1000 : 0) + (markers.some((o) => o.site === i && dist(o, test) < 18) ? 100 : 0)
+      const score = high - low - 0.1 * h + (h < 1.5 ? 1000 : 0) + (markers.some((o) => o.site === i && dist(o, test) < 18) ? 100 : 0) + (camp.some((o) => covers(test, o, 3)) ? 500 : 0)
       if (score < best) { best = score; top = test; y = Math.min(foot - 0.15, low + 3.3) }
     }
     solid('temple', install(hill, m.temple, top, y, 0.6, size))
+    pyramid = top
   }
   if (i < 26) {
     for (let k = 0; k < (volcano ? 75 : main ? 547 : 63); k++) {
@@ -579,6 +591,12 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const keep = (points: Scatter[]) => { let n = 0; for (const point of points) if (dist(point, clearing) > 21) points[n++] = point; points.length = n }
     keep(palms); keep(boulders); leaves.forEach(keep)
     for (let k=barriers.length-1;k>=0;k--) if (dist(barriers[k], clearing) < 19) barriers.splice(k,1)
+  }
+  if (pyramid) { // no palm grows through the stone
+    let n = 0
+    for (const q of palms) if (!covers(pyramid, q, 1)) palms[n++] = q
+    palms.length = n
+    for (let k = barriers.length - 1; k >= 0; k--) if (barriers[k].k === 'palm' && covers(pyramid, barriers[k], 1)) barriers.splice(k, 1)
   }
   // Free roam (0.20): every site is a clearing with its own props (wild-scenery.ts). Trees, palms, bananas and boulders give way,
   // ferns only near the middle. The story's islands are built without `wild` and stay as they were.
@@ -673,7 +691,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     }
     for (const p of [...leaves[0], ...more]) {
       const cx = cell(p.x), cz = cell(p.z)
-      let free = !busy(p, 1.6) && road(a, p.x - a.x, p.z - a.z) > 7.5 && ![-8193, -8192, -8191, -1, 0, 1, 8191, 8192, 8193].some((d) => spots.get(bin(p) + d)?.some((o) => dist(o, p) < 6))
+      let free = !(pyramid && covers(pyramid, p, 1.6)) && !busy(p, 1.6) && road(a, p.x - a.x, p.z - a.z) > 7.5 && ![-8193, -8192, -8191, -1, 0, 1, 8191, 8192, 8193].some((d) => spots.get(bin(p) + d)?.some((o) => dist(o, p) < 6))
       for (let dx = -1; free && dx <= 1; dx++) for (let dz = -1; free && dz <= 1; dz++) if (grid.get((cx + dx) * 8192 + cz + dz)?.some((o) => dist(o, p) < gap)) free = false
       if (!free) continue
       const tree: Scatter = { x: p.x, z: p.z, y: bare(p, a), yaw: p.yaw, scale: 1, light: p.light }
@@ -891,6 +909,23 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   for (const n of SCANS) if (/rock|boulder/.test(n)) strew(n, spots[n])
   for (let k = barriers.length - 1; k >= 0; k--) if (barriers[k].k === 'boulder' && !barriers[k].parts) barriers.splice(k, 1) // its stone gave way to a path
   for (const { b, parts } of shaped) fit(b, parts())
+  // A pickup shut in under a bohio's eave or inside a wall (nowhere to stand within 2.3 m, and it is taken from 2.5) is set out onto the nearest free ground
+  const close: Part[] = []
+  for (const o of markers) {
+    if (o.site !== i || o.kind !== 'loot') continue
+    close.length = 0
+    for (const b of barriers) if (b.parts && dist(b, o) < b.r + 7) for (const q of b.parts) close.push(q)
+    const spot = (from: number, to: number) => {
+      for (let r = from; r <= to; r += 0.1)
+        for (let k = 0; k < 32; k++) {
+          const p = { x: o.x + Math.cos((k * Math.PI) / 16) * r, z: o.z + Math.sin((k * Math.PI) / 16) * r }
+          if (deepest(close, p.x, p.z, bare(p, a), HERO) <= 0.01) return p
+        }
+    }
+    if (spot(0, 2.3)) continue
+    const out = spot(2.4, 7)
+    if (out) { sown.set(o, { x: o.x, z: o.z }); Object.assign(o, out) }
+  }
   for (const p of felled) fell(p) // saved logs, once the huts and rocks they keep clear of are solid
   const cullTown = batch(village, watch),
     cullHill = batch(hill, hillWatch)

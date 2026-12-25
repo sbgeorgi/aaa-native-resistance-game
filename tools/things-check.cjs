@@ -35,6 +35,8 @@ const sim = () => new Simulation(expedition(settings(), 0, false, fresh(settings
   s.y = 2
   s.barriers = [{ x: 2, z: 0, r: 4.2, h: 2, parts: [part(2, 0, 4, 1, 0, 0, -1, 2, true)] }]
   ok(!s.blocked(s.j, m, false), 'the deck under them both is no cover')
+  // blocked() sends two on foot elsewhere, so ask blocker() itself: flyers and swimmers reach its own height for the far end
+  ok(!blocker(s.barriers, s.j, m, s.y + 0.9), 'the far end is chest height over the feet of whoever stands there, not over the bare ground')
   s.barriers = [...s.barriers, { x: 2, z: 0, r: 1, h: 4, parts: [part(2, 0, 0.1, 1, 0, 0, 2, 4)] }]
   ok(s.blocked(s.j, m, false), 'a wall between them on the deck is')
 }
@@ -44,6 +46,18 @@ const sim = () => new Simulation(expedition(settings(), 0, false, fresh(settings
   const t = flight(s, 0, 1, 0, 10, 1, 0)
   ok(Math.abs(t * 10 - 4.87) < 0.06, `a flat throw stops at the wall's face (${(t * 10).toFixed(2)} m)`)
   ok(flight(s, 0, 1, 0, 10, 1, 0, 1.5) === 1, 'a bowed throw passes over a 1.2 m wall')
+}
+// 2b. An arrow that strikes stone drawn by one solid for many circles (temple pillars, the Lintel) rings, though its reach ends far beyond
+{
+  const shoot = (...more) => {
+    const s = sim()
+    s.y = 0
+    const stone = { x: 100, z: 100, r: 1, h: 6, parts: [part(100, 100, 0.4, 0.4, 0, 0, -1, 6), part(100, 97, 1, 0.2, 0, 0, -1, 0.8)] } // and a step that passes just under the line
+    s.barriers = [stone, { x: 100, z: 100, r: 0.56, h: 6, k: 'column', id: 9, parts: [] }, ...more]
+    return s.world.hitTest({ x: 100, z: 95 }, Math.PI, 14, 'sweep', 1, 0)
+  }
+  ok(shoot() === 1, 'the pillar rings')
+  ok(shoot({ x: 100, z: 98, r: 2, h: 6, parts: [part(100, 98, 2, 0.1, 0, 0, -1, 6)] }) === 0, 'not through a wall in front of it')
 }
 // 3. A sword meets the shape, not the circle round it
 {

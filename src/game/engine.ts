@@ -338,7 +338,7 @@ export class Engine {
   private hoard?: Point & { t: number } // a chest being opened: the shot stays up and aside while the loot comes out
   private lens = lens() // above ground: where the boom leaves room (lens.ts)
   private things = things()
-  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, want: 0 }
+  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, low: 0, want: 0 }
   private lensFloor = (p: Point) => this.sim.floor(p, this.sim.y) // not ground(): down a blue hole the bed is 12 m under it
   private camRoll = 0
   private camTrauma = 0
@@ -1265,6 +1265,7 @@ export class Engine {
       v.pitch = pitch
       v.far = this.boom
       v.side = this.side
+      v.low = under ? -999 : s.surface(j) + 0.24
       v.want = Math.min(this.boom * 0.6, mouthed ? 1.9 : 9) // by the lintel: rather close and level than overhead
       follow(l, this.things, this.lensFloor, v, dt, cut === 1, under)
       rad += l.swing

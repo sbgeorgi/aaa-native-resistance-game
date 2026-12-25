@@ -358,4 +358,20 @@ const who = (v) => `#${v.k} ${v.role} ${v.state} at u ${(v.x - place(0).x).toFix
     ok(loads >= 2 && longest < 10, `porter from ${u},${w}: ${loads} loads, ${longest.toFixed(1)} s on one spot`)
   }
 }
+// ---- two overlapping stones cover the porter's spot: a place beside them is taken, not one that the two push to and fro ----
+{
+  const sim = village(0, 62), shop = market(0), x = shop.x - 2, z = shop.z - 0.4
+  // a stone on each side of the spot, so that pushing out of one goes into the other (island 30 had three boulders like this)
+  for (const u of [1.3, -1.3]) sim.s.barriers.push({ x: x + u, z, r: 1.3, h: 99, k: 'rock' })
+  const fresh = { ...sim, life: createVillagers() }
+  tick(fresh, 1 / 60)
+  const v = fresh.folk[4]
+  let loads = 0, was
+  tick(fresh, 120, (when) => {
+    if (when !== 'after') return
+    if (v.act === 'gather' && was !== 'gather') loads++
+    was = v.act
+  })
+  ok(loads >= 2, `porter at two stones: ${loads} loads in 120 s`)
+}
 console.log(`villagers: ${checks} checks passed`)

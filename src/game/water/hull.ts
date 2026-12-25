@@ -9,6 +9,7 @@ const LAUNCH = [4.4, 0.8, 3, 1.15, 1, 1.29, -2, 1.26, -4.4, 1]
 const CARAVEL = [12, 0.3, 10, 1.6, 8, 2.7, 6, 3.2, 2, 3.55, 0, 3.6, -4, 3.5, -7, 3.3, -9, 2.65, -10, 2.15, -11, 0.2]
 const APART = 0.9
 const WL = -0.25 // a rock whose top is lower passes under the keel
+export const FENDER = 0.12 // kept off stone: a narrow corner fits between two points further than the 0.15 she may be in
 
 /** `at`: [ahead, across] pairs round both sides, the two ends and inside along her, none further than APART from the next */
 export type Hull = { ahead: number; astern: number; beam: number; at: number[] }
@@ -29,7 +30,7 @@ function outline(form: number[], size: number): Hull {
 export const HULLS: Hull[] = [outline(CANOE, 1), outline(CANOE, 1.09), outline(CANOE, 1.35), outline(LAUNCH, 1), outline(CARAVEL, 1), outline(CARAVEL, 1.26)]
 
 /** What the last overlap() met: the way out of it, and whether a rock was part of it */
-export const HIT = { x: 0, z: 0, rock: false }
+export const HIT = { x: 0, z: 0, rock: false, deep: 0 }
 const Q = { x: 0, z: 0 }, R = { x: 0, z: 0 }
 function away(x: number, z: number, deep: number) {
   const len = Math.hypot(x, z)
@@ -39,7 +40,7 @@ function away(x: number, z: number, deep: number) {
 export function overlap(s: Simulation, type: number, x: number, z: number, yaw: number) {
   const at = HULLS[type].at, fx = Math.sin(yaw), fz = -Math.cos(yaw), a = nearSite({ x, z })
   let sum = 0
-  HIT.x = HIT.z = 0
+  HIT.x = HIT.z = HIT.deep = 0
   HIT.rock = false
   for (let i = 0; i < at.length; i += 2) {
     Q.x = x + fx * at[i] - fz * at[i + 1]
@@ -63,13 +64,14 @@ export function overlap(s: Simulation, type: number, x: number, z: number, yaw: 
     }
     for (const o of s.near(Q)) {
       if (o.hi <= WL || o.lo >= 0.4) continue
-      const g = gap(o, Q.x, Q.z, WL) - 0.05
+      const g = gap(o, Q.x, Q.z, WL) - FENDER
       if (g >= 0) continue
       HIT.rock = true
       away(gap(o, Q.x + 0.1, Q.z, WL) - gap(o, Q.x - 0.1, Q.z, WL), gap(o, Q.x, Q.z + 0.1, WL) - gap(o, Q.x, Q.z - 0.1, WL), -g)
       worst = Math.max(worst, -g)
     }
     sum += worst
+    HIT.deep = Math.max(HIT.deep, worst)
   }
   return sum
 }
@@ -99,12 +101,21 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
     const head = run > 1e-6 ? Math.max(0, -(dx * nx + dz * nz) / run) : 0, ax = x + dx + nx * run * head, az = z + dz + nz * run * head
     HELM.into = Math.max(HELM.into, head)
     HELM.rock = HELM.rock || HIT.rock
-    // along it and on with the turn, giving way a little so a swinging bow or stern slides off; then the way without the turn, the turn without the way
-    if (take(s, type, ax + nx * 0.03, az + nz * 0.03, yaw + turn) || take(s, type, ax + nx * 0.12, az + nz * 0.12, yaw + turn) || take(s, type, ax + nx * 0.25, az + nz * 0.25, yaw + turn)) continue
+    // along it and on with the turn, giving way a little so a swinging bow or stern slides off; then the way without the turn, the turn without the way.
+    // She gives no more than she moves: a hull barely under way is not hopped aside
+    const give = Math.min(1, (run + Math.abs(turn) * HULLS[type].ahead) * 4)
+    if (take(s, type, ax + nx * 0.03 * give, az + nz * 0.03 * give, yaw + turn) || take(s, type, ax + nx * 0.12 * give, az + nz * 0.12 * give, yaw + turn) || take(s, type, ax + nx * 0.25 * give, az + nz * 0.25 * give, yaw + turn)) continue
     if (take(s, type, ax, az, yaw) || take(s, type, x, z, yaw + turn)) continue
     break
   }
   return HELM
+}
+
+/** Free here, with 4 m of way ahead or astern: not a pocket among the rocks she could never leave */
+function roomy(s: Simulation, type: number, x: number, z: number, yaw: number) {
+  if (overlap(s, type, x, z, yaw)) return false
+  const dx = Math.sin(yaw) * 4, dz = -Math.cos(yaw) * 4
+  return !overlap(s, type, x + dx, z + dz, yaw) || !overlap(s, type, x - dx, z - dz, yaw)
 }
 
 /** Where a called or claimed hull comes to lie: at p, or the nearest free water round it */
@@ -113,8 +124,8 @@ export function berth(s: Simulation, type: number, p: Point, yaw: number) {
   for (let r = 1; r <= 40; r++)
     for (let k = 0; k < 16; k++) {
       const a = yaw + (k * Math.PI) / 8, x = p.x + Math.sin(a) * r, z = p.z - Math.cos(a) * r
-      if (!overlap(s, type, x, z, yaw)) return { x, z, yaw }
-      if (!overlap(s, type, x, z, a)) return { x, z, yaw: a } // bow to the open side
+      if (roomy(s, type, x, z, yaw)) return { x, z, yaw }
+      if (roomy(s, type, x, z, a)) return { x, z, yaw: a } // bow to the open side
     }
   return { x: p.x, z: p.z, yaw }
 }

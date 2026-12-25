@@ -22,7 +22,7 @@ const feet = (s, m) => m.y ?? m.on ?? s.floor(m)
 const depth = (s, m, b = MAN, y = feet(s, m)) => S.deepest(s.near(m), m.x, m.z, y, b)
 const steep = (s, p) => [0, 1, 2, 3].some((k) => Math.abs(s.floor(W.step(p, k * 1.5708, 0.5)) - s.floor(p)) > 0.75)
 
-for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 7])) {
+for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 7, 9])) {
   const a = W.islands[id], s = game(), c = s.combat, rng = W.rand(5 + id)
   c.rng = W.rand(9 + id)
   s.barriers = landscape(new T.Scene(), a, assets, { value: 0 }, false, { value: 0 }, undefined, undefined, wildSites(a.id)).barriers
@@ -34,6 +34,49 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
   const tick = (dt = DT) => { s.time += dt; s.j.hp = 1e6; s.paused = false; s.dying = 0; c.update(dt) }
   const some = (list, count) => { const out = [], from = [...list]; while (from.length && out.length < count) out.push(from.splice(Math.floor(rng() * from.length), 1)[0]); return out }
   console.log(`island ${id}: ${s.barriers.length} barriers, ${s.barriers.filter((w) => w.parts).length} shaped`)
+
+  // the line of fire and the shot in flight against the line itself, sampled every centimetre: neither passes through stone where it is cut in pieces, and a shot begun gets there
+  const cast = W.rand(41 + id), solids = s.barriers.filter((o) => o.h > W.ground(o) + 1.5 && W.ground(o) > 0.6 && o.r > 0.8)
+  const within = (list, [x, y, z]) => list.some((o) => y >= o.lo && y <= (o.mould ? o.hi : S.topAt(o, x, z)) && S.gap(o, x, z, y) < 0)
+  let shut = 0, seen = 0, flown = 0, aimed = 0, stopped = 0
+  for (let k = 0; k < 2500; k++) {
+    const o = solids[Math.floor(cast() * solids.length)], yaw = cast() * 6.283, mid = W.step(o, yaw + 1.571, (cast() * 2 - 1) * o.r * 1.1), p = W.step(mid, yaw, o.r + 1 + cast() * 9), q = W.step(mid, yaw + 3.1416, o.r + 0.6 + cast() * 6)
+    if (W.dist(p, q) > 16 || s.floor(p) < 0.3 || s.floor(q) < 0.3) continue
+    const from = [p.x, s.floor(p) + 0.9, p.z], to = [q.x, s.floor(q) + 0.9, q.z], at = (f) => from.map((v, i) => v + (to[i] - v) * f), cuts = Math.ceil(W.dist(p, q) / 0.01)
+    if (within(s.near(p), from) || within(s.near(q), to)) continue
+    let deep = 0, list
+    for (let i = 0; i <= cuts; i++) { const v = at(i / cuts); if (i % 200 === 0) { const u = at(Math.min(1, (i + 100) / cuts)); list = [...s.near({ x: u[0], z: u[2] })] } if (within(list, v)) deep++ }
+    const flies = (hz) => { const ticks = Math.ceil(0.55 * hz); for (let i = 0; i < ticks; i++) if (c.open(...at(i / ticks), ...at((i + 1) / ticks)) < 1) return false; return true }
+    if (deep > 20) { shut++; // a tip thinner than one look (0.2 m) may be passed
+       if (c.open(...from, ...to) === 1) seen++; if (flies(60) || flies(250)) flown++ }
+    if (c.open(...from, ...to, 0.05) === 1) { aimed++; if (!flies(60) || !flies(250)) stopped++ }
+  }
+  say(`lines through a solid taken for open, share of ${shut}`, seen / shut, 0.002); say('  shots that fly through it', flown, 0); say(`shots begun on an open line that end in stone, share of ${aimed}`, stopped / aimed, 0.005)
+
+  // shooters that never hit her, as they were found: the line cut inside the rock (0, and the first and third of 9)
+  const dealt = c.rng
+  c.rng = W.rand(9 + id)
+  for (const [hx, hz, fx, fz, rate] of { 0: [[-164.6, 400.9, -169.7, 381.2, 60]], 9: [[313.3, -593.3, 331.6, -584.3, 250], [261.1, -469.6, 253.6, -485.4, 250], [263.62805524052106, -472.58869912652204, 242.9063757337303, -478.2619895812585, 250]] }[id] ?? []) {
+    const hero = { x: hx, z: hz }, from = { x: fx, z: fz }
+    put(hero)
+    Object.assign(fight('Marksman', 1, from)[0], from, { on: undefined, hp: 1e6, max: 1e6 })
+    let t = 0
+    for (; t < 25; t += 1 / rate) { put(hero); s.speed = 0; tick(1 / rate); if (s.j.hp < 1e6) break }
+    say(`Marksman behind a rock at ${hx.toFixed(0)} ${hz.toFixed(0)}, seconds until it hits her`, t, 16)
+  }
+  // round a ridge: seven starts from which it goes the wrong way first; one that turned back too early paced there for good
+  if (id === 9) {
+    const hero = { x: 377.4, z: -526.5 }, longest = [0, 1, 2, 4, 9, 14, 33].map((k) => {
+      const from = W.step({ x: 390.8, z: -518.2 }, k * 2.4, k * 0.1)
+      put(hero)
+      Object.assign(fight('Marksman', 1, from)[0], from, { on: undefined, hp: 1e6, max: 1e6 })
+      for (let t = 0; t < 25; t += DT) { put(hero); s.speed = 0; tick(); if (s.j.hp < 1e6) return t }
+      return 25
+    })
+    say(`Marksman behind a ridge, never hits her from 7 starts (longest ${Math.max(...longest).toFixed(1)} s)`, longest.filter((t) => t >= 25).length, 0)
+  }
+  c.rng = dealt
+  if (id === 9 && process.argv.length < 3) continue // here for its rocks alone
 
   // spawns: every pack spot, and a story ring laid right at every kind of solid
   let n = 0, inside = 0, wet = 0, cliff = 0

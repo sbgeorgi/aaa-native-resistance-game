@@ -1,5 +1,5 @@
 import { angle, clamp, delta, dist, step, tau, type Point } from './world'
-import { deckAt, deepest, HERO, ray, reach, STEP, type Girth, type Part } from './solids'
+import { deckAt, deepest, gap, HERO, ray, reach, STEP, topAt, type Girth, type Part } from './solids'
 import { add, earn, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
@@ -89,6 +89,7 @@ const BULK: Record<string, number> = {
   Picúa: 0.3, Morena: 0.3, Tiburón: 0.6, Pulpo: 0.6, 'The Old Tooth': 1.1,
 }
 const DROP: Girth = { r: 0.25, tall: 0.4 } // a thing on the ground
+const within = (o: Part, x: number, y: number, z: number, r: number) => y >= o.lo - r && y <= (o.mould ? o.hi : topAt(o, x, z)) + r && gap(o, x, z, y) < r
 const APART = 1.6 // feet this far apart in height are out of a blade's reach, both ways
 const AHEAD = 3.2 // metres a foe looks along its way
 const PATIENCE = 5 // seconds it tries to get at someone up on a stone before it backs off
@@ -184,6 +185,7 @@ export type Mob = Point & {
   side?: number
   sideUntil?: number
   sideAt?: number
+  grazed?: number // until then it does not trust its line of fire: its last shot ended in stone
   kept?: number
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
   slot?: number
@@ -590,14 +592,16 @@ export class Combat {
     if (dist(to, m) < 0.001) m.loose = s.time + 0.5
     else { m.x = to.x; m.z = to.z }
   }
-  // How much of a line in the open (0 to 1) is free of solids
-  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number, wide = 0) {
-    const s = this.sim, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8)), dx = (bx - ax) / n, dy = (by - ay) / n, dz = (bz - az) / n
+  // How much of a line in the open (0 to 1) is free of solids. In pieces of 4 m: ray() gives up after 64 looks
+  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number, wide = 0): number {
+    const s = this.sim, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4)), dx = (bx - ax) / n, dy = (by - ay) / n, dz = (bz - az) / n
     for (let k = 0; k < n; k++) {
-      const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, t = ray(s.near({ x: x + dx / 2, z: z + dz / 2 }), x, y, z, x + dx, y + dy, z + dz, wide)
+      const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, list = s.near({ x: x + dx / 2, z: z + dz / 2 }), t = ray(list, x, y, z, x + dx, y + dy, z + dz, wide)
       if (t < 1) return (k + t) / n
+      // ray() may step over the end of a piece, and lets the next one, which then starts in the solid, out of it: so the end is looked at too
+      for (const o of list) if (within(o, x + dx, y + dy, z + dz, wide) && !within(o, x, y, z, wide)) return (k + 0.999) / n
     }
-    return 1
+    return wide ? this.open(ax, ay, az, bx, by, bz) : 1 // a solid within `wide` of the start was passed over: the bare line has to miss it
   }
   /** Is a blow or a shot from a to b stopped: by a solid between them at chest height, or for a blade by feet too far apart in height */
   barred(a: Point, b: Point, melee: boolean): boolean {
@@ -686,13 +690,13 @@ export class Combat {
     }
     m.sideUntil = s.time + 1.5
     const turn = this.turnBy(m, y, b, yaw, m.side, wade), to = step(m, yaw + m.side * turn, clamp(this.room, 0.6, 2.4))
-    if (this.room < 0.5) m.side = -m.side
+    if (this.room < 0.5) { m.side = -m.side; m.sideAt = s.time } // the other side gets its full time too
     return to
   }
   // Where it walks to get at you; undefined: straight on, as its kind does. Stopped by a wall or by the height alone it keeps coming, though it is near enough,
   // and a shooter too close under your stone goes back to where it sees you
   private toward(m: Mob, high: boolean, ranged: boolean): Point | undefined {
-    const j = this.sim.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged)
+    const j = this.sim.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged) || this.sim.time < (m.grazed ?? 0)
     if (m.way && this.falling(m)) return m.way // first down, or it would step back onto the rim
     if (!shut) return d <= far ? undefined : this.round(m, j)
     if (high && ranged && d < far) {
@@ -2294,6 +2298,7 @@ export class Combat {
         const at = v.at, k = clamp(dt / Math.max(dt, v.delay)), to = { x: at.x + (j.x - at.x) * k, z: at.z + (j.z - at.z) * k, y: at.y + (s.y + 0.9 - at.y) * k }
         if (s.below ? s.blocked(at, to, false) : this.open(at.x, at.y, at.z, to.x, to.y, to.z) < 1) { // you got behind something
           s.pulse('spark', 0.5, at, fire)
+          if (!this.barred(v.from, j, false)) v.from.grazed = s.time + 1.5 // it still thinks the line is open (a corner the look along it stepped over): it comes nearer first
           return false
         }
         v.at = to

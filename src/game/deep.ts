@@ -111,8 +111,11 @@ export class Deep {
   walled(p: Point, y: number) {
     if (y >= UNDER) return false
     const margin = y < PLAIN - .1 ? .1 : .6, j = this.sim.j, mx = p.x - j.x, mz = p.z - j.z, solid = this.solids(p)
-    // wrecks, walls and arches: moved out of them, so she slides along
+    // wrecks, walls and arches: moved out of them, so she slides along. Never by more than a short step a tick: whoever got deep in is led out, not thrown
+    const wx = p.x, wz = p.z
     for (let n = 0; n < PASSES && push(solid, p, y, DIVER); n++);
+    const far = Math.hypot(p.x - wx, p.z - wz)
+    if (far > .25) { p.x = wx + ((p.x - wx) * .25) / far; p.z = wz + ((p.z - wz) * .25) / far }
     if (this.floorAt(p, y) <= y + margin) return false
     // a slope or a lip: back down it, so she slides along; run at steeply it stops her (and lifts a diver)
     for (let n = 0; n < 6 && this.floorAt(p, y) > y + margin; n++) {

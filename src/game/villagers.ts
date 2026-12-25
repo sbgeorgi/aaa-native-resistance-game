@@ -5,7 +5,7 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
-import { HERO, deepest, ray, type Girth } from './solids'
+import { HERO, deepest, ray, type Girth, type Part } from './solids'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -95,7 +95,7 @@ export function createVillagers() {
   let site = -1, last = 0, swept = -99
   let folk: Villager[] = [], all: Villager[] = [], minds: Mind[] = [], dancers = 0, children = 0, roofed = false
   let rng = rand(17)
-  const near: Barrier[] = [], works: Point[] = []
+  const near: Barrier[] = [], works: Point[] = [], exact: Part[] = []
   const centre = { x: 0, z: 0 }, fire = { x: 0, z: 0 }, shop = { x: 0, z: 0 }, sea = { x: 0, z: 0 }, dock = { x: 0, z: 0 }, sight = { x: 0, z: 0 }, next = { x: 0, z: 0 }, body = { x: 0, z: 0 }
   const party = { x: 0, z: 0, yaw: 0, from: 0, until: 0 }
   let fought = false, wasBoat = false, wasStorm = false, told = -99
@@ -654,8 +654,11 @@ export function createVillagers() {
         const look = Math.min(far - 0.3, 1.6)
         let turned = false
         if (look > 0.1) {
-          const parts = s.near(v), y = ground(v) + 0.5, straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz)
-          const open = (a: number) => ray(parts, v.x, y, v.z, v.x + Math.sin(a) * look, y, v.z - Math.cos(a) * look, 0.3) >= 1
+          // only what has exact parts: circles are steered round below, and both at once push to and fro for ever
+          exact.length = 0
+          for (const w of near) if (w.parts && Math.abs(w.x - v.x) < w.r + 2 && Math.abs(w.z - v.z) < w.r + 2) for (const o of w.parts) exact.push(o)
+          const y = ground(v) + 0.5, straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz)
+          const open = (a: number) => ray(exact, v.x, y, v.z, v.x + Math.sin(a) * look, y, v.z - Math.cos(a) * look, 0.3) >= 1
           if (!open(straight)) {
             const side = m.side || (v.k % 2 ? 1 : -1)
             for (const off of m.side ? COMMITTED : ASIDE) {

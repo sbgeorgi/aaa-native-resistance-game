@@ -1,6 +1,6 @@
 import { clamp, rand, type Point } from './world'
 import type { TrapKind } from './delve/view'
-import { HERO, deckAt, free, gap, part, reach, slide, type Part } from './solids'
+import { HERO, deckAt, deepest, free, gap, part, reach, slide, type Part } from './solids'
 
 // Pure data: a drowned temple as rooms on a 1 m grid. No rendering, no simulation, fully seeded.
 // The way in is always at the origin, the way down is toward -z. Heights fall room by room.
@@ -355,9 +355,12 @@ export class Plan {
         if (this.tile(x, z) !== FLOOR || Math.abs(this.floor({ x, z }) - r.h) > 0.05) continue
         for (let q = 0; q < 2; q++) {
           const o = { room: r.id, c, q, x: x + Math.cos(t) * q * 0.9, z: z - Math.sin(t) * q * 0.9, yaw: t + Math.PI / 2 + q * 0.5, r: 0.42 - q * 0.06 }
-          this.drums.push(o)
           // drawn 0.75 long from (x, z) along its yaw
-          this.box(o.x + Math.sin(o.yaw) * 0.375, o.z + Math.cos(o.yaw) * 0.375, o.r, 0.375, 0.3 + o.r, o.yaw, 0.1)
+          const mx = o.x + Math.sin(o.yaw) * 0.375, mz = o.z + Math.cos(o.yaw) * 0.375
+          // nothing lies before a doorway: with the jambs it would shut a room off the walk grid
+          if (this.links.some((l) => Math.hypot(Math.max(l.x0 - mx, 0, mx - l.x1), Math.max(l.z0 - mz, 0, mz - l.z1)) < 2.5)) continue
+          this.drums.push(o)
+          this.box(mx, mz, o.r, 0.375, 0.3 + o.r, o.yaw, 0.1)
         }
       }
     }
@@ -387,8 +390,60 @@ export class Plan {
             if (o.lo < this.high[z * W + x] + HERO.tall && gap(o, OX + x + 0.5, OZ + z + 0.5) < 0.36) this.walk[z * W + x] = 0
           }
       }
+    this.pinch()
     this.paved = true
     this.rev++
+  }
+  /** The cells of the rite fixtures: a way may end on one, none leads through */
+  own = new Set<number>()
+  /** Two cells may each have room while a piece and a wall leave none between them: the one nearer the piece is shut */
+  private pinch() {
+    const own = this.own
+    own.clear()
+    for (const o of this.fixtures) own.add(this.at(o.x, o.z))
+    const tried = new Set<number>()
+    const pieces: { x: number; z: number; far: number }[] = []
+    for (const o of this.solids) pieces.push({ x: o.x, z: o.z, far: o.r + 0.9 })
+    for (const o of this.extras) pieces.push({ x: o.x, z: o.z, far: reach(o) + 0.9 })
+    for (const o of pieces) {
+      const far = o.far, r = Math.ceil(far)
+      for (let i = -r; i <= r; i++)
+        for (let k = -r; k <= r; k++) {
+          const x = Math.floor(o.x + i - OX), z = Math.floor(o.z + k - OZ), n = z * W + x
+          const a = { x: OX + x + 0.5, z: OZ + z + 0.5 }, near = Math.hypot(a.x - o.x, a.z - o.z)
+          if (near > far) continue
+          for (const step of [1, -1, W, -W]) {
+            if (!this.walk[n] || !this.walk[n + step] || own.has(n) || own.has(n + step)) continue
+            const b = { x: a.x + (step === 1 ? 1 : step === -1 ? -1 : 0), z: a.z + (step === W ? 1 : step === -W ? -1 : 0) }
+            const edge = Math.min(n, n + step) * 2 + (step === W || step === -W ? 1 : 0)
+            if (tried.has(edge)) continue
+            tried.add(edge)
+            if (this.straight(a, b) || this.walks(a, b)) continue
+            const other = Math.hypot(b.x - o.x, b.z - o.z) < near, shut = other ? n + step : n
+            if (!this.parts(shut, other ? n : n + step)) this.walk[shut] = 0
+          }
+        }
+      }
+  }
+  /** Would shutting cell m cut its neighbours off from each other (`past`, the one it is shut for, aside)? Then it stays: a far way round counts as none */
+  private parts(m: number, past: number) {
+    const ends = [m - 1, m + 1, m - W, m + W].filter((v) => v !== past && this.walk[v])
+    if (ends.length < 2) return false
+    const q = [ends[0]]
+    for (let a = 0; a < q.length && q.length < 200 && !ends.every((v) => q.includes(v)); a++)
+      for (const v of [q[a] - 1, q[a] + 1, q[a] - W, q[a] + W]) if (v !== m && this.walk[v] && !q.includes(v)) q.push(v)
+    return ends.some((v) => !q.includes(v))
+  }
+  /** Has the straight line from one cell to the next room all the way? Cheap, so that few lines must be walked */
+  private straight(a: Point, b: Point) {
+    const list = this.around(a, b), y = this.floor(a)
+    for (let t = 1; t < 6; t++) if (deepest(list, a.x + ((b.x - a.x) * t) / 6, a.z + ((b.z - a.z) * t) / 6, y, HERO) > 0) return false
+    return true
+  }
+  /** How far a body standing at p would reach into a piece (not the stone) */
+  crowded(p: Point) {
+    const list = this.buckets.get(this.at(p.x, p.z))
+    return list ? deepest(list, p.x, p.z, this.floor(p), HERO) : 0
   }
   addSolid(s: Solid) {
     this.solids.push(s)

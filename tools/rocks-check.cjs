@@ -1,7 +1,7 @@
 // 0.32 stones are solid as they are drawn: the forms in src/game/moulds.ts are those of the models (tools/mould-bake.cjs makes them), every stone of an
 // island that stands out of the ground has its form in exactly its place, and a body walks over, onto and round one without being thrown.
 const assert = require('assert'), { game, read, off, heights, N } = require('./mould-bake.cjs')
-const THROW = (H) => 0.301 // metres in a tick: a caught body is led out by slide() at that much
+const THROW = (H) => 12 * H // metres in a tick: faster than any gait, so a caught body is led out, not thrown, at every frame rate
 const pen = new Proxy({}, { get: () => () => pen })
 globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
 ;(async () => {

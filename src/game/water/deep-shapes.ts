@@ -18,18 +18,28 @@ const DEN = [0, -0.6, 1.2, 0.8, 0, 1.9]
 export function sunken(a: DeepSite, floor: (p: Point) => number): Part[] {
   const out: Part[] = [], wreck = a.kind === 'wreck'
   const form = wreck ? (a.n === 1 || a.site >= 8 ? CANOA : NAO) : a.kind === 'ruin' ? (a.n ? PLAZA : COURT) : a.kind === 'grotto' ? ARCH : a.kind === 'whalefall' ? WHALE : null
-  if (form) put(out, form, a, a.yaw, wreck ? floor : null, a.y - 0.2)
+  if (form) put(out, form, a, a.yaw, floor, wreck, a.y - 0.2)
   if (a.squad === 'den' || a.squad === 'hoard') {
     const at = step(step(a, a.yaw + tau / 4, -a.r * 0.72), a.yaw, -a.r * 0.4)
-    put(out, DEN, at, a.yaw - Math.PI / 2, floor, 0)
+    put(out, DEN, at, a.yaw - Math.PI / 2, floor, true, 0)
   }
   return out
 }
-function put(out: Part[], form: number[], at: Point, yaw: number, floor: ((p: Point) => number) | null, level: number) {
+function put(out: Part[], form: number[], at: Point, yaw: number, bed: (p: Point) => number, lies: boolean, level: number) {
   const c = Math.cos(yaw), s = Math.sin(yaw)
   for (let i = 0; i < form.length; i += 6) {
-    const x = at.x + form[i] * c - form[i + 1] * s, z = at.z + form[i] * s + form[i + 1] * c, base = floor ? floor({ x, z }) - 0.2 : level
-    const w = form[i + 2], lo = form[i + 4] ? base + form[i + 4] : base - 1, hi = base + form[i + 5]
+    const x = at.x + form[i] * c - form[i + 1] * s, z = at.z + form[i] * s + form[i + 1] * c, base = lies ? bed({ x, z }) - 0.2 : level
+    const w = form[i + 2], hi = base + form[i + 5]
+    let lo = base + form[i + 4]
+    if (!form[i + 4]) { // a foot goes into the bed all round, also where it falls away: nothing swims in under it
+      const u = w < 0 ? -w : w, v = w < 0 ? -w : form[i + 3]
+      let low = Math.min(base, bed({ x, z }))
+      for (let k = 0; k < 4; k++) {
+        const a = k < 2 ? u : -u, b = k % 2 ? v : -v
+        low = Math.min(low, bed({ x: x + a * c - b * s, z: z + a * s + b * c }))
+      }
+      lo = low - 1
+    }
     out.push(w < 0 ? part(x, z, 0, 0, -w, -yaw, lo, hi) : part(x, z, w - 0.05, form[i + 3] - 0.05, 0.05, -yaw, lo, hi))
   }
 }

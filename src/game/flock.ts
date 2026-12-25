@@ -393,8 +393,10 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
 
   function land(b: Bird, dt: number) {
     const a = b.from!, g = b.goal!
-    a.t = Math.min(a.T, a.t + dt)
-    const u = a.t / a.T, u2 = u * u, u3 = u2 * u
+    a.t += dt
+    // lifted over a neighbour's roof it lags its path: it touches down only when the perch is one step away, or after half a second
+    const there = Math.hypot(g.x - b.x, g.y - b.y, g.z - b.z) <= 12 * dt || a.t > a.T + 0.5
+    const u = Math.min(1, a.t / a.T), u2 = u * u, u3 = u2 * u
     const h0 = 2 * u3 - 3 * u2 + 1, h1 = (u3 - 2 * u2 + u) * a.T, h2 = 3 * u2 - 2 * u3, h3 = (u3 - u2) * a.T
     const fx = Math.sin(b.yaw) * 0.6, fz = -Math.cos(b.yaw) * 0.6
     const x = h0 * a.x + h1 * a.vx + h2 * g.x + h3 * fx, z = h0 * a.z + h1 * a.vz + h2 * g.z + h3 * fz
@@ -410,7 +412,7 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
     b.flap += dt * RULES[b.kind].beat * 1.15
     b.tuck = ease(b.tuck, -0.55 * (u < 0.92 ? 1 : 0), 9, dt)
     b.fold = 0
-    if (u >= 1) {
+    if (u >= 1 && there) {
       settle(b, g)
       b.fold = 0 // folds over the next quarter second
       b.crouch = 1

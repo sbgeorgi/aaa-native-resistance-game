@@ -7,17 +7,18 @@
 //   air   how far the body is then held from the nearest drawn triangle in that band, here up to the top of her head (1.7)
 //         (a stone counts as solid under its top, so for moulds everything above 0.35 m is in the band)
 //   top   how far a walkable top is from the drawn surface under it, anywhere within a foot's width
-// What camps use stands on raw slopes: sink and air are also measured with the ground 0.3 and 0.5 m under the model (worst counts).
+// What camps use stands on raw slopes: sink and air are also measured with the ground 0.3 and 0.5 m under and over its base (worst counts).
+// top is judged for each walkable part by itself, so one wrong platform is not hidden among many right ones.
 // Exit 1 when sink p95 > 0.12, air p95 > 0.35 or top p95 > 0.15, when a model or stone has no shape, unless listed with its reason.
 const fs = require('fs'), path = require('path'), { build } = require('esbuild')
 const ROOT = path.join(__dirname, '..'), PUB = path.join(ROOT, 'public')
 const SINK = 0.12, AIR = 0.35, TOP = 0.15, CELL = 0.02, R = 0.34
-const SLOPE = [0, -0.3, -0.5] // ground heights under a model that stands in a camp
+const SLOPE = [0, -0.3, -0.5, 0.3, 0.5] // ground under (downhill) and over (uphill) the base of a model that stands in a camp
 const NO_ROW = ['heliconia'] // walked through on purpose: no shape wanted
 
 // ------------------------------------------------------------------ the game's own code and models, in node
-// `land`: the island builder and the rules as well
-async function boot({ compact = false, land = false } = {}) {
+// `land`: the island builder and the rules as well; `apart`: still things are not drawn together, so each keeps its name and material
+async function boot({ compact = false, land = false, apart = false } = {}) {
   const moulds = fs.existsSync(path.join(ROOT, 'src/game/moulds.ts'))
   const out = await build({
     stdin: {
@@ -29,6 +30,7 @@ export { banners, potCluster, weatherHuts } from './src/game/props-village'
 export { courtOf, crest } from './src/game/temple-approach'
 export { LAYOUT, wildProps } from './src/game/wild-scenery'
 export { SHAPES, shape } from './src/game/shapes'
+export { WILD_SHAPES } from './src/game/shapes-wild'
 export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 export * as solids from './src/game/solids'
 export * as world from './src/game/world'
@@ -43,6 +45,7 @@ ${moulds ? "export * as moulds from './src/game/moulds'" : ''}`, resolveDir: ROO
     plugins: [{ name: 'private', setup: (b) => {
       // two builders of temple-approach.ts are private: hand them out without touching the file
       b.onLoad({ filter: /temple-approach\.ts$/ }, (a) => ({ contents: fs.readFileSync(a.path, 'utf8') + '\nexport { courtOf, crest }\n', loader: 'ts' }))
+      if (apart) b.onLoad({ filter: /still-merge\.ts$/ }, () => ({ contents: 'export function mergeStill() {}', loader: 'ts' }))
     } }],
   })
   // any-property canvas: textures painted in code (cloth, signs) are never looked at here
@@ -122,7 +125,7 @@ const TABLE = [
   [['RiftStone'], (c) => c.riftStone(), null],
   [['Brazier'], (c) => c.riftBrazier(), null],
   // the frontier kit, at the sizes the sites use (wild-scenery.ts)
-  ...['Den', 'Cairn', 'Strongbox', 'Supplies', 'Stakes', 'Tent', 'ArmsRack', 'Cage', 'Banner', 'Gate', 'Palisade', 'Watchtower', 'Falconet', 'FishRack']
+  ...['Conuco', 'Den', 'Cairn', 'Strongbox', 'Supplies', 'Stakes', 'Tent', 'ArmsRack', 'Cage', 'Banner', 'Gate', 'Palisade', 'Watchtower', 'Falconet', 'FishRack']
     .map((n) => [[n], (c) => c.assets.frontier.getObjectByName(n), null]),
 ]
 // Where a drawn thing is meant to be walked into. `skip(x, y, z, mesh)` leaves those triangles out (model axes, size 1); sink/air/top raise a limit
@@ -279,7 +282,7 @@ function measure(S, tris, parts, out, size, filled) {
   const box = bounds(tris)
   for (const o of parts) { const far = Math.hypot(o.w, o.d) + o.round; box[0] = Math.min(box[0], o.x - far); box[1] = Math.max(box[1], o.x + far); box[2] = Math.min(box[2], o.z - far); box[3] = Math.max(box[3], o.z + far) }
   // what she sinks into counts up to the shoulder (1.6); what may rightly hold her off reaches the top of her head (S.HERO.tall)
-  const maps = new Map(), at = (y, tall = 1.6) => { const k = Math.round(y / 0.05), key = k + ' ' + tall; if (!maps.has(key)) maps.set(key, nearness(tris, box, k * 0.05 + 0.35, filled ? Infinity : k * 0.05 + tall)); return maps.get(key) }
+  const maps = new Map(), at = (y, tall = 1.6, low = 0.35) => { const k = Math.round(y / 0.05), key = k + ' ' + tall + ' ' + low; if (!maps.has(key)) maps.set(key, nearness(tris, box, k * 0.05 + low, filled ? Infinity : k * 0.05 + tall)); return maps.get(key) }
   const note = (list, value, x, y, z) => list.push({ value, at: [x / size, y, z / size] })
   const cx = (box[0] + box[1]) / 2, cz = (box[2] + box[3]) / 2, start = Math.hypot(box[1] - cx, box[3] - cz) + 0.8
   for (const into of out.walk) {
@@ -298,12 +301,15 @@ function measure(S, tris, parts, out, size, filled) {
         if (crossed >= 0 && near > R) crossed = -1 // out in the open again (through a doorway, or past a post)
       }
       note(into.sink, sink, ...where)
-      if (held) note(into.air, Math.max(0, Math.min(3, at(y, S.HERO.tall)(x, z) - R)), x, y, z)
+      // uphill she stands over the model's base: what holds her off is then drawn lower over her feet, and counts from there
+      if (held) note(into.air, Math.max(0, Math.min(3, at(y, S.HERO.tall, ground > 0 ? Math.max(0.02, 0.35 - ground) : 0.35)(x, z) - R)), x, y, z)
     }
   }
   const drawn = surface(tris)
   for (const o of parts) {
     if (!o.deck) continue
+    const mine = []
+    out.tops.push(mine)
     const ex = o.mould ? o.w : o.w + o.round, ez = o.mould ? o.d : o.d + o.round
     const nu = Math.max(3, Math.min(11, Math.ceil(ex / 0.12) + 1)), nv = Math.max(3, Math.min(11, Math.ceil(ez / 0.12) + 1))
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
@@ -315,6 +321,7 @@ function measure(S, tris, parts, out, size, filled) {
       let off = Math.min(3, top)
       for (const [du, dv] of FOOT) { const y = drawn(x + du, z + dv, top + 0.3); if (y > -Infinity) off = Math.min(off, Math.abs(y - top)) }
       note(out.top, off, x, top, z)
+      note(mine, off, x, top, z)
       if (S.deepest(parts, x, z, top, S.HERO) <= 0.005) note(out.deck, Math.max(0, R - at(top)(x, z)), x, top, z)
     }
   }
@@ -325,7 +332,7 @@ const f = (v) => v.toFixed(2)
 
 /** Fits one model over all its installs; parts(size, dy) says what is solid there; grounds: the heights a walker comes at it from */
 function fit(c, name, source, installs, own, parts, filled = false, grounds = [0]) {
-  const out = { walk: grounds.map((ground) => ({ ground, sink: [], air: [] })), top: [], deck: [] }, skip = EXCEPTIONS[name]?.skip
+  const out = { walk: grounds.map((ground) => ({ ground, sink: [], air: [] })), top: [], tops: [], deck: [] }, skip = EXCEPTIONS[name]?.skip
   let count = 0
   for (const [size, dy] of installs) {
     const o = source.clone()
@@ -341,7 +348,7 @@ function fit(c, name, source, installs, own, parts, filled = false, grounds = [0
 function report(name, out, count) {
   const ex = EXCEPTIONS[name], of = (key) => out.walk.reduce((a, b) => (pct(b[key], 0.95) > pct(a[key], 0.95) ? b : a))
   const inWall = of('sink'), held = of('air'), sinkList = inWall.sink, airList = held.air
-  const sink = Math.max(pct(sinkList, 0.95), pct(out.deck, 0.95)), air = pct(airList, 0.95), top = pct(out.top, 0.95)
+  const sink = Math.max(pct(sinkList, 0.95), pct(out.deck, 0.95)), air = pct(airList, 0.95), top = Math.max(0, ...out.tops.map((l) => pct(l, 0.95))) // the worst part
   const ok = count ? sink <= (ex?.sink ?? SINK) && air <= (ex?.air ?? AIR) && top <= (ex?.top ?? TOP) : NO_ROW.includes(name)
   const spot = (label, e) => `${label} ${f(e.value)} @${e.at.map(f).join(',')}`
   const stats = (list, w) => `${f(pct(list, 0.5))}/${f(pct(list, 0.95))}/${f(worst(list).value)}${w.ground ? ` (ground ${w.ground})` : ''}`
@@ -380,6 +387,8 @@ function run(game, names = [], verbose = false) {
   // every row, and every model and stone that ought to have one: a lost or renamed row stays on the list and fails
   const missing = EXPECTED.filter((al) => !al.some((n) => rows[n])).map((al) => al[0])
   const wanted = (names.length ? names : [...Object.keys(rows), ...missing, ...ROCKS]).flatMap((n) => (n === 'rocks' ? ROCKS : [n]))
+  // a row the TABLE does not know would drop off this list without a word once it is lost
+  if (!names.length) for (const name of Object.keys(rows)) if (!EXPECTED.some((al) => al.includes(name))) results.push({ name, ok: false, line: `${name.padEnd(22)} NOT IN TABLE (tools/shape-fit.cjs): add it there` })
   for (const name of wanted) {
     if (ROCKS.includes(name)) { results.push(fitRock(c, name)); continue }
     const model = find(c, name), source = model?.source()
@@ -411,11 +420,15 @@ function mutants(game) {
     ['Palisade', 'half as long', map(2, (w) => w * 0.5)],
     ['marker', 'its top 0.4 m too high', map(6, (hi, q) => (q[7] ? hi + 0.4 : hi))],
     ['Cage', 'a platform with nothing drawn under it', (list) => [...list, [0, 3, 0.5, 0.5, 0, -1, 0.3, 1]]],
+    ['Supplies', 'one small wrong step among many right ones', (list) => [...list, [4, 0, 0.15, 0.15, 0, -1, 0.4, 1]], / ; top /], // the top figure must say it
   ]
-  const out = broken.map(([name, what, change]) => {
+  const out = broken.map(([name, what, change, says]) => {
     const was = rows[name], sound = !run(game, [name]), now = change(was)
     if (now) rows[name] = now; else delete rows[name]
-    const caught = run(game, [name]) > 0
+    const said = [], log = console.log
+    console.log = (x) => { said.push(x); log(x) }
+    const caught = run(game, [name]) > 0 && (!says || says.test(said.join('\n')))
+    console.log = log
     rows[name] = was
     return { line: `mutant ${name}, ${what}: ${!sound ? 'NO VERDICT, the row already fails as written' : caught ? 'caught' : 'NOT CAUGHT'}`, ok: sound && caught }
   })

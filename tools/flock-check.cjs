@@ -223,6 +223,31 @@ console.log(`closest two sandpipers ${worst.gap.toFixed(2)} m`)
 // flight is 0.11 m a frame: a push out of a wall or a hill must stay a rare nudge, not a teleport
 ok(worst.jump < 1.3 && worst.snaps < worst.frames * 0.0005, `no teleports (${worst.jump.toFixed(2)} m, ${worst.snaps} of ${worst.frames})`)
 console.log(`largest step ${worst.jump.toFixed(2)} m, ${worst.snaps} steps over 0.3 m in ${worst.frames}`)
+// lifted over a neighbour's roof just before touching down (island 1): the last tick onto the perch is still a bird's step
+{
+  const roofed = make(), nest = { x: HOME.x + 30, z: HOME.z }, low = ground(nest) + 2
+  roofed.s.barriers = [{ ...nest, r: 1.1, h: low, k: 'stall', top: low, yaw: 0.6 }]
+  const last = new Map(), lifted = new Set()
+  let landings = 0, drop = 0
+  for (let n = 0; n < Math.round(200 / DT); n++) {
+    const t = n * DT
+    roofed.s.time += DT
+    // every half minute she runs in and they go up, then she leaves them to come down again
+    if (t % 30 > 6 && t % 30 < 9) toward(nest, 6, 1)(roofed.s)
+    else { roofed.s.speed = 0; Object.assign(roofed.s.j, { x: nest.x - 25, z: nest.z }) }
+    roofed.sim.update(roofed.s)
+    for (const b of roofed.birds()) {
+      const at = last.get(b)
+      if (at?.state === 'land' && b.state === 'ground') { landings++; drop = Math.max(drop, Math.abs(b.y - at.y)); lifted.delete(b) }
+      // one tick short of the perch, put it where a roof would have lifted it
+      if (b.state === 'land' && b.from.t + DT >= b.from.T && !lifted.has(b)) { b.y += 1.2; lifted.add(b) }
+      last.set(b, { y: b.y, state: b.state })
+    }
+  }
+  console.log(`lifted on the last tick: ${landings} landings, largest drop onto the perch ${drop.toFixed(2)} m`)
+  ok(landings >= 3 && drop <= 12 * DT + 0.01, `birds lifted just before the perch: ${landings} landings, ${drop.toFixed(2)} m in the last tick`)
+}
+
 // until the bird models arrive (never, here) the stand-ins are drawn: every part needs a shape, or the first frame ends the game
 for (const compact of [false, true]) {
   const scene = new T.Scene()

@@ -43,4 +43,30 @@ assert.deepEqual(ring(), [], 'no room on the foes\' ring')
 const broken = (name, rows, check) => { const was = SHAPES[name]; SHAPES[name] = rows; const n = check().length; SHAPES[name] = was; assert(n > 0, 'mutant not caught: ' + name); return n }
 const a = broken('Palisade', SHAPES.Palisade.map((q) => [q[0], q[1], 1.7, ...q.slice(3)]), wall)
 const b = broken('Supplies', [...SHAPES.Supplies, [0, 0, 3, 3, 0, -0.3, 1, 0]], ring)
-console.log(`wild solids ok: ${strongholds.length} walls open at the gate and the two breaches, ${sites.length} rings free; mutants caught (${a} walls, ${b} rings)`)
+// the heap's flat crate carries feet: a low deck where it is drawn
+const crate = () => S.deckAt(solidsOf([{ name: 'Supplies', x: 0, z: 0, yaw: 0, size: 1 }]), -0.78, -0.62, 0)
+assert.equal(crate(), 0.36, 'the flat crate of the supply heap carries nobody')
+const heap = SHAPES.Supplies
+SHAPES.Supplies = heap.filter((q) => q[1] !== -0.62)
+assert.notEqual(crate(), 0.36, 'mutant not caught: heap without its flat crate')
+SHAPES.Supplies = heap
+
+// the drawn meshes, also with the ground 0.3 and 0.5 m under them: camp props stand upright on raw slopes
+const fit = require('./shape-fit.cjs')
+fit.boot().then((g) => {
+  const log = console.log, quiet = (name) => { console.log = () => {}; const bad = fit.run(g, [name]); console.log = log; return bad }
+  // not Conuco: a listed exception of shape-fit (walked up from below, its soil counts as walked into)
+  assert.deepEqual(Object.keys(g.lib.WILD_SHAPES).filter((n) => n !== 'Conuco' && quiet(n)), [], 'drawn stone, stakes or canvas reach into a body on a slope (node tools/shape-fit.cjs <name> -v)')
+  const den = g.lib.SHAPES.Den
+  g.lib.SHAPES.Den = den.filter((q) => q[6] > 0) // without the parts that hold a body only downhill
+  assert(quiet('Den') > 0, 'mutant not caught: Den without its feet')
+  g.lib.SHAPES.Den = den
+  // each uphill repair taken out again
+  for (const [name, gone] of [['Den', (q) => q[5] === 1.25], ['Watchtower', (q) => q[5] === 1.75], ['Strongbox', (q) => q[6] === 0.74]]) {
+    const was = g.lib.SHAPES[name]
+    g.lib.SHAPES[name] = was.filter((q) => !gone(q))
+    assert(g.lib.SHAPES[name].length < was.length && quiet(name) > 0, 'mutant not caught: ' + name)
+    g.lib.SHAPES[name] = was
+  }
+  console.log(`wild solids ok: ${strongholds.length} walls open at the gate and the two breaches, ${sites.length} rings free; mutants caught (${a} walls, ${b} rings)`)
+}).catch((e) => { console.error(e.message || e); process.exit(1) })

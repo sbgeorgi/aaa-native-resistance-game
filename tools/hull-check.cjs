@@ -365,13 +365,14 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
         const th = k * Math.PI / 12, side = ((k % 5) - 2) * 1.5, j = s.j
         j.x = a.x + Math.sin(th) * (a.r + 4) + Math.cos(th) * side; j.z = a.z - Math.cos(th) * (a.r + 4) + Math.sin(th) * side
         const y = () => s.deep.floorAt(j) + up, go = (dir, secs) => {
-          let worst = false
+          let worst = false, held = 0 // walled() leads her out a short step a tick, so only a body that stays inside counts
           for (let t = 0; t < secs; t += 1 / 30) {
             s.y = y()
             const next = { x: j.x + Math.sin(dir) * 3.5 / 30, z: j.z - Math.cos(dir) * 3.5 / 30 }
             if (!s.deep.walled(next, s.y)) { j.x = next.x; j.z = next.z }
             s.deep.rest()
-            if (sunk(s.deep.solids(j), j, s.y)) worst = true
+            held = sunk(s.deep.solids(j), j, s.y) ? held + 1 : 0
+            if (held > 10) worst = true
           }
           return worst
         }
@@ -418,6 +419,52 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
   for (let t = 0; t < 5; t += 1 / 30) { s.step(1 / 30); if (sunk(s.deep.solids(j), j, s.y)) worst = true }
   way = Math.hypot(j.x - x, j.z - z)
   want(!worst && way > 2, `divers: a real tick beside the nao: ${worst ? 'inside her' : 'outside'}, ${way.toFixed(1)} m swum`)
+}
+
+// a boat had at the harbour panel or the story race start lies clear of the pier; a save aboard inside a rock comes loose
+{
+  let into = 0, runs = 0, held = 0, saves = 0
+  for (const site of [0, 4, 7]) for (let type = 0; type < 6; type++) for (const z of [type >= 4 ? -26 : type === 3 ? -21 : -18, -17]) {
+    const s = world(site, pier(site))
+    s.board(type, W.place(site, 0, z))
+    runs++
+    if (inside(s, type).pier) into++
+  }
+  want(!into, `boarding by the panel and the race start: ${into}/${runs} hulls in the pier`)
+  for (let type = 0; type < 6; type++) for (let n = 0; n < 8; n++) {
+    seed = 3000 + n
+    const rock = boulder(SEA.x, SEA.z, 1 + rnd() * 2, 1 + n), p = at(SEA.x, SEA.z, rnd() * 6.283, rnd() * 2, rnd())
+    for (const late of [false, true]) { // the rocks are there when the save loads, or come after it
+      const s = world(0, late ? [] : [rock])
+      sail(s, type, p.x, p.z, n, 0)
+      s.position()
+      if (late) { s.barriers = [rock]; s.step() }
+      saves++
+      if (inside(s, type).rock) held++
+    }
+  }
+  want(!held, `saves aboard inside a rock: ${held}/${saves} still inside`)
+}
+// the sunken works stand on the bed (no swimming in under a wall or a leg), and nobody is thrown out of them
+{
+  let feet = 0, hung = 0, most = 0
+  const { sunken } = g('water/deep-shapes.ts')
+  for (const isle of W.islands) for (const a of deepSites(isle.id)) for (const o of sunken(a, (q) => W.ground(q))) {
+    if (o.hi - o.lo < 2.6) continue // roofs, spars and ledges are swum under
+    feet++
+    if (o.lo > W.ground(o) + .1) hung++
+  }
+  want(feet > 100 && !hung, `sunken works: ${hung}/${feet} feet hang over the bed`)
+  const s = world(0)
+  for (const a of deepSites(0).filter((p) => p.kind === 'grotto')) {
+    s.deep.near = [a]
+    for (const o of sunken(a, (q) => s.deep.floorAt(q))) for (let k = 0; k < 8; k++) {
+      const y = s.deep.floorAt(o) + .9, q = { x: o.x + Math.sin(k) * .2, z: o.z + Math.cos(k) * .2 }, was = { ...q }
+      s.j.x = q.x; s.j.z = q.z
+      if (!s.deep.walled(q, y)) most = Math.max(most, Math.hypot(q.x - was.x, q.z - was.z))
+    }
+  }
+  want(most > .1 && most < .3, `divers: most moved out of an arch in one tick ${most.toFixed(2)} m`)
 }
 
 if (failed.length && !report) assert.fail(failed.length + ' rules broken')

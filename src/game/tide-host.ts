@@ -233,7 +233,7 @@ export class SlotRuntime {
   private lookAhead = new T.Vector3()
   private lens = lens()
   private things = things()
-  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, want: 0 }
+  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, low: 0, want: 0 }
   private _tmpV1 = new T.Vector3()
   private _tmpV2 = new T.Vector3()
   private _ray = new T.Vector3()
@@ -546,7 +546,7 @@ export class SlotRuntime {
       gather(this.things, s.barriers, j, d + pan + 1.5, () => false)
       Object.assign(v.head, { x: j.x, y: s.y + viewHeight, z: j.z })
       Object.assign(v.past, { x: this.anchor.x, y: this.anchor.y, z: this.anchor.z })
-      Object.assign(v, { yaw: rad, pitch, far: d, side: pan, want: d * 0.6 })
+      Object.assign(v, { yaw: rad, pitch, far: d, side: pan, low: s.diving ? -999 : s.surface(j) + 0.24, want: d * 0.6 })
       follow(l, this.things, floor, v, dt, cut, s.diving)
       rad += l.swing
       pitch += l.climb

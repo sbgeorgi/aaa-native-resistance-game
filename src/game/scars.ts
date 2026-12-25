@@ -1,6 +1,6 @@
 // World damage: what a swing leaves behind in the scenery. Only small integers are saved (per island,
 // keyed by a 2 m cell and the kind), the rubble is regenerated from them. Hits here change visuals only.
-import { angle, delta, dist, ground, islands, rand, step, type Point } from './world'
+import { angle, delta, dist, islands, rand, step, type Point } from './world'
 import type { Journey } from './journey'
 import type { Barrier, Simulation } from './simulation'
 import type { Zone } from './zones'
@@ -198,12 +198,13 @@ export class World {
     let edits = 0
     if (reach > 5) { // an arrow or bolt that ends in the scenery: chip, ring, no damage
       const end = step(origin, facing, reach)
-      let wall = blocker(s.barriers, origin, end, strike, Math.max(0, ground(end)) + 0.9)
-      // stone drawn by one solid for many circles (the temple, the Lintel) has no kind: the circle the shot ends at answers for it
-      if (!wall?.k) wall = s.barriers.find((w) => !!w.k && !!w.parts && !w.parts.length && dist(end, w) < w.r + 0.3)
+      let wall = blocker(s.barriers, origin, end, strike) // level, as the drawn arrow flies
+      const t = wall?.parts?.length ? ray(wall.parts, origin.x, strike, origin.z, end.x, strike, end.z) : 1 // no girth: a wider ray grazes the temple's steps
+      const at = t < 1 ? step(origin, facing, t * reach) : undefined
+      // stone drawn by one solid for many circles (the temple, the Lintel) has no kind: the circle where the shot strikes it, or ends, answers
+      if (!wall?.k) wall = s.barriers.find((w) => !!w.k && !!w.parts && !w.parts.length && dist(at ?? end, w) < w.r + 0.3)
       if (wall?.k) {
-        const hit = wall.parts?.length ? met(wall.parts, origin, strike, facing, 0, reach) : undefined
-        feel(wall, wall.k, true, hit && hit.d < Infinity ? hit.at : undefined)
+        feel(wall, wall.k, true, at)
         edits++
       }
     } else {

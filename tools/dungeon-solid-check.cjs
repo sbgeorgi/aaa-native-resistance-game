@@ -51,6 +51,10 @@ function hunt(d, site, seed, from, her) {
   res.stuck++
   note('stuck', [site, seed, from.x, from.z, her.x, her.z, m.x, m.z])
 }
+/** [temple, seed, foe x, z, her x, z] */
+const STUCK = [[0, 1, -59.5, -90, -49, -89.75], [5, 0, -30, -55.5, -20.75, -55.75], [2, 1, -21.5, -23.5, -13, -25.75],
+  // a step past the door of a cut-off corner sent the foe back, for good; a way through a rite fixture's cell
+  [0, 0, -19.38, -67.45, -27.02, -71.49], [5, 0, -68.5, -70.5, -69.4, -75.5], [5, 0, 1.5, -1.5, 6.58, -2.14]]
 /** can she get 2.5 m away from p, step by step? */
 function leaves(d, p) {
   const key = (q) => Math.round(q.x * 10) + ',' + Math.round(q.z * 10), queue = [p], got = new Set([key(p)])
@@ -218,6 +222,8 @@ for (let site = 0; site < 8; site++)
       ;(plan.walk[plan.at(p.x, p.z)] ? stood : beside).push(p)
     }
     const pick = (l) => l[Math.floor(rand() * l.length)]
+    // hunts that once stuck: a way narrower than a body beside a fallen drum, a post met head-on
+    for (const [s, k, fx, fz, hx, hz] of STUCK) if (s === site && k === seed) hunt(d, site, seed, { x: fx, z: fz }, { x: hx, z: hz })
     for (let n = 0; n < 24; n++) {
       // every other pair turned round: the foe is the one beside the furniture
       const a = pick(beside), room = a && plan.owner[plan.at(a.x, a.z)]
