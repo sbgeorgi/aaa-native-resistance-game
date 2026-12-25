@@ -39,8 +39,8 @@ export function hem(s: Simulation, p: Point) {
   }
   return list
 }
-/** sim.confine; with nothing in reach of the straight way only its slices are left to do */
 const NONE: Part[] = []
+/** sim.confine; with nothing in reach of the straight way only its slices are left to do */
 function lead(s: Simulation, from: Point, to: Point, y: number, body: Girth) {
   const span = dist(from, to) + body.r + 0.01
   let open = span < ROUND && Math.abs(to.x) < LIMIT && Math.abs(to.z) < LIMIT
@@ -55,13 +55,13 @@ function clear(p: Point, yaw: number, d: number, body: Girth, y: number, s: Simu
   // not head-on into what it is touching, nor onto a low stone under an overhang
   for (let k = 0; k < 2; k++) {
     const q = step(p, yaw, k ? 0.15 : 0.02)
-    if (hem(s, q).length && into(s, q, Math.max(y, s.footing(q, y)), body) > 0.05) return false
+    if (hem(s, q).length && into(s, q, Math.max(y, feet(s, q, y)), body) > 0.05) return false
   }
   // from the body's own length on: the far samples alone step over what it is touching
   for (let k = 0; k <= 3; k++) {
     const r = Math.max(body.r, (d * k) / 3), q = step(p, yaw, r), h = ground(q)
     if (h < low || Math.abs(h - h0) > r * 0.9 + 0.08) return false
-    if (hem(s, q).length && into(s, q, s.footing(q, y + h - h0), body) > 0) return false
+    if (hem(s, q).length && into(s, q, feet(s, q, y + h - h0), body) > 0) return false
   }
   return true
 }
@@ -69,6 +69,7 @@ const GIRTH: Girth = { r: 0, tall: 0 }, FROM = { x: 0, z: 0 }, GOAL = { x: 0, z:
 const TOUCH = 0.03 // no deeper than this in a side a body stands beside it
 const into = (s: Simulation, p: Point, y: number, body: Girth) => deepest(hem(s, p), p.x, p.z, y, body)
 const deck = (s: Simulation, p: Point, y: number) => deckAt(hem(s, p), p.x, p.z, y)
+const feet = (s: Simulation, p: Point, y: number) => (s.below ? s.footing(p, y) : Math.max(s.floor(p, y), deck(s, p, y))) // sim.footing
 
 /** One step of a body that walks, whatever its size: from `p` towards `to`, stopped and led along at the height of its feet `y` as a foe is. Neither the way up nor
  *  the way down may bring it into a stone: ground that climbs under an overhang leads it along that, and what stands on a narrow top slides off before it comes down.
@@ -347,12 +348,12 @@ export function thinkCrab(c: Crab, s: Simulation, t: number, dt: number, scared 
   if (!c.speed) { // sitting: its place is looked at again now and then
     if (t < c.loose) return
     const y = c.y
-    c.y = s.footing(c.p, y)
+    c.y = feet(s, c.p, y)
     if (c.y === y) c.loose = t + 0.5
     return
   }
   c.loose = 0
-  c.y = s.below ? s.footing(c.p, c.y) : Math.max(s.floor(c.p, c.y), deck(s, c.p, c.y))
+  c.y = feet(s, c.p, c.y)
   const from = angle(s.j, c.p)
   // one that already stands in something may go any way: confine leads it out
   const caught = into(s, c.p, c.y, CRAB) > 0

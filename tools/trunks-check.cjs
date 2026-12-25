@@ -1,6 +1,6 @@
 // What grows and is solid: palms, the dead trees, driftwood, logs, stumps and roots must stop a body where they are drawn, from the knee to
 // the shoulder, and nowhere much beyond. Real islands with their real models and Simulation.near, every instance, no walkers.
-//   node tools/trunks-check.cjs [island...] [--list] [--mutant]    default islands 5 8 9 20 (5: the high one); --mutant takes the palm and wood parts away
+//   node tools/trunks-check.cjs [island...] [--list] [--mutant]    default islands 5 8 9 13 14 15 16 20 24 25 (5: the high one; 13 to 16, 24, 25: steep woods); --mutant takes the palm and wood parts away
 //   node tools/trunks-check.cjs --bake      writes src/game/wood-forms.ts from the scans (after a change of scan-kit.ts bakeScan)
 const fs = require('fs'), path = require('path'), Module = require('module'), ROOT = path.join(__dirname, '..')
 const args = process.argv.slice(2), MUTANT = args.includes('--mutant'), LIST = args.includes('--list')
@@ -63,7 +63,7 @@ function held(S, list, x, z, y, up) {
 
 async function main() {
   const F = require('./shape-fit.cjs'), game = await F.boot({ land: true, apart: true }), lib = game.lib, S = lib.solids, T = lib.T
-  const ids = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [5, 8, 9, 20]
+  const ids = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [5, 8, 9, 13, 14, 15, 16, 20, 24, 25]
   global.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 }
   let failed = 0
   const fail = (text) => { failed++; console.log('FAIL', text) }
@@ -171,7 +171,7 @@ async function main() {
     const sunk = barriers.filter((b) => !b.parts && b.r > 0 && b.h >= 99 && sim.floor(b) + TALL > b.h)
     if (sunk.length) fail(`island ${id}: ${sunk.length} solids end below the head of a body beside them (first at ${sunk[0].x.toFixed(2)},${sunk[0].z.toFixed(2)})`)
     // no dead tree (or its circle) inside the stone of the wild pyramid
-    const temple = barriers.filter((b) => b.parts && b.parts.length > 6)
+    const temple = barriers.filter((b) => !b.tree && b.parts && b.parts.length > 6)
     for (const b of barriers) if (b.tree && b.h >= 99 && b.r > 0.2 && b.r < 0.5 && temple.some((t) => t.parts.some((o) => !o.mould && o.hi - o.lo > 2 && S.gap(o, b.x, b.z) < 0))) fail(`island ${id}: a trunk stands in stone at ${b.x.toFixed(2)},${b.z.toFixed(2)}`)
     // a felled palm is a stump: nothing tall left where it stood
     const at = palms.find((b) => !b.s && seen.has(`${b.x.toFixed(2)},${b.z.toFixed(2)}`))

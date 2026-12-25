@@ -131,11 +131,15 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
   // what is solid this tick: the island's barriers and the hull tied up at the pier
   let walls: Barrier[] = [], solid: Barrier[] | null = null, moored = '', counted = 0, turned = 0
   // an island has thousands of trunks: each 8 m square keeps the few within 16 m of its middle
-  const bins = new Map<number, Barrier[]>()
-  function close(p: Point) {
+  const bins = new Map<number, { all: Barrier[]; exact: Barrier[]; plain: Barrier[] }>()
+  const close = (p: Point) => bin(p).all
+  function bin(p: Point) {
     const x = Math.floor(p.x / 8), z = Math.floor(p.z / 8), k = x * 65536 + z
     let list = bins.get(k)
-    if (!list) bins.set(k, (list = walls.filter((w) => Math.abs(w.x - x * 8 - 4) < 12 + Math.max(4, w.r) && Math.abs(w.z - z * 8 - 4) < 12 + Math.max(4, w.r))))
+    if (!list) {
+      const all = walls.filter((w) => Math.abs(w.x - x * 8 - 4) < 12 + Math.max(4, w.r) && Math.abs(w.z - z * 8 - 4) < 12 + Math.max(4, w.r))
+      bins.set(k, (list = { all, exact: all.filter((w) => !!w.parts), plain: all.filter((w) => !w.parts) }))
+    }
     return list
   }
   function obstacles(s: World) {
@@ -355,11 +359,10 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
       const p = { x: b.x + fx * d, z: b.z + fz * d }
       floor = Math.max(floor, ground(p) + (g && dist(p, g) < 3 ? 0.3 : 1.4))
       // exact walls ahead are climbed over (their circle may be mostly air); what it is coming to sit on is not
-      if (!g || dist(p, g) > 3) for (const w of close(p)) if (w.parts) floor = Math.max(floor, solidAt(w, p.x, b.y, p.z) + 0.7)
+      if (!g || dist(p, g) > 3) for (const w of bin(p).exact) floor = Math.max(floor, solidAt(w, p.x, b.y, p.z) + 0.7)
     }
     let nearest = 9
-    for (const w of close(b)) {
-      if (w.parts) continue
+    for (const w of bin(b).plain) {
       const dx = w.x - b.x, dz = w.z - b.z
       if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue
       const along = dx * fx + dz * fz, across = dz * fx - dx * fz, wide = w.k === 'hut' ? w.r * 1.1 : w.r

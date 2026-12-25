@@ -12,27 +12,33 @@ type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number
 
 type Spread = { wide: number; form: Mould }
 const spreads = new WeakMap<Plant, Map<number, Spread>>()
+/** The longest side of a triangle, its corners at a, b and c in the packed list */
+function longest(p: ArrayLike<number>, a: number, b: number, c: number) {
+  const abx = p[b] - p[a], aby = p[b + 1] - p[a + 1], abz = p[b + 2] - p[a + 2], acx = p[c] - p[a], acy = p[c + 1] - p[a + 1], acz = p[c + 2] - p[a + 2], bcx = acx - abx, bcy = acy - aby, bcz = acz - abz
+  return Math.sqrt(Math.max(abx * abx + aby * aby + abz * abz, acx * acx + acy * acy + acz * acz, bcx * bcx + bcy * bcy + bcz * bcz))
+}
 /** The bark of a model from its foot to `cut` (model units) as one height field: roots, forks and low limbs, shared by all its trees */
 function barkSpread(model: Plant, cut: number): Spread {
   let cuts = spreads.get(model)
   if (!cuts) spreads.set(model, (cuts = new Map()))
   let known = cuts.get(cut)
   if (known) return known
-  const at: number[] = [], v = [new T.Vector3(), new T.Vector3(), new T.Vector3()], q = new T.Vector3()
+  const at: number[] = []
   let wide = 0, far = 0
   for (const { geometry, bark } of model.meshes) {
     if (!bark) continue
-    const pos = geometry.getAttribute('position'), index = geometry.index
-    for (let t = 0; t + 2 < (index ?? pos).count; t += 3) {
-      v.forEach((p, k) => p.fromBufferAttribute(pos, index ? index.getX(t + k) : t + k))
-      if (Math.min(v[0].y, v[1].y, v[2].y) > cut) continue
-      const n = Math.max(1, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])) / 0.12))
-      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
-        q.copy(v[0]).multiplyScalar(1 - (a + b) / n).addScaledVector(v[1], a / n).addScaledVector(v[2], b / n)
-        if (q.y > cut) continue
-        at.push(q.x, q.y, q.z)
-        wide = Math.max(wide, Math.hypot(q.x, q.z))
-        far = Math.max(far, Math.abs(q.x), Math.abs(q.z))
+    const p = geometry.getAttribute('position').array, index = geometry.index?.array, count = index?.length ?? p.length / 3 // asFloat() packed them
+    for (let t = 0; t + 2 < count; t += 3) {
+      const a = 3 * (index ? index[t] : t), b = 3 * (index ? index[t + 1] : t + 1), c = 3 * (index ? index[t + 2] : t + 2)
+      if (Math.min(p[a + 1], p[b + 1], p[c + 1]) > cut) continue
+      const n = Math.max(1, Math.ceil(longest(p, a, b, c) / 0.12))
+      for (let i = 0; i <= n; i++) for (let k = 0; i + k <= n; k++) {
+        const o = 1 - (i + k) / n, y = p[a + 1] * o + p[b + 1] * (i / n) + p[c + 1] * (k / n)
+        if (y > cut) continue
+        const x = p[a] * o + p[b] * (i / n) + p[c] * (k / n), z = p[a + 2] * o + p[b + 2] * (i / n) + p[c + 2] * (k / n)
+        at.push(x, y, z)
+        wide = Math.max(wide, Math.sqrt(x * x + z * z))
+        far = Math.max(far, Math.abs(x), Math.abs(z))
       }
     }
   }
@@ -58,20 +64,23 @@ function limbsOf(model: Plant): Limb[] {
   let list = limbLists.get(model)
   if (list) return list
   const cells = new Map<number, Limb>(), core = model.trunk + 0.07 // closer to the axis the trunk's own post holds it, at any size
+  const put = (x: number, y: number, z: number) => {
+    const far = Math.sqrt(x * x + z * z)
+    if (y > 3.8 + CLIMB * far) return
+    const key = (Math.floor(x / PIECE) + 512) * 1048576 + (Math.floor(z / PIECE) + 512) * 1024 + Math.floor(y / PIECE) + 512, o = cells.get(key)
+    if (!o) cells.set(key, { key, x0: x, x1: x, z0: z, z1: z, lo: y, hi: y, far })
+    else { o.x0 = Math.min(o.x0, x); o.x1 = Math.max(o.x1, x); o.z0 = Math.min(o.z0, z); o.z1 = Math.max(o.z1, z); o.lo = Math.min(o.lo, y); o.hi = Math.max(o.hi, y); o.far = Math.max(o.far, far) }
+  }
   for (const { geometry, bark } of model.meshes) {
     if (!bark) continue
     const p = geometry.getAttribute('position').array, index = geometry.index?.array, count = index?.length ?? p.length / 3 // asFloat() packed them
-    for (let t = 0; t + 2 < count; t += 3) {
+    for (let i = 0; i < p.length; i += 3) put(p[i], p[i + 1], p[i + 2])
+    for (let t = 0; t + 2 < count; t += 3) { // and the inside of the large triangles
       const a = 3 * (index ? index[t] : t), b = 3 * (index ? index[t + 1] : t + 1), c = 3 * (index ? index[t + 2] : t + 2)
-      const da = Math.hypot(p[a], p[a + 2]), db = Math.hypot(p[b], p[b + 2]), dc = Math.hypot(p[c], p[c + 2])
-      if (Math.max(da, db, dc) < core || (p[a + 1] > 3.8 + CLIMB * da && p[b + 1] > 3.8 + CLIMB * db && p[c + 1] > 3.8 + CLIMB * dc)) continue
-      const abx = p[b] - p[a], aby = p[b + 1] - p[a + 1], abz = p[b + 2] - p[a + 2], acx = p[c] - p[a], acy = p[c + 1] - p[a + 1], acz = p[c + 2] - p[a + 2]
-      const n = Math.max(1, Math.ceil(Math.max(Math.hypot(abx, aby, abz), Math.hypot(acx, acy, acz), Math.hypot(acx - abx, acy - aby, acz - abz)) / (PIECE / 2)))
-      for (let i = 0; i <= n; i++) for (let k = 0; i + k <= n; k++) {
-        const x = p[a] + (abx * i + acx * k) / n, y = p[a + 1] + (aby * i + acy * k) / n, z = p[a + 2] + (abz * i + acz * k) / n, far = Math.hypot(x, z)
-        const key = (Math.floor(x / PIECE) + 512) * 1048576 + (Math.floor(z / PIECE) + 512) * 1024 + Math.floor(y / PIECE) + 512, o = cells.get(key)
-        if (!o) cells.set(key, { key, x0: x, x1: x, z0: z, z1: z, lo: y, hi: y, far })
-        else { o.x0 = Math.min(o.x0, x); o.x1 = Math.max(o.x1, x); o.z0 = Math.min(o.z0, z); o.z1 = Math.max(o.z1, z); o.lo = Math.min(o.lo, y); o.hi = Math.max(o.hi, y); o.far = Math.max(o.far, far) }
+      const n = Math.ceil(longest(p, a, b, c) / (PIECE / 2))
+      if (n > 1) for (let i = 0; i <= n; i++) for (let k = 0; i + k <= n; k++) {
+        const o = 1 - (i + k) / n
+        put(p[a] * o + p[b] * (i / n) + p[c] * (k / n), p[a + 1] * o + p[b + 1] * (i / n) + p[c + 1] * (k / n), p[a + 2] * o + p[b + 2] * (i / n) + p[c + 2] * (k / n))
       }
     }
   }
