@@ -4,6 +4,7 @@
   inset: 0;
   z-index: 60;
   display: grid;
+  grid-template-rows: minmax(0, 1fr); /* the box stops at the screen's height, so its cards scroll */
   place-items: center;
   padding: clamp(8px, 2vw, 24px);
   background: rgba(2, 10, 11, 0.82);
@@ -42,6 +43,7 @@
 .cache-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: max-content; /* stacked cards keep their height instead of overlapping */
   gap: 16px;
 }
 .cache-cards article {

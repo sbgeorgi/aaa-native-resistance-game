@@ -589,13 +589,24 @@
     filter: brightness(2.6);
   }
 }
+/* the cache on a phone: the title and Close share a line, and the frame leaves the cards more room */
+@media (max-width: 700px), (max-height: 560px) {
+  :scope .cache-box,
+  :scope .cache-box.bundle {
+    padding: 18px 20px;
+    gap: 8px;
+  }
+  :scope .cache-box header {
+    gap: 4px 10px;
+  }
 }
-@media (max-width: 640px) {
-  :scope .cache-box.bundle > header {
-    flex-wrap: wrap;
+@media (max-width: 700px) {
+  :scope .cache-box header h2 {
+    flex: 1;
   }
-  :scope .cache-box.bundle > header p {
+  :scope .cache-box header p {
     order: 3;
-    width: 100%;
+    flex: 1 0 100%;
   }
+}
 }
