@@ -10,7 +10,7 @@ import type { Pin, PinKind } from './living'
 import { killXp } from './progression'
 import type { Coffer, Prompt, Simulation } from './simulation'
 import { sound } from './sound'
-import { gap, PASSES, push, STEP, type Girth, type Part } from './solids'
+import { gap, slide, STEP, type Girth, type Part } from './solids'
 import { sunken } from './water/deep-shapes'
 import { angle, clamp, dist, ground, nearSite, step, tau, type Point } from './world'
 
@@ -31,6 +31,7 @@ export const OLD_TOOTH = 'The Old Tooth'
 const COURT = '4:ruin:0', FREED = 'oldtooth' // Guaní's ball court
 const RANGE = 90, REACH = 2.5, HEIGHT = 2.2, UNDER = -1.2
 const DIVER: Girth = { r: 0.4, tall: 0.8 } // she lies along the water
+const MID: Point = { x: 0, z: 0 }
 const GRIP: Partial<Record<ThingKind, number>> = { oyster: 0.6, clam: 0.8, chest: 1.2, carved: 1.2, sungold: 1.2, strongbox: 2, conch: 0.5 }
 // Seconds until it is back; a sun-gold chest opens once. All but a ray's count on over a reload
 const BACK: Partial<Record<ThingKind, number>> = { oyster: 300, clam: 600, chest: 600, carved: 1800, strongbox: 1800, ray: 60 }
@@ -108,14 +109,14 @@ export class Deep {
     return this.hole ? holeFloor(p, this.hole, y) : y
   }
   /** A sheer face under water (a blue hole's shaft, the end of a shelf) is a wall: a step that would pop a swimmer at depth y up it */
-  walled(p: Point, y: number) {
+  walled(p: Point, y: number, from: Point = this.sim.j) {
     if (y >= UNDER) return false
-    const margin = y < PLAIN - .1 ? .1 : .6, j = this.sim.j, mx = p.x - j.x, mz = p.z - j.z, solid = this.solids(p)
-    // wrecks, walls and arches: moved out of them, so she slides along. Never by more than a short step a tick: whoever got deep in is led out, not thrown
-    const wx = p.x, wz = p.z
-    for (let n = 0; n < PASSES && push(solid, p, y, DIVER); n++);
-    const far = Math.hypot(p.x - wx, p.z - wz)
-    if (far > .25) { p.x = wx + ((p.x - wx) * .25) / far; p.z = wz + ((p.z - wz) * .25) / far }
+    const margin = y < PLAIN - .1 ? .1 : .6, mx = p.x - from.x, mz = p.z - from.z
+    // wrecks, walls and arches: swept, so she slides along them; a dodge or a knock jumps none, and whoever is in one is led out, not thrown
+    MID.x = (p.x + from.x) / 2; MID.z = (p.z + from.z) / 2
+    slide(this.solids(MID), from, p, y, DIVER)
+    const far = Math.hypot(p.x - from.x, p.z - from.z), most = .25 + Math.hypot(mx, mz)
+    if (far > most) { p.x = from.x + ((p.x - from.x) * most) / far; p.z = from.z + ((p.z - from.z) * most) / far }
     if (this.floorAt(p, y) <= y + margin) return false
     // a slope or a lip: back down it, so she slides along; run at steeply it stops her (and lifts a diver)
     for (let n = 0; n < 6 && this.floorAt(p, y) > y + margin; n++) {
@@ -130,7 +131,7 @@ export class Deep {
       p.x -= (gx / len) * .04
       p.z -= (gz / len) * .04
     }
-    return this.floorAt(p, y) > y + margin || (p.x - j.x) * mx + (p.z - j.z) * mz < (mx * mx + mz * mz) * .7
+    return this.floorAt(p, y) > y + margin || (p.x - from.x) * mx + (p.z - from.z) * mz < (mx * mx + mz * mz) * .7
   }
   private works = new Map<string, Part[]>()
   private round: Part[] = []

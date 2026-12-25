@@ -2153,7 +2153,7 @@ export class Simulation {
       return !d.sight(m, to) // a long knock must not jump a thin wall
     } else {
       this.confine(to, m, (m as { y?: number }).y ?? (m as { on?: number }).on ?? this.floor(m))
-      if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
+      if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!, m) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
     return true
   }
