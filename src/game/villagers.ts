@@ -5,7 +5,7 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
-import { HERO, deepest, ray, type Girth, type Part } from './solids'
+import { HERO, deckAt, deepest, reach, type Girth, type Part } from './solids'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -33,6 +33,8 @@ export type Villager = Point & {
   fall: number
   stun: number
   push: { x: number; z: number }
+  /** The height their feet are at: the ground, or the step or stone they stand on */
+  on?: number
   /** Arm out at a sail or the weather */
   point?: boolean
 }
@@ -77,6 +79,8 @@ type Mind = {
   covered: boolean
   refuge: Point | null // where this one makes for while there is a foe about
   lie: number // which way a knocked-down body stretches out from where it stood
+  detour: number // held up on the way: until this time a few steps elsewhere, then another try
+  loose: number // standing free of every solid: looked at again at this time
 }
 
 // A hut's thatch reaches this far past its wall barrier (measured on the drawn houses); a hut with exact parts needs no such guess
@@ -178,7 +182,7 @@ export function createVillagers() {
       minds.push({
         i: role === 'dance' ? dancers++ : role === 'child' ? children++ : 0, pair: -1, leads: false,
         face: NaN, focus: TOWARD[k] ? place(id, TOWARD[k][0], TOWARD[k][1]) : null, stuck: 0, side: 0, past: 1e9, aim: { x: 0, z: 0 }, best: 1e9, since: 0, boxed: 0, follow: 0, cool: 0,
-        job: 0, wait: 0, to: -1, holds: false, meet: -1, meetEnd: 0, pointFrom: -1, wary: 0, cover: null, covered: false, refuge: null, lie: 0,
+        job: 0, wait: 0, to: -1, holds: false, meet: -1, meetEnd: 0, pointFrom: -1, wary: 0, cover: null, covered: false, refuge: null, lie: 0, detour: 0, loose: 0,
       })
     }
     // talkers stand face to face, in order of appearance
@@ -522,6 +526,11 @@ export function createVillagers() {
       goTo(v, m, next.x, next.z, v.k % 4 === 3 ? 'wave' : 'cheer', angle(v, party))
       return
     }
+    if (m.detour > t && v.state === 'walk') {
+      m.doing = undefined
+      if (dist(v, v.goal) > 0.4) return
+      m.detour = 0
+    }
     if (storm) {
       if (!m.covered) {
         m.covered = true
@@ -600,6 +609,28 @@ export function createVillagers() {
     wasStorm = storm
   }
 
+  /** One step of a body, however small: led along by what stands in its way at the height of its feet, out of what it is caught in, and only to where
+   *  there is room for the head as well: on a slope that climbs into an overhang the ground does the lifting. False: it stays */
+  function tread(s: Simulation, v: Villager, to: Point) {
+    if (s.below) { if (!s.shove(v, to)) return false; set(v, to.x, to.z); return true }
+    const y = v.on ?? s.footing(v, ground(v)), way = dist(v, to)
+    v.on = y
+    s.confine(to, v, y, HERO)
+    let foot = s.footing(to, y)
+    if (foot > y && deepest(s.near(to), to.x, to.z, foot, HERO) > 0.04) {
+      // once more as high as the ground lifts them there: along the overhang, never flung out from under it. Whoever is caught already only has to get freer
+      const caught = deepest(s.near(v), v.x, v.z, y, HERO)
+      s.confine(to, v, foot, HERO)
+      foot = s.footing(to, foot)
+      const left = deepest(s.near(to), to.x, to.z, foot, HERO)
+      if (caught > 0.04 ? left >= caught : left > 0.04 || dist(v, to) > way + 0.03) return false
+    }
+    if (ground(to) <= -0.1) return false
+    set(v, to.x, to.z)
+    if (foot > y) v.on = foot
+    return true
+  }
+
   /** Bodies are solid: whoever still overlaps another is moved out of them, not merely urged */
   function part(v: Villager, m: Mind, s: Simulation) {
     if (v.role === 'drum' && v.state === 'work') return
@@ -623,7 +654,7 @@ export function createVillagers() {
     // at a sprint she bowls them over instead (think); otherwise she never passes through anyone
     const d = dist(next, j)
     if (d < 0.75 && d > 0.01 && !s.sailing && !s.swimming && s.speed <= 3.4) set(next, next.x + ((next.x - j.x) / d) * (0.75 - d), next.z + ((next.z - j.z) / d) * (0.75 - d))
-    if ((next.x !== v.x || next.z !== v.z) && s.shove(v, next) && ground(next) > -0.1) set(v, next.x, next.z)
+    if (next.x !== v.x || next.z !== v.z) tread(s, v, next)
   }
 
   function move(v: Villager, m: Mind, s: Simulation, dt: number) {
@@ -656,9 +687,20 @@ export function createVillagers() {
         if (look > 0.1) {
           // only what has exact parts: circles are steered round below, and both at once push to and fro for ever
           exact.length = 0
-          for (const w of near) if (w.parts && Math.abs(w.x - v.x) < w.r + 2 && Math.abs(w.z - v.z) < w.r + 2) for (const o of w.parts) exact.push(o)
-          const y = ground(v) + 0.5, straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz)
-          const open = (a: number) => ray(exact, v.x, y, v.z, v.x + Math.sin(a) * look, y, v.z - Math.cos(a) * look, 0.3) >= 1
+          for (const w of near) if (w.parts && Math.abs(w.x - v.x) < w.r + 2 && Math.abs(w.z - v.z) < w.r + 2) for (const o of w.parts) if (dist(o, v) < reach(o) + 2) exact.push(o)
+          const straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz), looks = Math.ceil(look / 0.3)
+          // walked in thought with the same body: what the ground lifts them into is in the way too
+          const open = (a: number) => {
+            let y = v.on ?? ground(v)
+            for (let n = 1; n <= looks; n++) {
+              set(next, v.x + (Math.sin(a) * look * n) / looks, v.z - (Math.cos(a) * look * n) / looks)
+              const foot = Math.max(ground(next), deckAt(exact, next.x, next.z, y))
+              // nobody strolls off a high stone; and an edge is reached with the feet still below it, as in tread()
+              if (foot < y - 1.2 || deepest(exact, next.x, next.z, foot, HERO) > 0.01 || (foot > y && deepest(exact, next.x, next.z, y, HERO) > 0.01)) return false
+              y = foot
+            }
+            return true
+          }
           if (!open(straight)) {
             const side = m.side || (v.k % 2 ? 1 : -1)
             for (const off of m.side ? COMMITTED : ASIDE) {
@@ -702,7 +744,7 @@ export function createVillagers() {
     if (v.down > 0 && d < 1.2 && !s.sailing) {
       const a = d > 0.01 ? angle(j, v) : m.lie
       set(next, v.x + Math.sin(a) * 2.5 * dt, v.z - Math.cos(a) * 2.5 * dt)
-      if (s.shove(v, next) && ground(next) > -0.1) set(v, next.x, next.z)
+      tread(s, v, next)
       d = dist(v, j)
     }
     if (!held) {
@@ -743,18 +785,20 @@ export function createVillagers() {
     const grip = Math.exp(-4.5 * dt)
     v.push.x *= grip
     v.push.z *= grip
-    const mx = (v.vx + v.push.x) * dt, mz = (v.vz + v.push.z) * dt
-    let gone = 0
-    if (Math.abs(mx) + Math.abs(mz) > 1e-5) {
-      set(next, v.x + mx, v.z + mz)
-      if (s.shove(v, next) && ground(next) > -0.1) {
-        gone = dist(v, next)
-        set(v, next.x, next.z)
-      } else {
-        v.vx = v.vz = v.push.x = v.push.z = 0
-        if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
-      }
+    const x = v.x, z = v.z, mx = (v.vx + v.push.x) * dt, mz = (v.vz + v.push.z) * dt, moved = Math.abs(mx) + Math.abs(mz) > 1e-5
+    // over an edge the feet come down as a foe's do, before the step: lower down a stone is wider
+    if (!s.below && v.on !== undefined) {
+      const bed = s.floor(v, v.on), y = v.on <= bed + 0.01 ? bed : Math.max(s.footing(v, v.on), v.on - 8 * dt)
+      if (y < v.on) m.loose = 0
+      v.on = y
     }
+    // now and then also while standing still: a solid may have been built round them
+    if ((moved || t >= m.loose) && !tread(s, v, set(next, x + mx, z + mz))) {
+      v.vx = v.vz = v.push.x = v.push.z = 0
+      if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
+    }
+    const gone = Math.hypot(v.x - x, v.z - z)
+    if (!moved && gone < 0.001 && t >= m.loose) m.loose = t + 0.5
     if (!held) part(v, m, s)
     v.speed = Math.hypot(v.vx, v.vz)
     // getting nowhere (a wall, the sea, a crowd): give it up
@@ -768,8 +812,7 @@ export function createVillagers() {
       m.since = t
       m.side = -m.side
       if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
-      else if (v.role === 'carry') { m.job = 0; m.wait = 1; m.holds = false; wander(v, v, 3) }
-      else if (dist(v.goal, v.home) > 0.3) set(v.goal, v.home.x, v.home.z)
+      else if (dist(v.goal, v.home) > 0.3 || v.role === 'carry') { wander(v, v, 3); if (v.state === 'walk') m.detour = t + 2.5 }
       else set(v.home, v.x, v.z)
       v.timer = 0
     }

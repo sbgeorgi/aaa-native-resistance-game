@@ -294,7 +294,11 @@ function measure(S, tris, parts, out, size, filled) {
         const nx = cx + c * (start - t), nz = cz + s * (start - t), deck = S.deckAt(parts, nx, nz, y), ny = Math.max(ground, deck)
         if (S.deepest(parts, nx, nz, ny, S.HERO) > 0.005) { held = true; break }
         x = nx; z = nz; y = ny
-        const near = at(y)(x, z)
+        // what is drawn no higher than a top she is stepping up onto (it carries, within her width, a step at most) is not walked into
+        let low = 0.35
+        for (const o of parts) if (o.deck && !o.mould && S.gap(o, x, z) < R) { const top = S.topAt(o, x, z); if (top <= y + S.STEP) low = Math.max(low, top - y + SINK) }
+        low = Math.ceil(low * 20 - 1e-9) / 20
+        const near = at(y, 1.6, low)(x, z)
         if (near <= CELL && crossed < 0) crossed = t
         const deep = near > CELL && crossed < 0 ? R - near : Math.min(3, R + t - crossed) // past a drawn face: it keeps going in
         if (deep > sink) { sink = deep; where = [x, y, z] }

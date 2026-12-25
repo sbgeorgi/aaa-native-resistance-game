@@ -1,6 +1,6 @@
 // Do bodies stay out of what is drawn? Real islands with their real models, the real Simulation and its input: seeded walkers
 // (walk, run, sprint, roll, jump) set off from free land at every kind of solid.
-//   node tools/solid-world-check.cjs [island...] [--list] [--mutant]      default: islands 0 7 9 20; --mutant takes the solids away
+//   node tools/solid-world-check.cjs [island...] [--list] [--mutant[=kind]]   default: islands 0 7 9 20; --mutant takes the solids (of one kind) away
 // Counted, per kind of the nearest solid:
 //   inside  runs that had the body more than 0.12 m into a drawn wall, hut, prop or stone (what grows and is walked through does not count)
 //   leap    ticks that moved the hero over 0.4 m        rise   ticks that lifted her over 0.45 m
@@ -8,12 +8,12 @@
 //   fell    runs under the ground: 0.15 m under for a quarter second, or ever deeper than a step (easing up a step is neither)
 //   blind   runs at a solid with nothing drawn that this check can see: they say nothing about inside and are left out of its share
 const F = require('./shape-fit.cjs')
-const R = 0.34, DEEP = 0.12, H = 1 / 60, RUN = 270, SUNK = 15 // ticks
+const R = 0.34, DEEP = 0.12, STEP = 0.42, H = 1 / 60, RUN = 270, SUNK = 15 // ticks
 // leap, rise and fell are 0 by the rules, stuck measured 0. inside and stuck are shares of the runs that can be judged.
 // inside 0.03 is the lead's limit, not what is measured: while shapes are missing or off, this check is red and says which. A looser limit
 // passed with every hut or every stone solid taken away. Stones: height grids are up to 0.3 m off an overhang
 const LIMITS = { inside: 0.03, leap: 0, rise: 0, stuck: 0.01, fell: 0 }
-const args = process.argv.slice(2), MUTANT = args.includes('--mutant'), LIST = args.includes('--list')
+const args = process.argv.slice(2), MUTANT = args.find((a) => a.startsWith('--mutant')), ONLY = MUTANT?.split('=')[1], LIST = args.includes('--list')
 const ISLANDS = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [0, 7, 9, 20]
 const GAITS = ['walk', 'run', 'sprint', 'roll', 'jump'], PER_KIND = 1 // targets of a kind on an island, each in every gait
 
@@ -68,9 +68,9 @@ function drawn(T, scene, barriers) {
       }
     }
   }
-  const segment = (x, z, a, b) => {
+  const closest = (x, z, a, b) => {
     const dx = b[0] - a[0], dz = b[2] - a[2], len = dx * dx + dz * dz, t = len > 1e-12 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / len)) : 0
-    return Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z)
+    return [a[0] + dx * t, a[2] + dz * t]
   }
   const over = (x, z, poly) => {
     let sign = 0, area = 0
@@ -81,8 +81,20 @@ function drawn(T, scene, barriers) {
     }
     return Math.abs(area) > 1e-6 // an upright face is a line seen from above
   }
-  /** How far a body with its feet at y reaches past the drawn surface: R - the distance to it, 0 when clear */
-  return function depth(x, z, y) { // depth.hit: the material of what it reached
+  /** The nearest a drawn polygon comes to (x, z) seen from above, if nearer than `near`: [distance, x, z] of it */
+  const reaches = (x, z, poly, near) => {
+    if (over(x, z, poly)) return [0, x, z]
+    let best = null
+    for (let e = 0; e < poly.length; e++) {
+      const [px, pz] = closest(x, z, poly[e], poly[(e + 1) % poly.length]), d = Math.hypot(px - x, pz - z)
+      if (d < near) { near = d; best = [d, px, pz] }
+    }
+    return best
+  }
+  /** How far a body with its feet at y reaches past the drawn surface: R - the distance to it, 0 when clear.
+   * `carried(x, z, y)`: the walkable top the rules have at a drawn point, if she can get onto it from feet at y. She climbs onto that over
+   * several ticks: drawn surface lying no higher than it is what she walks up, not what she walks into */
+  return function depth(x, z, y, carried) { // depth.hit: the material of what it reached
     for (let i = Math.floor((x - 1) / 8); i <= Math.floor((x + 1) / 8); i++) for (let k = Math.floor((z - 1) / 8); k <= Math.floor((z + 1) / 8); k++) {
       const list = waiting.get(key(i, k))
       if (!list) continue
@@ -95,10 +107,11 @@ function drawn(T, scene, barriers) {
       if (t.hi < lo || t.lo > hi) continue
       const p = t.p
       if (Math.min(p[0][0], p[1][0], p[2][0]) > x + near || Math.max(p[0][0], p[1][0], p[2][0]) < x - near || Math.min(p[0][2], p[1][2], p[2][2]) > z + near || Math.max(p[0][2], p[1][2], p[2][2]) < z - near) continue
-      const poly = t.lo >= lo && t.hi <= hi ? p : F.clip(F.clip(p, lo, true), hi, false)
-      if (!poly.length) continue
-      if (over(x, z, poly)) { depth.hit = t.m; return R }
-      for (let e = 0; e < poly.length; e++) { const d = segment(x, z, poly[e], poly[(e + 1) % poly.length]); if (d < near) { near = d; depth.hit = t.m } }
+      let poly = t.lo >= lo && t.hi <= hi ? p : F.clip(F.clip(p, lo, true), hi, false)
+      const found = poly.length && reaches(x, z, poly, near)
+      if (!found || (carried && poly.every((q) => q[1] <= carried(q[0], q[2], y) + DEEP))) continue
+      near = found[0]; depth.hit = t.m; depth.tri = t
+      if (!near) return R
     }
     return R - near
   }
@@ -127,11 +140,19 @@ async function main() {
     const keys = new Keys()
     seed = 7001 + id * 131
     const j = Object.assign(lib.fresh(), { x: a.x, z: a.z, cave: -1 }), sim = new lib.Simulation(j, keys, () => {})
-    sim.barriers = MUTANT ? [] : barriers
+    let solids = barriers // what the rules get: the mutant takes away
+    sim.barriers = MUTANT && !ONLY ? [] : barriers
     sim.paused = false
     sim.update(H)
     const kind = kinds(lib, id, barriers) // after the first tick: the engine's own solids are in
-    const near = (p) => { sim.barriers = barriers; const list = sim.near(p).slice(); if (MUTANT) sim.barriers = []; return list }
+    if (MUTANT) solids = sim.barriers = ONLY ? barriers.filter((b) => kind.get(b) !== ONLY) : []
+    const near = (p) => { sim.barriers = barriers; const list = sim.near(p).slice(); sim.barriers = solids; return list }
+    const carried = (x, z, y) => { // (a domed top is walked up from its rim: the rim has to be within a step, the middle may be higher)
+      const list = sim.near({ x, z })
+      let top = S.deckAt(list, x, z, y)
+      for (const o of list) if (o.deck && !o.mould && o.hi - o.dome <= y + STEP && S.gap(o, x, z) < DEEP) top = Math.max(top, S.topAt(o, x, z))
+      return top
+    }
     // targets: a few of every kind, on land
     const byKind = new Map()
     for (const b of barriers) if (sim.floor(b) > 0.3) { const k = kind.get(b) ?? 'added'; if (!byKind.has(k)) byKind.set(k, []); byKind.get(k).push(b) }
@@ -188,8 +209,8 @@ async function main() {
             under = low > 0.15 ? under + 1 : 0
             if (under >= SUNK || low > S.STEP) fell = true
             if (t % 5 === 4 && sim.act?.id !== 'vault') {
-              const d = depth(j.x, j.z, sim.y)
-              if (d > inside) { inside = d; what = depth.hit; where = `${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}` }
+              const d = depth(j.x, j.z, sim.y, carried)
+              if (d > inside) { inside = d; what = `${depth.hit} ${(depth.tri.lo - sim.y).toFixed(2)}..${(depth.tri.hi - sim.y).toFixed(2)} over her feet, at ${(depth.tri.p[0][0] - j.x).toFixed(2)},${(depth.tri.p[0][2] - j.z).toFixed(2)} from her`; where = `${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}` }
             }
             // blocked: turn, as a player would; stuck when no turn has brought her anywhere for 3 s
             if (t % 30 === 29) {
@@ -230,7 +251,7 @@ async function main() {
   if (LIST) console.log('\n' + notes.join('\n'))
   const of = (f) => (f === 'inside' ? sum.runs - sum.blind : sum.runs)
   const over = Object.entries(LIMITS).filter(([f, share]) => sum[f] > share * of(f))
-  console.log(`\nall: ${sum.runs} runs (${sum.blind} blind), inside ${sum.inside}, leap ${sum.leap}, rise ${sum.rise}, stuck ${sum.stuck}, fell ${sum.fell}${MUTANT ? ' (mutant: no solids)' : ''}`)
+  console.log(`\nall: ${sum.runs} runs (${sum.blind} blind), inside ${sum.inside}, leap ${sum.leap}, rise ${sum.rise}, stuck ${sum.stuck}, fell ${sum.fell}${MUTANT ? ` (mutant: no ${ONLY ?? ''} solids)` : ''}`)
   console.log(`inside ${(100 * sum.inside / of('inside')).toFixed(1)}% of the runs that can be judged, limit ${100 * LIMITS.inside}%`)
   console.log(over.length ? `FAIL: over the limit: ${over.map(([f, share]) => `${f} ${sum[f]} > ${Math.floor(share * of(f))}`).join(', ')} (--list shows each)` : 'ok')
   return over.length

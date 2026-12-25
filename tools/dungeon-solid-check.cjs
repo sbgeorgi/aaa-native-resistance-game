@@ -6,7 +6,8 @@ const ts = require('typescript')
 
 require.extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file)
 const load = (rel) => require(path.join(__dirname, '..', rel))
-const { dungeon } = load('src/game/dungeon.ts')
+const { dungeon, dungeonFor } = load('src/game/dungeon.ts')
+const { campaign } = load('src/game/missions.ts')
 const { W, D, SOLID, FLOOR, GATE, OX, OZ } = load('src/game/dungeon-plan.ts')
 const { Rite } = load('src/game/delve/rites.ts')
 const { TEMPLES } = load('src/game/delve/temples.ts')
@@ -55,6 +56,10 @@ function hunt(d, site, seed, from, her) {
 const STUCK = [[0, 1, -59.5, -90, -49, -89.75], [5, 0, -30, -55.5, -20.75, -55.75], [2, 1, -21.5, -23.5, -13, -25.75],
   // a step past the door of a cut-off corner sent the foe back, for good; a way through a rite fixture's cell
   [0, 0, -19.38, -67.45, -27.02, -71.49], [5, 0, -68.5, -70.5, -69.4, -75.5], [5, 0, 1.5, -1.5, 6.58, -2.14], [6, 0, -73.77, -95.54, -63.06, -97.74]]
+// the same in other layouts: a way led through a rite fixture, a foe turned to and fro beside a post, a gap a hair too narrow, a room that
+// furniture parts on the walk grid
+const FAR = [[0, 3, 57.553, -30.386, 52.508, -25.252], [2, 10, 10.412, -58.488, 15.488, -56.133], [3, 10, -4.574, -22.17, -5.978, -27.184], [5, 9, 1.483, -50.517, 3.019, -44.305], [7, 3, 19.736, -20.109, 31.005, -17.562],
+  [2, 24, -0.862, -76.974, -7.238, -79.942], [3, 21, -22.847, -110.419, -31.869, -104.012], [2, 16, 21.002, -21.848, 24.065, -26.268], [4, 27, -6.223, -27.841, 2.207, -21.6], [7, 27, 6.712, -17.917, -4.953, -18.061], [3, 15, -60.794, -71.325, -55.296, -77.493]]
 /** can she get 2.5 m away from p, step by step? */
 function leaves(d, p) {
   const key = (q) => Math.round(q.x * 10) + ',' + Math.round(q.z * 10), queue = [p], got = new Set([key(p)])
@@ -170,6 +175,7 @@ for (let site = 0; site < 8; site++)
     // (stage.ts draws the gold banks and the fallen drums from these two lists)
     for (const o of plan.hoard) things.push({ x: o.x, z: o.z, model: 'hoard' })
     for (const o of plan.drums) things.push({ x: o.x + Math.sin(o.yaw) * 0.375, z: o.z + Math.cos(o.yaw) * 0.375, model: 'drum' })
+    for (const p of plan.cages ?? []) things.push({ x: p.x, z: p.z, model: 'cage' })
     const main = plan.stations.find((s) => s.main)
     if (site === 6 && main) for (let c = -5; c <= 5; c++) {
       const a = c * 0.55, to = -1.7 - (c & 1) * 0.35, fx = Math.sin(main.yaw), fz = Math.cos(main.yaw)
@@ -235,6 +241,35 @@ for (let site = 0; site < 8; site++)
       if (!leaves(d, p)) (res.nooks++, note('nook', [site, seed, at.x, at.z, p.x, p.z]))
     }
   }
+for (const [site, seed, fx, fz, hx, hz] of FAR) {
+  const d = dungeon(site, seed, false), plan = d.plan
+  new Rite(TEMPLES[site].rite, plan.riteRoom, plan, seed)
+  for (const g of plan.gates) plan.openGate(g)
+  hunt(d, site, seed, { x: fx, z: fz }, { x: hx, z: hz })
+}
+// the story's cages: a shut one stops her where she can still open it (its prompt shows from 4.5 m), an opened one is gone
+let cages = 0, cagesWrong = 0
+for (const [site, id, beat] of [[5, '3-2', 2], [7, '4-4', 1]]) {
+  const mission = campaign.findIndex((m) => m.id === id), points = campaign[mission].steps[beat].points.length
+  const told = [[mission - 1, 9, 0, 0], [mission, beat - 1, 0, 0], [mission, beat + 1, 0, points], [mission + 1, 0, 0, points]]
+  for (let done = 0; done <= points; done++) told.push([mission, beat, done, done])
+  for (const [mission, beat, done, open] of told) {
+    const d = dungeonFor({ cave: site, mission, beat, done })
+    d.anchor(id, id === '3-2' ? 2 : 1).forEach((c, n) => {
+      cages++
+      let inside = false, prompt = false
+      for (let a = 0; a < 8; a++) {
+        let p = { x: c.x + Math.cos(a * 0.785) * 2, z: c.z + Math.sin(a * 0.785) * 2 }
+        d.confine(p)
+        for (let k = 0; k < 60; k++) { const l = Math.hypot(c.x - p.x, c.z - p.z), to = { x: p.x + ((c.x - p.x) / (l || 1)) * Math.min(l, 0.06), z: p.z + ((c.z - p.z) / (l || 1)) * Math.min(l, 0.06) }; d.confine(to, p); p = to }
+        const l = Math.hypot(p.x - c.x, p.z - c.z)
+        if (l < 1.2) inside = true
+        if (l < 1.6) prompt = true
+      }
+      if (inside !== n < open || !prompt) (cagesWrong++, note('cage', [site, mission, beat, done, n, inside, prompt]))
+    })
+  }
+}
 // every room is on the walk grid once the gates are open: layouts where a drum before a door, or pinch() itself, once cut some off
 const lostRooms = []
 for (const [site, seed] of [[0, 2], [1, 8], [3, 2], [4, 20], [4, 51], [5, 32], [7, 4], [0, 99]]) {
@@ -248,7 +283,7 @@ for (const [site, seed] of [[0, 2], [1, 8], [3, 2], [4, 20], [4, 51], [5, 32], [
     if (!near) lostRooms.push(`${site}/${seed} ${r.kind}`)
   }
 }
-console.log(JSON.stringify({ ...res, wallWorst: +res.wallWorst.toFixed(3), stair: +res.stair.toFixed(3), stairSlope: +res.stairSlope.toFixed(3), cutWhat: res.cutWhat.slice(0, 6) }))
+console.log(JSON.stringify({ ...res, cages, wallWorst: +res.wallWorst.toFixed(3), stair: +res.stair.toFixed(3), stairSlope: +res.stairSlope.toFixed(3), cutWhat: res.cutWhat.slice(0, 6) }))
 
 if (process.env.WHY) { for (const [k, v] of Object.entries(why)) { const c = {}; if (typeof v[0] === 'string') { for (const x of v) c[x] = (c[x] ?? 0) + 1; console.log(k, JSON.stringify(c)) } else console.log(k, v.length, JSON.stringify(v.slice(0, 4))) } }
 const bad = []
@@ -262,6 +297,7 @@ if (res.thingsOpen) bad.push(`${res.thingsOpen} drawn things a body goes through
 if (res.lensOpen) bad.push(`${res.lensOpen} drawn things the lens does not know`)
 if (!(res.stair <= 0.06)) bad.push(`stair treads ${res.stair.toFixed(3)} m from the walked floor`)
 if (res.nearMissed) bad.push(`near() missed ${res.nearMissed} walls or daises`)
+if (cagesWrong) bad.push(`${cagesWrong} of ${cages} story cages not as solid as they are shut`)
 if (lostRooms.length) bad.push(`${lostRooms.length} rooms cut off on the walk grid: ${lostRooms.slice(0, 4).join(', ')}`)
 if (res.cut) bad.push(`${res.cut} places cut off by bodies`)
 if (res.stuck) bad.push(`${res.stuck} of ${res.hunts} foes never got to her`)

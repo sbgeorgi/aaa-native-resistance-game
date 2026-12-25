@@ -56,13 +56,13 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
   // shooters that never hit her, as they were found: the line cut inside the rock (0, and the first and third of 9)
   const dealt = c.rng
   c.rng = W.rand(9 + id)
-  for (const [hx, hz, fx, fz, rate] of { 0: [[-164.6, 400.9, -169.7, 381.2, 60]], 9: [[313.3, -593.3, 331.6, -584.3, 250], [261.1, -469.6, 253.6, -485.4, 250], [263.62805524052106, -472.58869912652204, 242.9063757337303, -478.2619895812585, 250]] }[id] ?? []) {
+  for (const [hx, hz, fx, fz, rate, name = 'Marksman'] of { 0: [[-164.6, 400.9, -169.7, 381.2, 60], [-293.6, 172.3, -297.2, 181.5, 60, 'Alchemist']], 4: [[-1176.2, 797.9, -1185.7, 795.3, 60, 'Alchemist']], 9: [[313.3, -593.3, 331.6, -584.3, 250], [261.1, -469.6, 253.6, -485.4, 250], [263.62805524052106, -472.58869912652204, 242.9063757337303, -478.2619895812585, 250]] }[id] ?? []) {
     const hero = { x: hx, z: hz }, from = { x: fx, z: fz }
     put(hero)
-    Object.assign(fight('Marksman', 1, from)[0], from, { on: undefined, hp: 1e6, max: 1e6 })
+    Object.assign(fight(name, 1, from)[0], from, { on: undefined, hp: 1e6, max: 1e6 })
     let t = 0
     for (; t < 25; t += 1 / rate) { put(hero); s.speed = 0; tick(1 / rate); if (s.j.hp < 1e6) break }
-    say(`Marksman behind a rock at ${hx.toFixed(0)} ${hz.toFixed(0)}, seconds until it hits her`, t, 16)
+    say(`${name} behind a rock at ${hx.toFixed(0)} ${hz.toFixed(0)}, seconds until it hits her`, t, 16)
   }
   // round a ridge: seven starts from which it goes the wrong way first; one that turned back too early paced there for good
   if (id === 9) {
@@ -193,7 +193,8 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
   say(`shots that hit through a solid, of ${shots}`, hits, 0); say('  her own at nobody drawn through it', past, 0)
 
   // she stands on a stone nobody can climb
-  const flat = packSpots(id).find((p) => [2, 5, 8].every((r) => [0, 1, 2, 3, 4, 5].every((k) => { const q = W.step(p, k, r); return Math.abs(W.ground(q) - W.ground(p)) < 0.4 + r * 0.15 && depth(s, q, MAN, s.floor(q)) <= 0 })))
+  const spot = W.rand(71 + id), anywhere = Array.from({ length: 5000 }, () => W.step(a, spot() * 6.283, Math.sqrt(spot()) * Math.max(a.rx, a.rz))).filter((p) => W.ground(p) > 0.8 && depth(s, p) <= 0) // a wild island has few pack spots or none
+  const flat = [...packSpots(id), ...anywhere].find((p) => [2, 5, 8].every((r) => [0, 1, 2, 3, 4, 5].every((k) => { const q = W.step(p, k, r); return Math.abs(W.ground(q) - W.ground(p)) < 0.4 + r * 0.15 && depth(s, q, MAN, s.floor(q)) <= 0 })))
   if (!flat) say('no flat ground found for the stone', 1, 0)
   else {
     const h = W.ground(flat), keep = s.barriers
@@ -251,6 +252,17 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
       Object.assign(m, at(0, 4), { on: undefined })
       say(`a shot with ${room} m to spare beside a wall is ${want ? 'not ' : ''}begun`, c.barred(m, s.j, false) === want ? 0 : 1, 0)
     }
+    // a wall bent round the foe: at its end the straight line to her is open for a few metres and leads back inside. One that takes it paces between the ends for good
+    for (const [wide, half] of [[4, 1.8], [5, 2.6]]) {
+      const parts = []
+      for (let turn = -half; turn <= half; turn += 0.2) { const p = W.step(flat, turn, wide); parts.push(S.part(p.x, p.z, 0, 0, 0.6, 0, h - 3, h + 4)) }
+      s.barriers = [...keep, { x: flat.x, z: flat.z, r: wide + 1, h: h + 4, parts }]
+      const hero = W.step(flat, 0, wide + 1.5)
+      for (const name of ['Alchemist', 'Raider']) say(`${name} inside a wall bent ${(half * 2 * 57.3).toFixed(0)} degrees round it: longest of 4 starts until it strikes her`, Math.max(...[0, 1.6, 3.2, 4.8].map((k) => struck(name, W.step(flat, k, 1.5), hero, s.floor(hero), { on: undefined }, 25).t)), wide * 4)
+    }
+    // on a wide roof right over her there is no edge within a few metres: it stood there for good
+    s.barriers = [...keep, { x: flat.x, z: flat.z, r: 6, h: h + 4.2, parts: [S.part(flat.x, flat.z, 4, 4, 0, 0, h + 3.4, h + 4.2, true)] }]
+    for (const name of ['Raider', 'Marksman']) say(`${name} on a roof 8 m wide over her: longest of 3 starts until it strikes her`, Math.max(...[0, 1, 2].map((k) => struck(name, W.step(flat, k, 2.8), flat, h, { on: h + 4.2 }, 25).t)), 12)
     s.barriers = keep
     for (const name of ['Raider', 'Rodelero', 'Ironclad']) say(`${name} 8 m off at 250 frames a second: seconds until it strikes her`, struck(name, at(0, 7), at(0, -1), s.floor(at(0, -1)), {}, 12, 1 / 250).t, 7)
   }

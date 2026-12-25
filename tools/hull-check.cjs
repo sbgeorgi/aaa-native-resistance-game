@@ -467,5 +467,69 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
   want(most > .1 && most < .3, `divers: most moved out of an arch in one tick ${most.toFixed(2)} m`)
 }
 
+// a reef: whatever she sailed into she can leave again by plain helms, nothing throws her, and a save among the rocks loads where she can sail off
+{
+  const reef = (n) => { seed = 5000 + n; return Array.from({ length: 16 }, (_, k) => { const a = rnd() * 6.283, d = 2 + rnd() * 15; return boulder(SEA.x + Math.sin(a) * d, SEA.z + Math.cos(a) * d, .7 + rnd() * 1.8, k + 1) }) }
+  /** The farthest she gets with full helm astern, ahead and with the rudder over, 5 s each */
+  const off = (s, most, each) => {
+    const x = s.j.x, z = s.j.z
+    let far = 0
+    s.pad.keys.clear()
+    for (const [f, k] of [[-1, 0], [1, 0], [-1, 1], [1, -1], [-1, -1], [1, 1], [-1, 0], [1, 0]]) { s.pad.z = f; s.pad.x = k; for (let t = 0; t < 5 && far < most; t += 1 / 30) { each(); far = Math.max(far, Math.hypot(s.j.x - x, s.j.z - z)) } }
+    return far
+  }
+  for (let type = 0; type < 6; type++) {
+    let runs = 0, pinned = 0, bad = 0, thrown = 0, loads = 0, caught = 0, wet = 0
+    for (let n = 0; n < 24; n++) {
+      const rocks = reef(n * 7 + type), s = world(0, rocks), th = rnd() * 6.283, from = at(SEA.x, SEA.z, th, -34, (rnd() - .5) * 12)
+      sail(s, type, from.x, from.z, th, 8)
+      if (inside(s, type).rock) continue
+      s.step(1 / 30)
+      runs++
+      let next = 0, t = 0, deep = false, leap = false
+      const tick = () => {
+        const x = s.j.x, z = s.j.z, v = Math.abs(s.sailSpeed)
+        s.step(1 / 30); t += 1 / 30
+        if (Math.hypot(s.j.x - x, s.j.z - z) > Math.max(v, Math.abs(s.sailSpeed)) / 30 + .3) leap = true
+        if (Math.round(t * 30) % 3 === 0 && inside(s, type).rock) deep = true
+      }
+      while (t < 14) {
+        if (t >= next) { next = t + .4 + rnd() * 2; s.pad.z = rnd() < .8 ? 1 : -1; s.pad.x = rnd() < .5 ? 0 : rnd() < .5 ? -1 : 1 }
+        tick()
+      }
+      if (off(s, 4, tick) < 4) pinned++
+      if (deep) bad++
+      if (leap) thrown++
+      const l = world(0, rocks), p = at(SEA.x, SEA.z, rnd() * 6.283, rnd() * 12, 0)
+      sail(l, type, p.x, p.z, rnd() * 6.283, 0)
+      l.position(); l.step(1 / 30)
+      loads++
+      if (inside(l, type).rock) wet++
+      if (off(l, 6, () => l.step(1 / 30)) < 6) caught++
+    }
+    want(runs >= 18 && !pinned, `type ${type}: reef: ${pinned}/${runs} hulls that sailed in cannot get 4 m away`)
+    want(!bad && !thrown, `type ${type}: reef: ${bad}/${runs} over 0.15 m into rock, ${thrown} thrown over 0.3 m in a tick`)
+    want(!caught && !wet, `type ${type}: reef: ${caught}/${loads} saves cannot get 6 m away, ${wet} load inside a rock`)
+  }
+}
+// a knock does not leave an underwater foe in a wall, nor beyond it
+{
+  let runs = 0, bad = 0, past = 0
+  for (const id of [0, 4]) for (const a of deepSites(id)) {
+    const s = world(id)
+    s.deep.near = [a]
+    for (const o of [...s.deep.solids(a)]) for (let k = 0; k < 8; k++) for (const far of [1, 2.4, 5]) {
+      const th = k * Math.PI / 4, m = { x: o.x + Math.sin(th) * 2, z: o.z - Math.cos(th) * 2, y: s.deep.floorAt(o) + .9 }, to = { x: m.x - Math.sin(th) * far, z: m.z + Math.cos(th) * far }
+      if (s.floor(m) > -2.4 || S.deepest(s.deep.solids(m), m.x, m.z, m.y, DIVER) > 0) continue
+      const was = { x: m.x, z: m.z }
+      runs++
+      if (s.shove(m, to)) Object.assign(m, to)
+      if (S.deepest(s.deep.solids(m), m.x, m.z, m.y, DIVER) > .15) bad++
+      if (Math.hypot(m.x - was.x, m.z - was.z) > far + .3) past++
+    }
+  }
+  want(runs > 200 && !bad && !past, `underwater foes: ${bad}/${runs} knocks end over 0.15 m inside the works, ${past} go further than the knock`)
+}
+
 if (failed.length && !report) assert.fail(failed.length + ' rules broken')
 console.log('hull-check ' + (failed.length ? failed.length + ' broken' : 'ok'))

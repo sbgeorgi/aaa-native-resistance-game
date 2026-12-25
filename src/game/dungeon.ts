@@ -1,4 +1,5 @@
 import { clamp, dist, type Point } from './world'
+import { campaign } from './missions'
 import type { POI } from './places'
 import { D, FLOOR, GATE, Plan, SOLID, W, OX, OZ } from './dungeon-plan'
 import type { Part } from './solids'
@@ -56,31 +57,49 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     fields.set(target, d)
     return d
   }
-  // the straight walk from here ends where a blow reaches her
-  const lands = (from: Point, to: Point) => {
-    const q = { x: to.x, z: to.z }
-    plan.confine(q, from)
-    return dist(q, to) < 1.5 && plan.sees(q, to)
+  // does a walk that always heads for `to` come as near as `near`, in sight of it? Long stretches in the open, a foe's own small steps
+  // along what it touches (a long one jumps through a gap that is a hair too narrow, and the foe would stand before it for good)
+  const comes = (from: Point, to: Point, near: number) => {
+    let at = { x: from.x, z: from.z }, stride = 0.6
+    for (let n = 0; n < 120; n++) {
+      const left = dist(at, to)
+      if (left < near && plan.sees(at, to)) return true
+      const share = Math.min(1, stride / left), x = at.x + (to.x - at.x) * share, z = at.z + (to.z - at.z) * share, q = { x, z }
+      plan.confine(q, at)
+      const free = Math.abs(q.x - x) + Math.abs(q.z - z) < 1e-6
+      if (!free && stride > 0.06) {
+        stride = 0.06
+        continue
+      }
+      if (dist(q, at) < 0.004) return false
+      if (free) stride = 0.6
+      at = q
+    }
+    return false
   }
+  const lands = (from: Point, to: Point) => comes(from, to, 1.5) // where a blow reaches her
   const doors = new Map<number, number>()
-  // her corner is shut off on the walk grid though a body may stand there: the cell on this side from which one gets nearest to her
+  // her corner is shut off on the walk grid though a body may stand there: the cell on this side nearest to her from which a blow lands
   const door = (to: Point, goal: number, start: number) => {
     const key = goal * W * D + start
     let m = doors.get(key)
     if (m !== undefined) return m
-    const own = field(start), near: number[] = []
-    for (let k = -5; k <= 5; k++) for (let i = -5; i <= 5; i++) if (own[goal + k * W + i] >= 0) near.push(goal + k * W + i)
+    const own = field(start), her = field(goal), near: number[] = []
+    for (let k = -5; k <= 5; k++) for (let i = -5; i <= 5; i++) if (own[goal + k * W + i] >= 0 && plan.sees(to, centre(goal + k * W + i))) near.push(goal + k * W + i)
     near.sort((a, b) => dist(centre(a), to) - dist(centre(b), to))
-    m = -1
-    let best = 1.5 // as near as this a blow lands
-    const q = { x: 0, z: 0 }
-    for (const n of near) {
-      q.x = to.x
-      q.z = to.z
-      plan.confine(q, centre(n))
-      const left = dist(q, to)
-      if (left < best) (best = left), (m = n)
-      if (best < 0.1) break
+    m = near.slice(0, 40).find((n) => lands(centre(n), to)) ?? -1
+    if (m < 0) {
+      // or furniture parts the whole room on the grid: the shortest way over a gap from a cell of the foe's side to one of hers, kept as -2 - both
+      const gaps: { over: number; far: number }[] = []
+      for (let k = -16; k <= 16; k++)
+        for (let i = -16; i <= 16; i++) {
+          const a = start + k * W + i
+          if (!(own[a] >= 0)) continue
+          for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (her[a + v * W + u] >= 0 && plan.sees(centre(a), centre(a + v * W + u))) gaps.push({ over: a * W * D + a + v * W + u, far: own[a] + her[a + v * W + u] })
+        }
+      gaps.sort((a, b) => a.far - b.far)
+      const gap = gaps.slice(0, 40).find((g) => comes(centre(Math.floor(g.over / (W * D))), centre(g.over % (W * D)), 0.3))
+      if (gap) m = -2 - gap.over
     }
     if (doors.size >= 200) doors.clear()
     doors.set(key, m)
@@ -96,17 +115,16 @@ function build(site: number, seed: number, story: boolean): Dungeon {
       const x = a.x + ((b.x - a.x) * i) / n,
         z = a.z + ((b.z - a.z) * i) / n
       if (!plan.walk[plan.at(x, z)] || !plan.open(x + px, z + pz) || !plan.open(x - px, z - pz)) return false
-      // the grid is too coarse for a post: a line through one is not a way, a body may stick on it head-on
+      // the grid is too coarse for a post: a line that touches one is not a way, a body may stick on it, or between two
       for (const t of [i - 0.5, i])
-        if (plan.crowded({ x: a.x + ((b.x - a.x) * t) / n, z: a.z + ((b.z - a.z) * t) / n }) > 0.2) return false
+        if (plan.crowded({ x: a.x + ((b.x - a.x) * t) / n, z: a.z + ((b.z - a.z) * t) / n }) > 0.02) return false
     }
     return true
   }
   const toward = (from: Point, to: Point): Point => {
     if (clear(from, to)) return to
     // beside furniture the grid is blind: where a straight walk gets there, take it
-    const close = dist(from, to) < 4
-    if (close && !plan.walk[plan.at(to.x, to.z)] && plan.walks(from, to)) return to
+    if (dist(from, to) < 4 && lands(from, to)) return to
     const goal = cell(to),
       start = cell(from)
     let d = field(goal)
@@ -114,24 +132,32 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     if (cut) {
       // as at the door below, or a step past it would send the foe back for good
       if (dist(from, to) < 8 && lands(from, to)) return to
-      const m = door(to, goal, start)
-      if (m < 0) return to // shut away: press on the door
+      let m = door(to, goal, start)
+      if (m === -1) return to // shut away: press on the door
+      if (m < 0) {
+        const over = -2 - m
+        m = Math.floor(over / (W * D))
+        if (m === start) return centre(over % (W * D))
+      }
       d = field(m)
     }
     let at = start,
       best: Point | null = null,
       first: Point | null = null
     for (let i = 0; i < 16 && d[at] > 0; i++) {
-      at = [at - 1, at + 1, at - W, at + W].find((m) => d[m] === d[at] - 1)!
+      // never through the cell of a rite fixture: the way may only end there
+      at = [at - 1, at + 1, at - W, at + W].find((m) => d[m] === d[at] - 1 && (!d[m] || !plan.own.has(m)))!
       const p = centre(at)
       first ??= p
       if (clear(from, p)) best = p
       else if (best) break
     }
     if (best) return best
+    // the step to the next cell may brush a post: pinch() knows that it can be walked, so on the way there it does not turn round
+    if (first && comes(from, first, 0.1)) return first
     const here = centre(start)
-    // at the door of a cut-off corner it presses on to her
-    return dist(from, here) > (cut ? 1 : 0.3) ? here : (first ?? to)
+    // out of a fixture's cell it goes to the next one; at the door of a cut-off corner it presses on to her
+    return dist(from, here) > 0.3 && !plan.own.has(start) ? here : (first ?? to)
   }
 
   const { riteRoom, altar, steles } = plan
@@ -178,8 +204,15 @@ export const dungeon = (site: number, seed = 0, story = true): Dungeon => {
   if (recent.size > 4) recent.delete(recent.keys().next().value!)
   return d
 }
-/** The floor the journey stands on: the run's own temple, else the story's (seed 0, every gate open). */
-export const dungeonFor = (j: { cave: number; delve?: { run?: { site: number; seed: number } } }): Dungeon => {
+const STARS = campaign.findIndex((m) => m.id === '3-2'), COURT = campaign.findIndex((m) => m.id === '4-4')
+/** The floor the journey stands on: the run's own temple, else the story's (seed 0, every gate open; its cages as far open as the journey is). */
+export const dungeonFor = (j: { cave: number; delve?: { run?: { site: number; seed: number } }; mission?: number; beat?: number; done?: number }): Dungeon => {
   const run = j.delve?.run
-  return run && run.site === j.cave ? dungeon(j.cave, run.seed, false) : dungeon(Math.max(0, j.cave))
+  if (run && run.site === j.cave) return dungeon(j.cave, run.seed, false)
+  const d = dungeon(Math.max(0, j.cave)), all = d.plan.cages.length
+  if (all && j.mission !== undefined) {
+    const stars = d.site === 5, past = j.mission - (stars ? STARS : COURT) || (j.beat ?? 0) - (stars ? 2 : 1)
+    d.plan.uncage(past < 0 ? 0 : past > 0 ? all : Math.min(all, j.done ?? 0))
+  }
+  return d
 }

@@ -374,4 +374,37 @@ const who = (v) => `#${v.k} ${v.role} ${v.state} at u ${(v.x - place(0).x).toFix
   })
   ok(loads >= 2, `porter at two stones: ${loads} loads in 120 s`)
 }
+// ---- island 30: a steep village with stones that hang over the lower slope. Whoever walks in under one is not lifted into it by the ground,
+// and whoever stands in one when it is built is led out ----
+{
+  const { part, deepest, HERO } = require('../src/game/solids.ts')
+  const sim = village(0, 62, 30, 9), c = place(30), at = (x, z) => ({ x: c.x + x, z: c.z + z })
+  // where the drawn stones lie: [x, z, half, underside, top]
+  const ledge = ([x, z, half, lo, hi]) => ({ ...at(x, z), r: half + 0.5, h: hi, k: 'boulder', parts: [part(c.x + x, c.z + z, half, half, 0.4, 0.4, lo, hi, true)] })
+  sim.s.barriers = [[2.09, 28.01, 0.7, 8.58, 9.92], [-4, 28.1, 1.5, 7.06, 10.9], [8.2, 9.9, 1.6, 6.63, 12], [4.3, 11.6, 1.6, 10.03, 14.1]].map(ledge)
+  const life = createVillagers(), feet = (v) => v.on ?? ground(v)
+  const folk = { ...sim, life }
+  put(folk, at(3, 3))
+  let deep = 0, frames = 0, sunk = 0, loads = 0, was, all = 0
+  tick(folk, 150, (when) => {
+    if (when !== 'after') return
+    for (const v of folk.folk) {
+      const d = deepest(sim.s.near(v), v.x, v.z, feet(v), HERO)
+      deep = Math.max(deep, d)
+      all++
+      if (d > 0.12) frames++
+      sunk = Math.max(sunk, ground(v) - feet(v))
+    }
+    if (folk.folk[4].act === 'carry' && was !== 'carry') loads++
+    was = folk.folk[4].act
+  })
+  ok(deep < 0.12, `island 30: ${frames} of ${all} frames inside a stone, deepest ${deep.toFixed(2)} m`)
+  ok(sunk < 0.05, `feet ${sunk.toFixed(2)} m under the ground`)
+  ok(loads >= 2, `the porter of island 30 still delivers: ${loads} loads in 150 s`)
+  // a stone set down on somebody
+  const v = folk.folk[0], g = ground(v)
+  sim.s.barriers = [...sim.s.barriers, { x: v.x + 0.3, z: v.z, r: 1.1, h: g + 2, k: 'rock', parts: [part(v.x + 0.3, v.z, 0.6, 0.6, 0.2, 0, g - 3, g + 2)] }]
+  tick(folk, 1)
+  ok(deepest(sim.s.near(v), v.x, v.z, feet(v), HERO) < 0.05, 'led out of a stone set down on them')
+}
 console.log(`villagers: ${checks} checks passed`)

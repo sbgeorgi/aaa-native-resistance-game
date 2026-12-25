@@ -71,6 +71,9 @@ const PERIOD: Record<TrapKind, number> = { spikes: 3.2, flame: 3.2, jet: 3.6, pe
 const IDOL = ['idol-manta', 'idol-manta', 'idol-whale', 'idol-manta', 'idol-shark', 'idol-whale', 'idol-shark', 'loot-saint-statue']
 const RUBBLE = [['rock-boulder'], ['rock-reef-set'], ['root-mass', 'root-single', 'rock-moss-set'], ['rock-reef-set'], ['rock-boulder'], ['rock-boulder'], ['rock-basalt'], ['rock-boulder']]
 const INVADED = 7 // the one temple the invaders hold: their cargo, their statues
+const AROUND = [-1, 1, -W, W]
+// for pinch() and parts(): cells and edges looked at, each with the number of the look that met it
+const MET = new Int32Array(W * D), TRIED = new Int32Array(W * D * 2), looks = { n: 0 }, FROM: Point = { x: 0, z: 0 }, TO: Point = { x: 0, z: 0 }, CLOSE: Part[] = []
 export const STEPS = 4 // drawn treads to the metre: within 5 cm of the floor that is walked
 // The drawn footprint of each model a body meets, per metre of its height `s`: half width, half depth, height. Measured from public/depths/props.
 const BULK: Record<string, number[][]> = {
@@ -144,6 +147,10 @@ export class Plan {
   private buckets = new Map<number, Part[]>() // furniture by cell
   private decks = new Map<number, Part[]>() // tops that carry a body, by cell
   private fixtures: Part[] = []
+  /** The story's cages, in the order she opens them; depths/stage.ts draws them */
+  cages: Point[] = []
+  opened = -1 // how many of them stand open
+  private bars: Part[] = []
   private extras: Part[] = [] // furniture that is not in `solids`
   private trial: Point = { x: 0, z: 0 }
   /** fallen column drums (two to a column, `q`), and the gold banks of the secret rooms: depths/stage.ts draws both */
@@ -176,7 +183,8 @@ export class Plan {
     this.pave()
     this.light()
     this.furbish()
-    this.pave()
+    if (this.story) this.cages = this.beats['3-2:2'] ?? this.beats['4-4:1'] ?? []
+    this.uncage(0)
   }
 
   // ---------------------------------------------------------------- grid helpers
@@ -276,10 +284,22 @@ export class Plan {
   }
   /** The fixtures of the rite in play replace those of the one before (the plan outlives a run) */
   fix(parts: Part[]) {
-    for (const list of this.buckets.values()) for (let i = list.length - 1; i >= 0; i--) if (this.fixtures.includes(list[i])) list.splice(i, 1)
+    this.swap(this.fixtures, parts)
     this.fixtures = parts
-    for (const o of parts) this.file(this.buckets, o)
     this.pave()
+  }
+  /** The first `open` cages are gone, the others stand shut */
+  uncage(open: number) {
+    if (open === this.opened) return
+    this.opened = open
+    const bars = this.cages.slice(open).map((p) => part(p.x, p.z, 0, 0, 0.89, 0, this.floor(p) - 1, this.floor(p) + 2))
+    this.swap(this.bars, bars)
+    this.bars = bars
+    this.pave()
+  }
+  private swap(old: Part[], now: Part[]) {
+    if (old.length) for (const list of this.buckets.values()) for (let i = list.length - 1; i >= 0; i--) if (old.includes(list[i])) list.splice(i, 1)
+    for (const o of now) this.file(this.buckets, o)
   }
   /** What is drawn on the floor beyond `solids`: it stops bodies and the lens, but neither the rooms nor the walk grid know of it */
   private furbish() {
@@ -383,13 +403,13 @@ export class Plan {
           if (Math.hypot(s.x - OX - x - 0.5, s.z - OZ - z - 0.5) < want) this.walk[z * W + x] = 0
         }
     }
-    // the same for what is drawn beyond them; a rite fixture leaves its own cell, its part is where one walks to
-    for (const list of [this.extras, this.fixtures])
+    // the same for what is drawn beyond them; a rite fixture and a cage leave their own cell, that is where one walks to
+    for (const list of [this.extras, this.fixtures, this.bars])
       for (const o of list) {
         const r = Math.ceil(reach(o) + 0.36)
         for (let i = -r; i <= r; i++)
           for (let k = -r; k <= r; k++) {
-            if (i === 0 && k === 0 && list === this.fixtures) continue
+            if (i === 0 && k === 0 && list !== this.extras) continue
             const x = Math.floor(o.x + i - OX),
               z = Math.floor(o.z + k - OZ)
             if (o.lo < this.high[z * W + x] + HERO.tall && gap(o, OX + x + 0.5, OZ + z + 0.5) < 0.36) this.walk[z * W + x] = 0
@@ -399,14 +419,15 @@ export class Plan {
     this.paved = true
     this.rev++
   }
-  /** The cells of the rite fixtures: a way may end on one, none leads through */
+  /** The cells of the rite fixtures and cages: a way may end on one, none leads through */
   own = new Set<number>()
   /** Two cells may each have room while a piece and a wall leave none between them: the one nearer the piece is shut */
   private pinch() {
     const own = this.own
     own.clear()
     for (const o of this.fixtures) own.add(this.at(o.x, o.z))
-    const tried = new Set<number>()
+    for (const o of this.bars) own.add(this.at(o.x, o.z))
+    const now = ++looks.n, a = FROM, b = TO, walk = this.walk
     const pieces: { x: number; z: number; far: number }[] = []
     for (const o of this.solids) pieces.push({ x: o.x, z: o.z, far: o.r + 0.9 })
     for (const o of this.extras) pieces.push({ x: o.x, z: o.z, far: reach(o) + 0.9 })
@@ -415,17 +436,20 @@ export class Plan {
       for (let i = -r; i <= r; i++)
         for (let k = -r; k <= r; k++) {
           const x = Math.floor(o.x + i - OX), z = Math.floor(o.z + k - OZ), n = z * W + x
-          const a = { x: OX + x + 0.5, z: OZ + z + 0.5 }, near = Math.hypot(a.x - o.x, a.z - o.z)
-          if (near > far) continue
-          for (const step of [1, -1, W, -W]) {
-            if (!this.walk[n] || !this.walk[n + step] || own.has(n) || own.has(n + step)) continue
-            const b = { x: a.x + (step === 1 ? 1 : step === -1 ? -1 : 0), z: a.z + (step === W ? 1 : step === -W ? -1 : 0) }
-            const edge = Math.min(n, n + step) * 2 + (step === W || step === -W ? 1 : 0)
-            if (tried.has(edge)) continue
-            tried.add(edge)
-            if (this.straight(a, b) || this.walks(a, b)) continue
+          if (!walk[n]) continue
+          a.x = OX + x + 0.5
+          a.z = OZ + z + 0.5
+          const near = Math.hypot(a.x - o.x, a.z - o.z)
+          if (near > far || own.has(n)) continue
+          for (let q = 0; q < 4; q++) {
+            const way = q % 2 ? -1 : 1, step = q < 2 ? way : way * W, edge = Math.min(n, n + step) * 2 + (q < 2 ? 0 : 1)
+            if (!walk[n] || !walk[n + step] || TRIED[edge] === now || own.has(n + step)) continue
+            TRIED[edge] = now
+            b.x = a.x + (q < 2 ? way : 0)
+            b.z = a.z + (q < 2 ? 0 : way)
+            if (this.straight(a, b, n, n + step) || this.walks(a, b)) continue
             const other = Math.hypot(b.x - o.x, b.z - o.z) < near, shut = other ? n + step : n
-            if (!this.parts(shut, other ? n : n + step)) this.walk[shut] = 0
+            if (!this.parts(shut, other ? n : n + step)) walk[shut] = 0
           }
         }
       }
@@ -434,15 +458,31 @@ export class Plan {
   private parts(m: number, past: number) {
     const ends = [m - 1, m + 1, m - W, m + W].filter((v) => v !== past && this.walk[v])
     if (ends.length < 2) return false
-    const q = [ends[0]]
-    for (let a = 0; a < q.length && q.length < 200 && !ends.every((v) => q.includes(v)); a++)
-      for (const v of [q[a] - 1, q[a] + 1, q[a] - W, q[a] + W]) if (v !== m && this.walk[v] && !q.includes(v)) q.push(v)
-    return ends.some((v) => !q.includes(v))
+    const now = ++looks.n, q = [ends[0]]
+    MET[ends[0]] = now
+    let left = ends.length - 1
+    for (let a = 0; a < q.length && q.length < 200 && left > 0; a++)
+      for (const step of AROUND) {
+        const v = q[a] + step
+        if (v === m || !this.walk[v] || MET[v] === now) continue
+        MET[v] = now
+        q.push(v)
+        if (ends.includes(v)) left--
+      }
+    return left > 0
   }
   /** Has the straight line from one cell to the next room all the way? Cheap, so that few lines must be walked */
-  private straight(a: Point, b: Point) {
-    const list = this.around(a, b), y = this.floor(a)
-    for (let t = 1; t < 6; t++) if (deepest(list, a.x + ((b.x - a.x) * t) / 6, a.z + ((b.z - a.z) * t) / 6, y, HERO) > 0) return false
+  private straight(a: Point, b: Point, from: number, to: number) {
+    // the stone is not asked: from the middle of a cell to the middle of the next no body reaches it
+    const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2
+    CLOSE.length = 0
+    for (const n of [from, to]) {
+      const list = this.buckets.get(n)
+      if (list) for (const o of list) if ((o.x - x) ** 2 + (o.z - z) ** 2 < (o.w + o.d + o.round + 0.7) ** 2 && gap(o, x, z) < 0.7) CLOSE.push(o)
+    }
+    if (!CLOSE.length) return true
+    const y = this.floor(a)
+    for (let t = 1; t < 6; t++) if (deepest(CLOSE, a.x + ((b.x - a.x) * t) / 6, a.z + ((b.z - a.z) * t) / 6, y, HERO) > 0) return false
     return true
   }
   /** How far a body standing at p would reach into a piece (not the stone) */
@@ -1181,17 +1221,26 @@ export class Plan {
     }
   }
 
+  /** Is there a flame nearer than the square root of `far`? The one that lit the last spot is asked first */
+  private lit(x: number, z: number, far: number) {
+    const list = this.torches, last = this.flame
+    if (last < list.length && (list[last].x - x) ** 2 + (list[last].z - z) ** 2 < far) return true
+    for (let i = 0; i < list.length; i++) if ((list[i].x - x) ** 2 + (list[i].z - z) ** 2 < far) { this.flame = i; return true }
+    return false
+  }
+  private flame = 0
   /** Sconces along the walls, then low candles wherever the floor is still far from any flame. */
   private light() {
     for (let k = 1; k < D - 1; k++)
       for (let i = 1; i < W - 1; i++) {
         const n = k * W + i
         if (this.grid[n] !== FLOOR) continue
-        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let q = 0; q < 4; q++) {
+          const way = q % 2 ? -1 : 1, dx = q < 2 ? way : 0, dz = q < 2 ? 0 : way
           if (this.grid[n + dz * W + dx] !== SOLID) continue
           const x = OX + i + 0.5 + dx * 0.42,
             z = OZ + k + 0.5 + dz * 0.42
-          if (!this.torches.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < 72)) this.torches.push({ x, z, y: this.high[n] + 2.35, kind: 'wall', nx: -dx, nz: -dz, lit: true })
+          if (!this.lit(x, z, 72)) this.torches.push({ x, z, y: this.high[n] + 2.35, kind: 'wall', nx: -dx, nz: -dz, lit: true })
         }
       }
     for (let k = 1; k < D - 1; k++)
@@ -1199,7 +1248,7 @@ export class Plan {
         if (!this.walk[k * W + i]) continue
         const x = OX + i + 0.5,
           z = OZ + k + 0.5
-        if (!this.torches.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 <= 81)) this.torches.push({ x, z, y: this.high[k * W + i] + 0.42, kind: 'candles', nx: 0, nz: 1, lit: true })
+        if (!this.lit(x, z, 81 + 1e-9)) this.torches.push({ x, z, y: this.high[k * W + i] + 0.42, kind: 'candles', nx: 0, nz: 1, lit: true })
       }
   }
 }

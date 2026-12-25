@@ -205,4 +205,36 @@ for (const species of ['coati', 'tapir']) {
     assert.ok(deepest([stone], c.p.x, c.p.z, c.y, { r: 0.3, tall: 0.15 }) < 0.02, `crab ${n} still in the stone`)
   }
 }
+// put near its herd in a stone, driven over ledges: never in a solid when it is drawn, never down a ledge in one tick
+{
+  const { part, deepest } = require('../src/game/solids.ts')
+  for (const species of ['tapir', 'coati']) {
+    const body = { r: KIN[species].body, tall: KIN[species].tall }, bars = []
+    // blocks of a step and of two steps high, side by side, and a taller stone at the edge of each
+    for (let k = 0; k < 24; k++) {
+      const p = step(meadow, k * 2.4, 1.5 + k * 0.45), y = ground(p), high = [0.35, 0.75, 1.1][k % 3]
+      bars.push({ x: p.x, z: p.z, r: 1.2, h: y + high, parts: [part(p.x, p.z, 0.7, 0.7, 0.1, k, y - 5, y + high, true)] })
+    }
+    s.barriers = bars
+    let deep = 0, drop = 0, way = 0
+    for (let seed = 1; seed <= 6; seed++) {
+      const a = makeAnimal(species, meadow, seed), at = step(meadow, seed * 2.4, 1.6 + seed * 0.45)
+      Object.assign(a.p, at)
+      hero(step(at, seed, 4), 5)
+      for (let f = 0; f < 900; f++) {
+        const y = a.y, p = { ...a.p }
+        t += dt
+        a.fear = 1.5
+        thinkAnimal(a, s, [a], t, dt)
+        const to = step(s.j, angle(s.j, a.p), dist(s.j, a.p) > 2 ? 5 * dt : 0)
+        hero(to, 5)
+        deep = Math.max(deep, deepest(s.near(a.p), a.p.x, a.p.z, a.y, body))
+        if (f) { drop = Math.max(drop, y - a.y); way += dist(p, a.p) }
+      }
+    }
+    assert.ok(way > 60, `${species} runs, ${way.toFixed(0)} m`)
+    assert.ok(deep < 0.05, `${species} stands ${deep.toFixed(2)} m inside a block`)
+    assert.ok(drop < 0.2, `${species} comes down ${drop.toFixed(2)} m in one tick`)
+  }
+}
 console.log('wildlife-check ok')

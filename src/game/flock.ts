@@ -5,7 +5,7 @@ import type { Barrier, Pulse, Simulation } from './simulation'
 import { moving } from './look'
 import { soften } from './materials'
 import { berth } from './places'
-import { STEP, changes, deepest, free, gap, topAt, type Part as Solid } from './solids'
+import { STEP, changes, free, gap, topAt, type Part as Solid } from './solids'
 import { perIsland } from './wildlife'
 import { clamp, dist, ground, islands, nearSite, rand, step, tau, type Point } from './world'
 
@@ -53,13 +53,13 @@ function topOf(parts: Solid[], x: number, z: number) {
   for (const o of parts) if (gap(o, x, z) < 0) top = Math.max(top, topAt(o, x, z))
   return top
 }
-/** Nothing of w comes within `room` of a sandpiper at q */
-const BESIDE = { r: 0, tall: 0.3 }
+/** Nothing of w comes within `room` of a sandpiper at q. A pebble is a step for her but not for a bird: a side is read at the sand, where it is widest */
 function offOf(w: Barrier, q: Point, room: number) {
   if (!w.parts) return dist(w, q) >= w.r + room
   if (Math.abs(w.x - q.x) >= w.r + room || Math.abs(w.z - q.z) >= w.r + room) return true
-  BESIDE.r = room
-  return deepest(w.parts, q.x, q.z, ground(q), BESIDE) <= 0
+  const y = ground(q)
+  for (const o of w.parts) if (o.lo < y + 0.3 && (o.mould ? o.hi : topAt(o, q.x, q.z)) > y + 0.02 && gap(o, q.x, q.z, y) < room) return false
+  return true
 }
 
 /** The roof height of a hut at distance d from its post */

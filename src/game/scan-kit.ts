@@ -154,6 +154,9 @@ type Ground = {
   mark: (p: Point, r: number, h: number, k?: undefined, solid?: boolean) => unknown
 }
 
+/** Where the three circles of a lying log stand */
+export const logEnds = (p: Point, size: number, yaw: number) => [-0.55, 0, 0.55].map((s) => ({ x: p.x + Math.cos(yaw) * size * s, z: p.z - Math.sin(yaw) * size * s }))
+
 /** Cliff faces with scree on steep slopes, driftwood on the shore, logs, stumps and roots inland. Its own random stream. */
 export function wildScans(a: Site, spots: ScanSpots, { bare, free, mark }: Ground) {
   const rng = rand(9127 + a.id * 131), main = a.id < 8, part = main ? 1 : 0.2, volcano = a.id === 6
@@ -184,7 +187,7 @@ export function wildScans(a: Site, spots: ScanSpots, { bare, free, mark }: Groun
   })
   // a log that can be jumped: two small circles along it
   const lay = (p: Point, size: number, yaw: number) => {
-    for (const s of [-0.55, 0, 0.55]) mark({ x: p.x + Math.cos(yaw) * size * s, z: p.z - Math.sin(yaw) * size * s }, size * 0.22, size * 0.25)
+    for (const q of logEnds(p, size, yaw)) mark(q, size * 0.22, size * 0.25)
   }
   roll(2400, 24, (p, h) => {
     if (h < 0.45 || h > 2.1 || !free(p, 2, 6)) return false

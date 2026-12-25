@@ -248,6 +248,37 @@ console.log(`largest step ${worst.jump.toFixed(2)} m, ${worst.snaps} steps over 
   ok(landings >= 3 && drop <= 12 * DT + 0.01, `birds lifted just before the perch: ${landings} landings, ${drop.toFixed(2)} m in the last tick`)
 }
 
+// low stones on the tideline: a step for the hero is a wall for a sandpiper. Read at the sand, where a stone is widest
+{
+  const { mould, rock, gap, topAt } = require('../src/game/solids.ts')
+  const n = 9, top = []
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) top.push(0.3 - 0.35 * Math.hypot(i - 4, k - 4) / 4)
+  const form = mould(n, 1, -0.1, top), shore = make(), stones = []
+  run(shore, 1)
+  for (const b of shore.sim.flocks.find((f) => f.kind === 'piper').birds) for (let k = 0; k < 4; k++) {
+    const p = step(b, k * 1.7, 0.9 + k * 0.7), y = ground(p)
+    if (y > 0) stones.push({ ...p, r: 1.2, h: y + 0.25, k: 'rock', parts: [rock(form, p.x, y - 0.05, p.z, k, 0.8)] })
+  }
+  const w = make()
+  w.s.barriers = [...WALLS, ...stones]
+  let inside = 0, deep = 0, went = 0
+  const last = new Map()
+  run(w, 60, () => {
+    for (const b of w.sim.flocks.find((f) => f.kind === 'piper')?.birds ?? []) {
+      if (b.state !== 'ground') { last.delete(b); continue }
+      const p = last.get(b)
+      if (p) went += Math.hypot(b.x - p.x, b.z - p.z)
+      last.set(b, { x: b.x, z: b.z })
+      let d = 0
+      for (const o of stones) if (gap(o.parts[0], b.x, b.z, b.y) < 0) d = Math.max(d, topAt(o.parts[0], b.x, b.z) - b.y)
+      if (d > 0.03) inside++
+      deep = Math.max(deep, d)
+    }
+  })
+  ok(stones.length >= 8 && went > 5, `sandpipers run about between ${stones.length} low stones, ${went.toFixed(0)} m`)
+  ok(inside === 0, `sandpipers stand in a low stone for ${inside} frames, ${deep.toFixed(2)} m deep`)
+}
+
 // until the bird models arrive (never, here) the stand-ins are drawn: every part needs a shape, or the first frame ends the game
 for (const compact of [false, true]) {
   const scene = new T.Scene()

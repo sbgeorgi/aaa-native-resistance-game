@@ -30,7 +30,8 @@ import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
 import { floraFill, type FillKind } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
-import { boulderScan, dressStone, SCANS, scanSpots, wildScans } from './scan-kit'
+import { boulderScan, dressStone, logEnds, SCANS, scanSpots, wildScans } from './scan-kit'
+import { woodForm, woodWide } from './wood-forms'
 import { approachCuts, onPaving, templeApproach } from './temple-approach'
 import { banners, heliconia, potCluster, weatherHuts } from './props-village'
 import { mergeStill } from './still-merge'
@@ -307,6 +308,17 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   }
   // a market stall's ridge runs along the model's x, 3.33 m up at size 1
   const ridge = (b: Barrier, o: T.Object3D) => Object.assign(b, { top: o.position.y + 3.33 * o.scale.y, yaw: o.rotation.y })
+  // A palm's solid is its drawn trunk (foliage.ts palmGeometry): flared at the foot, leaning the way it is turned. A short round at the foot and
+  // one along the lean between knee and shoulder, which goes on up to `top`. The barrier keeps its r: the walking circle, the swing, the birds
+  const trunk = (q: Scatter, top: number): Part[] => {
+    const c = Math.cos(q.yaw), s = Math.sin(q.yaw), t = (up: number) => (up / q.scale + 0.26) / 8.25
+    const off = (up: number) => 1.25 * t(up) * t(up) * q.scale, wide = (up: number) => (0.268 - 0.104 * t(up) + 0.19 * Math.max(0, 1 - 6.5 * t(up)) ** 2) * q.scale
+    const length = (a: number, b: number, up: number, hi: number) => {
+      const mid = (off(a) + off(b)) / 2
+      return boxPart(q.x + c * mid, q.z - s * mid, (off(b) - off(a)) / 2, 0, wide(up), q.yaw, -99, hi)
+    }
+    return [length(0, 0.6, 0.15, q.y + 0.6), length(0.6, 1.8, 0.9, top)] // 0.15: on a slope the flare below shows at the knee
+  }
   // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
   type Hut = { obj: T.Object3D; p: Point; y: number; rot: number; size: number; par: T.Group; bar?: Barrier }
   const huts = new Map<number, Hut>(), hillWatch = new Set<T.Object3D>()
@@ -661,9 +673,15 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         if (q.size > 1.2 && q.lift < 0) mark(q, q.size * 0.69, q.size * (l.kind === 'stones' ? 1.8 : 0.43), 'boulder')
       }
       if (l.trunk) {
-        dead.push({ x: l.x, z: l.z, y: bare(l, a) - 0.2, yaw: l.trunk * 4, scale: l.trunk, light: 1.7 })
-        Object.assign(mark(l, 0.25 * l.trunk, 0, undefined, true), { tree: true })
-        spots.root_cluster_01.push({ x: l.x, z: l.z, y: bare(l, a) - 0.12, yaw: l.trunk * 2, scale: l.trunk * 1.25, light: 1.1, reach: 72 })
+        const q: Scatter = { x: l.x, z: l.z, y: bare(l, a) - 0.2, yaw: l.trunk * 4, scale: l.trunk, light: 1.7 }
+        const b = Object.assign(mark(l, 0.25 * l.trunk, 0, undefined, true), { tree: true })
+        // no dead tree in the stone of the wild pyramid; its circle stays filed for the scatter and stops nobody
+        if (pyramid && covers(pyramid, l, 1)) Object.assign(b, { parts: [], h: -99 })
+        else {
+          dead.push(q)
+          Object.assign(b, { parts: trunk(q, q.y + 8 * q.scale) })
+          spots.root_cluster_01.push({ x: l.x, z: l.z, y: bare(l, a) - 0.12, yaw: l.trunk * 2, scale: l.trunk * 1.25, light: 1.1, reach: 72 })
+        }
       }
       for (const q of l.flowers) install(hill, heliconia(), q, bare(q, a), q.yaw, q.size)
     }
@@ -907,8 +925,29 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   strew(fast ? 'blobLow' : 'blob', blobs)
   strew(fast ? 'blobLow' : 'blob', lying.values())
   for (const n of SCANS) if (/rock|boulder/.test(n)) strew(n, spots[n])
+  // Dead wood is solid as drawn (phones draw none): a thick log, a stump and a tangle of roots in the form of their scans, shared by all of a
+  // kind; driftwood as three short lengths. The circles that decided the scatter stay filed with their r and stop nobody; the solid has a barrier
+  // of its own, not filed, with the circle round it. Low parts are walked over
+  if (scans) {
+    const add = (p: Point, o: Part) => barriers.push({ x: p.x, z: p.z, r: around([o], p.x, p.z), h: o.hi, parts: [o] })
+    const wood = (name: string, q: Scatter) => {
+      const form = woodForm(name), o = stonePart(form, q.x, q.y, q.z, q.yaw, q.scale)
+      o.lo = q.y + form.lo * q.scale
+      barriers.push({ x: q.x, z: q.z, r: woodWide(name) * q.scale, h: o.hi, parts: [o] })
+    }
+    const empty = (p: Point) => Object.assign(rounds.get(`${p.x},${p.z}`)!, { parts: [], h: -99 })
+    for (const q of spots.root_cluster_01) wood('root_cluster_01', q) // never had a circle
+    for (const q of spots.tree_stump_01) { empty(q); wood('tree_stump_01', q) }
+    for (const q of spots.dead_tree_trunk_02) { logEnds(q, q.scale, q.yaw).forEach(empty); wood('dead_tree_trunk_02', q) }
+    for (const q of spots.dead_tree_trunk) // the end lengths reach the ends of the log, which stand clear of the ground on a slope
+      logEnds(q, q.scale, q.yaw).forEach((p, n) => {
+        empty(p)
+        add(p, boxPart(p.x, p.z, q.scale * (n === 1 ? 0.24 : 0.36), 0, q.scale * 0.09, q.yaw, q.y - 0.05 * q.scale, q.y + 0.1 * q.scale, true))
+      })
+  }
   for (let k = barriers.length - 1; k >= 0; k--) if (barriers[k].k === 'boulder' && !barriers[k].parts) barriers.splice(k, 1) // its stone gave way to a path
   for (const { b, parts } of shaped) fit(b, parts())
+  for (const p of palms) { const b = p.bar as Barrier; if (b.s !== 2) b.parts = trunk(p, b.h) }
   // A pickup shut in under a bohio's eave or inside a wall (nowhere to stand within 2.3 m, and it is taken from 2.5) is set out onto the nearest free ground
   const close: Part[] = []
   for (const o of markers) {
@@ -966,6 +1005,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
           trunks.hide(palms.indexOf(p))
           regionalPlants.hideWhere((t) => Math.hypot(t.x - p.x, t.z - p.z) < 0.4)
           felled.add(p)
+          ;(p.bar as Barrier).parts = undefined // a stump is the low circle the swing left
           fell(p, ev.yaw)
         }
       } else if (ev.k === 'hut') {

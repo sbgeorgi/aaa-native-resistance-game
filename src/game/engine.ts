@@ -1328,7 +1328,7 @@ export class Engine {
       camZ,
     )
     if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
-    else if (!under) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
+    else if (!under) eye.position.y = Math.max(s.surface(eye.position) + 0.24, eye.position.y) // a ship's boom is long: the wave under the lens, not the one at her feet
     else if (s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
     if (outside) clearLens(this.things, this.lensFloor, v.head, eye.position)
 

@@ -1,5 +1,5 @@
 import { angle, clamp, delta, dist, step, tau, type Point } from './world'
-import { deckAt, deepest, gap, HERO, ray, reach, STEP, topAt, type Girth, type Part } from './solids'
+import { deckAt, deepest, HERO, ray, reach, STEP, type Girth, type Part } from './solids'
 import { add, earn, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
@@ -89,9 +89,10 @@ const BULK: Record<string, number> = {
   Picúa: 0.3, Morena: 0.3, Tiburón: 0.6, Pulpo: 0.6, 'The Old Tooth': 1.1,
 }
 const DROP: Girth = { r: 0.25, tall: 0.4 } // a thing on the ground
-const within = (o: Part, x: number, y: number, z: number, r: number) => y >= o.lo - r && y <= (o.mould ? o.hi : topAt(o, x, z)) + r && gap(o, x, z, y) < r
 const APART = 1.6 // feet this far apart in height are out of a blade's reach, both ways
 const AHEAD = 3.2 // metres a foe looks along its way
+const INWARD = 1.6 // how far back towards the solid it goes round it looks for its next step, so that it follows the end of a wall
+const WAYS_DOWN = [3, 6, 9] // metres it looks for the edge of what it stands on, right over your head
 const PATIENCE = 5 // seconds it tries to get at someone up on a stone before it backs off
 type Walker = Point & { name: string; size?: number; y?: number; on?: number; loose?: number }
 const KICK_DUR = 0.5, KICK_AT = 0.42, KICK_STAMINA = 12
@@ -185,6 +186,8 @@ export type Mob = Point & {
   side?: number
   sideUntil?: number
   sideAt?: number
+  bend?: number // how far its way round has turned away from the direction to its goal (`ahead`), towards that side; whole turns count
+  ahead?: number
   grazed?: number // until then it does not trust its line of fire: its last shot ended in stone
   kept?: number
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
@@ -513,7 +516,7 @@ export class Combat {
   // Can a foe (or a dropped thing) be put here: dry, not on a cliff, in no solid and on nobody. A thing also has to be able to fly there
   private fits(q: Point, from: Point, m?: Mob) {
     const s = this.sim, bed = s.floor(from), h = s.floor(q)
-    if (h < Math.min(m ? 0.2 : -0.3, bed - (bed < -0.6 ? 1.5 : 0.1)) || Math.abs(h - bed) > 0.6 + 1.2 * dist(from, q)) return false
+    if (h < Math.max(m && bed > 0 ? 0.1 : -99, Math.min(m ? 0.2 : -0.3, bed - (bed < -0.6 ? 1.5 : 0.1))) || Math.abs(h - bed) > 0.6 + 1.2 * dist(from, q)) return false
     for (let k = 0; k < 4; k++) if (Math.abs(s.floor(step(q, (k * tau) / 4, 0.5)) - h) > 0.7) return false
     const y = m ? h : s.footing(q, this.feet(from))
     if (deepest(s.near(q), q.x, q.z, y, m ? this.girth(m) : DROP) > 0) return false
@@ -592,14 +595,12 @@ export class Combat {
     if (dist(to, m) < 0.001) m.loose = s.time + 0.5
     else { m.x = to.x; m.z = to.z }
   }
-  // How much of a line in the open (0 to 1) is free of solids. In pieces of 4 m: ray() gives up after 64 looks
+  // How much of a line in the open (0 to 1) is free of solids. In pieces of 4 m: ray() gives up after 128 looks
   private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number, wide = 0): number {
     const s = this.sim, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4)), dx = (bx - ax) / n, dy = (by - ay) / n, dz = (bz - az) / n
     for (let k = 0; k < n; k++) {
       const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, list = s.near({ x: x + dx / 2, z: z + dz / 2 }), t = ray(list, x, y, z, x + dx, y + dy, z + dz, wide)
       if (t < 1) return (k + t) / n
-      // ray() may step over the end of a piece, and lets the next one, which then starts in the solid, out of it: so the end is looked at too
-      for (const o of list) if (within(o, x + dx, y + dy, z + dz, wide) && !within(o, x, y, z, wide)) return (k + 0.999) / n
     }
     return wide ? this.open(ax, ay, az, bx, by, bz) : 1 // a solid within `wide` of the start was passed over: the bare line has to miss it
   }
@@ -648,28 +649,41 @@ export class Combat {
     return this.clearWay(p, y, b, angle(p, goal), far, wade) >= far && (far < left || this.foot > this.up - APART)
   }
   private room = 0
-  // The smallest turn to one side that opens a way, and how far that way goes (room)
-  private turnBy(p: Point, y: number, b: Girth, yaw: number, side: number, wade: boolean) {
-    let turn = 0
+  private bend = 0
+  private ahead = 0
+  // Along the solid on one side: the smallest turn from the goal's direction that opens a way (bend), and how far that way goes (room). False: straight on.
+  // It heads for the goal again only when it has turned back as far as it turned away: at the end of a wall that is bent round it, "open for a few metres" leads back inside
+  private lead(p: Point, y: number, b: Girth, goal: Point, side: number, wade: boolean) {
+    const yaw = angle(p, goal)
+    this.bend -= side * delta(this.ahead, yaw)
+    this.ahead = yaw
+    if (this.straight(p, y, b, goal, wade) && (this.bend < INWARD || dist(p, goal) - 0.7 <= AHEAD)) {
+      this.bend = 0
+      return false
+    }
+    const from = Math.max(0.35, this.bend - INWARD)
+    let turn = from
     this.room = -1
-    for (let a = 0.35; a < 2.9; a += 0.35) {
+    for (let a = from; a < from + (from > 0.35 ? 5 : 2.5); a += 0.35) {
       const free = this.clearWay(p, y, b, yaw + side * a, AHEAD, wade)
       if (free > this.room) { turn = a; this.room = free }
-      if (free > AHEAD * 0.75) break
+      if (free > 1.2) break
     }
-    return turn
+    this.bend = turn
+    return true
   }
   // Metres to the goal by one side, as far as it can be seen: it walks the way in thought
   private scout(m: Mob, goal: Point, side: number, b: Girth, wade: boolean) {
     const s = this.sim
     let p: Point = m, y = this.feet(m), gone = 0
+    this.bend = 0
+    this.ahead = angle(m, goal)
     for (let k = 0; k < 14; k++) {
       this.around(p)
-      const yaw = angle(p, goal), left = dist(p, goal)
-      if (this.straight(p, y, b, goal, wade)) return gone + left
-      const turn = this.turnBy(p, y, b, yaw, side, wade), go = Math.min(1.6, this.room)
-      if (go < 0.3) return gone + left + 40
-      p = step(p, yaw + side * turn, go)
+      if (!this.lead(p, y, b, goal, side, wade)) return gone + dist(p, goal)
+      const go = Math.min(1.6, this.room)
+      if (go < 0.3) return gone + dist(p, goal) + 40
+      p = step(p, this.ahead + side * this.bend, go)
       y = Math.max(s.floor(p), deckAt(this.bars, p.x, p.z, y))
       gone += go
     }
@@ -679,18 +693,27 @@ export class Combat {
   round(m: Mob, goal: Point): Point | undefined {
     const s = this.sim, yaw = angle(m, goal), wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
     this.around(m)
-    if (this.straight(m, y, b, goal, wade)) return
     if (!m.side || s.time >= (m.sideUntil ?? 0)) {
+      if (this.straight(m, y, b, goal, wade)) return
       m.side = this.scout(m, goal, 1, b, wade) < this.scout(m, goal, -1, b, wade) ? 1 : -1
       m.sideAt = s.time
+      m.bend = 0
       this.around(m)
-    } else if (s.time - (m.sideAt ?? 0) > 9) { // no way round by here
+    } else if (s.time - (m.sideAt ?? 0) > 18) { // some 55 m, and no way round by here
       m.side = -m.side
       m.sideAt = s.time
+      m.bend = 0
     }
+    const was = m.ahead ?? yaw
+    this.bend = Math.abs(delta(was, yaw)) < 1.5 ? (m.bend ?? 0) : 0 // another goal: from the start
+    this.ahead = this.bend ? was : yaw
+    const turned = this.lead(m, y, b, goal, m.side, wade)
+    m.bend = this.bend
+    m.ahead = yaw
+    if (!turned) return
     m.sideUntil = s.time + 1.5
-    const turn = this.turnBy(m, y, b, yaw, m.side, wade), to = step(m, yaw + m.side * turn, clamp(this.room, 0.6, 2.4))
-    if (this.room < 0.5) { m.side = -m.side; m.sideAt = s.time } // the other side gets its full time too
+    const to = step(m, yaw + m.side * m.bend, clamp(this.room, 0.6, 2.4))
+    if (this.room < 0.5) { m.side = -m.side; m.sideAt = s.time; m.bend = 0 } // the other side gets its full time too
     return to
   }
   // Where it walks to get at you; undefined: straight on, as its kind does. Stopped by a wall or by the height alone it keeps coming, though it is near enough,
@@ -706,12 +729,13 @@ export class Combat {
     const s = this.sim, y = this.feet(m), low = this.feet(j)
     if (d < 0.6 && y - low >= APART) { // right above you, on stone that juts out over you: the nearest way down, kept until it is there
       const b = this.girth(m)
-      this.around(m)
-      for (let k = 0; k < 8; k++) {
+      this.bars.length = 0
+      for (const o of s.near(m)) this.bars.push(o)
+      for (const far of WAYS_DOWN) for (let k = 0; k < 8; k++) {
         const yaw = angle(m, j) + (k * tau) / 8
-        if (this.clearWay(m, y, b, yaw, 3, false) < 3 || Math.abs(this.foot - low) >= APART) continue
-        m.wayAt = s.time + 0.9
-        return step(m, yaw, 3)
+        if (this.clearWay(m, y, b, yaw, far, false) < far || Math.abs(this.foot - low) >= APART) continue
+        m.wayAt = s.time + far * 0.3
+        return step(m, yaw, far)
       }
     }
     if (high) this.up = low

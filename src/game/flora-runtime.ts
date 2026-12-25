@@ -2,6 +2,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { grove, touchDecl, touchGlsl, touchUniforms, type Scatter } from './foliage'
+import { part as post, type Part } from './solids'
 import { rand, smooth, type Site } from './world'
 import { clearLens } from './materials'
 
@@ -280,6 +281,9 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           const jx = (rng() - .5) * 1.1, jz = (rng() - .5) * 1.1, scale = age * (wantTree ? .82 : .96)
           entry.points.push({ x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 })
           if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
+          // this tree stands in the palm's place beside its trunk: an upright post as thick as its own, on to the palm's height
+          const palm = p.bar as { parts?: Part[]; h: number; s?: number } | undefined
+          if (wantTree && palm?.parts && palm.s !== 2) palm.parts.push(post(p.x, p.z, 0, 0, entry.model.trunk * scale, 0, -99, palm.h))
         }
       }
       // The forest (0.20): a trunk to walk around and a crown lifted clear of the camera boom. Picked last, so the picks above do not move
