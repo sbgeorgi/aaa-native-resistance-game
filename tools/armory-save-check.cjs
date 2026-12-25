@@ -155,6 +155,7 @@ check('validJourney refuses a present but bad attrs, gearVault, codex or manuals
   const base = () => { const j = J.fresh(); j.level = 5; return j }
   const bad = [['attrs', { might: 6, grace: 0, lore: 0, resolve: 0 }], ['attrs', { might: 1, grace: 0, lore: 0 }], ['gearVault', Array.from({ length: F.GEAR_VAULT_MAX + 1 }, () => mk('h_cap', { ilvl: 3 }))],
     ['gearVault', [{ x: 1 }]], ['codex', { nope: 0.5 }], ['codex', { [asp3[0]]: 2 }], ['manuals', [man2[0], man2[0]]], ['manuals', ['nope']]]
+  bad.push(['cave', null], ['aboard', null])
   for (const [k, v] of bad) { const j = base(); j[k] = v; assert.equal(J.validJourney(j), false, `${k} ${JSON.stringify(v).slice(0, 40)}`) }
   const j = base(); j.attrs = { might: 4, grace: 0, lore: 0, resolve: 0 }; j.codex = { [asp3[0]]: 1 }; j.manuals = [man2[0]]; j.gearVault = [mk('h_cap', { ilvl: 3 })]
   assert.ok(J.validJourney(j))

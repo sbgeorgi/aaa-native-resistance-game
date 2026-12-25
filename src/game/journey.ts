@@ -731,6 +731,7 @@ export function validJourney(value: unknown): value is Journey {
     Math.abs(j.yaw) > 100000 ||
     Math.abs(j.x) > LIMIT + 5 ||
     Math.abs(j.z) > LIMIT + 5 ||
+    ![j.cave, j.aboard].every(Number.isInteger) || // null + 1 is 1
     !integer(j.cave + 1, 8) ||
     !integer(j.aboard + 1, 6) ||
     !integer(j.home, 7)
