@@ -2,6 +2,16 @@
 
 The homepage launches sixteen isolated scenarios across sailing, tactics, movement and ecology. **Campaign** opens the existing 35-mission game. Playtests are temporary, cannot replace the campaign save, and use the same simulation as the campaign. A player can explicitly record an anonymous field report from the pause menu. Journey snapshots remain opt-in.
 
+## Solid Ground (0.32)
+
+What you see is what stops you, for everybody in the world.
+
+- **Shapes** (`src/game/solids.ts`): built things carry the parts they are drawn with (`shapes.ts`, `shapes-wild.ts`), stones and logs a small grid of heights made from their model (`moulds.ts` by `tools/mould-bake.cjs`, `wood-forms.ts` by `tools/trunks-check.cjs`). A new model needs its shape there; `tools/shape-fit.cjs` compares the two.
+- **One rule for all**: the hero, foes (`combat.ts`: `seek`, `follow`), villagers, animals, birds, the camera (`lens.ts`) and hulls (`water/hull.ts`) read the same shapes.
+- **Ground**: steps, stairs and slopes are walked at the height of the feet; from about 50 degrees on she has to climb.
+- **Phones** load the full huts and stall, so that picture and wall agree (about 1.4 MB more).
+- **Known**: huts stay closed. On some islands a body can still end a few centimetres inside a rock, a few foes in a boulder field do not find the way out, and the upper braces of the watchtower let a jumping head through.
+
 ## Open Water (0.31)
 
 - **The sea**: races have start posts, gusts you can read, a ghost of your best run and a cup against great ships (`src/game/water/`). Fish show their size as shadows, tow, leap and cut the line on coral. Dives follow a guide line, with medals. In a ship fight you ram, grapple and change shot; hunts come in three grades. All of it is saved in `j.sea`; older saves load as they are.

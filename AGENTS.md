@@ -26,6 +26,7 @@ Everything here is the web game. Native work is on a separate branch, not here.
 | Part | Files | Checks (`node tools/<name>-check.cjs`) |
 |---|---|---|
 | Races, fishing, dives, ship fights | `src/game/water/`, `src/ui/water/`, save field `j.sea` | `water`, `water-*` |
+| What is solid | `solids.ts`, `shapes.ts`, `shapes-wild.ts`, `moulds.ts`, `wood-forms.ts`, `lens.ts`, `water/hull.ts` | `solids`, `solid-world`, `rocks`, `trunks`, `lens`, `crowd`, `hull`, `dungeon-solid`; `node tools/shape-fit.cjs` |
 | Fights on land | `combat.ts`, `field.ts` | `field`, `motion`, `spawn` |
 | Practice trials, ranks | `src/lib/trials.ts`, `trial-results.ts`, `src/ui/lab/` | `field`, `ui` |
 | Drawn size, 1080p to 4K | `governor.ts` picks it, `upscale.ts` brings it to the screen | `resolution` |
