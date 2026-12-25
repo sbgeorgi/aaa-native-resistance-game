@@ -105,6 +105,10 @@ const SETS: number[][][][] = [
   [[[5.2, -1.25, 1.9, 0.92]], [], []],
   [[[2.9, 0.1, 0.8, 0.8]], [[0, 0, 1.15, 1.15]], [[0, 0, 1.2, 1]]],
 ]
+/** temple 6: the screen of basalt columns behind the altar (depths/stage.ts draws it), column c of -5..5 in the altar's frame */
+export function column(c: number) {
+  return { across: c * 0.55, to: -1.7 - (c & 1) * 0.35 }
+}
 
 export class Plan {
   grid = new Uint8Array(W * D)
@@ -141,6 +145,10 @@ export class Plan {
   private decks = new Map<number, Part[]>() // tops that carry a body, by cell
   private fixtures: Part[] = []
   private extras: Part[] = [] // furniture that is not in `solids`
+  private trial: Point = { x: 0, z: 0 }
+  /** fallen column drums (two to a column, `q`), and the gold banks of the secret rooms: depths/stage.ts draws both */
+  drums: { room: number; c: number; q: number; x: number; z: number; yaw: number; r: number }[] = []
+  hoard: { room: number; x: number; y: number; z: number; r: number }[] = []
   private stones = new Map<number, Part>() // wall cells as shapes, made when first met; a list that was handed out keeps them
   private list: Part[] = []
   private start = { x: 0, z: 0 }
@@ -327,6 +335,31 @@ export class Plan {
           this.file(this.decks, part(st.x - fx * 0.5, st.z - fz * 0.5, (6.6 - t * 1.1) / 2, (3.6 - t * 0.5) / 2, 0, st.yaw, y - 1, y + 0.22 * t + 0.22, true))
       for (const [across, to, w, d] of SETS[this.site][st.main ? 0 : 1 + ((i >> 1) & 1)])
         for (const s of st.main && across ? [-1, 1] : [1]) this.box(st.x + fz * across * s + fx * to, st.z - fx * across * s + fz * to, w, d, 2.5, st.yaw)
+      if (st.main && this.site === 6)
+        for (let c = -5; c <= 5; c++) {
+          const o = column(c)
+          this.box(st.x + fz * o.across + fx * o.to, st.z - fx * o.across + fz * o.to, 0.34, 0.34, 2.6, st.yaw, 0.34)
+        }
+    }
+    for (const r of this.rooms) {
+      if (r.kind === 'secret')
+        for (const e of [-1, 1]) {
+          const x = r.x + e * 2.4, z = r.z - 1.2 + e * 0.8
+          this.hoard.push({ room: r.id, x, y: r.h, z, r: 0.85 })
+          this.box(x, z, 0.85, 0.72, 0.47, 0, 0.6)
+        }
+      if (r.kind !== 'arena' && r !== this.sealRoom) continue
+      const R = Math.min(r.w, r.d) / 2
+      for (let c = 0; c < 6; c++) {
+        const t = c * 1.047 + 0.3, x = r.x + Math.sin(t) * (R - 1.6), z = r.z + Math.cos(t) * (R - 1.6)
+        if (this.tile(x, z) !== FLOOR || Math.abs(this.floor({ x, z }) - r.h) > 0.05) continue
+        for (let q = 0; q < 2; q++) {
+          const o = { room: r.id, c, q, x: x + Math.cos(t) * q * 0.9, z: z - Math.sin(t) * q * 0.9, yaw: t + Math.PI / 2 + q * 0.5, r: 0.42 - q * 0.06 }
+          this.drums.push(o)
+          // drawn 0.75 long from (x, z) along its yaw
+          this.box(o.x + Math.sin(o.yaw) * 0.375, o.z + Math.cos(o.yaw) * 0.375, o.r, 0.375, 0.3 + o.r, o.yaw, 0.1)
+        }
+      }
     }
   }
   /** Recomputes where a body fits: after a gate moves, a pot breaks or something is set down. */
@@ -450,8 +483,46 @@ export class Plan {
         Object.assign(p, this.nearest(p))
         free(this.around(p, p), p, this.floor(p), HERO)
       }
+      // a save or a drop may fall into a nook that jars, roots and a wall have closed: the nearest place that leads out
+      if (this.paved && !this.leads(p)) {
+        Object.assign(p, this.nearest(p, true))
+        free(this.around(p, p), p, this.floor(p), HERO)
+      }
     }
     return p
+  }
+  /** Does a straight walk from a end on b? It slides round what it brushes */
+  walks(a: Point, b: Point) {
+    const q = this.trial
+    q.x = b.x
+    q.z = b.z
+    this.confine(q, a)
+    return Math.hypot(q.x - b.x, q.z - b.z) < 0.1
+  }
+  /** The walk cell a body at p really gets to: where it stands, else the nearest one it can walk straight to (never one behind a body) */
+  reach(p: Point): Point | undefined {
+    const n = this.at(p.x, p.z)
+    if (n >= 0 && this.walk[n]) return p
+    const near: Point[] = [], x0 = Math.floor(p.x - OX) + OX + 0.5, z0 = Math.floor(p.z - OZ) + OZ + 0.5
+    for (let i = -2; i <= 2; i++)
+      for (let k = -2; k <= 2; k++) {
+        const c = { x: x0 + i, z: z0 + k }, m = this.at(c.x, c.z)
+        if (m >= 0 && this.walk[m]) near.push(c)
+      }
+    near.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
+    for (const c of near) if (this.walks(p, c)) return c
+    return undefined
+  }
+  /** Is this walk cell part of more than a nook? */
+  private roomy(n: number) {
+    const q = [n]
+    for (let a = 0; a < q.length && q.length < 20; a++)
+      for (const m of [q[a] - 1, q[a] + 1, q[a] - W, q[a] + W]) if (this.walk[m] && !q.includes(m)) q.push(m)
+    return q.length >= 20
+  }
+  private leads(p: Point) {
+    const q = this.reach(p)
+    return q !== undefined && this.roomy(this.at(q.x, q.z))
   }
   /** Straight line over open floor or open air (shots cross a pit, blades do not cross a wall): every cell it crosses counts, corners too */
   sees(a: Point, b: Point): boolean {
@@ -475,11 +546,12 @@ export class Plan {
     const t = i < 0 || k < 0 || i >= W || k >= D ? SOLID : this.grid[k * W + i]
     return t === SOLID || t === GATE
   }
-  /** The closest place a body fits (plain open floor while the temple is still being built). */
-  nearest(p: Point): Point {
+  /** The closest place a body fits (plain open floor while the temple is still being built). `out`: one in sight that leads somewhere */
+  nearest(p: Point, out = false): Point {
     const ok = (x: number, z: number) => {
       const n = this.at(x, z)
-      return n >= 0 && (this.paved ? this.walk[n] === 1 : this.grid[n] === FLOOR)
+      if (n < 0 || (this.paved ? this.walk[n] !== 1 : this.grid[n] !== FLOOR)) return false
+      return !out || (this.roomy(n) && this.sees(p, { x, z }))
     }
     if (ok(p.x, p.z)) return { x: p.x, z: p.z }
     for (let r = 1; r < 60; r++)

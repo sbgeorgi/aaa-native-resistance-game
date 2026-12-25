@@ -3,7 +3,7 @@
 import { flame as fireCard } from '../flame'
 import * as T from 'three'
 import { batch, install } from '../village'
-import { D, FLOOR, GATE, OX, OZ, PIT, SOLID, STEPS, W, type Room } from '../dungeon-plan'
+import { column, D, FLOOR, GATE, OX, OZ, PIT, SOLID, STEPS, W, type Room } from '../dungeon-plan'
 import type { Dungeon } from '../dungeon'
 import type { Point } from '../world'
 import type { Simulation } from '../simulation'
@@ -829,16 +829,17 @@ function dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, g
       break
     }
     // what the detour is worth: banks of gold in the hidden hoard
-    if (r.kind === 'secret') for (const e of [-1, 1]) heap(r.x + e * 2.4, r.h, r.z - 1.2 + e * 0.8, 0.85)
+    for (const g of plan.hoard) if (g.room === r.id) heap(g.x, g.y, g.z, g.r)
     // the great rooms are not empty drums: something overhead, something fallen
     if (r.kind === 'arena' || r === plan.sealRoom) {
       hang(r.x, r.z, r.h, 2.2, r.id)
       const R = Math.min(r.w, r.d) / 2
-      for (let c = 0; c < 6; c++) {
-        const t = c * 1.047 + 0.3, x = r.x + Math.sin(t) * (R - 1.6), z = r.z + Math.cos(t) * (R - 1.6)
-        if (!open(x, z) || Math.abs(plan.floor({ x, z }) - r.h) > 0.05) continue
-        // a fallen column in two drums, and a chain that once held a lamp
-        for (let q = 0; q < 2; q++) m.add(wallMat, pipe, at3(x + Math.cos(t) * q * 0.9, r.h + 0.3, z - Math.sin(t) * q * 0.9, 0.42 - q * 0.06, 0.75, 0.42 - q * 0.06, Math.PI / 2, t + Math.PI / 2 + q * 0.5), r.h)
+      // a fallen column in two drums, and a chain that once held a lamp
+      for (const f of plan.drums) {
+        if (f.room !== r.id) continue
+        m.add(wallMat, pipe, at3(f.x, r.h + 0.3, f.z, f.r, 0.75, f.r, Math.PI / 2, f.yaw), r.h)
+        if (f.q) continue
+        const c = f.c, t = c * 1.047 + 0.3
         const px = r.x + Math.sin(t + 0.5) * R * 0.6, pz = r.z + Math.cos(t + 0.5) * R * 0.6, end = r.h + 4.6 + hash(c, r.id)
         chain(px, pz, r.h + 10, end, r.h)
         ring(bronze, px, end - 0.1, pz, 0.3, 0.06)
@@ -954,7 +955,7 @@ function dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, g
           box(site === 6 ? gold : wallMat, s * 5.2, 0.02, -1.1, 3.2, 0.14, 1.1)
           if (site === 6) flame(px + fx * 0.8, y + 0.7, pz + fz * 0.8, 1.6)
         }
-        if (site === 6) for (let c = -5; c <= 5; c++) shape(other, hex, c * 0.55, -0.1, -1.7 - (c & 1) * 0.35, 0.34, 2.6 + (5 - Math.abs(c)) * 0.75 + hash(c, 3))
+        if (site === 6) for (let c = -5; c <= 5; c++) shape(other, hex, column(c).across, -0.1, column(c).to, 0.34, 2.6 + (5 - Math.abs(c)) * 0.75 + hash(c, 3))
       } else if (site === 2) {
         // one vast tree has taken the far wall
         for (let c = 0; c < 9; c++) {

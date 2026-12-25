@@ -29,13 +29,14 @@ function build(site: number, seed: number, story: boolean): Dungeon {
   const fields = new Map<number, Int32Array>()
   let rev = plan.rev
   const cell = (p: Point) => {
-    const q = plan.nearest(p)
+    const q = plan.reach(p) ?? plan.nearest(p)
     return plan.at(q.x, q.z)
   }
   // steps to `target` from every cell a body fits, breadth first
   const field = (target: number) => {
     if (rev !== plan.rev) {
       fields.clear()
+      doors.clear()
       rev = plan.rev
     }
     let d = fields.get(target)
@@ -53,6 +54,30 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     fields.set(target, d)
     return d
   }
+  const doors = new Map<number, number>()
+  // her corner is shut off on the walk grid though a body may stand there: the cell on this side from which one gets nearest to her
+  const door = (to: Point, goal: number, start: number) => {
+    const key = goal * W * D + start
+    let m = doors.get(key)
+    if (m !== undefined) return m
+    const own = field(start), near: number[] = []
+    for (let k = -5; k <= 5; k++) for (let i = -5; i <= 5; i++) if (own[goal + k * W + i] >= 0) near.push(goal + k * W + i)
+    near.sort((a, b) => dist(centre(a), to) - dist(centre(b), to))
+    m = -1
+    let best = 1.5 // as near as this a blow lands
+    const q = { x: 0, z: 0 }
+    for (const n of near) {
+      q.x = to.x
+      q.z = to.z
+      plan.confine(q, centre(n))
+      const left = dist(q, to)
+      if (left < best) (best = left), (m = n)
+      if (best < 0.1) break
+    }
+    if (doors.size >= 200) doors.clear()
+    doors.set(key, m)
+    return m
+  }
   // can a body walk the straight line?
   const clear = (a: Point, b: Point) => {
     const len = dist(a, b),
@@ -68,9 +93,19 @@ function build(site: number, seed: number, story: boolean): Dungeon {
   }
   const toward = (from: Point, to: Point): Point => {
     if (clear(from, to)) return to
-    const d = field(cell(to)),
+    // beside furniture the grid is blind: where a straight walk gets there, take it
+    const close = dist(from, to) < 4
+    if (close && !plan.walk[plan.at(to.x, to.z)] && plan.walks(from, to)) return to
+    const goal = cell(to),
       start = cell(from)
-    if (d[start] < 0) return to // shut away: press on the door
+    let d = field(goal)
+    const cut = d[start] < 0
+    if (cut) {
+      if (close && plan.walks(from, to)) return to
+      const m = door(to, goal, start)
+      if (m < 0) return to // shut away: press on the door
+      d = field(m)
+    }
     let at = start,
       best: Point | null = null,
       first: Point | null = null
@@ -83,7 +118,8 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     }
     if (best) return best
     const here = centre(start)
-    return dist(from, here) > 0.3 ? here : (first ?? to)
+    // at the door of a cut-off corner it presses on to her
+    return dist(from, here) > (cut ? 1 : 0.3) ? here : (first ?? to)
   }
 
   const { riteRoom, altar, steles } = plan

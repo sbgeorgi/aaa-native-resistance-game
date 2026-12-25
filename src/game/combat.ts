@@ -562,11 +562,20 @@ export class Combat {
   walk(m: Walker, to: Point) {
     const s = this.sim
     if (s.below || m.y !== undefined) return s.shove(m, to)
-    const y = this.feet(m)
-    s.confine(to, m, y, this.girth(m))
-    const foot = s.footing(to, y)
-    if (foot < -0.6 && foot < y) return false
-    m.on = foot < y - STEP ? y : foot // over an edge: settle() brings it down
+    // a throw or a lunge covers metres in one tick: in short pieces its feet follow the slope, else it ends with its head in an overhang
+    const n = Math.max(1, Math.ceil(dist(m, to) / 0.6)), dx = (to.x - m.x) / n, dz = (to.z - m.z) / n, b = this.girth(m)
+    let from: Point = m, y = this.feet(m)
+    for (let k = 1; k <= n; k++) {
+      const next = n === 1 ? to : { x: from.x + dx, z: from.z + dz }
+      s.confine(next, from, y, b)
+      const foot = s.footing(next, y)
+      if (foot < -0.6 && foot < y) return false
+      if (foot >= y - STEP) y = foot // over an edge: settle() brings it down
+      from = next
+    }
+    to.x = from.x
+    to.z = from.z
+    m.on = y
     return true
   }
   // Feet over an edge come down, and a body that a solid was built round is led out of it
