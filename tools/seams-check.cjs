@@ -63,7 +63,7 @@ for (let site = 0; site < 8; site++) {
   const s = below(0, 0, 2.5), d = s.temple, wall = { x: d.spawn.x + 30, z: d.spawn.z }
   assert(s.blocked(s.j, wall, true) && s.blocked(s.j, wall, false), 'stone blocks blade and shot')
   const m = { x: s.j.x, z: s.j.z }, to = { ...wall }
-  assert(!s.shove(m, to), 'a knock does not pass through stone')
+  assert(!s.shove(m, to) || (stands(d, to) && !d.sight(m, to) && Math.hypot(to.x - wall.x, to.z - wall.z) > 1), 'a knock does not pass through stone') // it is walked along the wall as far as it goes
   const p = { ...wall }
   s.confine(p, false)
   assert(stands(d, p), 'confine puts a body back on floor')

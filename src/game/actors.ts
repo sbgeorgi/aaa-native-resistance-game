@@ -156,10 +156,10 @@ const BACK = new T.Matrix4(),
 const RIM = new T.Color(),
   TINT = new T.Color()
 /** Up a step as she goes up it, from last frame's height `was` over the bare ground `under`. Only the height above the bare ground is eased,
- *  so a slope is followed at any speed */
+ *  so a slope is followed at any speed. A top that itself did not move (a level deck over a slope) is no step */
 export function stepped(top: number, bed: number, was: number, under: number, dt: number) {
   const over = was - under, rise = top - bed - over
-  return Math.abs(rise) > 0.15 && Math.abs(rise) <= STEP + 0.02 ? bed + over + clamp(rise, -5 * dt, 5 * dt) : top
+  return Math.abs(rise) > 0.15 && Math.abs(top - was) > 0.15 && Math.abs(rise) <= STEP + 0.02 ? bed + over + clamp(rise, -5 * dt, 5 * dt) : top
 }
 
 // Outside the cast: the loaded ship materials outlive a game, and patching one twice breaks its shader

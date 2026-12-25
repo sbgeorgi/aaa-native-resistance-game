@@ -541,7 +541,7 @@ export class SlotRuntime {
       this.anchor.y + Math.sin(pitch) * d,
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
     )
-    const outside = !person && !s.below, l = this.lens, v = this.view, floor = (p: Point) => s.floor(p)
+    const outside = !person && !s.below, l = this.lens, v = this.view, floor = (p: Point) => s.floor(p, s.y)
     if (outside) { // the campaign's own rules (lens.ts)
       gather(this.things, s.barriers, j, d + pan + 1.5, () => false)
       Object.assign(v.head, { x: j.x, y: s.y + viewHeight, z: j.z })

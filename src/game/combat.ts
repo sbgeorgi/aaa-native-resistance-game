@@ -582,10 +582,10 @@ export class Combat {
     else { m.x = to.x; m.z = to.z }
   }
   // How much of a line in the open (0 to 1) is free of solids
-  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number, wide = 0) {
     const s = this.sim, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8)), dx = (bx - ax) / n, dy = (by - ay) / n, dz = (bz - az) / n
     for (let k = 0; k < n; k++) {
-      const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, t = ray(s.near({ x: x + dx / 2, z: z + dz / 2 }), x, y, z, x + dx, y + dy, z + dz)
+      const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, t = ray(s.near({ x: x + dx / 2, z: z + dz / 2 }), x, y, z, x + dx, y + dy, z + dz, wide)
       if (t < 1) return (k + t) / n
     }
     return 1
@@ -595,7 +595,7 @@ export class Combat {
     const s = this.sim
     if (s.below || (a as Mob).y !== undefined || (b as Mob).y !== undefined) return s.blocked(a, b, melee)
     const ya = this.feet(a), yb = this.feet(b)
-    return (melee && Math.abs(ya - yb) >= APART) || this.open(a.x, (a === s.j ? s.y : ya) + 0.9, a.z, b.x, yb + 0.9, b.z) < 1
+    return (melee && Math.abs(ya - yb) >= APART) || this.open(a.x, (a === s.j ? s.y : ya) + 0.9, a.z, b.x, yb + 0.9, b.z, melee || a === s.j ? 0 : 0.05) < 1 // a foe wants room round its shot: one that grazes stone would be stopped in flight
   }
   // Where a shot at nobody ends: its reach, or the first solid
   private shotEnd(p: Point, yaw: number, d: number) {
@@ -628,6 +628,12 @@ export class Combat {
     }
     return far
   }
+  private up = -99 // on a stone: the height your feet are at
+  // Is it open straight to the goal, as far as it looks? Below your stone that is no way: it has to end where its blow reaches you
+  private straight(p: Point, y: number, b: Girth, goal: Point, wade: boolean) {
+    const left = dist(p, goal) - 0.7, far = Math.min(AHEAD, left)
+    return this.clearWay(p, y, b, angle(p, goal), far, wade) >= far && (far < left || this.foot > this.up - APART)
+  }
   private room = 0
   // The smallest turn to one side that opens a way, and how far that way goes (room)
   private turnBy(p: Point, y: number, b: Girth, yaw: number, side: number, wade: boolean) {
@@ -647,7 +653,7 @@ export class Combat {
     for (let k = 0; k < 14; k++) {
       this.around(p)
       const yaw = angle(p, goal), left = dist(p, goal)
-      if (this.clearWay(p, y, b, yaw, Math.min(AHEAD, left - 0.7), wade) >= Math.min(AHEAD, left - 0.7)) return gone + left
+      if (this.straight(p, y, b, goal, wade)) return gone + left
       const turn = this.turnBy(p, y, b, yaw, side, wade), go = Math.min(1.6, this.room)
       if (go < 0.3) return gone + left + 40
       p = step(p, yaw + side * turn, go)
@@ -658,9 +664,9 @@ export class Combat {
   }
   /** In the open: the next point to walk to when something stands on the straight line to the goal. It takes the shorter side and keeps to it */
   round(m: Mob, goal: Point): Point | undefined {
-    const s = this.sim, yaw = angle(m, goal), far = Math.min(AHEAD, dist(m, goal) - 0.7), wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
+    const s = this.sim, yaw = angle(m, goal), wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
     this.around(m)
-    if (this.clearWay(m, y, b, yaw, far, wade) >= far) return
+    if (this.straight(m, y, b, goal, wade)) return
     if (!m.side || s.time >= (m.sideUntil ?? 0)) {
       m.side = this.scout(m, goal, 1, b, wade) < this.scout(m, goal, -1, b, wade) ? 1 : -1
       m.sideAt = s.time
@@ -678,6 +684,7 @@ export class Combat {
   // and a shooter too close under your stone goes back to where it sees you
   private toward(m: Mob, high: boolean, ranged: boolean): Point | undefined {
     const j = this.sim.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged)
+    if (m.way && this.falling(m)) return m.way // first down, or it would step back onto the rim
     if (!shut) return d <= far ? undefined : this.round(m, j)
     if (high && ranged && d < far) {
       const back = step(j, angle(j, m), far)
@@ -694,7 +701,10 @@ export class Combat {
         return step(m, yaw, 3)
       }
     }
-    return this.round(m, j) ?? { x: j.x, z: j.z }
+    if (high) this.up = low
+    const to = this.round(m, j)
+    this.up = -99
+    return to ?? { x: j.x, z: j.z }
   }
   // Moves a body aside as far as the world lets it, and says how much was left over
   private nudge(m: Mob, yaw: number, by: number) {
@@ -705,6 +715,11 @@ export class Combat {
     m.x = to.x
     m.z = to.z
     return Math.max(0, by - went)
+  }
+  // Stepped off an edge and not down yet
+  private falling(m: Mob) {
+    const y = this.feet(m)
+    return m.y === undefined && this.sim.footing(m, y) < y - 0.01
   }
   private heavy(m: Mob) {
     return m.boss || !!m.unique || m.name === 'Ironclad' || this.width(m) > 0.45
@@ -731,6 +746,7 @@ export class Combat {
     for (const m of all) {
       const into = HERO.r + this.width(m) - dist(m, j), big = this.heavy(m), y = this.feet(m)
       if (into < 0.01 || (!big && (this.dodge > 0.045 || act === 'slide')) || s.y > y + (SPECIES[m.name]?.creature ? 0.9 : 1.6) || s.y <= y - APART) continue
+      if (s.y < y - STEP && this.falling(m)) continue // it comes down beside you: pushed back it would stay on the rim for good
       const yaw = dist(m, j) > 0.01 ? angle(m, j) : s.facing + Math.PI, go = Math.min(into, most), mine = this.coil || s.speed < 0.2 ? 0 : big ? 1 : 0.4
       const left = this.nudge(m, yaw + Math.PI, go * (1 - mine) + this.budge(yaw, go * mine))
       if (!this.coil) this.budge(yaw, left)

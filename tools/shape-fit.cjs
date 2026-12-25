@@ -6,7 +6,7 @@
 //         (walked in from 72 directions; "deck" is the same for a body standing on top of each walkable part)
 //   air   how far the body is then held from the nearest drawn triangle in that band, here up to the top of her head (1.7)
 //         (a stone counts as solid under its top, so for moulds everything above 0.35 m is in the band)
-//   top   how far a walkable top is from the drawn surface under it
+//   top   how far a walkable top is from the drawn surface under it, anywhere within a foot's width
 // What camps use stands on raw slopes: sink and air are also measured with the ground 0.3 and 0.5 m under the model (worst counts).
 // Exit 1 when sink p95 > 0.12, air p95 > 0.35 or top p95 > 0.15, when a model or stone has no shape, unless listed with its reason.
 const fs = require('fs'), path = require('path'), { build } = require('esbuild')
@@ -16,7 +16,7 @@ const SLOPE = [0, -0.3, -0.5] // ground heights under a model that stands in a c
 const NO_ROW = ['heliconia'] // walked through on purpose: no shape wanted
 
 // ------------------------------------------------------------------ the game's own code and models, in node
-// `land`: the whole island builder and the rules as well. Without it village.ts is not read, so the fit runs while others work on it
+// `land`: the island builder and the rules as well
 async function boot({ compact = false, land = false } = {}) {
   const moulds = fs.existsSync(path.join(ROOT, 'src/game/moulds.ts'))
   const out = await build({
@@ -24,7 +24,7 @@ async function boot({ compact = false, land = false } = {}) {
       contents: `export * as T from 'three'
 export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 export { loadAssets } from './src/game/assets'
-export { cliffShape } from 'cliff'
+export { cliffShape, closeDoors } from './src/game/village'
 export { banners, potCluster, weatherHuts } from './src/game/props-village'
 export { courtOf, crest } from './src/game/temple-approach'
 export { LAYOUT, wildProps } from './src/game/wild-scenery'
@@ -43,9 +43,6 @@ ${moulds ? "export * as moulds from './src/game/moulds'" : ''}`, resolveDir: ROO
     plugins: [{ name: 'private', setup: (b) => {
       // two builders of temple-approach.ts are private: hand them out without touching the file
       b.onLoad({ filter: /temple-approach\.ts$/ }, (a) => ({ contents: fs.readFileSync(a.path, 'utf8') + '\nexport { courtOf, crest }\n', loader: 'ts' }))
-      // the blob boulder's stone, cut out of village.ts
-      b.onResolve({ filter: /^cliff$/ }, () => ({ path: 'cliff', namespace: 'cliff' }))
-      b.onLoad({ filter: /./, namespace: 'cliff' }, () => ({ contents: "import * as T from 'three'\nimport { noise } from './src/game/world'\n" + fs.readFileSync(path.join(ROOT, 'src/game/village.ts'), 'utf8').match(/export function cliffShape[\s\S]*?\r?\n}/)[0], loader: 'ts', resolveDir: ROOT }))
     } }],
   })
   // any-property canvas: textures painted in code (cloth, signs) are never looked at here
@@ -137,6 +134,7 @@ const EXCEPTIONS = {
 function context({ lib, assets, rift }) {
   const m = assets.models, court = () => lib.courtOf(assets)
   lib.weatherHuts(assets)
+  lib.closeDoors(assets) // the house is measured with its door mat
   return {
     lib, assets, m,
     kit: (n) => m.sovereign.getObjectByName(n), old: (n) => assets.legacy.getObjectByName(n),
@@ -274,6 +272,8 @@ function surface(tris) {
 }
 
 // ------------------------------------------------------------------ the measure
+// a foot is not a point: the drawn top counts if it is within 16 cm (the gap between two planks, the rim of a rounded outline)
+const FOOT = [[0, 0], ...[0.08, 0.16].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [r * Math.cos(k * 0.7854), r * Math.sin(k * 0.7854)]))]
 /** One install: the drawn triangles (model on height 0) against the parts. `filled`: a stone, solid under its top (the scans are open at the back) */
 function measure(S, tris, parts, out, size, filled) {
   const box = bounds(tris)
@@ -310,9 +310,11 @@ function measure(S, tris, parts, out, size, filled) {
       const u = ex * 0.92 * ((2 * i) / (nu - 1) - 1), v = ez * 0.92 * ((2 * j) / (nv - 1) - 1), x = o.x + u * o.c + v * o.s, z = o.z + v * o.c - u * o.s
       if (!o.mould && S.gap(o, x, z) > -0.02) continue
       const top = S.topAt(o, x, z)
-      if (top < 0.05 || S.deckAt(parts, x, z, top) > top + 0.01) continue // buried, or under a higher top
-      const y = drawn(x, z, top + 0.3)
-      note(out.top, Math.min(3, y === -Infinity ? top : Math.abs(y - top)), x, top, z)
+      // buried, or inside another solid however much higher it goes (deckAt only sees one step up)
+      if (top < 0.05 || parts.some((q) => q !== o && q.lo < top && S.gap(q, x, z, top) <= 0 && S.topAt(q, x, z) > top + 0.01)) continue
+      let off = Math.min(3, top)
+      for (const [du, dv] of FOOT) { const y = drawn(x + du, z + dv, top + 0.3); if (y > -Infinity) off = Math.min(off, Math.abs(y - top)) }
+      note(out.top, off, x, top, z)
       if (S.deepest(parts, x, z, top, S.HERO) <= 0.005) note(out.deck, Math.max(0, R - at(top)(x, z)), x, top, z)
     }
   }

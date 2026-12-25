@@ -168,10 +168,10 @@ for (const dt of [1 / 60, 1 / 250]) for (const keys of ['jump', 'roll', 'both'])
   g.run(every(4), (k) => { if (keys !== 'roll' && k % every(0.1) === 0) g.i.press.add('jump'); if (keys !== 'jump' && k % every(0.4) === 5) g.i.press.add('dodge') })
   assert.ok(g.s.y - 20 < 4.3 * 4, `climbing with ${keys} at ${Math.round(1 / dt)}: ${g.s.y - 20} m up in 4 s`)
 }
-for (const way of ['sprint', 'roll', 'hop']) { // a slope that gets steeper is still no step: the feet stay on it
-  const land = (f) => 20 + 0.09 * Math.max(0, f - 1) * Math.max(0, f - 1), g = start((f) => land(Math.min(f, 7))); g.breath = 100; if (way !== 'roll') g.go(); let under = 0
+for (const bend of [0, 0.5, 0.8, 1.1]) for (const way of ['sprint', 'roll', 'hop']) { // a slope that gets steeper, slowly or at a bend, is still no step: the feet stay on it
+  const land = (f) => 20 + (bend ? bend * Math.max(0, f - 1) : 0.09 * Math.max(0, f - 1) * Math.max(0, f - 1)), g = start((f) => land(Math.min(f, 7))); g.breath = 100; if (way !== 'roll') g.go(); let under = 0
   g.run(100, (k) => { if (way !== 'sprint' && k % 30 === 5) g.i.press.add(way === 'roll' ? 'dodge' : 'jump'); under = Math.max(under, g.s.floor(g.s.j) - g.s.y) })
-  assert.ok(under < 0.03, `${way} up a hollow slope: feet ${under} m under the ground`)
+  assert.ok(under < 0.03, `${way} up a hollow slope${bend ? ' bent to ' + bend : ''}: feet ${under} m under the ground`)
 }
 { // from a deck aboard, out to sea where no solids are, and off: she floats and dives. Nothing keeps her up, nothing drops her on the sea bed
   const g = start(null, (g) => [{ ...g.at(0), r: 3, h: 9, parts: [part(g.at(0).x, g.at(0).z, 2, 2, 0, 0, -9, ground(g.at(0)) + 1.2, true)] }]), { s, i } = g, sea = (n) => { for (let k = 0; k < n; k++) { s.combat.mobs = []; s.barriers = []; s.j.stamina = 100; s.update(1 / 60); i.clean() } }

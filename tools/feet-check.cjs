@@ -59,11 +59,11 @@ assert.ok(walled.every((p) => p.z < 0.91), `a body does not go into a wall: deep
 assert.ok(fall([]).some((p) => p.z > 0.91), 'without the wall the same fall reaches past it')
 
 // Bodies dying beside the walls and furniture of real temples: no limb is carried off to another free spot, none ends in stone
-const game = require('esbuild').buildSync({ stdin: { contents: ['dungeon', 'actors', 'loot-beam', 'solids'].map((f) => `export * from ${JSON.stringify(path.resolve(SRC, 'game', f).replaceAll('\\', '/'))}`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' },
+const game = require('esbuild').buildSync({ stdin: { contents: ['dungeon', 'actors', 'loot-beam', 'solids', 'world'].map((f) => `export * from ${JSON.stringify(path.resolve(SRC, 'game', f).replaceAll('\\', '/'))}`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false, external: ['three', 'three/*', '@/ui/*'], loader: { '.css': 'empty' }, tsconfig: path.join(__dirname, '../tsconfig.json'), logLevel: 'error' })
 const mod = { exports: {} }
 Function('module', 'exports', 'require', game.outputFiles[0].text)(mod, mod.exports, (id) => id.startsWith('@/ui') ? {} : require(id))
-const { dungeonFor, stepped, level, gap } = mod.exports
+const { dungeonFor, stepped, level, gap, ground: groundAt } = mod.exports
 const LINKS = [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [9, 10], [10, 11], [12, 13], [13, 14]]
 const stretched = (cave, only) => {
   const d = dungeonFor({ cave }), rooms = d.plan.rooms
@@ -100,9 +100,29 @@ for (const [fps, speed] of [[30, 6.4], [30, 8.8], [20, 8.8]]) {
   let y = 10, bed = 10
   for (let f = 0; f < 30; f++) { const next = bed - (0.8 * speed) / fps; y = stepped(next, next, y, bed, 1 / fps); bed = next; assert.equal(y, bed, `${fps} fps, ${speed} m/s downhill: the figure floats ${(y - bed).toFixed(2)} m`) }
 }
+// A level deck over falling or rising ground is followed too: the top did not move, so there is no step to ease
+for (const [fps, grade] of [[30, 0.8], [20, 0.8], [30, -0.8]]) {
+  let y = 10, bed = 9
+  for (let f = 0; f < 30; f++) { const under = bed; bed -= (grade * 8.8) / fps; y = stepped(10, bed, y, under, 1 / fps); assert.equal(y, 10, `${fps} fps, grade ${grade}: the figure is ${(y - 10).toFixed(2)} m off a level deck`) }
+}
 assert.ok(Math.abs(stepped(1.4, 1, 1, 1, 1 / 60) - (1 + 5 / 60)) < 1e-9 && Math.abs(stepped(1, 1, 1.4, 1, 1 / 60) - (1.4 - 5 / 60)) < 1e-9, 'a step up and down is eased')
 
 // A drop lies on a top up to 1.2 m over the ground, not on one over that
 const over = (h) => { const p = { x: 0, z: 0 }, bed = level(p), top = part(0, 0, 1, 1, 0, 0, -99, bed + h, true); return level(p, { y: 0, footing: (q, y) => Math.max(bed, deckAt([top], q.x, q.z, y)) }) - Math.max(0, bed) }
 assert.ok(over(1.19) > 0 && over(1.25) <= 0 && over(1.6) <= 0, `a drop is lifted to head height: ${[1.19, 1.25, 1.6].map((h) => over(h).toFixed(2))}`)
+// Over water the reach counts from the surface, so a drop lies on a canoe's deck however deep the bed
+{
+  const p = { x: -12, z: -303.8 }, bed = groundAt(p), deck = part(p.x, p.z, 1, 1, 0, 0, -99, 0.5, true)
+  assert.ok(bed < -0.7, `the spot is no longer deep water: ${bed}`)
+  assert.equal(level(p, { y: 0, footing: (q, y) => Math.max(bed, deckAt([deck], q.x, q.z, y)) }), 0.5, 'a drop over deep water goes under the deck')
+}
+
+// A limp body does not measure a part that none of its joints can reach (the list it is handed covers metres round it)
+{
+  let measured = 0
+  const far = part(2.5, 0, 0.2, 0.2, 0, 0, -99, 1)
+  Object.defineProperty(far, 'mould', { get: () => void measured++ })
+  fall([far])
+  assert.equal(measured, 0, `a part 2.5 m off was measured ${measured} times`)
+}
 console.log('Soles keep to treads, the flat walk is true, limp bodies lie on tops and stay whole and out of walls, slopes and drops are on the ground.')

@@ -111,7 +111,7 @@ function pictureFor(item: ItemInstance): T.SpriteMaterial {
 // At sea a thing floats where the ship went down; a diver's finds stay on the bed. On land it lies on what is there: a deck, a step, or
 // the top of a rock no higher than a man's chest, under which it would be lost from sight
 export const level = (p: { x: number; z: number }, world?: LootWorld) => {
-  const bed = ground(p), top = world?.footing?.(p, bed + 1.2 - STEP) ?? bed
+  const bed = ground(p), top = world?.footing?.(p, Math.max(0, bed) + 1.2 - STEP) ?? bed // over water the reach counts from the surface
   return !world || world.y > -1.5 ? Math.max(0, top) : bed
 }
 

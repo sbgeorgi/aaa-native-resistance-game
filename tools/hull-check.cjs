@@ -288,13 +288,13 @@ function walk(s, yaw, secs, watch) {
 }
 // the deck carries a walker, the space under it takes a swimmer and a diver, and there is a way up
 {
-  let deck = 0, back = 0, side = 0, cross = 0, dive = 0, climb = 0, ashore = 0, load = 0
+  let deck = 0, back = 0, side = 0, cross = 0, under = 0, dive = 0, climb = 0, ashore = 0, load = 0
   const sites = [0, 1, 2, 3, 4, 5, 6, 7]
   for (const site of sites) {
     const s = world(site, pier(site)), j = s.j, zero = W.place(site, 0, 0), dx = () => j.x - zero.x, z = () => j.z - zero.z
     const stand = (x, v, y) => { Object.assign(j, W.place(site, x, v), { hp: 1e6, stamina: 100 }); s.y = y ?? s.footing(j, s.floor(j)); s.swimming = s.diving = false; s.vx = s.vz = s.vy = s.air = 0; s.slideFrom = null }
     stand(0, 5)
-    walk(s, 0, 3)
+    walk(s, 0, 2) // 3 s in all: the planks end 18 m on
     let low = 9
     walk(s, 0, 1, () => { low = Math.min(low, s.y) })
     if (z() < -6 && Math.abs(s.y - 1.17) < .02 && low > 1.1) deck++
@@ -308,13 +308,21 @@ function walk(s, yaw, secs, watch) {
     let high = -9
     walk(s, Math.PI / 2, 4, () => { high = Math.max(high, s.y) })
     if (dx() > 3 && high < 0) cross++
+    let smooth = true
+    for (const [x, v] of [[0, -9], [.8, -9], [-1.2, -12]]) { // towards the beach under the planks: she turns back where she could not stand, nothing throws her out
+      stand(x, v, -.74); s.swimming = true
+      let was = { x: j.x, z: j.z }
+      walk(s, Math.PI, 6, () => { if (Math.hypot(j.x - was.x, j.z - was.z) > .2 || Math.abs(dx()) > 1.4) smooth = false; was = { x: j.x, z: j.z } })
+      if (z() < -5) smooth = false
+    }
+    if (smooth) under++
     stand(0, -9, -2.4); s.swimming = true; s.breath = s.maxBreath
     let top = -9
     for (let t = 0; t < 4; t += 1 / 30) { s.step(1 / 30); top = Math.max(top, s.y) }
     walk(s, -Math.PI / 2, 2)
     if (!s.diving && top > -1 && dx() < -2) dive++
     stand(2.3, -8, -.74); s.swimming = true; s.dockTimer = 0
-    s.step(1 / 30); s.refresh()
+    s.step(1 / 30); s.refresh(); s.seek(0) // the prompt is made there
     if (s.prompt?.label === 'Climb onto the pier') {
       s.prompt.use()
       for (let t = 0; t < 1.5; t += 1 / 30) s.step(1 / 30)
@@ -332,6 +340,7 @@ function walk(s, yaw, secs, watch) {
   want(back === n, `pier: walked back ashore on ${back}/${n}`)
   want(side === n, `pier: its side stops a walker on the beach on ${side}/${n}`)
   want(cross === n, `pier: a swimmer passes under it on ${cross}/${n}`)
+  want(under === n, `pier: a swimmer under it comes to the beach without a throw on ${under}/${n}`)
   want(dive === n, `pier: a diver under it surfaces and swims out on ${dive}/${n}`)
   want(climb === n, `pier: a swimmer at its side climbs up on ${climb}/${n}`)
   want(ashore === n, `pier: stepping off a vessel stands her on the deck on ${ashore}/${n}`)

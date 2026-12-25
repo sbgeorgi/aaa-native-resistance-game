@@ -99,6 +99,7 @@ const REACH = 4.3, SEA_REACH = 16, CLICK_REACH = 9, LEFT_BEHIND = 90 // metres
 // Where the i-th drop that comes along with the hero lies
 const STEEP = 1.19 // rise per metre of about 50 degrees: from here on a slope is climbed, not walked
 const NOTHING: Part[] = []
+const SWIMMER: Girth = { r: HERO.r, tall: 1.2 } // she lies in the water: under the planks of a pier there is room for her at every tide
 const SPOT: Point = { x: 0, z: 0 }, LIE: Point = { x: 0, z: 0 }, LIE2: Point = { x: 0, z: 0 }, EDGE: Point = { x: 0, z: 0 } // scratch, never kept
 const gentler = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b)
 const beside = (p: Point, i: number) => ({ x: p.x + 1.5 + (i % 8) * 0.6, z: p.z + 1.5 + Math.floor(i / 8) * 0.8 })
@@ -485,6 +486,11 @@ export class Simulation {
     EDGE.x = bx
     EDGE.z = bz
     return b - a
+  }
+  /** Shallow enough to stand, with no room to stand up in */
+  private low(list: Part[], x: number, z: number) {
+    const bed = this.carry(list, x, z, this.y)
+    return bed > -0.6 && roofAt(list, x, z, bed + 0.1, 0) < bed + HERO.tall
   }
   /** The land as a wall: a riser higher than a step stops the body, and the way goes on along it */
   private bar(from: Point, next: Point, y: number) {
@@ -1405,6 +1411,7 @@ export class Simulation {
       offer('Board ' + (m.type === 4 ? j.ship.name : vessels[m.type].name), () => this.board(m.type, m, m.yaw, true))
       return
     }
+    const ladder = this.swimming && !this.drowning && !this.diving ? pierSide(j) : null // beside the planks: up first, the vessels are called from there
     let best = Infinity
     for (const o of this.nearby) {
       const delta = dist(j, o),
@@ -1420,7 +1427,7 @@ export class Simulation {
                   : o.kind === 'bounty'
                     ? 22
                     : 4.3
-      if (delta > r || (this.diving && /^(pier|outpost|bounty|door)$/.test(o.kind))) continue
+      if (delta > r || (o.kind === 'pier' && ladder) || (this.diving && /^(pier|outpost|bounty|door)$/.test(o.kind))) continue
       if (t?.speaker === o.name && this.goal && dist(o, this.goal) < 6) continue
       const score = delta + (o.kind === 'loot' ? 0.5 : 0) + (o.kind === 'animal' ? 1 : 0)
       if (score < best) {
@@ -1475,7 +1482,6 @@ export class Simulation {
       offer('Cast a line', () => this.water.angling.start())
       return
     }
-    const ladder = this.swimming && !this.drowning && !this.diving ? pierSide(j) : null
     if (ladder) {
       offer('Climb onto the pier', () => this.climbPier(ladder))
       return
@@ -1766,11 +1772,18 @@ export class Simulation {
       this.facing += delta(this.facing, this.first ? j.yaw : focal ? angle(j, focal) : c.guard ? j.yaw : dir) * clamp(dt * mix(15, 8.5, clamp((this.speed - 5) / 4)))
     const next = { x: j.x + dx, z: j.z + dz }
     const tread = onFoot ? this.carry(list, next.x, next.z, stand) : stand
-    this.confine(next, j, tread - stand > STEEP * Math.hypot(dx, dz) + 0.02 && steep < 0.2 ? tread : stand) // on stairs the feet are a tread higher at the end of the step
+    this.confine(next, j, tread - stand > STEEP * Math.hypot(dx, dz) + 0.02 && steep < 0.2 ? tread : stand, water ? SWIMMER : HERO) // on stairs the feet are a tread higher at the end of the step
     const shove = Math.hypot(next.x - j.x, next.z - j.z), most = Math.max(0.3, Math.hypot(dx, dz)) // led out of a stone while rolling at it: both together are no throw
     if (!this.below && shove > most + 1e-6) { next.x = mix(j.x, next.x, most / shove); next.z = mix(j.z, next.z, most / shove) }
     const deep = water && this.y < -1.2 // down there deep.walled() stops her at a face and she rises along it
     if (!deep) this.bar(j, next, stand)
+    if (water && this.low(list, next.x, next.z)) { // a swimmer under a pier turns back where the bed comes up
+      if (!this.low(list, next.x, j.z)) next.z = j.z
+      else {
+        next.x = j.x
+        if (this.low(list, j.x, next.z)) next.z = j.z
+      }
+    }
     this.climb = false
     let pace = 0
     if (onFoot) {
@@ -1829,7 +1842,7 @@ export class Simulation {
       const desired = this.drowning ? -3.5 : this.diving ? Math.min(roof, under + .9 + this.lift) : seaHeight - .74
       const ascent = clamp((desired - this.y) * 2.8, this.diving ? -3.6 : -2.9, this.diving ? 5 : 4.3)
       this.vy = mix(this.vy, ascent, 1 - Math.exp(-dt * (this.diving ? 4.2 : 7)))
-      this.y = Math.max(under, this.y + this.vy * dt)
+      this.y = Math.max(under, Math.min(this.y + this.vy * dt, roofAt(list, j.x, j.z, this.y + 0.9, 0.2) - 1.22)) // a wave does not lift her into what hangs over her
       const roped = line.under, kick = norm > 0 || i.holding('jump') // on the deep line the body moves by its own lungs
       if (roped) (this.y = line.swim(dt, before, seaHeight, under, kick)), (this.vy = -line.dive!.vy), (this.vx = this.vz = 0), (this.speed = kick ? 1.6 : 0.55) // finning, or hanging still
       this.air = 0

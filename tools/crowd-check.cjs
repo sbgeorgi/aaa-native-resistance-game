@@ -200,6 +200,14 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
     block(2, 2, 3)
     const same = struck('Raider', at(0, -1.5), at(0, 1.5), h + 2, { on: h + 2, kept: 5.5 })
     say('a Raider that gave up, now on her deck: seconds until it strikes her', same.t, 6)
+    // a shot past a corner: with 2 cm to spare it is not begun (in flight it would graze the stone), with 10 cm it is
+    for (const [room, want] of [[0.02, true], [0.1, false]]) {
+      s.barriers = [...keep, { x: flat.x + 1 + room, z: flat.z, r: 1.5, h: h + 4, parts: [S.part(flat.x + 1 + room, flat.z, 1, 1, 0, 0, h - 3, h + 4, true)] }]
+      put(at(0, -3))
+      const m = fight('Marksman', 1, at(0, 4))[0]
+      Object.assign(m, at(0, 4), { on: undefined })
+      say(`a shot with ${room} m to spare beside a wall is ${want ? 'not ' : ''}begun`, c.barred(m, s.j, false) === want ? 0 : 1, 0)
+    }
     s.barriers = keep
     for (const name of ['Raider', 'Rodelero', 'Ironclad']) say(`${name} 8 m off at 250 frames a second: seconds until it strikes her`, struck(name, at(0, 7), at(0, -1), s.floor(at(0, -1)), {}, 12, 1 / 250).t, 7)
   }
@@ -222,7 +230,7 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
       put(hero); s.speed = 0
       const shut = c.barred(m, s.j, false)
       tick()
-      if (shut && m.swings > swings) wasted++
+      if (shut && m.swings > swings && c.barred(m, s.j, false)) wasted++ // shut before and after: a step may open the line
       swings = m.swings
       if (s.j.hp < 1e6) break
     }

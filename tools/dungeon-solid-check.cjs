@@ -37,8 +37,38 @@ function through(plan, a, b) {
   return (inside * len) / (n || 1)
 }
 
+/** a melee foe from `from`, her standing at `her`: 20 s of its steps */
+function hunt(d, site, seed, from, her) {
+  const m = { ...from }
+  res.hunts++
+  for (let k = 0; k < 1200; k++) {
+    if (Math.hypot(m.x - her.x, m.z - her.z) < 1.6 && !d.sight(m, her)) return
+    const w = d.toward(m, her), l = Math.hypot(w.x - m.x, w.z - m.z) || 1, to = { x: m.x + ((w.x - m.x) / l) * Math.min(l, 0.06), z: m.z + ((w.z - m.z) / l) * Math.min(l, 0.06) }
+    d.confine(to, m)
+    m.x = to.x
+    m.z = to.z
+  }
+  res.stuck++
+  note('stuck', [site, seed, from.x, from.z, her.x, her.z, m.x, m.z])
+}
+/** can she get 2.5 m away from p, step by step? */
+function leaves(d, p) {
+  const key = (q) => Math.round(q.x * 10) + ',' + Math.round(q.z * 10), queue = [p], got = new Set([key(p)])
+  for (let a = 0; a < queue.length && queue.length < 1500; a++)
+    for (let w = 0; w < 8; w++) {
+      const q = { x: queue[a].x + Math.cos(w * 0.7854) * 0.3, z: queue[a].z + Math.sin(w * 0.7854) * 0.3 }
+      d.confine(q, queue[a])
+      if (Math.hypot(q.x - p.x, q.z - p.z) > 2.5) return true
+      const k = key(q)
+      if (!got.has(k)) (got.add(k), queue.push(q))
+    }
+  return false
+}
+// saves made under the old rules that stood in a closed nook
+const SAVES = { 0: [[4.22, -7.32]], 2: [[-40.13, -27.45]], 4: [[5.72, -7.32]], 7: [[27.62, -20.2]] }
+
 const seeds = [0, 1, 2, 3]
-const res = { gateSteps: 0, gateCrossed: 0, fuzzSteps: 0, throughStone: 0, wall2cm: 0, wallWorst: 0, solid3cm: 0, fallen: 0, fallenWrong: 0, sightPairs: 0, sightFalseClear: 0, things: 0, thingsOpen: 0, lensOpen: 0, stair: 0, stairSlope: 0, nearMissed: 0, cut: 0, cutWhat: [] }
+const res = { hunts: 0, stuck: 0, loads: 0, nooks: 0, gateSteps: 0, gateCrossed: 0, fuzzSteps: 0, throughStone: 0, wall2cm: 0, wallWorst: 0, solid3cm: 0, fallen: 0, fallenWrong: 0, sightPairs: 0, sightFalseClear: 0, things: 0, thingsOpen: 0, lensOpen: 0, stair: 0, stairSlope: 0, nearMissed: 0, cut: 0, cutWhat: [] }
 for (let site = 0; site < 8; site++)
   for (const seed of seeds) {
     const d = dungeon(site, seed, seed === 0), plan = d.plan
@@ -132,6 +162,22 @@ for (let site = 0; site < 8; site++)
         const o = (l.width / 2 + 0.12) * s
         things.push(l.dir === 0 ? { x: (l.x0 + l.x1) / 2 + o, z: end ? l.z1 : l.z0, model: 'jamb' } : { x: end ? l.x1 : l.x0, z: (l.z0 + l.z1) / 2 + o, model: 'jamb' })
       }
+    // and the great pieces the warden's set and the rooms are dressed with (their middles, as stage.ts draws them)
+    for (const r of plan.rooms) {
+      if (r.kind === 'secret') for (const e of [-1, 1]) things.push({ x: r.x + e * 2.4, z: r.z - 1.2 + e * 0.8, model: 'hoard' })
+      if (r.kind !== 'arena' && r !== plan.sealRoom) continue
+      const R = Math.min(r.w, r.d) / 2
+      for (let c = 0; c < 6; c++) {
+        const t = c * 1.047 + 0.3, x = r.x + Math.sin(t) * (R - 1.6), z = r.z + Math.cos(t) * (R - 1.6)
+        if (plan.tile(x, z) !== FLOOR || Math.abs(plan.floor({ x, z }) - r.h) > 0.05) continue
+        for (let q = 0; q < 2; q++) things.push({ x: x + Math.cos(t) * q * 0.9 + Math.cos(t + q * 0.5) * 0.375, z: z - Math.sin(t) * q * 0.9 - Math.sin(t + q * 0.5) * 0.375, model: 'drum' })
+      }
+    }
+    const main = plan.stations.find((s) => s.main)
+    if (site === 6 && main) for (let c = -5; c <= 5; c++) {
+      const a = c * 0.55, to = -1.7 - (c & 1) * 0.35, fx = Math.sin(main.yaw), fz = Math.cos(main.yaw)
+      things.push({ x: main.x + fz * a + fx * to, z: main.z - fx * a + fz * to, model: 'column' })
+    }
     for (const t of things) {
       if (!plan.open(t.x, t.z)) continue
       const p = { x: t.x, z: t.z }
@@ -165,6 +211,30 @@ for (let site = 0; site < 8; site++)
     }
     const goals = [...plan.rooms.map((r) => ['room ' + r.kind, r, 4]), ...plan.chests.map((c) => ['chest', c, 2.6]), ...plan.steles.map((c) => ['stele', c, 2.4]), ...Object.entries(plan.beats).flatMap(([id, l]) => l.map((p) => ['beat ' + id, p, 1.6]))]
     for (const [what, p, r] of goals) if (!reaches(p, r)) (res.cut++, res.cutWhat.push(`${site}/${seed} ${what} ${p.x.toFixed(1)},${p.z.toFixed(1)}`))
+    // ---- a foe gets to her beside furniture, and from beside furniture (the walk grid is coarser than the bodies)
+    const stood = [], beside = []
+    for (let n = 0; n < seen.length; n++) if (seen[n]) {
+      const p = { x: OX + (n % cols) * step, z: OZ + Math.floor(n / cols) * step }
+      ;(plan.walk[plan.at(p.x, p.z)] ? stood : beside).push(p)
+    }
+    const pick = (l) => l[Math.floor(rand() * l.length)]
+    for (let n = 0; n < 24; n++) {
+      // every other pair turned round: the foe is the one beside the furniture
+      const a = pick(beside), room = a && plan.owner[plan.at(a.x, a.z)]
+      let b
+      for (let q = 0; a && q < 2000 && !b; q++) { const c = pick(stood), l = Math.hypot(c.x - a.x, c.z - a.z); if (l > 4 && l < 12 && plan.owner[plan.at(c.x, c.z)] === room) b = c }
+      if (b) hunt(d, site, seed, n % 2 ? a : b, n % 2 ? b : a)
+    }
+    // ---- wherever a save or a drop puts her, she can walk away
+    const saves = seed === 0 ? (SAVES[site] ?? []).map(([x, z]) => ({ x, z })) : []
+    for (let n = 0; n < 60; n++) { const k = starts[Math.floor(rand() * starts.length)]; saves.push({ x: OX + (k % W) + rand(), z: OZ + Math.floor(k / W) + rand() }) }
+    for (const at of saves) {
+      if (!plan.open(at.x, at.z)) continue
+      const p = { ...at }
+      d.confine(p)
+      res.loads++
+      if (!leaves(d, p)) (res.nooks++, note('nook', [site, seed, at.x, at.z, p.x, p.z]))
+    }
   }
 console.log(JSON.stringify({ ...res, wallWorst: +res.wallWorst.toFixed(3), stair: +res.stair.toFixed(3), stairSlope: +res.stairSlope.toFixed(3), cutWhat: res.cutWhat.slice(0, 6) }))
 
@@ -181,5 +251,7 @@ if (res.lensOpen) bad.push(`${res.lensOpen} drawn things the lens does not know`
 if (!(res.stair <= 0.06)) bad.push(`stair treads ${res.stair.toFixed(3)} m from the walked floor`)
 if (res.nearMissed) bad.push(`near() missed ${res.nearMissed} walls or daises`)
 if (res.cut) bad.push(`${res.cut} places cut off by bodies`)
+if (res.stuck) bad.push(`${res.stuck} of ${res.hunts} foes never got to her`)
+if (res.nooks) bad.push(`${res.nooks} of ${res.loads} loads in a nook with no way out`)
 console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'dungeon solids ok')
 process.exit(bad.length ? 1 : 0)

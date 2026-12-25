@@ -19,7 +19,7 @@ export { cliffShape, landscape } from './src/game/village'
 export * as world from './src/game/world'
 export { wildSites } from './src/game/wilds'
 export { bakeScan } from './src/game/scan-kit'
-export * as solids from './src/game/solids'${stones ? "\nexport * as moulds from './src/game/moulds'" : ''}`, resolveDir: ROOT, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false, logLevel: 'error', external: stones ? [] : ['*/moulds'], tsconfig: path.join(ROOT, 'tsconfig.json') })
+export * as solids from './src/game/solids'${stones ? "\nexport * as moulds from './src/game/moulds'\nexport { Simulation } from './src/game/simulation'\nexport { fieldJourney } from './src/game/field'\nexport { populateMap } from './src/game/places'" : ''}`, resolveDir: ROOT, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false, logLevel: 'error', external: stones ? [] : ['*/moulds'], tsconfig: path.join(ROOT, 'tsconfig.json') })
   const mod = { exports: {} }
   globalThis.self ??= globalThis
   Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, (n) => (n.endsWith('/moulds') ? {} : require(n)))
@@ -86,11 +86,10 @@ function fit(tris, n, lo) {
     for (let e = 0; e < n * n; e++) if (sum[e]) top[e] = Math.max(lo - 0.6, Math.min(peak, top[e] + (1.2 * push[e]) / sum[e]))
   }
   for (let e = 0; e < n; e++) for (const o of [e, (n - 1) * n + e, e * n, e * n + n - 1]) top[o] = Math.min(top[o], lo)
-  const stone = Array.from(real, (h) => h > lo) // a point whose cells hold no stone is empty
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
-    let near = false
-    for (let b = Math.max(0, (k - 1) * FINE + 1); b < Math.min(m, (k + 1) * FINE); b++) for (let a = Math.max(0, (i - 1) * FINE + 1); a < Math.min(m, (i + 1) * FINE); a++) near ||= stone[b * m + a]
-    if (!near) top[k * n + i] = NONE
+    let near = lo // the highest stone in the cells round the point: it stands no higher, and is empty where they hold none
+    for (let b = Math.max(0, (k - 1) * FINE + 1); b < Math.min(m, (k + 1) * FINE); b++) for (let a = Math.max(0, (i - 1) * FINE + 1); a < Math.min(m, (i + 1) * FINE); a++) near = Math.max(near, real[b * m + a])
+    top[k * n + i] = near > lo ? Math.min(top[k * n + i], near) : NONE
   }
   return { n, half, lo, wide: Math.ceil(wide * 100) / 100, top: [...top].map((h) => Math.round(h * 1000) / 1000 + 0) }
 }

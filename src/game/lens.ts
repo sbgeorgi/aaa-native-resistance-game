@@ -20,7 +20,7 @@ type Floor = (p: Point) => number
 
 const WIDE = 0.2 // the room it keeps round it: the near plane's corners, and what a drawn wall stands out of its shape
 const BARE = 0.12 // less than this it never has; between the two it is on its way in
-const PULL = 26 // metres a second towards her, less her own speed
+const PULL = 25 // metres a second towards her, less her own speed
 const EASE = 5 // and back out
 const THIN = 0.5
 const TURN = 2.5 // radians a second it goes up or round at most
@@ -198,7 +198,7 @@ export function settle(s: Things, floor: Floor, head: Spot, p: Spot) {
     p.y = head.y + dy * k
     p.z = head.z + dz * k
   }
-  for (let i = 0; i < 4 && p.y < under(s, floor, p.x, p.z) + 0.1; i++) { // in a cleft: closer to her head
+  for (let i = 0; i < 8 && p.y < under(s, floor, p.x, p.z) + 0.1; i++) { // in a cleft: closer to her head
     p.x = (p.x + head.x) / 2
     p.y = (p.y + head.y) / 2
     p.z = (p.z + head.z) / 2

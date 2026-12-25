@@ -135,6 +135,7 @@ const LINKS: [number, number, number][] = [
   [1, 2, 1], [2, 3, 0.35], [2, 6, 0.35], [3, 4, 1], [4, 5, 1], [6, 7, 1], [7, 8, 1], [9, 10, 1], [10, 11, 1], [12, 13, 1], [13, 14, 1],
 ]
 // hands and feet ride a little high, so fingers and toes past the joint do not dip into the ground
+const WIDE: number[] = [] // the reach of each part near the body being stepped
 const RADIUS = [0.12, 0.13, 0.12, 0.08, 0.06, 0.065, 0.08, 0.06, 0.065, 0.095, 0.075, 0.07, 0.095, 0.075, 0.07]
 const MASS = [16, 14, 5, 3, 2, 1.2, 3, 2, 1.2, 7, 4, 2, 7, 4, 2]
 // The share of a felling blow each joint takes (RAG order). The difference between joints is what turns the body over; one speed for
@@ -210,6 +211,7 @@ export class Ragdoll {
     const n = Math.min(10, Math.max(1, Math.round(dt * 120))), h = 1 / 120
     // the caller hands over every tree and wall of the island: keep the few in reach, or 15 points times 10 steps go through them all
     const { x: hx, z: hz } = this.p[0], near = parts.filter((o) => { const far = extent(o) + 4 * this.size; return Math.abs(o.x - hx) < far && Math.abs(o.z - hz) < far })
+    for (let j = 0; j < near.length; j++) WIDE[j] = extent(near[j])
     const drag = this.age > 1.3 ? 0.97 : 0.9965 // what still twitches after the fall dies away
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < 15; i++) {
@@ -239,7 +241,9 @@ export class Ragdoll {
         for (let i = 0; i < 15; i++) {
           const p = this.p[i], r = RADIUS[i] * this.size
           let y = floor(p.x, p.z) + r
-          for (const o of near) { // on the top it came down on, or out of the side it came in by, whichever is the shorter way
+          for (let j = 0; j < near.length; j++) { // on the top it came down on, or out of the side it came in by, whichever is the shorter way
+            const o = near[j], wide = WIDE[j] + r
+            if (Math.abs(o.x - p.x) >= wide || Math.abs(o.z - p.z) >= wide) continue // most are out of this joint's reach: no measuring
             const seen = o.mould ? Math.min(p.y, o.hi - 0.01) : p.y, side = gap(o, p.x, p.z, seen)
             if (side >= r) continue
             const up = topAt(o, p.x, p.z) + r
