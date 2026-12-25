@@ -404,11 +404,11 @@ function mutants(game) {
   const rows = game.lib.SHAPES, map = (i, to) => (list) => list.map((q) => q.map((v, k) => (k === i ? to(v, q) : v))) // a row's piece: x, z, w, d, round, lo, hi, deck
   const broken = [
     ['house', 'its row is lost', () => undefined],
-    ['Conuco', 'no part at all', () => []],
+    ['Cage', 'no part at all', () => []],
     ['Palisade', '0.5 m too thick', map(3, (d) => d + 0.5)],
     ['Palisade', 'half as long', map(2, (w) => w * 0.5)],
-    ['pier', 'decks 0.4 m too high', map(6, (hi, q) => (q[7] ? hi + 0.4 : hi))],
-    ['Strongbox', 'a platform with nothing drawn under it', (list) => [...list, [0, 3, 0.5, 0.5, 0, -1, 0.3, 1]]],
+    ['marker', 'its top 0.4 m too high', map(6, (hi, q) => (q[7] ? hi + 0.4 : hi))],
+    ['Cage', 'a platform with nothing drawn under it', (list) => [...list, [0, 3, 0.5, 0.5, 0, -1, 0.3, 1]]],
   ]
   const out = broken.map(([name, what, change]) => {
     const was = rows[name], sound = !run(game, [name]), now = change(was)
