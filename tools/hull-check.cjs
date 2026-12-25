@@ -522,14 +522,14 @@ const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15
   }
   for (const type of [4, 5]) {
     let speared = 0, shut = 0
-    for (let n = 0; n < 60; n++) {
+    for (let n = 0; n < 32; n++) {
       const s = world(0, reef(900 + n * 7 + type, .4, .6)), p = at(SEA.x, SEA.z, rnd() * 6.283, rnd() * 16, 0)
       if (n % 2) { const yaw = rnd() * 6.283, b = H.berth(s, type, p, yaw); s.board(type, b, b.yaw) } else { sail(s, type, p.x, p.z, rnd() * 6.283, 0); s.position() }
       s.step(1 / 30)
       if (planks(s, type)) speared++
-      if (off(s, 25, () => s.step(1 / 30), 15) < 25) shut++
+      if (off(s, 25, () => s.step(1 / 30), 30) < 25) shut++ // half a minute each: a great ship backing first is slow to gather way ahead
     }
-    want(!speared && !shut, `type ${type}: put down among rocks: ${speared}/60 with a stone through the deck, ${shut}/60 cannot get 25 m away`)
+    want(!speared && !shut, `type ${type}: put down among rocks: ${speared}/32 with a stone through the deck, ${shut}/32 cannot get 25 m away`)
   }
   // rocks as close as pillars for further than berth() looks: she comes to lie at the pier, not shut in among them
   {

@@ -6,7 +6,7 @@ import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
 import { HERO, changes, deckAt, deepest, reach, type Girth, type Part } from './solids'
-import { reaches, tread } from './wildlife'
+import { hem, tread } from './wildlife'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -651,25 +651,12 @@ export function createVillagers() {
     return v.x !== x || v.z !== z
   }
 
-  // a search looks at the same places over and over in one tick: each 2 m square keeps the shapes in reach of a walker in it for that long
-  const squares = new Map<number, Part[]>()
-  let squared = -1
-  function round(s: Simulation, p: Point) {
-    if (squared !== s.time) { squares.clear(); squared = s.time }
-    const x = Math.round(p.x / 2), z = Math.round(p.z / 2), key = x * 65536 + z
-    let list = squares.get(key)
-    if (!list) {
-      const mid = { x: x * 2, z: z * 2 }
-      squares.set(key, (list = s.near(mid).filter((o) => reaches(o, mid, WALKER.r + 1.1))))
-    }
-    return list
-  }
   /** The height of the feet after walking straight from (x, z) by (dx, dz), or NaN when a stone, a drop or the sea is in the way */
   function leg(s: Simulation, x: number, z: number, y: number, dx: number, dz: number) {
     const n = Math.ceil(Math.hypot(dx, dz) / 0.25)
     for (let k = 1; k <= n; k++) {
       set(body, x + (dx * k) / n, z + (dz * k) / n)
-      const list = round(s, body), h = ground(body), foot = Math.max(h, deckAt(list, body.x, body.z, y))
+      const list = hem(s, body), h = ground(body), foot = Math.max(h, deckAt(list, body.x, body.z, y))
       if (h < 0 || foot < y - 1.2 || deepest(list, body.x, body.z, foot, WALKER) > 0 || (foot > y && deepest(list, body.x, body.z, y, WALKER) > 0)) return NaN
       y = foot
     }

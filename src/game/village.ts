@@ -288,7 +288,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const q = parts[name === 'fire' ? 0 : 1], r = q.round + HERO.r
     let low = 999
     for (let k = 0; k < 16; k++) low = Math.min(low, ground({ x: x + Math.cos((k * Math.PI) / 8) * r, z: z + Math.sin((k * Math.PI) / 8) * r }, a))
-    if (name === 'fire') q.dome = Math.max(0, q.hi - (low + STEP - 0.02))
+    if (name === 'fire') q.dome = Math.max(0, Math.min(0.1, q.hi - (low + STEP - 0.02))) // no lower: the stones are drawn level
     else q.lo = Math.min(q.lo, low + HERO.tall - 0.05)
     return parts
   }

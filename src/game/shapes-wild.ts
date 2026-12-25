@@ -48,7 +48,7 @@ export const WILD_SHAPES: Record<string, Rows> = {
     [-0.2, 0.25, 0.35, 0.05, 0.12, -0.6, 2.1, 0], [1.65, -1.35, 0.15, 0.05, 0.3, 1.25, 1.6, 0], // the back of the mouth, the overhang behind the right jaw
   ],
   // sharpened stakes leaning out toward their front; the rail behind them runs longer and holds a body only from below
-  Stakes: [[0, 0.46, 1.84, 0.42, 0.03, -0.5, 1.5, 0], [0, -0.15, 1.84, 0.25, 0.03, -0.9, 0, 0], [0, -0.08, 1.98, 0.06, 0.03, -0.9, 0.22, 0]],
+  Stakes: [[0, 0.46, 1.84, 0.42, 0.03, -0.5, 1.5, 0], [0, -0.18, 1.84, 0.28, 0.03, -0.9, 0, 0], [0, -0.08, 1.98, 0.06, 0.03, -0.9, 0.22, 0]],
   // the rail and its posts, then the baskets: their outlines, and a top on the two that stand up
   FishRack: [
     [0.02, 0.01, 1.34, 0.11, 0.03, -0.4, 1.75, 0], [-1.23, 0, 0.04, 0.46, 0.05, -0.4, 1.2, 0], [1.19, 0, 0.04, 0.46, 0.05, -0.4, 0.6, 0],

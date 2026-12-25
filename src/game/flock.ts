@@ -56,8 +56,13 @@ function topOf(parts: Solid[], x: number, z: number) {
 /** Nothing of w comes within `room` of a sandpiper at q. A pebble is a step for her but not for a bird: a side is read at the sand, where it is widest */
 function offOf(w: Barrier, q: Point, room: number) {
   if (!w.parts) return dist(w, q) >= w.r + room
-  const y = ground(q)
-  for (const o of w.parts) if (Math.abs(o.x - q.x) < reach(o) + room && Math.abs(o.z - q.z) < reach(o) + room && o.lo < y + 0.3 && (o.mould ? o.hi : topAt(o, q.x, q.z)) > y + 0.02 && gap(o, q.x, q.z, y) < room) return false
+  let y = NaN // the ground is dear: only for what is near
+  for (const o of w.parts) {
+    const far = reach(o) + room
+    if (Math.abs(o.x - q.x) >= far || Math.abs(o.z - q.z) >= far) continue
+    if (y !== y) y = ground(q)
+    if (o.lo < y + 0.3 && (o.mould ? o.hi : topAt(o, q.x, q.z)) > y + 0.02 && gap(o, q.x, q.z, y) < room) return false
+  }
   return true
 }
 

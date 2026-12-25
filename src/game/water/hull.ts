@@ -185,6 +185,7 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
   return HELM
 }
 
+const BEND = 0.05, STRAIGHT = [0], BENDS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5] // radians in half a metre (round 10 m, as a great ship turns), and how far round
 /** A way out of here, ahead or astern, longer than she is: a stone standing inside her would have to come out through her side, and a pocket among the rocks shuts her in.
  *  With `bends` she may turn up to a right angle on the way. Out of what she touches, never further in */
 function leaves(s: Simulation, type: number, x: number, z: number, yaw: number, bends: number[]) {
@@ -203,16 +204,15 @@ function leaves(s: Simulation, type: number, x: number, z: number, yaw: number, 
   }
   return false
 }
-const BEND = 0.05, STRAIGHT = [0], BENDS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5] // radians in half a metre: a circle of 10 m, as a great ship turns; how far round
 
 const roomy = (s: Simulation, type: number, x: number, z: number, yaw: number) => !overlap(s, type, x, z, yaw) && leaves(s, type, x, z, yaw, STRAIGHT)
 
 /** Where a called or claimed hull comes to lie: at p, or the nearest free water round it; from a lake too small for her, at the pier */
 export function berth(s: Simulation, type: number, p: Point, yaw: number) {
-  if (roomy(s, type, p.x, p.z, yaw)) return { x: p.x, z: p.z, yaw }
+  if (!overlap(s, type, p.x, p.z, yaw) && leaves(s, type, p.x, p.z, yaw, BENDS)) return { x: p.x, z: p.z, yaw }
   const pier = place(nearSite(p).id, slip(type), -11)
   for (const c of [p, pier])
-    for (let r = c === p ? 1 : 0; r <= 40; r++)
+    for (let r = 1; r <= 40; r++)
       for (let k = 0; k < 16; k++) {
         const a = yaw + (k * Math.PI) / 8, x = c.x + Math.sin(a) * r, z = c.z - Math.cos(a) * r
         if (roomy(s, type, x, z, yaw)) return { x, z, yaw }

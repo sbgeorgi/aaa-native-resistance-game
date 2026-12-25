@@ -169,11 +169,19 @@ const FORMS: Record<string, Form> = {
     -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9, -9,
   ] },
 }
+// How much further out than its model a form's side stops a body (size 1): a low flank is drawn wider at the foot than where the rules read it.
+// tools/rocks-check.cjs holds the sides to within 0.03 of the model on the middle
+const GROW: Record<string, number> = { blob: 0.03, blobLow: 0.03, rock_face_01: 0.02, rock_face_02: 0.008, namaqualand_boulder_02: 0.022, rock_moss_set_01: 0.03 }
 const made: Record<string, Mould> = {}
 /** The form of a drawn stone, worked out the first time it is asked for */
 export function stoneForm(name: string): Mould {
   const f = FORMS[name]
-  return (made[name] ??= mould(f.n, f.half, f.lo, f.top))
+  let m = made[name]
+  if (!m) {
+    m = made[name] = mould(f.n, f.half, f.lo, f.top)
+    for (let i = 0; i < m.sides.length; i++) m.sides[i] -= GROW[name]
+  }
+  return m
 }
 /** Radius of the circle round it at size 1 */
 export function stoneWide(name: string) {

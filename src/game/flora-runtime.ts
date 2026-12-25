@@ -52,28 +52,30 @@ function spread(model: Plant, tree: Scatter, island: Site): Part[] {
   return [rock(form, tree.x, tree.y, tree.z, tree.yaw, tree.scale), ...limbs(model, tree, island, thick, cut)]
 }
 type Limb = { key: number; x0: number; x1: number; z0: number; z1: number; lo: number; hi: number; far: number } // a short piece of bark, model units; far: its reach from the axis
-const limbLists = new WeakMap<Plant, Limb[]>(), PIECE = 0.35, LIMBS = 5 // solids a tree's limbs get at most: every step beside it goes through them
-/** The bark of a model in short pieces, as far up as a hillside can meet it (shortcut: ground that climbs up to 1.3 m a metre) */
+const limbLists = new WeakMap<Plant, Limb[]>(), PIECE = 0.35, CLIMB = 2, HEAD = 1.75, LIMBS = 5 // CLIMB: the steepest ground, metres a metre; HEAD: a limb higher over it is walked under; LIMBS: solids a tree's limbs get at most: every step beside it goes through them
+/** The bark of a model in short pieces, as far up as a hillside can meet it (shortcut: ground no steeper than CLIMB) */
 function limbsOf(model: Plant): Limb[] {
   let list = limbLists.get(model)
   if (list) return list
-  const cells = new Map<number, Limb>(), v = [new T.Vector3(), new T.Vector3(), new T.Vector3()], q = new T.Vector3()
+  const cells = new Map<number, Limb>(), core = model.trunk + 0.07 // closer to the axis the trunk's own post holds it, at any size
   for (const { geometry, bark } of model.meshes) {
     if (!bark) continue
-    const pos = geometry.getAttribute('position'), index = geometry.index
-    for (let t = 0; t + 2 < (index ?? pos).count; t += 3) {
-      v.forEach((p, k) => p.fromBufferAttribute(pos, index ? index.getX(t + k) : t + k))
-      if (v.every((p) => p.y > 4.5 + 1.3 * Math.hypot(p.x, p.z))) continue
-      const n = Math.max(1, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[1].distanceTo(v[2]), v[2].distanceTo(v[0])) / (PIECE / 2)))
-      for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
-        q.copy(v[0]).multiplyScalar(1 - (a + b) / n).addScaledVector(v[1], a / n).addScaledVector(v[2], b / n)
-        const key = (Math.floor(q.x / PIECE) + 512) * 1048576 + (Math.floor(q.z / PIECE) + 512) * 1024 + Math.floor(q.y / PIECE) + 512, c = cells.get(key), far = Math.hypot(q.x, q.z)
-        if (!c) cells.set(key, { key, x0: q.x, x1: q.x, z0: q.z, z1: q.z, lo: q.y, hi: q.y, far })
-        else { c.x0 = Math.min(c.x0, q.x); c.x1 = Math.max(c.x1, q.x); c.z0 = Math.min(c.z0, q.z); c.z1 = Math.max(c.z1, q.z); c.lo = Math.min(c.lo, q.y); c.hi = Math.max(c.hi, q.y); c.far = Math.max(c.far, far) }
+    const p = geometry.getAttribute('position').array, index = geometry.index?.array, count = index?.length ?? p.length / 3 // asFloat() packed them
+    for (let t = 0; t + 2 < count; t += 3) {
+      const a = 3 * (index ? index[t] : t), b = 3 * (index ? index[t + 1] : t + 1), c = 3 * (index ? index[t + 2] : t + 2)
+      const da = Math.hypot(p[a], p[a + 2]), db = Math.hypot(p[b], p[b + 2]), dc = Math.hypot(p[c], p[c + 2])
+      if (Math.max(da, db, dc) < core || (p[a + 1] > 3.8 + CLIMB * da && p[b + 1] > 3.8 + CLIMB * db && p[c + 1] > 3.8 + CLIMB * dc)) continue
+      const abx = p[b] - p[a], aby = p[b + 1] - p[a + 1], abz = p[b + 2] - p[a + 2], acx = p[c] - p[a], acy = p[c + 1] - p[a + 1], acz = p[c + 2] - p[a + 2]
+      const n = Math.max(1, Math.ceil(Math.max(Math.hypot(abx, aby, abz), Math.hypot(acx, acy, acz), Math.hypot(acx - abx, acy - aby, acz - abz)) / (PIECE / 2)))
+      for (let i = 0; i <= n; i++) for (let k = 0; i + k <= n; k++) {
+        const x = p[a] + (abx * i + acx * k) / n, y = p[a + 1] + (aby * i + acy * k) / n, z = p[a + 2] + (abz * i + acz * k) / n, far = Math.hypot(x, z)
+        const key = (Math.floor(x / PIECE) + 512) * 1048576 + (Math.floor(z / PIECE) + 512) * 1024 + Math.floor(y / PIECE) + 512, o = cells.get(key)
+        if (!o) cells.set(key, { key, x0: x, x1: x, z0: z, z1: z, lo: y, hi: y, far })
+        else { o.x0 = Math.min(o.x0, x); o.x1 = Math.max(o.x1, x); o.z0 = Math.min(o.z0, z); o.z1 = Math.max(o.z1, z); o.lo = Math.min(o.lo, y); o.hi = Math.max(o.hi, y); o.far = Math.max(o.far, far) }
       }
     }
   }
-  list = [...cells.values()].sort((a, b) => a.key - b.key) // column by column, from below
+  list = [...cells.values()].filter((l) => l.far >= core).sort((a, b) => a.key - b.key) // column by column, from below
   limbLists.set(model, list)
   return list
 }
@@ -81,18 +83,25 @@ function limbsOf(model: Plant): Limb[] {
  *  high over the foot. `thick`: radius of the trunk's own post, `held`: up to here (model units) spread() holds the bark */
 function limbs(model: Plant, tree: Scatter, island: Site, thick: number, held: number): Part[] {
   const out: Part[] = [], c = Math.cos(tree.yaw) * tree.scale, s = Math.sin(tree.yaw) * tree.scale, at = { x: 0, z: 0 }
-  let last: Limb | undefined
+  let last: Limb | undefined, high = -Infinity // the ground round the tree, with a metre to spare: most limbs are out of its reach at once
+  for (let k = 0; k < 16; k++) {
+    const far = k < 8 ? 2 : 4
+    at.x = tree.x + Math.cos(k * 0.7854) * far
+    at.z = tree.z + Math.sin(k * 0.7854) * far
+    high = Math.max(high, bare(at, island) - tree.y)
+  }
+  high += 1 + HEAD
   const place = (l: Limb) => {
     const x = (l.x0 + l.x1) / 2, z = (l.z0 + l.z1) / 2
     out.push(post(tree.x + x * c + z * s, tree.z + z * c - x * s, 0, 0, Math.max(0.05, (Math.hypot(l.x1 - l.x0, l.z1 - l.z0) / 2) * tree.scale - 0.06), 0, tree.y + l.lo * tree.scale, tree.y + l.hi * tree.scale))
   }
   for (const l of limbsOf(model)) {
-    if (l.hi <= held || l.far * tree.scale < thick + 0.12) continue
+    if (l.lo * tree.scale > high || l.hi <= held || l.far * tree.scale < thick + 0.12) continue
     const x = (l.x0 + l.x1) / 2, z = (l.z0 + l.z1) / 2
     at.x = tree.x + x * c + z * s
     at.z = tree.z + z * c - x * s
     const g = bare(at, island) - tree.y
-    if (l.lo * tree.scale > g + 1.75 || l.hi * tree.scale < g + STEP) continue
+    if (l.lo * tree.scale > g + HEAD || l.hi * tree.scale < g + STEP) continue
     if (last && l.key === last.key + 1) last = { key: l.key, x0: Math.min(last.x0, l.x0), x1: Math.max(last.x1, l.x1), z0: Math.min(last.z0, l.z0), z1: Math.max(last.z1, l.z1), lo: last.lo, hi: l.hi, far: 0 } // on top of the last: one post
     else { if (last) place(last); last = l }
   }
