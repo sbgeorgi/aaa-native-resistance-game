@@ -54,7 +54,7 @@ function hunt(d, site, seed, from, her) {
 /** [temple, seed, foe x, z, her x, z] */
 const STUCK = [[0, 1, -59.5, -90, -49, -89.75], [5, 0, -30, -55.5, -20.75, -55.75], [2, 1, -21.5, -23.5, -13, -25.75],
   // a step past the door of a cut-off corner sent the foe back, for good; a way through a rite fixture's cell
-  [0, 0, -19.38, -67.45, -27.02, -71.49], [5, 0, -68.5, -70.5, -69.4, -75.5], [5, 0, 1.5, -1.5, 6.58, -2.14]]
+  [0, 0, -19.38, -67.45, -27.02, -71.49], [5, 0, -68.5, -70.5, -69.4, -75.5], [5, 0, 1.5, -1.5, 6.58, -2.14], [6, 0, -73.77, -95.54, -63.06, -97.74]]
 /** can she get 2.5 m away from p, step by step? */
 function leaves(d, p) {
   const key = (q) => Math.round(q.x * 10) + ',' + Math.round(q.z * 10), queue = [p], got = new Set([key(p)])
@@ -242,6 +242,19 @@ for (let site = 0; site < 8; site++)
       if (!leaves(d, p)) (res.nooks++, note('nook', [site, seed, at.x, at.z, p.x, p.z]))
     }
   }
+// every room is on the walk grid once the gates are open: layouts where a drum before a door, or pinch() itself, once cut some off
+const lostRooms = []
+for (const [site, seed] of [[0, 2], [1, 8], [3, 2], [4, 20], [4, 51], [5, 32], [7, 4], [0, 99]]) {
+  const plan = dungeon(site, seed, false).plan
+  for (const g of plan.gates) plan.openGate(g)
+  const q = [plan.at(0, 2.5)], got = new Set(q)
+  for (let a = 0; a < q.length; a++) for (const m of [q[a] - 1, q[a] + 1, q[a] - W, q[a] + W]) if (!got.has(m) && plan.walk[m]) (got.add(m), q.push(m))
+  for (const r of plan.rooms) {
+    let near = false
+    for (let i = -6; i <= 6; i++) for (let k = -6; k <= 6; k++) if (got.has(plan.at(r.x + i, r.z + k))) near = true
+    if (!near) lostRooms.push(`${site}/${seed} ${r.kind}`)
+  }
+}
 console.log(JSON.stringify({ ...res, wallWorst: +res.wallWorst.toFixed(3), stair: +res.stair.toFixed(3), stairSlope: +res.stairSlope.toFixed(3), cutWhat: res.cutWhat.slice(0, 6) }))
 
 if (process.env.WHY) { for (const [k, v] of Object.entries(why)) { const c = {}; if (typeof v[0] === 'string') { for (const x of v) c[x] = (c[x] ?? 0) + 1; console.log(k, JSON.stringify(c)) } else console.log(k, v.length, JSON.stringify(v.slice(0, 4))) } }
@@ -256,6 +269,7 @@ if (res.thingsOpen) bad.push(`${res.thingsOpen} drawn things a body goes through
 if (res.lensOpen) bad.push(`${res.lensOpen} drawn things the lens does not know`)
 if (!(res.stair <= 0.06)) bad.push(`stair treads ${res.stair.toFixed(3)} m from the walked floor`)
 if (res.nearMissed) bad.push(`near() missed ${res.nearMissed} walls or daises`)
+if (lostRooms.length) bad.push(`${lostRooms.length} rooms cut off on the walk grid: ${lostRooms.slice(0, 4).join(', ')}`)
 if (res.cut) bad.push(`${res.cut} places cut off by bodies`)
 if (res.stuck) bad.push(`${res.stuck} of ${res.hunts} foes never got to her`)
 if (res.nooks) bad.push(`${res.nooks} of ${res.loads} loads in a nook with no way out`)

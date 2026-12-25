@@ -838,7 +838,7 @@ function dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, g
       for (const f of plan.drums) {
         if (f.room !== r.id) continue
         m.add(wallMat, pipe, at3(f.x, r.h + 0.3, f.z, f.r, 0.75, f.r, Math.PI / 2, f.yaw), r.h)
-        if (f.q) continue
+        if (f.q && plan.drums.some((o) => o.room === f.room && o.c === f.c && !o.q)) continue // one chain to a column, whichever of its drums lies
         const c = f.c, t = c * 1.047 + 0.3
         const px = r.x + Math.sin(t + 0.5) * R * 0.6, pz = r.z + Math.cos(t + 0.5) * R * 0.6, end = r.h + 4.6 + hash(c, r.id)
         chain(px, pz, r.h + 10, end, r.h)

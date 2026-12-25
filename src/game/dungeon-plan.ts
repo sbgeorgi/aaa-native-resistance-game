@@ -344,7 +344,9 @@ export class Plan {
     for (const r of this.rooms) {
       if (r.kind === 'secret')
         for (const e of [-1, 1]) {
-          const x = r.x + e * 2.4, z = r.z - 1.2 + e * 0.8
+          let x = r.x + e * 2.4, z = r.z - 1.2 + e * 0.8
+          // a bank before the door goes across the room, near the other side wall
+          if (this.before(x, z, 2.5)) (x = r.x - e * 2.4), (z = r.z + 2.2)
           this.hoard.push({ room: r.id, x, y: r.h, z, r: 0.85 })
           this.box(x, z, 0.85, 0.72, 0.47, 0, 0.6)
         }
@@ -357,13 +359,16 @@ export class Plan {
           const o = { room: r.id, c, q, x: x + Math.cos(t) * q * 0.9, z: z - Math.sin(t) * q * 0.9, yaw: t + Math.PI / 2 + q * 0.5, r: 0.42 - q * 0.06 }
           // drawn 0.75 long from (x, z) along its yaw
           const mx = o.x + Math.sin(o.yaw) * 0.375, mz = o.z + Math.cos(o.yaw) * 0.375
-          // nothing lies before a doorway: with the jambs it would shut a room off the walk grid
-          if (this.links.some((l) => Math.hypot(Math.max(l.x0 - mx, 0, mx - l.x1), Math.max(l.z0 - mz, 0, mz - l.z1)) < 2.5)) continue
+          if (this.before(mx, mz, 2)) continue
           this.drums.push(o)
           this.box(mx, mz, o.r, 0.375, 0.3 + o.r, o.yaw, 0.1)
         }
       }
     }
+  }
+  /** Is this spot before a doorway? Nothing lies there: with the jambs it would shut a room off the walk grid */
+  private before(x: number, z: number, far: number) {
+    return this.links.some((l) => Math.hypot(Math.max(l.x0 - x, 0, x - l.x1), Math.max(l.z0 - z, 0, z - l.z1)) < far)
   }
   /** Recomputes where a body fits: after a gate moves, a pot breaks or something is set down. */
   private pave() {
