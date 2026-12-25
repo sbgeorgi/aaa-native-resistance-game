@@ -5,7 +5,7 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
-import { HERO, deepest, free, ray, type Girth } from './solids'
+import { HERO, deepest, ray, type Girth } from './solids'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -251,9 +251,9 @@ export function createVillagers() {
       v.partner = -1
       m.holds = false
       const x = shop.x + (v.k % 2 ? 0.2 : -2), z = shop.z - (v.k % 2 ? 2 : 0.4)
-      // the counter or a rock may cover that spot: stand beside it, not for ever in front of it
+      // the counter or rocks may cover that spot: take the first open place round it, never one that two stones push back and forth
       set(next, x, z)
-      free(s.near(next), next, ground(next), HERO)
+      for (let n = 1; n < 32 && !dry(next, -0.1, 14, HERO.r); n++) set(next, x + Math.sin(n * 2.4) * (0.3 + n * 0.1), z - Math.cos(n * 2.4) * (0.3 + n * 0.1))
       if (!goTo(v, m, next.x, next.z, 'gather', angle(v, shop))) { m.wait = 2; return }
       if ((m.wait -= dt) > 0) return
       const n = folk.length, from = Math.floor(rng() * n)
