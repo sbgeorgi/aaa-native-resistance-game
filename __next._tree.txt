@@ -3,9 +3,9 @@
 :HL["/aaa-native-resistance-game/_next/static/css/d27275536b355666.css","style"]
 :HL["/aaa-native-resistance-game/_next/static/css/708ea87a0d8a3e8c.css","style"]
 :HL["/aaa-native-resistance-game/_next/static/css/6f49c0bae65c89fd.css","style"]
-:HL["/aaa-native-resistance-game/_next/static/css/509ae4268d989fd5.css","style"]
-:HL["/aaa-native-resistance-game/_next/static/css/86fd3ce7148202f1.css","style"]
+:HL["/aaa-native-resistance-game/_next/static/css/e90e973c224c59c2.css","style"]
+:HL["/aaa-native-resistance-game/_next/static/css/6e253fb53267d9e4.css","style"]
 :HL["/aaa-native-resistance-game/_next/static/css/04b40f16062d8c51.css","style"]
 :HL["/aaa-native-resistance-game/_next/static/css/7ff1bb904968043e.css","style"]
 1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"uvYjtORlsrDIAuUwewVGS","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"fjMVirNkqc-bICozHsPTC","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
