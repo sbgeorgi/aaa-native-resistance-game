@@ -167,16 +167,9 @@ for (let site = 0; site < 8; site++)
         things.push(l.dir === 0 ? { x: (l.x0 + l.x1) / 2 + o, z: end ? l.z1 : l.z0, model: 'jamb' } : { x: end ? l.x1 : l.x0, z: (l.z0 + l.z1) / 2 + o, model: 'jamb' })
       }
     // and the great pieces the warden's set and the rooms are dressed with (their middles, as stage.ts draws them)
-    for (const r of plan.rooms) {
-      if (r.kind === 'secret') for (const e of [-1, 1]) things.push({ x: r.x + e * 2.4, z: r.z - 1.2 + e * 0.8, model: 'hoard' })
-      if (r.kind !== 'arena' && r !== plan.sealRoom) continue
-      const R = Math.min(r.w, r.d) / 2
-      for (let c = 0; c < 6; c++) {
-        const t = c * 1.047 + 0.3, x = r.x + Math.sin(t) * (R - 1.6), z = r.z + Math.cos(t) * (R - 1.6)
-        if (plan.tile(x, z) !== FLOOR || Math.abs(plan.floor({ x, z }) - r.h) > 0.05) continue
-        for (let q = 0; q < 2; q++) things.push({ x: x + Math.cos(t) * q * 0.9 + Math.cos(t + q * 0.5) * 0.375, z: z - Math.sin(t) * q * 0.9 - Math.sin(t + q * 0.5) * 0.375, model: 'drum' })
-      }
-    }
+    // (stage.ts draws the gold banks and the fallen drums from these two lists)
+    for (const o of plan.hoard) things.push({ x: o.x, z: o.z, model: 'hoard' })
+    for (const o of plan.drums) things.push({ x: o.x + Math.sin(o.yaw) * 0.375, z: o.z + Math.cos(o.yaw) * 0.375, model: 'drum' })
     const main = plan.stations.find((s) => s.main)
     if (site === 6 && main) for (let c = -5; c <= 5; c++) {
       const a = c * 0.55, to = -1.7 - (c & 1) * 0.35, fx = Math.sin(main.yaw), fz = Math.cos(main.yaw)

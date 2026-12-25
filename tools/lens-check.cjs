@@ -108,6 +108,47 @@ function check(L, say) {
       Object.assign(was, e)
     }
   }
+  // any ceiling, however close over her head
+  for (const over of [0.005, 0.02, 0.06, 0.3]) {
+    seed = 4242
+    const slab = S.part(0, 0, 4, 4, 0.2, 0.3, 1.55 + over, 1.75 + over), low = [post(0, 0, 6, 2, { parts: [slab] })]
+    for (let c = 0; c < 60; c++) {
+      const l = L.lens(), t = L.things(), head = { x: span(-3, 3), y: 1.55, z: span(-3, 3) }, v = { head, past: { ...head }, yaw: span(0, 6.28), pitch: span(-0.3, 0.6), far: 4.05, side: 0.34, low: -99, want: 2.43 }, was = { x: 0, y: 0, z: 0 }, spin = span(-1.5, 1.5)
+      for (let f = 0; f < 120; f++) {
+        head.x = v.past.x += (c % 2) / 30
+        v.yaw += spin / 60
+        L.gather(t, low, head, 6, () => false)
+        L.follow(l, t, () => 0, v, 1 / 60, f === 0, false)
+        const e = { x: l.x, y: l.y, z: l.z }
+        L.settle(t, () => 0, head, e)
+        assert(S.ray([slab], head.x, head.y, head.z, e.x, e.y, e.z, 0) === 1, `a ceiling ${over} m over her: it is between her and the lens`)
+        if (f) assert(Math.hypot(e.x - was.x, e.y - was.y, e.z - was.z) < 0.7, `a ceiling ${over} m over her: a jump of ${Math.hypot(e.x - was.x, e.y - was.y, e.z - was.z).toFixed(2)} m`)
+        Object.assign(was, e)
+      }
+    }
+  }
+  // the fight turns her a fifth of a radian in one frame: with a wall beside her the lens gets round the corner without a snap
+  const worst = (list, floor, move) => {
+    const l = L.lens(), t = L.things(), head = { x: 0, y: 1.55, z: 0 }, v = { head, past: { ...head }, yaw: 0, pitch: 0.1, far: 4.05, side: 0.34, low: -99, want: 2.43 }, was = { x: 0, y: 0, z: 0 }
+    let jump = 0
+    for (let f = 0; f < 60; f++) {
+      move(v, f)
+      Object.assign(v.past, head)
+      L.gather(t, list, head, 6, () => false)
+      L.follow(l, t, floor, v, 1 / 60, f === 0, false)
+      const e = { x: l.x, y: l.y, z: l.z }
+      L.settle(t, floor, head, e)
+      if (f) jump = Math.max(jump, Math.hypot(e.x - was.x, e.y - was.y, e.z - was.z))
+      Object.assign(was, e)
+    }
+    return jump
+  }
+  for (const way of [1, -1]) for (let z = 1; z < 3; z += 0.25) {
+    // a wall beside the line of sight, its near corner `z` behind her
+    const wall = post(0, z, 9, 9, { parts: [S.part(way * -2.3, z + 0.3, 2, 0.3, 0, 0, -9, 9)] })
+    const jump = worst([wall], () => 0, (v, f) => { if (f === 20) v.yaw += way * 0.216 })
+    assert(jump < 1.1, `turned in one frame: a jump of ${jump.toFixed(2)} m, wall ${z} m behind her`) // 0.87 m of it is the turn
+  }
   // a ship's boom is ten times as long: a sandbank a few paces wide still counts
   for (let z = 8; z < 40; z += 0.37) {
     const l = L.lens(), bank = (p) => 6 - Math.abs(p.z - z) * 1.5, v = { head: { x: 0, y: 5, z: 0 }, past: { x: 0, y: 5, z: 0 }, yaw: 0, pitch: 0, far: 43, side: 0, low: 0.24, want: 0 }
@@ -130,7 +171,10 @@ if (process.argv[2] === 'mutant') {
     ['no other way round', 'if (level || straight >= v.want)', 'if (true)'],
     ['the ground is not seen', 'return floor(spot)', 'return -99'],
     ['a ceiling close over her does not count', 'if (from ? c < wide : c <= 0)', 'if (c < r)'],
-    ['it snaps in at a corner', 'i < 9 && hard', 'i < 1 && hard'],
+    ['it snaps in at a corner', 'i < 17 && hard', 'i < 1 && hard'],
+    ['it snaps in when she turns quickly', 'if (!cut && !level && hard < l.room - pull * dt)', 'if (!cut && !level && hard < l.room - pull * dt && Math.abs(turned) < dt * 6)'],
+    ['the end in a rock is not looked at', 'while (k > 0 && bare', 'while (k < 0 && bare'],
+    ['a ceiling is taken for a side', 'over - 0.001', 'over - 0.011'],
     ['long steps over the ground', 'Math.min(was * 0.5, 1.5)', '3.6'],
     ['changes are not seen', 'to.turn === changes.n && ', ''],
   ]) {

@@ -86,14 +86,14 @@ function under(floor: Floor, x: number, z: number) {
 function past(o: Part, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number) {
   one[0] = o
   if (Math.abs(ax - o.x) + Math.abs(az - o.z) > (reach(o) + r + 0.3) * 1.5) return ray(one, ax, ay, az, bx, by, bz, r)
-  const step = Math.max(0.1, 0.4 / Math.max(0.01, Math.hypot(bx - ax, by - ay, bz - az)))
+  const all = Math.max(0.01, Math.hypot(bx - ax, by - ay, bz - az)), step = Math.max(0.1, 0.4 / all)
   let wide = -1
   for (let from = 0; from < 1; from += step) {
     const x = ax + (bx - ax) * from, y = ay + (by - ay) * from, z = az + (bz - az) * from
-    const c = Math.max(gap(o, x, z, y), o.lo - y, y - (o.mould ? o.hi : topAt(o, x, z)))
+    const side = gap(o, x, z, y), over = Math.max(o.lo - y, y - (o.mould ? o.hi : topAt(o, x, z))), c = Math.max(side, over)
     if (from ? c < wide : c <= 0) return from || 1
-    wide = Math.max(wide, Math.min(r, c * Math.min(0.6, r * 2), c - 0.011))
-    const k = from + (1 - from) * ray(one, x, y, z, bx, by, bz, wide)
+    wide = Math.max(wide, Math.min(r, c * Math.min(0.6, r * 2), Math.max(side - 0.011, over - 0.001))) // ray() stops 1 cm before a side
+    const hit = ray(one, x, y, z, bx, by, bz, wide), k = hit < 1 ? Math.max(from, from + (1 - from) * hit - 0.02 / all) : 1 // it looks every 2 cm
     if (k < from + step || c > r + 0.3) return k
   }
   return 1
@@ -103,6 +103,12 @@ function clear(s: Things, ax: number, ay: number, az: number, bx: number, by: nu
   let k = 1
   for (const o of s.solid) k = Math.min(k, past(o, ax, ay, az, bx, by, bz, r))
   for (const o of s.rocks) k = Math.min(k, past(o, ax, ay - r, az, bx, by - r, bz, r))
+  // ray() may step over the edge of a rock and end in it: from there back to where it is free
+  const back = 0.05 / Math.max(0.05, Math.hypot(bx - ax, by - ay, bz - az))
+  for (const o of s.rocks) {
+    const bare = Math.min(r, gap(o, ax, az, ay) * 0.6) - 0.02
+    while (k > 0 && bare > 0 && ay + (by - ay) * k > o.lo - bare && gap(o, ax + (bx - ax) * k, az + (bz - az) * k, ay + (by - ay) * k) < bare) k = Math.max(0, k - back)
+  }
   return k
 }
 /** How much of the first `k` of the way from a on by d is `wide` metres over the ground */
@@ -188,18 +194,19 @@ export function follow(l: Lens, s: Things, floor: Floor, v: View, dt: number, cu
   }
   wish(v, l, l.climb, l.swing, 0)
   let hard = open(s, floor, v, l, 0, BARE)
-  if (!cut && !level && hard < l.room - pull * dt && Math.abs(turned) < dt * 6) { // a corner it did not foresee: it stays on this side until it is close enough to pass
+  if (!cut && !level && hard < l.room - pull * dt) { // a corner it did not foresee: it stays on this side until it is close enough to pass
+    const loose = Math.abs(turned) < dt * 6 ? 9 : Math.max(0.5, Math.abs(l.swing - l.round)) // how far from where it is to look: a quick turn is not held back for long
     const back = l.swing - round - turned, aside = (l.go.x * Math.cos(v.yaw + back) + l.go.z * Math.sin(v.yaw + back)) * dt / Math.max(1, l.room) // she walks on, it stands
     const slip = (SLIP * dt) / Math.max(1, l.room)
-    let best = l.swing, most = hard
-    for (let i = 0; i < 9 && hard < l.room - pull * dt; i++) { // or goes round with it as the corner comes, further only if it must
-      const far = Math.ceil(i / 2), way = back + aside + slip * far * (i % 2 ? 1 : -1)
-      wish(v, l, l.climb - up, way, 0)
+    let best = l.swing, tall = l.climb, most = hard
+    for (let i = 0; i < 17 && hard < l.room - pull * dt; i++) { // or goes round or over it as the corner comes, further only if it must
+      const far = Math.ceil(i / 4), to = i % 4, way = Math.max(l.round - loose, Math.min(back + aside + slip * (to === 1 ? far : to === 2 ? -far : 0), l.round + loose)), high = Math.min(1.3 - v.pitch, l.climb - up + slip * (to === 3 ? far : to ? 0 : -far))
+      wish(v, l, high, way, 0)
       const here = open(s, floor, v, l, 0, BARE)
       const worth = here - SLIP * dt * Math.max(0, far - 1)
-      if (worth > most) { most = worth; hard = here; best = way }
+      if (worth > most) { most = worth; hard = here; best = way; tall = high }
     }
-    if (best !== l.swing) l.climb -= up
+    l.climb = tall
     l.swing = best
     wish(v, l, l.climb, l.swing, 0)
   }

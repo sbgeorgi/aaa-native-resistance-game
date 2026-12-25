@@ -78,10 +78,10 @@ export function overlap(s: Simulation, type: number, x: number, z: number, yaw: 
 
 /** The pose sailTo() reached; into: 0 clear way or glancing, 1 straight into it */
 export const HELM = { x: 0, z: 0, yaw: 0, into: 0, rock: false }
-let held = 0
+let held = 0, slack = -1
 function take(s: Simulation, type: number, x: number, z: number, yaw: number) {
   const now = overlap(s, type, x, z, yaw)
-  if (now > held + 1e-9) return false
+  if (now > held + 1e-9 && !(HIT.deep <= slack)) return false
   held = now
   HELM.x = x
   HELM.z = z
@@ -105,8 +105,13 @@ export function sailTo(s: Simulation, type: number, from: Point, yaw0: number, t
     // She gives no more than she moves: a hull barely under way is not hopped aside
     const give = Math.min(1, (run + Math.abs(turn) * HULLS[type].ahead) * 4)
     if (take(s, type, ax + nx * 0.03 * give, az + nz * 0.03 * give, yaw + turn) || take(s, type, ax + nx * 0.12 * give, az + nz * 0.12 * give, yaw + turn) || take(s, type, ax + nx * 0.25 * give, az + nz * 0.25 * give, yaw + turn)) continue
-    if (take(s, type, ax, az, yaw) || take(s, type, x, z, yaw + turn)) continue
-    break
+    const moved = take(s, type, ax, az, yaw) || take(s, type, x, z, yaw + turn)
+    if (moved && Math.hypot(HELM.x - x, HELM.z - z) + Math.abs(HELM.yaw - yaw) * HULLS[type].ahead > (run + Math.abs(turn) * HULLS[type].ahead) * 0.25) continue
+    slack = Number((globalThis as any).SL ?? 0.06)
+    const w = Number((globalThis as any).W ?? 1)
+    const out = take(s, type, x + dx + nx * 0.03 * w, z + dz + nz * 0.03 * w, yaw + turn) || take(s, type, x + dx + nx * 0.12 * w, z + dz + nz * 0.12 * w, yaw + turn) || take(s, type, x + dx + nx * 0.25 * w, z + dz + nz * 0.25 * w, yaw + turn)
+    slack = -1
+    if (!out && !moved) break
   }
   return HELM
 }
