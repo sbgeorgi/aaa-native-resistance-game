@@ -539,6 +539,73 @@
   :scope .chr .chr-right {
     gap: 8px;
   }
+  :scope .chr .chr-top {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  :scope .chr .chr-top > [inert] {
+    visibility: hidden;
+  }
+  /* the tapped piece: its name, everything it changes, Equip and Details */
+  :scope .chr .chr-peek {
+    position: absolute;
+    inset: -6px 0 0;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr) 44px;
+    gap: 4px 6px;
+  }
+  :scope .chr .chr-peek-text {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    font-size: 12px;
+    line-height: 14px;
+  }
+  :scope .chr .chr-peek-text > b {
+    flex: none;
+    line-height: 18px;
+    font-family: var(--brand);
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :scope .chr .chr-peek-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    max-height: 28px; /* two whole lines: the button beside Equip counts and opens the rest */
+    overflow: hidden;
+  }
+  :scope .chr .chr-peek > .chr-close {
+    align-self: center;
+    margin: -4px 0;
+  }
+  /* the change stands beside its number, not on it */
+  :scope .chr .chr-head > div:has(> em) {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    column-gap: 4px;
+  }
+  :scope .chr .chr-head > div > em {
+    position: static;
+    grid-area: 1 / 2;
+    align-self: center;
+    white-space: nowrap;
+  }
+  :scope .chr .chr-head > div:has(> em) > span {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  :scope .chr .chr-head em > i {
+    display: none;
+  }
+  :scope .chr .chr-peek > .chr-btn {
+    justify-content: center;
+  }
   :scope .chr .chr-id {
     display: contents;
   }

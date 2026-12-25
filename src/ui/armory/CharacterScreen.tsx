@@ -10,7 +10,7 @@ import {
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
 import {
   AFFIX_FAMILY_BY_ID, ATTR_KEYS, ATTR_LABEL, BASE_BY_ID, ORBS, RARITIES_ORDER, RARITY_COLORS, SCHOOL_ATTR, SLOTS, STAT_HELP,
-  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, equipItem, isMythic, itemPower, rarityLabel, weaponPower, salvageItem,
+  aggregateStats, allocateAttr, applyOrb, applySigil, attrPointsLeft, baseFitsSlot, compareItemWithEquipped, equipItem, isMythic, itemPower, rarityLabel, statText, weaponPower, salvageItem,
   salvageJunk, targetSlot, toggleJunk, unequipItem, GEAR_VAULT_MAX, moveFromVault, moveToVault, type ForgeJourney, type ItemInstance,
   type Slot,
 } from '@/game/items'
@@ -161,6 +161,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     [sort, setSort] = useState<Sort>('rarity'),
     [junkMode, setJunkMode] = useState(false),
     [sel, setSel] = useState(''), // uid of a gear piece, or the id of a stack
+    [full, setFull] = useState(false), // phones: the picked piece shows its whole card, not just the preview
     [slotSel, setSlotSel] = useState<Slot | null>(null), // the doll slot picked: ring target, and the weapon school list
     [confirm, setConfirm] = useState(''), // uid awaiting a second Salvage click, or 'junk'
     [hover, setHover] = useState<Hover | null>(null),
@@ -391,12 +392,12 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   const hoverProps = (key: string) => ({
     onMouseEnter: (e: { currentTarget: HTMLElement }) => {
       see(key)
-      setHover({ key, el: e.currentTarget })
+      if (!docked) setHover({ key, el: e.currentTarget }) // phones preview the piece picked: a finger leaves its hover behind
     },
     onMouseLeave: () => setHover(null),
     onFocus: (e: { currentTarget: HTMLElement }) => {
       see(key)
-      setHover({ key, el: e.currentTarget })
+      if (!docked) setHover({ key, el: e.currentTarget }) // phones preview the piece picked: a finger leaves its hover behind
     },
     onBlur: () => setHover(null),
   })
@@ -424,11 +425,13 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       className={slot && flash.includes(it.uid) ? 'chr-flash' : undefined}
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) return lock(it)
+        setFull(docked && !junkMode && sel === it.uid) // phones: one tap previews, the next opens the card
         if (slot) return pickSlot(slot, it)
+        if (junkMode && docked) pickGear(it, null)
         if (e.shiftKey || junkMode) return junk(it)
         pickGear(it, null)
       }}
-      onDoubleClick={(e) => !junkMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && primary(it, slot)}
+      onDoubleClick={(e) => !docked && !junkMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && primary(it, slot)}
       onContextMenu={(e) => {
         e.preventDefault()
         if (e.ctrlKey) return lock(it) // Ctrl-click on a Mac arrives as a context menu
@@ -777,7 +780,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }, [modal])
   // Phones: the card covers what was tapped, so focus goes into it and back when it closes
   const cardBox = useRef<HTMLDivElement>(null),
-    cardOpen = docked && !!(selGear || selStack)
+    cardOpen = docked && !!((selGear && full) || selStack)
   useEffect(() => {
     if (!cardOpen) return
     const from = document.activeElement as HTMLElement | null
@@ -813,7 +816,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               className="chr-close"
               aria-label="Close item"
               onClick={() => {
-                setSel('')
+                if (selStack) setSel('')
+                setFull(false)
                 setConfirm('')
               }}
             >
@@ -833,6 +837,10 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       {body}
     </div>
   )
+  // Phones: what the tapped piece changes, in the place of the tabs and tools, so the hero, the totals and the bag stay in view
+  const peek = docked && !junkMode ? selGear : undefined,
+    peekWhy = peek && !selSlot ? lockOf(peek) : '',
+    changes = peek && !selSlot && selBase ? compareItemWithEquipped(j, peek, tryTo(peek)) : []
   const card = hover && !docked && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
@@ -870,7 +878,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   <Icon aria-hidden />
                   {label}
                 </span>
-                {d !== 0 && <em className={d > 0 ? 'up' : 'down'}>{(d > 0 ? '▲ +' : '▼ ') + d.toLocaleString('en-US')}</em>}
+                {d !== 0 && <em className={d > 0 ? 'up' : 'down'}><i>{d > 0 ? '▲ ' : '▼ '}</i>{(d > 0 ? '+' : '') + d.toLocaleString('en-US')}</em>}
               </div>
             )
           })}
@@ -917,49 +925,76 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       </div>
 
       <div className="chr-right" inert={modal}>
-        <div className="chr-cats" role="group" aria-label="Item categories">
-          {CATS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={cat === id}
-              aria-label={`${label}, ${id === 'gear' ? `${counts.gear} of ${STASH_MAX}` : counts[id]}`}
-              onClick={() => {
-                setCat(id)
-                setSlotSel(null)
-                setSel('')
-                setConfirm('')
-              }}
-            >
-              <Icon />
-              <span>{label}</span>
-              <em>{id === 'gear' ? `${counts.gear} / ${STASH_MAX}` : counts[id]}</em>
-            </button>
-          ))}
-        </div>
-        {cat === 'gear' && (
-          <div className="chr-tools">
-            <div className="chr-chips" role="group" aria-label="Filter by slot">
-              {chip('all')}
-              {CHIPS.map(chip)}
-            </div>
-            <button type="button" className="chr-btn" onClick={() => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length])}>
-              <ArrowDownWideNarrow />
-              {SORT_LABEL[sort]}
-            </button>
-            <button
-              type="button"
-              className="chr-btn pri chr-best"
-              disabled={!best.length}
-              title="Wears the strongest piece you have for every slot"
-              onBlur={() => setConfirm((c) => (c === 'best' ? '' : c))}
-              onClick={equipBest}
-            >
-              <ArrowUpFromLine />
-              {confirm === 'best' ? `Replace ${favourites} locked? Confirm` : `Best gear${best.length ? ` (${best.length})` : ''}`}
-            </button>
+        <div className="chr-top">
+          <div className="chr-cats" inert={!!peek} role="group" aria-label="Item categories">
+            {CATS.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={cat === id}
+                aria-label={`${label}, ${id === 'gear' ? `${counts.gear} of ${STASH_MAX}` : counts[id]}`}
+                onClick={() => {
+                  setCat(id)
+                  setSlotSel(null)
+                  setSel('')
+                  setConfirm('')
+                }}
+              >
+                <Icon />
+                <span>{label}</span>
+                <em>{id === 'gear' ? `${counts.gear} / ${STASH_MAX}` : counts[id]}</em>
+              </button>
+            ))}
           </div>
-        )}
+          {cat === 'gear' && (
+            <div className="chr-tools" inert={!!peek}>
+              <div className="chr-chips" role="group" aria-label="Filter by slot">
+                {chip('all')}
+                {CHIPS.map(chip)}
+              </div>
+              <button type="button" className="chr-btn" onClick={() => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length])}>
+                <ArrowDownWideNarrow />
+                {SORT_LABEL[sort]}
+              </button>
+              <button
+                type="button"
+                className="chr-btn pri chr-best"
+                disabled={!best.length}
+                title="Wears the strongest piece you have for every slot"
+                onBlur={() => setConfirm((c) => (c === 'best' ? '' : c))}
+                onClick={equipBest}
+              >
+                <ArrowUpFromLine />
+                {confirm === 'best' ? `Replace ${favourites} locked? Confirm` : `Best gear${best.length ? ` (${best.length})` : ''}`}
+              </button>
+            </div>
+          )}
+          {peek && (
+            <div className="chr-peek" role="group" aria-label="Preview">
+              <span className="chr-peek-text" aria-live="polite">
+                <b style={{ color: RARITY_COLORS[peek.rarity].hex }}>{itemName(peek)}</b>
+                <span className="chr-peek-list">
+                  {peekWhy && <span className="down">{peekWhy}</span>}
+                  {changes.map((d) => (
+                    <span key={d.stat} className={d.delta > 0 ? 'up' : 'down'}>
+                      {statText(d.stat, d.delta)}
+                    </span>
+                  ))}
+                  {!changes.length && <span>{selSlot ? `Worn · ${itemPower(peek)} item power` : 'No stat change'}</span>}
+                </span>
+              </span>
+              <button type="button" className="chr-btn" onClick={() => setFull(true)}>
+                {changes.length > 3 ? `All ${changes.length} changes` : 'Details'}
+              </button>
+              <button type="button" className="chr-btn pri" disabled={!!peekWhy || selSlot === 'weapon'} onClick={() => primary(peek, selSlot)}>
+                {selSlot ? 'Unequip' : 'Equip'}
+              </button>
+              <button type="button" className="chr-close" aria-label="Close preview" onClick={() => setSel('')}>
+                <X />
+              </button>
+            </div>
+          )}
+        </div>
         <div
           className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '') + (drag?.from ? ' dropping' : '')}
           ref={box}
@@ -986,9 +1021,17 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         <div className="chr-foot">
           {cat === 'gear' && (
             <div className="chr-bulk">
-              <button type="button" className="chr-btn" aria-pressed={junkMode} title="A click marks or unmarks junk" onClick={() => setJunkMode(!junkMode)}>
+              <button
+                type="button"
+                className={'chr-btn' + (junkMode ? ' pri' : '')}
+                title={junkMode ? 'Leave junk mode. The marks stay' : 'A click marks or unmarks junk'}
+                onClick={() => {
+                  setJunkMode(!junkMode)
+                  if (docked) setSel('')
+                }}
+              >
                 <Trash2 />
-                Junk mode
+                {junkMode ? 'Done' : 'Junk mode'}
               </button>
               <button
                 type="button"
@@ -1003,17 +1046,30 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               >
                 {docked ? `Lesser · ${lesser.length}` : `Junk below rare (${lesser.length})`}
               </button>
-              <button
-                type="button"
-                className="chr-btn"
-                title="Which gear drops you pick up"
-                onClick={() => {
-                  j.lootFilter = LOOT[(LOOT.indexOf(loot) + 1) % LOOT.length]
-                  done()
-                }}
-              >
-                {LOOT_LABEL[loot]}
-              </button>
+              {junkMode && junkCount ? (
+                <button
+                  type="button"
+                  className="chr-btn"
+                  onClick={() => {
+                    j.stash.filter((it) => it.junk).forEach((it) => toggleJunk(j, it.uid))
+                    done('Junk marks removed')
+                  }}
+                >
+                  Unmark all
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="chr-btn"
+                  title="Which gear drops you pick up"
+                  onClick={() => {
+                    j.lootFilter = LOOT[(LOOT.indexOf(loot) + 1) % LOOT.length]
+                    done()
+                  }}
+                >
+                  {LOOT_LABEL[loot]}
+                </button>
+              )}
               <button
                 type="button"
                 className="chr-btn"
@@ -1051,7 +1107,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           </div>
         </div>
       </div>
-      {docked && detailCard}
+      {cardOpen && detailCard}
 
       {card && cardGear && !docked && (
         <Floating anchor={card.el} root={root} k={card.key}>

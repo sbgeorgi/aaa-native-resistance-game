@@ -73,6 +73,11 @@
   gap: clamp(6px, 1vh, 10px);
 }
 
+/* the tabs and tools; on phones the preview of the tapped piece takes their place */
+.chr-top {
+  display: contents;
+}
+
 /* ---- identity, headline ---- */
 .chr-id {
   display: flex;
@@ -360,10 +365,12 @@
   height: 1.05em;
   color: var(--gold);
 }
-.chr-btn:hover:not(:disabled) {
-  color: var(--cream);
-  border-color: var(--gold);
-  background: rgba(189, 145, 53, 0.2);
+@media (hover: hover) {
+  .chr-btn:hover:not(:disabled) {
+    color: var(--cream);
+    border-color: var(--gold);
+    background: rgba(189, 145, 53, 0.2);
+  }
 }
 .chr-btn[aria-pressed='true'] {
   color: var(--gold);

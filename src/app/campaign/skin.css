@@ -108,11 +108,18 @@
 }
 :scope .secondary:hover:not(:disabled),
 :scope .segments button.active,
-:scope .chr-btn:hover:not(:disabled),
 :scope .chr-btn[aria-pressed='true'] {
   color: #f1e3c0;
   border-color: var(--gold);
   background: linear-gradient(180deg, rgba(86, 66, 34, 0.9), rgba(34, 25, 14, 0.94));
+}
+/* a finger leaves its hover on the button it tapped last: a switch turned off would still look on */
+@media (hover: hover) {
+  :scope .chr-btn:hover:not(:disabled) {
+    color: #f1e3c0;
+    border-color: var(--gold);
+    background: linear-gradient(180deg, rgba(86, 66, 34, 0.9), rgba(34, 25, 14, 0.94));
+  }
 }
 :scope .close {
   color: #cdb88a;

@@ -1,4 +1,4 @@
-export const VERSION = '0.32.2'
+export const VERSION = '0.32.3'
 export const BUILD_NAME = 'Solid Ground'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
@@ -6,6 +6,7 @@ export const LINEAGE = [
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.32.3: on phones one tap on a piece shows what it changes: your totals, the hero wearing it and the list of changes, with Equip beside them. A second tap opens the whole card. Junk mode ends with Done, and Unmark all takes the marks back.',
   '0.32.2: the inventory fits one phone screen, upright or turned, and nothing scrolls: the bag turns pages. Tap any piece, worn or in the bag, to see its stats, its effects and what changes if you equip it, and step from piece to piece. The phone screens have the framed look of the large ones.',
   '0.32.1: the War Cache works on phones: its cards scroll inside the screen, and Equip now and Keep in bag are always in reach.',
   '0.32.0: solid ground: the world holds. Huts, stalls, columns, temples, piers, rocks, trunks and fallen logs stop you where you see them, and you can stand on what has a top. Slopes and stairs are walked step by step, and what is too steep has to be climbed. Foes look for a way round walls and boulders; villagers, animals and birds keep out of them too. The camera stays out of walls, and ships stop at rocks and shallows. Trees on a hillside no longer hang in the air.',
