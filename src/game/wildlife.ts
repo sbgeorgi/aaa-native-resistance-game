@@ -26,7 +26,8 @@ export function makeAnimal(species: Species, at: Point, seed: number, troop = 0)
 // Dry, not a cliff, and nothing solid in the way, from p out to d along yaw; `up` is what the feet stand above the ground
 function clear(p: Point, yaw: number, d: number, body: Girth, up: number, s: Simulation) {
   const h0 = ground(p)
-  for (let k = 1; k <= 3; k++) {
+  // from the body's own length on: the far samples alone step over what it is touching
+  for (let k = 0; k <= 3; k++) {
     const r = Math.max(body.r, (d * k) / 3), q = step(p, yaw, r), h = ground(q)
     if (h < 0.12 || Math.abs(h - h0) > r * 0.9 + 0.08) return false
     if (deepest(s.near(q), q.x, q.z, h + up, body) > 0) return false
@@ -160,6 +161,12 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
   }
   // the whole way of this tick against the solids, then onto whatever carries it there
   if (!s.below) s.confine(a.p, FROM, a.y, GIRTH)
+  // held by what it ran into: the legs go no faster than the body, and it tries the other way round
+  const made = dist(FROM, a.p) / dt
+  if (made < a.speed * 0.3) {
+    if (a.speed > 1) a.side = -a.side
+    a.speed = made
+  }
   a.y = s.footing(a.p, a.y)
 
   const span = Math.max(0.01, a.until - a.t0), kk = Math.max(0, Math.min(1, (t - a.t0) / span))
@@ -224,10 +231,12 @@ export function thinkCrab(c: Crab, s: Simulation, t: number, dt: number, scared 
   c.y = s.footing(c.p, c.y)
   if (!c.speed) return
   const from = angle(s.j, c.p)
+  // one that already stands in something may go any way: confine leads it out
+  const caught = deepest(s.near(c.p), c.p.x, c.p.z, c.y, CRAB) > 0
   // fleeing with water or a wall in the way, it slides off to one side of it
   for (const off of flee ? AWAY : AHEAD) {
     const heading = flee ? from + off * c.dir : c.yaw + (c.dir * Math.PI) / 2, next = step(c.p, heading, c.speed * dt), h = ground(next)
-    if (h < -0.22 || dist(next, c.home) > 20 || deepest(s.near(next), next.x, next.z, Math.max(h, c.y), CRAB) > 0) continue
+    if (h < -0.22 || dist(next, c.home) > 20 || (!caught && deepest(s.near(next), next.x, next.z, Math.max(h, c.y), CRAB) > 0)) continue
     if (flee) {
       const left = delta(c.yaw, heading - Math.PI / 2), right = delta(c.yaw, heading + Math.PI / 2)
       c.yaw += (Math.abs(left) < Math.abs(right) ? left : right) * Math.min(1, dt * 12)

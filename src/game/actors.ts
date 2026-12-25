@@ -1,7 +1,7 @@
 import { banners } from './props-village'
 import * as T from 'three'
 import { Actor, type Floor } from './actor'
-import { part, STEP, type Part } from './solids'
+import { deckAt, part, STEP, type Part } from './solids'
 import { Drape, clothClock } from './drape'
 import { poseDue, poseHold } from './pose-rate'
 import { type Assets, glowTexture, wetTimber } from './assets'
@@ -155,6 +155,13 @@ const BACK = new T.Matrix4(),
 
 const RIM = new T.Color(),
   TINT = new T.Color()
+/** Up a step as she goes up it, from last frame's height `was` over the bare ground `under`. Only the height above the bare ground is eased,
+ *  so a slope is followed at any speed */
+export function stepped(top: number, bed: number, was: number, under: number, dt: number) {
+  const over = was - under, rise = top - bed - over
+  return Math.abs(rise) > 0.15 && Math.abs(rise) <= STEP + 0.02 ? bed + over + clamp(rise, -5 * dt, 5 * dt) : top
+}
+
 export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const kit = (key: string) => a.models.sovereign.getObjectByName(key)!.clone(),
     shortcut = (s: string) => a.craft.getObjectByName(s)!.clone(),
@@ -292,19 +299,21 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   // What the figures stand on: `sim` is the game being drawn, `level` the height of the one being posed, `centre` where it stands
   let sim: Simulation | undefined, level = 0, centre: Point = drawAt
   const spot = { x: 0, z: 0 }
+  // The shapes round the figure being posed, looked up once: a pose asks for the floor up to ninety times
+  const under: Part[] = []
+  const stand = (p: Point) => { under.length = 0; if (sim && !sim.below) for (const o of sim.near(p)) under.push(o) }
+  // `sim.footing` over that list
+  const carried = (x: number, z: number, y: number) => { spot.x = x; spot.z = z; return sim ? Math.max(sim.floor(spot), deckAt(under, x, z, y)) : ground(spot) }
   // What carries a foot here: the ground, or a top within a step of the body's own height, a step more the further out the foot reaches
-  const floorAt: Floor = (x, z) => { spot.x = x; spot.z = z; return sim ? sim.footing(spot, level + Math.min(STEP, Math.hypot(x - centre.x, z - centre.z) * 0.8)) : ground(spot) }
+  const floorAt: Floor = (x, z) => carried(x, z, level + Math.min(STEP, Math.hypot(x - centre.x, z - centre.z) * 0.8))
   // A limp body falls to the bare ground: rocks, steps and walls meet it as shapes, the temple's walls push it out
   const bedAt: Floor = (x, z) => { spot.x = x; spot.z = z; return sim ? sim.floor(spot) : ground(spot) }
-  const wallAt = (p: Point) => sim!.temple.confine(p)
+  const wallAt = (p: Point, from?: Point) => sim!.temple.confine(p, from)
   // Two samples tilt the shadow to the slope; a step up or down beside them is an edge, not a slope
-  const tiltUnder = (act: Actor, s: Simulation, p: Point, y: number) => {
-    const h = s.footing(p, y)
+  const tiltUnder = (act: Actor, p: Point, y: number) => {
+    const h = carried(p.x, p.z, y)
     if (Math.abs(h - y) >= 0.25) return act.slope(0, 0)
-    spot.x = p.x + 0.18; spot.z = p.z
-    const a = s.footing(spot, y) - h
-    spot.x = p.x; spot.z = p.z + 0.18
-    const b = s.footing(spot, y) - h
+    const a = carried(p.x + 0.18, p.z, y) - h, b = carried(p.x, p.z + 0.18, y) - h
     act.slope(Math.abs(a) > 0.25 ? 0 : a / 0.18, Math.abs(b) > 0.25 ? 0 : b / 0.18)
   }
   let boats = 0,
@@ -465,10 +474,11 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     // which build is settled once every soldier of the frame is in (below)
     if (hostile && lite) troops.push({ skin: extra.skin, full: extra.full, away, boss: !!options.boss, dead: !!options.death, on: extra.skin.geometry === extra.full })
     // Their own height: what the caller says, or the top they have stepped onto from where they were last frame (a deck, a stair, a rock)
+    stand(p)
     if (sim && !options.rowing && !options.swim) {
-      const last = !fresh && Math.hypot(act.root.position.x - p.x, act.root.position.z - p.z) < 1 ? act.root.position.y : y
-      let top = sim.footing(p, Math.max(y, last))
-      if (Math.abs(top - last) > 0.15 && Math.abs(top - last) <= STEP + 0.02) top = last + clamp(top - last, -5 * dt, 5 * dt) // up a step as she goes up it
+      const was = !fresh && Math.hypot(act.root.position.x - p.x, act.root.position.z - p.z) < 1
+      let top = carried(p.x, p.z, Math.max(y, was ? act.root.position.y : y))
+      if (was) top = stepped(top, sim.floor(p), act.root.position.y, sim.floor(act.root.position), dt)
       y = Math.max(y, top)
     }
     act.root.visible = true
@@ -502,7 +512,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       if (i === 1) w.position.z += clamp(2.5 - away, 0, 0.9) * act.fight * (1 - clamp((options.death ?? 0) * 2))
     })
     // The ground under it: two samples (and its own height) tilt a body standing on a slope; near ones only
-    if (due && sim && !options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) tiltUnder(act, sim, p, y)
+    if (due && sim && !options.death && !options.rowing && !options.down && dist(p, me) < (fast ? 12 : 25)) tiltUnder(act, p, y)
     else if (due) act.slope(0, 0)
     // 0.18 kit: pieces cloned on first use per pooled actor and shown by this call's kit, as the pool is handed out by order every frame
     extra.kit.forEach((o) => (o.visible = false))
@@ -591,8 +601,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     // each foe on its own clock and at its own speed, or four Officers raise their arms as one
     const own = hostile && !options.rowing ? (index * 0.618) % 1 : 0.5
     level = y; centre = p
-    // only a body that may go limp this frame asks for the shapes round it (copied: `near` hands out one list)
-    const limp = !!options.death || (options.down ?? 0) > 0.6, parts = limp && sim ? sim.near(p).slice() : undefined
+    // only a body that may go limp this frame is handed the shapes round it
+    const limp = !!options.death || (options.down ?? 0) > 0.6, parts = limp && sim ? under.slice() : undefined
     if (parts && options.keep) parts.push(options.keep)
     act.pose(elapsed, t + (hostile ? own * 7 : 0), move, strike, {
       floor: options.rowing ? undefined : floorAt,
@@ -1345,7 +1355,8 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     heroYaw = s.first ? -s.facing : heroYaw + delta(heroYaw, -s.facing) * clamp(dt * 18)
     hero.root.rotation.y = heroYaw
     // Each foot samples its own ground (before the pose, so it is applied the same frame)
-    if (!water && !aboard && !s.glide) tiltUnder(hero, s, j, s.y)
+    stand(j)
+    if (!water && !aboard && !s.glide) tiltUnder(hero, j, s.y)
     // The hero stands amidships, about 10 m from the caravel Tiller (sterncastle): no steering pose, just a planted deck stance
     const deck = aboard && j.aboard >= 4,
       hook = s.marine.hook,

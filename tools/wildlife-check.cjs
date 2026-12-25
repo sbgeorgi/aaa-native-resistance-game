@@ -174,4 +174,35 @@ for (const species of ['coati', 'tapir']) {
   thinkAnimal(c, s, [c], t, dt)
   assert.ok(Math.abs(c.y - Math.max(top, ground(c.p))) < 0.01, `a coati on a low deck stands at ${c.y.toFixed(2)}, its top is ${top.toFixed(2)}`)
 }
+// chased into a thin wall: it goes along it and away, it does not gallop on the spot against it
+{
+  const { part } = require('../src/game/solids.ts')
+  const wz = meadow.z - 3, wall = part(meadow.x, wz, 3, 0.15, 0, 0, -99, ground(meadow) + 3)
+  s.barriers = [{ x: meadow.x, z: wz, r: 3.1, h: ground(meadow) + 3, parts: [wall] }]
+  for (const species of ['tapir', 'coati'])
+    for (const seed of [1, 2, 3, 4]) {
+      const a = makeAnimal(species, meadow, seed)
+      a.yaw = 0
+      let f = 0, spot = 0, was = { ...a.p }
+      hero({ x: a.p.x, z: a.p.z + 1.2 }, 5)
+      run([a], 6, () => {
+        if (++f > 60 && a.speed > 3 && dist(a.p, was) / dt < 0.2 * a.speed) spot += dt
+        was = { ...a.p }
+        hero({ x: a.p.x, z: a.p.z + 1.2 }, 5)
+      })
+      assert.ok(spot < 0.5, `${species} ${seed} gallops on the spot for ${spot.toFixed(2)} s`)
+    }
+}
+// a crab that finds itself inside a stone gets out when the foot comes
+{
+  const { part, deepest } = require('../src/game/solids.ts')
+  const at = step(meadow, 0, 8), stone = part(at.x, at.z, 0.8, 0.8, 0.1, 0, -99, ground(at) + 2)
+  s.barriers = [{ x: at.x, z: at.z, r: 1.2, h: ground(at) + 2, parts: [stone] }]
+  for (let n = 0; n < 8; n++) {
+    const c = makeCrab(step(at, (n * Math.PI) / 4, 0.7), n + 1)
+    c.home = { ...c.p }
+    for (let f = 0; f < 240; f++) { t += dt; hero(step(c.p, (n * Math.PI) / 4 + Math.PI, 0.8)); thinkCrab(c, s, t, dt) }
+    assert.ok(deepest([stone], c.p.x, c.p.z, c.y, { r: 0.3, tall: 0.15 }) < 0.02, `crab ${n} still in the stone`)
+  }
+}
 console.log('wildlife-check ok')

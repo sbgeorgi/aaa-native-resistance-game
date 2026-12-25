@@ -5,7 +5,7 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
-import { HERO, deepest, ray, type Girth } from './solids'
+import { HERO, deepest, free, ray, type Girth } from './solids'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -58,6 +58,10 @@ type Mind = {
   focus: Point | null
   stuck: number
   side: number // which way round the hut in front, kept until clear of it
+  past: number // an exact obstacle counts as passed once the goal is nearer than this
+  aim: Point // the goal that `best` was measured against
+  best: number // the nearest this one has come to it
+  since: number // when that last got better
   boxed: number // cornered until this time: stop running into the wall
   follow: number // a child trails Amana until this time
   cool: number
@@ -78,6 +82,8 @@ type Mind = {
 // A hut's thatch reaches this far past its wall barrier (measured on the drawn houses); a hut with exact parts needs no such guess
 const EAVE = 1.32
 const ROOM: Girth = { r: 0, tall: HERO.tall }, ASIDE = [0.5, 1, -0.5, -1, 1.5, -1.5, 2.1, -2.1]
+// once a side is chosen, all of it is tried before the other: otherwise the heading flips at a corner for ever
+const COMMITTED = [0.5, 1, 1.5, 2.1, -0.5, -1, -1.5, -2.1]
 /** A grown body at p stays `gap` clear of what is exact in w */
 function outside(w: Barrier, p: Point, gap: number) {
   if (Math.abs(w.x - p.x) >= w.r + gap || Math.abs(w.z - p.z) >= w.r + gap) return true
@@ -171,7 +177,7 @@ export function createVillagers() {
       })
       minds.push({
         i: role === 'dance' ? dancers++ : role === 'child' ? children++ : 0, pair: -1, leads: false,
-        face: NaN, focus: TOWARD[k] ? place(id, TOWARD[k][0], TOWARD[k][1]) : null, stuck: 0, side: 0, boxed: 0, follow: 0, cool: 0,
+        face: NaN, focus: TOWARD[k] ? place(id, TOWARD[k][0], TOWARD[k][1]) : null, stuck: 0, side: 0, past: 1e9, aim: { x: 0, z: 0 }, best: 1e9, since: 0, boxed: 0, follow: 0, cool: 0,
         job: 0, wait: 0, to: -1, holds: false, meet: -1, meetEnd: 0, pointFrom: -1, wary: 0, cover: null, covered: false, refuge: null, lie: 0,
       })
     }
@@ -245,7 +251,10 @@ export function createVillagers() {
       v.partner = -1
       m.holds = false
       const x = shop.x + (v.k % 2 ? 0.2 : -2), z = shop.z - (v.k % 2 ? 2 : 0.4)
-      if (!goTo(v, m, x, z, 'gather', angle(v, shop))) { m.wait = 2; return }
+      // the counter or a rock may cover that spot: stand beside it, not for ever in front of it
+      set(next, x, z)
+      free(s.near(next), next, ground(next), HERO)
+      if (!goTo(v, m, next.x, next.z, 'gather', angle(v, shop))) { m.wait = 2; return }
       if ((m.wait -= dt) > 0) return
       const n = folk.length, from = Math.floor(rng() * n)
       for (let i = 0; i < n; i++) {
@@ -649,11 +658,12 @@ export function createVillagers() {
           const open = (a: number) => ray(parts, v.x, y, v.z, v.x + Math.sin(a) * look, y, v.z - Math.cos(a) * look, 0.3) >= 1
           if (!open(straight)) {
             const side = m.side || (v.k % 2 ? 1 : -1)
-            for (const off of ASIDE) {
+            for (const off of m.side ? COMMITTED : ASIDE) {
               const a = straight + off * side
               if (!open(a)) continue
               dx = Math.sin(a) * size
               dz = -Math.cos(a) * size
+              if (!m.side) m.past = far - 0.5
               m.side = off < 0 ? -side : side
               turned = true
               break
@@ -679,7 +689,7 @@ export function createVillagers() {
             dx += (Math.sin(a) * 1.4 + (round ? Math.sin(a + round * 1.4) * 1.1 : 0)) * f
             dz -= (Math.cos(a) * 1.4 + (round ? Math.cos(a + round * 1.4) * 1.1 : 0)) * f
           }
-          if (!walls && !turned) m.side = 0
+          if (!walls && !turned && far < m.past) { m.side = 0; m.past = 1e9 }
         }
       }
     }
@@ -747,8 +757,12 @@ export function createVillagers() {
     // getting nowhere (a wall, the sea, a crowd): give it up
     if (far > 0.6 && gone < pace * dt * 0.25) m.stuck += dt
     else m.stuck = Math.max(0, m.stuck - dt * 2)
-    if (m.stuck > (v.state === 'flee' ? 0.5 : 2.5)) {
+    // walking but getting no nearer for a long while (to and fro at a corner) is stuck too, however busy the legs are
+    if (held || v.state !== 'walk') { m.since = t; m.best = 1e9 }
+    else if (far < m.best - 0.25 || dist(m.aim, v.goal) > 0.5) { m.since = t; m.best = far; set(m.aim, v.goal.x, v.goal.z) }
+    if (m.stuck > (v.state === 'flee' ? 0.5 : 2.5) || t - m.since > 8) {
       m.stuck = 0
+      m.since = t
       m.side = -m.side
       if (v.state === 'flee') { v.state = 'cower'; m.boxed = t + 2 }
       else if (v.role === 'carry') { m.job = 0; m.wait = 1; m.holds = false; wander(v, v, 3) }

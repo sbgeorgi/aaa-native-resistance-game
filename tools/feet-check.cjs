@@ -2,8 +2,8 @@
 // Usage: node tools/feet-check.cjs
 const assert = require('node:assert/strict'), path = require('node:path'), fs = require('node:fs'), ts = require('typescript')
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, f)
-const T = require('three'), load = (f) => require(path.join('../src/game', f))
-const { Actor } = load('actor.ts'), { Ragdoll, fallVelocity } = load('physics.ts'), { part } = load('solids.ts')
+const T = require('three'), SRC = process.env.FEET_SRC || path.join(__dirname, '../src'), load = (f) => require(path.resolve(SRC, 'game', f))
+const { Actor } = load('actor.ts'), { Ragdoll, fallVelocity } = load('physics.ts'), { part, deckAt } = load('solids.ts')
 
 function figure() {
   const g = new T.Group(), mk = (n, x, y) => { const m = new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.1), new T.MeshStandardMaterial()); m.name = n; m.position.set(x, y, 0); g.add(m) }
@@ -46,15 +46,59 @@ assert.ok(flat.sink < 0.01 && flat.off < 0.01, `flat ground: ${JSON.stringify(fl
 const V = () => new T.Vector3()
 const body = () => {
   const stand = [[0, 0.943], [0, 1.45], [0, 1.6], [-0.2, 1.36], [-0.23, 1.1], [-0.26, 0.86], [0.2, 1.36], [0.23, 1.1], [0.26, 0.86], [-0.095, 0.883], [-0.095, 0.474], [-0.095, 0.08], [0.095, 0.883], [0.095, 0.474], [0.095, 0.08]].map(([x, y]) => new T.Vector3(x, y, 0))
+  stand.forEach((q) => { q.x0 = q.x; q.y0 = q.y })
   const r = new Ragdoll(); r.begin(stand, fallVelocity(0, 1, 'head', 4, 1.1, V(), 1), 1, 1)
+  r.p.forEach((q, i) => { q.x0 = stand[i].x0; q.y0 = stand[i].y0 })
   return r
 }
 const fall = (parts, wall) => { const r = body(); for (let f = 0; f < 240; f++) r.step(1 / 60, () => 0, parts, wall); return r.p }
-const table = fall([part(0, 0, 2, 2, 0, 0, -99, 0.6, true)])
+const table = fall([part(0, 0, 6, 6, 0, 0, -99, 0.6, true)])
 assert.ok(table.every((p) => p.y > 0.6), `a body lies on a top, not in it: lowest ${Math.min(...table.map((p) => p.y)).toFixed(2)}`)
 const walled = fall([part(0, 1.4, 3, 0.5, 0, 0, -99, 3)])
 assert.ok(walled.every((p) => p.z < 0.91), `a body does not go into a wall: deepest ${Math.max(...walled.map((p) => p.z)).toFixed(2)} past its face at 0.9`)
 const stone = fall([], (p) => { p.z = Math.min(p.z, 0.6) })
 assert.ok(stone.every((p) => p.z < 0.62), `the temple's walls hold a limp body: ${Math.max(...stone.map((p) => p.z)).toFixed(2)}`)
 assert.ok(fall([]).some((p) => p.z > 0.91), 'without the wall the same fall reaches past it')
-console.log('Soles keep to treads, the flat walk is true, limp bodies lie on tops and stay out of walls.')
+
+// Bodies dying beside the walls and furniture of real temples: no limb is carried off to another free spot
+const game = require('esbuild').buildSync({ stdin: { contents: ['dungeon', 'actors', 'loot-beam'].map((f) => `export * from ${JSON.stringify(path.resolve(SRC, 'game', f).replaceAll('\\', '/'))}`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' },
+  bundle: true, platform: 'node', format: 'cjs', write: false, external: ['three', 'three/*', '@/ui/*'], loader: { '.css': 'empty' }, tsconfig: path.join(__dirname, '../tsconfig.json'), logLevel: 'error' })
+const mod = { exports: {} }
+Function('module', 'exports', 'require', game.outputFiles[0].text)(mod, mod.exports, (id) => id.startsWith('@/ui') ? {} : require(id))
+const { dungeonFor, stepped, level } = mod.exports
+const LINKS = [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [9, 10], [10, 11], [12, 13], [13, 14]]
+const stretched = (cave, only) => {
+  const d = dungeonFor({ cave }), rooms = d.plan.rooms
+  let seed = 21, n = 0, worst = 0
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  const walled = (p) => [0.45, 0.7].some((r) => Array.from({ length: 16 }, (_, a) => ({ x: p.x + Math.cos(a * 0.3927) * r, z: p.z + Math.sin(a * 0.3927) * r })).some((q) => { const o = { ...q }; d.confine(q); return Math.hypot(q.x - o.x, q.z - o.z) > 0.02 }))
+  while (n <= Math.max(...only)) {
+    const room = rooms[Math.floor(rnd() * rooms.length)], p = { x: room.x + (rnd() - 0.5) * 18, z: room.z + (rnd() - 0.5) * 18 }
+    d.confine(p)
+    if (!walled(p)) continue
+    const a = rnd() * 6.283, yaw = rnd() * 6.28, speed = 2 + rnd() * 2, sd = rnd() * 9
+    if (!only.includes(n++)) continue
+    const y = d.floor(p), r = new Ragdoll(), stand = body().p.map((q) => V().set(p.x + q.x0 * Math.cos(yaw), y + q.y0, p.z - q.x0 * Math.sin(yaw)))
+    r.begin(stand, fallVelocity(Math.cos(a), Math.sin(a), 'head', speed, 1.1, V(), 1), 1, sd)
+    const rest = LINKS.map(([i, j]) => r.p[i].distanceTo(r.p[j]))
+    for (let f = 0; f < 240; f++) {
+      r.step(1 / 60, (x, z) => d.floor({ x, z }), [], (q, from) => d.confine(q, from))
+      r.tether(p.x, p.z, 0.9)
+      LINKS.forEach(([i, j], k) => (worst = Math.max(worst, r.p[i].distanceTo(r.p[j]) - rest[k])))
+    }
+  }
+  return worst
+}
+for (const [cave, only] of TEMPLE) { const w = stretched(cave, only); assert.ok(w < 0.3, `cave ${cave}: a limp body by a wall is pulled apart, a bone ${w.toFixed(2)} m too long`) }
+
+// Downhill the drawn figure stays on the ground at any speed and frame rate; onto and off a step it is eased
+for (const [fps, speed] of [[30, 6.4], [30, 8.8], [20, 8.8]]) {
+  let y = 10, bed = 10
+  for (let f = 0; f < 30; f++) { const next = bed - (0.8 * speed) / fps; y = stepped(next, next, y, bed, 1 / fps); bed = next; assert.equal(y, bed, `${fps} fps, ${speed} m/s downhill: the figure floats ${(y - bed).toFixed(2)} m`) }
+}
+assert.ok(Math.abs(stepped(1.4, 1, 1, 1, 1 / 60) - (1 + 5 / 60)) < 1e-9 && Math.abs(stepped(1, 1, 1.4, 1, 1 / 60) - (1.4 - 5 / 60)) < 1e-9, 'a step up and down is eased')
+
+// A drop lies on a top up to 1.2 m over the ground, not on one over that
+const over = (h) => { const p = { x: 0, z: 0 }, bed = level(p), top = part(0, 0, 1, 1, 0, 0, -99, bed + h, true); return level(p, { y: 0, footing: (q, y) => Math.max(bed, deckAt([top], q.x, q.z, y)) }) - Math.max(0, bed) }
+assert.ok(over(1.19) > 0 && over(1.25) <= 0 && over(1.6) <= 0, `a drop is lifted to head height: ${[1.19, 1.25, 1.6].map((h) => over(h).toFixed(2))}`)
+console.log('Soles keep to treads, the flat walk is true, limp bodies lie on tops and stay whole and out of walls, slopes and drops are on the ground.')

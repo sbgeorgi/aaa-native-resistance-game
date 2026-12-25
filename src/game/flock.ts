@@ -233,6 +233,8 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
       if (dist(o, s.j) < dist(w, s.j)) w = o
     }
     const turn = random() * tau, top = w.k === 'palm' ? crown(w) ?? { x: w.x, y: ground(w) + 7.7 * size(w), z: w.z } : null
+    // stones and roofs lie over one another: the top at a point is the highest of all of them, or the bird sits inside one
+    const stoneTop = (p: Point) => close(p).reduce((y, v) => (v.parts ? Math.max(y, topOf(v.parts, p.x, p.z)) : y), -Infinity)
     const spots = f.birds.map((b) => {
       if (w.k === 'stall') {
         // in a row along the ridge, looking off one side or the other
@@ -249,7 +251,7 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
       // on the real top: a roof, a rock or a post; inwards where it is too narrow
       let d = b.k ? (w.k === 'hut' ? (0.75 + 0.3 * (b.k % 3)) * size(w) : 0.3 + 0.2 * b.k) : 0, p = step(w, a, d), y = w.parts ? topOf(w.parts, p.x, p.z) : roofAt(w, d)
       for (let n = 0; w.parts && y < w.h - (w.k === 'hut' ? 2.5 : 0.5) && n < 4; n++) { d *= 0.6; p = step(w, a, d); y = topOf(w.parts, p.x, p.z) }
-      return { x: p.x, y, z: p.z, face: a + between(-0.6, 0.6) }
+      return { x: p.x, y: w.parts ? stoneTop(p) : y, z: p.z, face: a + between(-0.6, 0.6) }
     })
     return spots.every((o) => o.y > ground(o)) ? spots : null
   }
@@ -595,12 +597,16 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
               b.bodyPitch = b.headPitch = b.walk = b.moving = 0
             }
           } else {
+            const x = b.x, y = b.y, z = b.z
             b.crouch = ease(b.crouch, 0, 10, dt)
             b.headPitch = ease(b.headPitch, 0, 8, dt)
             b.headYaw = ease(b.headYaw, clamp(b.yawRate * -0.4, -0.7, 0.7), 8, dt)
             if (b.state === 'fly') fly(b, f, s, s.time, dt)
             else land(b, dt)
             collide(b, close(b), crown)
+            // lifted over a roof or pushed out of a stone, it still moves at a bird's pace, never a metre in one tick
+            const far = Math.hypot(b.x - x, b.y - y, b.z - z), most = 12 * dt, on = b.state as Bird['state'] === 'ground'
+            if (far > most && !on) { b.x = x + ((b.x - x) * most) / far; b.y = y + ((b.y - y) * most) / far; b.z = z + ((b.z - z) * most) / far }
           }
         }
         if (f.kind === 'piper') apart(f.birds)

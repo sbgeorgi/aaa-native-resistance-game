@@ -339,4 +339,23 @@ const who = (v) => `#${v.k} ${v.role} ${v.state} at u ${(v.x - place(0).x).toFix
   ok(deep < 0.05, `a villager ${deep.toFixed(2)} m into the wall`)
   ok(roomy >= 4, `only ${roomy} at home inside the wall's circle, where the ground is open`)
 }
+
+// ---- the porter's spot lies against the drawn counter: they still get their load, from whichever corner they come ----
+{
+  const { shape, around } = require('../src/game/shapes.ts')
+  for (const [u, w] of [[-0.1, -1.1], [2.5, 0], [0, 2.8], [-3, 1.5]]) {
+    const sim = village(0, 62), shop = market(0), parts = shape('stall', shop.x, ground(shop), shop.z, -0.48, 1)
+    sim.s.barriers.push({ x: shop.x, z: shop.z, r: around(parts, shop.x, shop.z), h: ground(shop) + 2.6, k: 'stall', parts })
+    const v = sim.folk[4]
+    Object.assign(v, { x: shop.x + u, z: shop.z + w })
+    let loads = 0, was, mark = { x: v.x, z: v.z }, still = 0, longest = 0
+    tick(sim, 90, (when) => {
+      if (when !== 'after') return
+      if (v.act === 'gather' && was !== 'gather') loads++
+      was = v.act
+      if (v.state !== 'walk' || dist(v, mark) > 0.5) { mark = { x: v.x, z: v.z }; still = 0 } else longest = Math.max(longest, (still += 1 / 60))
+    })
+    ok(loads >= 2 && longest < 10, `porter from ${u},${w}: ${loads} loads, ${longest.toFixed(1)} s on one spot`)
+  }
+}
 console.log(`villagers: ${checks} checks passed`)

@@ -6,10 +6,13 @@
 //   air   how far the body is then held from the nearest drawn triangle in that band
 //         (a stone counts as solid under its top, so for moulds everything above 0.35 m is in the band)
 //   top   how far a walkable top is from the drawn surface under it
-// Exit 1 when sink p95 > 0.12 or air p95 > 0.35, unless the model is listed in EXCEPTIONS with its reason.
+// What camps use stands on raw slopes: sink and air are also measured with the ground 0.3 and 0.5 m under the model (worst counts).
+// Exit 1 when sink p95 > 0.12, air p95 > 0.35 or top p95 > 0.15, when a model or stone has no shape, unless listed with its reason.
 const fs = require('fs'), path = require('path'), { build } = require('esbuild')
 const ROOT = path.join(__dirname, '..'), PUB = path.join(ROOT, 'public')
-const SINK = 0.12, AIR = 0.35, CELL = 0.02, R = 0.34
+const SINK = 0.12, AIR = 0.35, TOP = 0.15, CELL = 0.02, R = 0.34
+const SLOPE = [0, -0.3, -0.5] // ground heights under a model that stands in a camp
+const NO_ROW = ['heliconia'] // walked through on purpose: no shape wanted
 
 // ------------------------------------------------------------------ the game's own code and models, in node
 // `land`: the whole island builder and the rules as well. Without it village.ts is not read, so the fit runs while others work on it
@@ -124,11 +127,10 @@ const TABLE = [
   ...['Den', 'Cairn', 'Strongbox', 'Supplies', 'Stakes', 'Tent', 'ArmsRack', 'Cage', 'Banner', 'Gate', 'Palisade', 'Watchtower', 'Falconet', 'FishRack']
     .map((n) => [[n], (c) => c.assets.frontier.getObjectByName(n), null]),
 ]
-// Where a drawn thing is meant to be walked into. `skip(x, y, z)` leaves those triangles out (model axes, size 1); sink/air raise a limit
+// Where a drawn thing is meant to be walked into. `skip(x, y, z, mesh)` leaves those triangles out (model axes, size 1); sink/air/top raise a limit
 const EXCEPTIONS = {
-  Conuco: { why: 'the yuca on the mounds is a garden, walked through; the mounds themselves are low walkable tops', sink: 3 },
+  Conuco: { why: 'the yuca on the mounds is a garden, walked through', skip: (x, y, z, mesh) => /yuca|leaf|leaves/i.test(mesh.name + ' ' + mesh.material?.name) },
   banner: { why: 'the cloth gives way, only the pole is solid', skip: (x, y, z) => Math.hypot(x, z) > 0.12 },
-  bohio: { why: 'the thatch fringe outside the wall ring hangs over a walker and is not solid', skip: (x, y, z) => y > 1.2 && Math.hypot(x, z) > 3.15 },
 }
 
 function context({ lib, assets, rift }) {
@@ -175,7 +177,7 @@ function triangles(T, o, skip, size, dy) {
       if (mesh.isInstancedMesh) { mesh.getMatrixAt(i, inst); mat.multiply(inst) }
       for (let k = 0; k + 2 < n; k += 3) {
         for (let j = 0; j < 3; j++) v[j].fromBufferAttribute(pos, index ? index.getX(k + j) : k + j).applyMatrix4(mat)
-        if (skip && skip((v[0].x + v[1].x + v[2].x) / 3 / size, ((v[0].y + v[1].y + v[2].y) / 3 - dy) / size, (v[0].z + v[1].z + v[2].z) / 3 / size)) continue
+        if (skip && skip((v[0].x + v[1].x + v[2].x) / 3 / size, ((v[0].y + v[1].y + v[2].y) / 3 - dy) / size, (v[0].z + v[1].z + v[2].z) / 3 / size, mesh)) continue
         for (const p of v) out.push(p.x, p.y, p.z)
       }
     }
@@ -271,28 +273,31 @@ function surface(tris) {
 }
 
 // ------------------------------------------------------------------ the measure
-/** One install: the drawn triangles (ground at height 0) against the parts. `filled`: a stone, solid under its top (the scans are open at the back) */
+/** One install: the drawn triangles (model on height 0) against the parts. `filled`: a stone, solid under its top (the scans are open at the back) */
 function measure(S, tris, parts, out, size, filled) {
   const box = bounds(tris)
   for (const o of parts) { const far = Math.hypot(o.w, o.d) + o.round; box[0] = Math.min(box[0], o.x - far); box[1] = Math.max(box[1], o.x + far); box[2] = Math.min(box[2], o.z - far); box[3] = Math.max(box[3], o.z + far) }
   const maps = new Map(), at = (y) => { const k = Math.round(y / 0.05); if (!maps.has(k)) maps.set(k, nearness(tris, box, k * 0.05 + 0.35, filled ? Infinity : k * 0.05 + 1.6)); return maps.get(k) }
   const note = (list, value, x, y, z) => list.push({ value, at: [x / size, y, z / size] })
   const cx = (box[0] + box[1]) / 2, cz = (box[2] + box[3]) / 2, start = Math.hypot(box[1] - cx, box[3] - cz) + 0.8
-  for (let k = 0; k < 72; k++) {
-    const c = Math.cos((k / 72) * 2 * Math.PI), s = Math.sin((k / 72) * 2 * Math.PI)
-    let x = cx + c * start, z = cz + s * start, y = 0, sink = 0, where = [x, y, z], crossed = -1, held = false
-    for (let t = 0; t <= start; t += CELL) {
-      const nx = cx + c * (start - t), nz = cz + s * (start - t), deck = S.deckAt(parts, nx, nz, y), ny = deck > 0 ? deck : 0
-      if (S.deepest(parts, nx, nz, ny, S.HERO) > 0.005) { held = true; break }
-      x = nx; z = nz; y = ny
-      const near = at(y)(x, z)
-      if (near <= CELL && crossed < 0) crossed = t
-      const deep = near > CELL && crossed < 0 ? R - near : Math.min(3, R + t - crossed) // past a drawn face: it keeps going in
-      if (deep > sink) { sink = deep; where = [x, y, z] }
-      if (crossed >= 0 && near > R) crossed = -1 // out in the open again (through a doorway, or past a post)
+  for (const into of out.walk) {
+    const ground = into.ground
+    for (let k = 0; k < 72; k++) {
+      const c = Math.cos((k / 72) * 2 * Math.PI), s = Math.sin((k / 72) * 2 * Math.PI)
+      let x = cx + c * start, z = cz + s * start, y = ground, sink = 0, where = [x, y, z], crossed = -1, held = false
+      for (let t = 0; t <= start; t += CELL) {
+        const nx = cx + c * (start - t), nz = cz + s * (start - t), deck = S.deckAt(parts, nx, nz, y), ny = Math.max(ground, deck)
+        if (S.deepest(parts, nx, nz, ny, S.HERO) > 0.005) { held = true; break }
+        x = nx; z = nz; y = ny
+        const near = at(y)(x, z)
+        if (near <= CELL && crossed < 0) crossed = t
+        const deep = near > CELL && crossed < 0 ? R - near : Math.min(3, R + t - crossed) // past a drawn face: it keeps going in
+        if (deep > sink) { sink = deep; where = [x, y, z] }
+        if (crossed >= 0 && near > R) crossed = -1 // out in the open again (through a doorway, or past a post)
+      }
+      note(into.sink, sink, ...where)
+      if (held) note(into.air, Math.max(0, Math.min(3, at(y)(x, z) - R)), x, y, z)
     }
-    note(out.sink, sink, ...where)
-    if (held) note(out.air, Math.max(0, Math.min(3, at(y)(x, z) - R)), x, y, z)
   }
   const drawn = surface(tris)
   for (const o of parts) {
@@ -314,9 +319,9 @@ const pct = (list, q) => { if (!list.length) return 0; const s = list.map((e) =>
 const worst = (list) => list.reduce((a, b) => (b.value > a.value ? b : a), { value: 0, at: [0, 0, 0] })
 const f = (v) => v.toFixed(2)
 
-/** Fits one model over all its installs; parts(size, dy) says what is solid there */
-function fit(c, name, source, installs, own, parts, filled = false) {
-  const out = { sink: [], air: [], top: [], deck: [] }, skip = EXCEPTIONS[name]?.skip
+/** Fits one model over all its installs; parts(size, dy) says what is solid there; grounds: the heights a walker comes at it from */
+function fit(c, name, source, installs, own, parts, filled = false, grounds = [0]) {
+  const out = { walk: grounds.map((ground) => ({ ground, sink: [], air: [] })), top: [], deck: [] }, skip = EXCEPTIONS[name]?.skip
   let count = 0
   for (const [size, dy] of installs) {
     const o = source.clone()
@@ -330,23 +335,22 @@ function fit(c, name, source, installs, own, parts, filled = false) {
   return report(name, out, count)
 }
 function report(name, out, count) {
-  const ex = EXCEPTIONS[name], sink = Math.max(pct(out.sink, 0.95), pct(out.deck, 0.95)), air = pct(out.air, 0.95)
-  const ok = sink <= (ex?.sink ?? SINK) && air <= (ex?.air ?? AIR)
+  const ex = EXCEPTIONS[name], of = (key) => out.walk.reduce((a, b) => (pct(b[key], 0.95) > pct(a[key], 0.95) ? b : a))
+  const inWall = of('sink'), held = of('air'), sinkList = inWall.sink, airList = held.air
+  const sink = Math.max(pct(sinkList, 0.95), pct(out.deck, 0.95)), air = pct(airList, 0.95), top = pct(out.top, 0.95)
+  const ok = count ? sink <= (ex?.sink ?? SINK) && air <= (ex?.air ?? AIR) && top <= (ex?.top ?? TOP) : NO_ROW.includes(name)
   const spot = (label, e) => `${label} ${f(e.value)} @${e.at.map(f).join(',')}`
-  const deck = out.deck.length || out.top.length ? ` | deck sink p95 ${f(pct(out.deck, 0.95))} top err p95 ${f(pct(out.top, 0.95))} max ${f(worst(out.top).value)}` : ''
-  const sinks = out.deck.length && worst(out.deck).value > worst(out.sink).value ? out.deck : out.sink
-  const line = `${name.padEnd(22)} sink ${f(pct(out.sink, 0.5))}/${f(pct(out.sink, 0.95))}/${f(worst(out.sink).value)}  air ${f(pct(out.air, 0.5))}/${f(air)}/${f(worst(out.air).value)}${deck} | parts ${count} | ${ok ? 'ok' : 'FAIL'}${ex ? ' (exception: ' + ex.why + ')' : ''}${ok ? '' : ` | ${spot('sink', worst(sinks))} ; ${spot('air', worst(out.air))}`}`
-  return { name, ok, line, out }
+  const stats = (list, w) => `${f(pct(list, 0.5))}/${f(pct(list, 0.95))}/${f(worst(list).value)}${w.ground ? ` (ground ${w.ground})` : ''}`
+  const deck = out.deck.length || out.top.length ? ` | deck sink p95 ${f(pct(out.deck, 0.95))} top err p95 ${f(top)} max ${f(worst(out.top).value)}` : ''
+  const sinks = out.deck.length && worst(out.deck).value > worst(sinkList).value ? out.deck : sinkList
+  const why = ok || !count ? '' : ` | ${spot('sink', worst(sinks))} ; ${spot('air', worst(airList))}${top > (ex?.top ?? TOP) ? ' ; ' + spot('top', worst(out.top)) : ''}`
+  const line = `${name.padEnd(22)} sink ${stats(sinkList, inWall)}  air ${stats(airList, held)}${deck} | parts ${count} | ${count ? (ok ? 'ok' : 'FAIL') : 'NO ROW'}${ex ? ' (exception: ' + ex.why + ')' : ''}${why}`
+  const all = { sink: out.walk.flatMap((w) => w.sink), air: out.walk.flatMap((w) => w.air), deck: out.deck, top: out.top }
+  return { name, ok, bare: !count, line, out: all }
 }
 
 // ------------------------------------------------------------------ rocks: moulds.ts against the stone it was taken from
 /** Every stone form the rules have (moulds.ts stoneForm), by the model's name */
-const ROCKS = ['blob', 'blobLow', 'rock_face_01', 'rock_face_02', 'namaqualand_boulder_02', 'rock_moss_set_01']
-function mouldsOf(exports) {
-  const out = new Map()
-  for (const n of ROCKS) { try { const m = exports?.stoneForm(n); if (m) out.set(n, m) } catch { /* no form for this stone yet */ } }
-  return out
-}
 /** The stone as village.ts draws it, at the sizes and depths it lies at (village.ts strew, scan-kit.ts wildScans) */
 function stone(c, name) {
   const boulder = (draw) => [1.2, 2.5, 4].map((size) => [size * draw, -0.28 * size])
@@ -357,26 +361,26 @@ function stone(c, name) {
   if (name.startsWith('rock_face')) installs.push([2.5, -1.6], [4, -2.2]) // the cliffs on steep slopes
   return { geometry: scan.geometry, installs }
 }
-function fitRock(c, name, form) {
-  const s = stone(c, name)
-  if (!s) return { name, ok: false, line: `${name.padEnd(22)} NO MESH known for this mould` }
+function fitRock(c, name) {
+  const s = stone(c, name), form = c.lib.moulds?.stoneForm(name)
+  if (!s || !form) return { name, ok: false, line: `${name.padEnd(22)} NO ${s ? 'MOULD: src/game/moulds.ts has no form for this stone' : 'MESH known for this mould'}` }
   return fit(c, name, new c.lib.T.Mesh(s.geometry), s.installs, false, (size, dy) => [c.lib.solids.rock(form, 0, dy, 0, 0, size)], true)
 }
 
 // ------------------------------------------------------------------ run
 const EXPECTED = TABLE.map((t) => t[0])
 function run(game, names = [], verbose = false) {
-  const c = context(game), rows = c.lib.SHAPES, moulds = mouldsOf(c.lib.moulds), results = []
-  const wanted = names.length ? names : [...Object.keys(rows), ...moulds.keys()]
+  const c = context(game), rows = c.lib.SHAPES, results = []
+  const camp = new Set(Object.values(c.lib.LAYOUT).flat().map((s) => s[0]))
+  // every row, and every model and stone that ought to have one: a lost or renamed row stays on the list and fails
+  const missing = EXPECTED.filter((al) => !al.some((n) => rows[n])).map((al) => al[0])
+  const wanted = (names.length ? names : [...Object.keys(rows), ...missing, ...ROCKS]).flatMap((n) => (n === 'rocks' ? ROCKS : [n]))
   for (const name of wanted) {
-    if (name === 'rocks') { for (const [n, m] of moulds) results.push(fitRock(c, n, m)); continue }
-    if (moulds.has(name)) { results.push(fitRock(c, name, moulds.get(name))); continue }
+    if (ROCKS.includes(name)) { results.push(fitRock(c, name)); continue }
     const model = find(c, name), source = model?.source()
     if (!source) { results.push({ name, ok: false, line: `${name.padEnd(22)} NO MESH known for this name (see TABLE in tools/shape-fit.cjs)` }); continue }
     // a name without a row is measured too: it shows what there is to cover
-    const r = fit(c, name, source, model.installs, model.own, (size, dy) => c.lib.shape(name, 0, dy, 0, 0, size))
-    if (!rows[name]) r.line = r.line.replace(/\| (ok|FAIL)/, '| NO ROW')
-    results.push(r)
+    results.push(fit(c, name, source, model.installs, model.own, (size, dy) => c.lib.shape(name, 0, dy, 0, 0, size), false, camp.has(name) ? SLOPE : [0]))
   }
   for (const r of results) {
     console.log(r.line)
@@ -385,14 +389,10 @@ function run(game, names = [], verbose = false) {
       if (list.length) console.log(`    ${k.padEnd(4)} ` + list.map((e) => `${f(e.value)}@${e.at.map(f).join(',')}`).join('  '))
     }
   }
-  if (!names.length) {
-    const none = EXPECTED.filter((al) => !al.some((n) => rows[n])).map((al) => al[0])
-    console.log(`\nno shape yet (${none.length}): ${none.join(' ') || '-'}`)
-    console.log(c.lib.moulds ? `moulds: ${[...moulds.keys()].join(' ') || 'none found in src/game/moulds.ts'}; without one: ${ROCKS.filter((n) => !moulds.has(n)).join(' ') || '-'}` : 'moulds: src/game/moulds.ts is not there yet (rocks not checked)')
-    console.log('walked through on purpose, no row wanted: Conuco, heliconia')
-  }
-  const failed = results.filter((r) => !r.ok && !/NO ROW/.test(r.line))
-  console.log(`${results.length - failed.length}/${results.length} pass (limits: sink p95 ${SINK}, air p95 ${AIR})${failed.length ? '; failing: ' + failed.map((r) => r.name).join(' ') : ''}`)
+  const none = results.filter((r) => r.bare && !r.ok).map((r) => r.name)
+  console.log(`\nno shape (${none.length}): ${none.join(' ') || '-'}; walked through on purpose: ${NO_ROW.join(' ')}`)
+  const failed = results.filter((r) => !r.ok)
+  console.log(`${results.length - failed.length}/${results.length} pass (limits: sink p95 ${SINK}, air p95 ${AIR}, top p95 ${TOP})${failed.length ? '; failing: ' + failed.map((r) => r.name).join(' ') : ''}`)
   return failed.length
 }
 

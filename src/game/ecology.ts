@@ -12,7 +12,8 @@ import { bare, dist, ground, islands, nearSite, place, rand, smooth, step, tau, 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 const files = new Map<Species, Promise<T.Group>>()
 const HERE = { x: 0, z: 0 }
-const floor = (x: number, z: number) => { HERE.x = x; HERE.z = z; return ground(HERE) }
+let sim: Simulation | null = null, feet = 0 // whose world the paws ask, and at what height, while one animal is posed
+const floor = (x: number, z: number) => { HERE.x = x; HERE.z = z; return sim ? sim.footing(HERE, feet) : ground(HERE) }
 
 // One wild animal: an empty group at once, its skin and rig when the file arrives (public/fauna). Nothing is drawn before that.
 export function fauna(species: Species, seed: number) {
@@ -147,10 +148,12 @@ export function createEcology(scene: T.Scene, compact: boolean, compile?: (o: T.
       // only a standing animal is left frozen far out: a running one is still drawn, and would hang in mid-stride
       if (a && dt > 0) { const who = wary(a.p as typeof j), far = dist(a.p, who.j); if (far <= 45 || (a.speed > .1 && far <= reach)) thinkAnimal(a, who, herd, t, dt) }
       if (!a || !root.visible) continue
-      root.position.set(a.p.x, ground(a.p), a.p.z)
+      root.position.set(a.p.x, a.y, a.p.z)
       root.rotation.y = -a.yaw
       root.scale.setScalar(fade * m.size)
+      sim = s; feet = a.y
       m.view.pose(dt, t, a.g, d, !compact)
+      sim = null
     }
 
     for (const b of batches) b.n = 0
@@ -168,7 +171,7 @@ export function createEcology(scene: T.Scene, compact: boolean, compile?: (o: T.
       // each crab keeps its own time; calm, it rocks and picks at the sand with one claw and then the other
       const own = c.home.x * 3 + c.home.z, up = c.threat, calm = 1 - up
       // sunk a little: the belly sits low and the leg tips rest on the sand
-      v.obj.position.set(c.p.x, ground(c.p) - .035 * fade + (c.speed ? Math.abs(Math.sin(v.gait)) * .02 : calm * Math.sin(t * 1.7 + own) * .008), c.p.z)
+      v.obj.position.set(c.p.x, c.y - .035 * fade + (c.speed ? Math.abs(Math.sin(v.gait)) * .02 : calm * Math.sin(t * 1.7 + own) * .008), c.p.z)
       v.obj.rotation.set(0, -v.face, c.speed ? Math.sin(v.gait) * .05 : Math.sin(t * (1.1 + up * 4) + own) * (.035 + up * .05))
       v.obj.scale.setScalar(fade * 1.6) // smaller and the game camera does not find it
       v.legs.forEach((leg, i) => { leg.rotation.y = c.speed ? Math.sin(v.gait + i * 1.7) * .45 : 0; leg.rotation.z = c.speed ? Math.cos(v.gait + i * 1.7) * .16 : 0 })

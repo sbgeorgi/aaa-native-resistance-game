@@ -28,7 +28,7 @@ export type PoseOptions = {
   // Villagers: how this one walks and stands (a number picks one of the five grown ways by it), and how bent with age (0..0.3)
   gait?: Gait | number; stoop?: number
   // A limp body: the bare ground under it (else `floor`), the shapes it lies on and against, and the temple's walls
-  bed?: Floor; parts?: Part[]; wall?: (p: { x: number; z: number }) => void
+  bed?: Floor; parts?: Part[]; wall?: (p: { x: number; z: number }, from?: { x: number; z: number }) => void
 }
 type Foot = { at: T.Vector3; from: T.Vector3; to: T.Vector3; yaw: number; fromYaw: number; toYaw: number; s: number; pitch: number; tilt: T.Vector3; side: number }
 

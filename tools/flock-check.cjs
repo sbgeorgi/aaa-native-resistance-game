@@ -171,6 +171,24 @@ perch.s.barriers = [stone]
 run(perch, 8)
 const sits = perch.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(crag, x) < 2))
 ok(sits && sits.every((b) => b.state === 'ground' && Math.abs(b.y - base - 2.5) < 0.05), 'a flock on top of a rock')
+// a bigger stone lies over that rock: they sit on the higher one, never inside it
+const heap = make()
+heap.s.barriers = [stone, { ...crag, r: 3, h: base + 9, k: 'boulder', parts: [part(crag.x, crag.z, 1.6, 1.6, 0.3, 0, base - 1, base + 4, true)] }]
+run(heap, 8)
+const over = heap.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(crag, x) < 2))
+ok(over && over.every((b) => b.state === 'ground' && Math.abs(b.y - base - 4) < 0.05), 'a flock on top of the higher stone')
+// a roof that turns up round a flying bird lifts it at a bird's pace, not in one tick
+const lift = make()
+run(lift, 3)
+const flier = lift.sim.flocks.find((f) => f.kind === 'macaw').birds[0]
+for (let n = 0; n < 600 && flier.state !== 'fly'; n++) { lift.s.time += DT; lift.s.speed = 6; Object.assign(lift.s.j, { x: flier.x, z: flier.z }); lift.sim.update(lift.s) }
+ok(flier.state === 'fly', 'a macaw takes off')
+const from = { x: flier.x, y: flier.y, z: flier.z }
+lift.s.barriers = [{ x: from.x, z: from.z, r: 6, h: from.y + 3, k: 'hut', parts: [part(from.x, from.z, 0, 0, 5, 0, from.y - 3, from.y + 3)] }]
+lift.s.time += DT
+lift.sim.update(lift.s)
+const moved = Math.hypot(flier.x - from.x, flier.y - from.y, flier.z - from.z)
+ok(moved > 0.15 && moved <= 12 * DT + 1e-6, `lifted ${moved.toFixed(2)} m in one tick`)
 const sea = make()
 Object.assign(sea.s, { sailing: true, barriers: [] })
 run(sea, 20)
