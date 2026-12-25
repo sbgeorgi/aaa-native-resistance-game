@@ -10,6 +10,18 @@ type Habit = 'coast' | 'rainforest' | 'cloud' | 'dry'
 type Primitive = { geometry: T.BufferGeometry; bark: boolean }
 type Plant = { meshes: Primitive[]; height: number; trunk: number; crown: number; palm: boolean } // crown: where the leaves start above the ground
 
+/** Where a trunk stands on a slope: at the lowest ground its foot covers (trunk is .8 of that), or its downhill side hangs in the air */
+function foothold(p: Scatter, trunk: number, island: Site) {
+  const at = { x: 0, z: 0 }
+  let low = p.y
+  for (let k = 0; k < 8; k++) {
+    at.x = p.x + Math.cos((k * Math.PI) / 4) * trunk * 1.25
+    at.z = p.z + Math.sin((k * Math.PI) / 4) * trunk * 1.25
+    low = Math.min(low, bare(at, island))
+  }
+  return Math.max(low, p.y - 1) - .055
+}
+
 type Spread = { wide: number; form: Mould }
 const spreads = new WeakMap<Plant, Map<number, Spread>>()
 /** The longest side of a triangle, its corners at a, b and c in the packed list */
@@ -400,7 +412,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
           const age = .57 + rng() * .58
           // a tree stands on its collision circle (the rng draws stay, so the picks after it do not move)
           const jx = (rng() - .5) * 1.1, jz = (rng() - .5) * 1.1, scale = age * (wantTree ? .82 : .96)
-          const plant: Scatter = { x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 }
+          const plant: Scatter = { x: p.x + (wantTree ? 0 : jx), z: p.z + (wantTree ? 0 : jz), y: wantTree ? foothold(p, entry.model.trunk * scale, island) : p.y - .055, yaw: p.yaw + rng() * 4, scale, light: .79 + rng() * .27 + smooth(0, 90, height) * .1 }
           entry.points.push(plant)
           if (wantTree && p.bar && !p.bar.s) p.bar.r = Math.max(p.bar.r, entry.model.trunk * scale)
           // this tree stands in the palm's place beside its trunk: an upright post as thick as its own, on to the palm's height, and what spreads from it
@@ -421,7 +433,7 @@ export function nativeGrove(parent: T.Group, island: Site, trees: Scatter[], und
         const high = Math.abs(Math.sin(p.x * 7.13 + p.z * 3.77)) < .16
         const entry = (high && tall.find((e) => e.model.palm)) || drawn
         const scale = Math.min(9, Math.max(.55, CROWN_BASE / entry.model.crown)) * (.95 + rng() * .3) * (high ? 1.35 : 1)
-        const tree: Scatter = { x: p.x, z: p.z, y: p.y - .055, yaw: p.yaw, scale, light: .79 + rng() * .27, reach: compact ? 60 : 90 }
+        const tree: Scatter = { x: p.x, z: p.z, y: foothold(p, entry.model.trunk * scale, island), yaw: p.yaw, scale, light: .79 + rng() * .27, reach: compact ? 60 : 90 }
         entry.points.push(tree); rooted.add(tree)
         if (p.bar) {
           p.bar.r = Math.max(.34, entry.model.trunk * scale)
