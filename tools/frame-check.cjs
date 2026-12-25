@@ -3,6 +3,7 @@ const fs = require('node:fs'), ts = require('typescript')
 require.extensions['.ts'] = (module, path) => module._compile(ts.transpileModule(fs.readFileSync(path, 'utf8').replace('import.meta.url', "'file:'"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
 const T = require('three')
 const { fieldJourney } = require('../src/game/field.ts')
+const { changes } = require('../src/game/solids.ts')
 const { Simulation } = require('../src/game/simulation.ts')
 const { rand } = require('../src/game/world.ts')
 let fail = 0
@@ -31,10 +32,12 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++ 
     const length = s.barriers.length
     for (let i = 0; i < 300; i++) s.barriers.splice(Math.floor(rng() * s.barriers.length), 1)
     for (let i = 0; i < 300; i++) s.barriers.push(wall(spots[i * 7 + round].x + 0.2, spots[i * 7 + round].z))
+    changes.n++
     n = differ()
     ok(n === 0 && s.barriers.length === length, `300 removed and 300 added at once: ${n} differ`)
   }
   s.barriers.splice(0, 200, ...spots.slice(0, 200).map((p) => wall(p.x, p.z + 0.2)))
+  changes.n++
   n = differ()
   ok(n === 0, `200 swapped in one splice: ${n} differ`)
   const shared = s.barriers

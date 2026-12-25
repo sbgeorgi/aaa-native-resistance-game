@@ -5,7 +5,7 @@ import type { Barrier, Pulse, Simulation } from './simulation'
 import { moving } from './look'
 import { soften } from './materials'
 import { berth } from './places'
-import { STEP, deepest, free, gap, topAt, type Part as Solid } from './solids'
+import { STEP, changes, deepest, free, gap, topAt, type Part as Solid } from './solids'
 import { perIsland } from './wildlife'
 import { clamp, dist, ground, islands, nearSite, rand, step, tau, type Point } from './world'
 
@@ -125,7 +125,7 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
   const flocks: Flock[] = []
   const noises: { p: Point; r: number }[] = []
   // what is solid this tick: the island's barriers and the hull tied up at the pier
-  let walls: Barrier[] = [], solid: (Barrier[] & { turns?: number }) | null = null, moored = '', counted = 0, turned: number | undefined
+  let walls: Barrier[] = [], solid: Barrier[] | null = null, moored = '', counted = 0, turned = 0
   // an island has thousands of trunks: each 8 m square keeps the few within 16 m of its middle
   const bins = new Map<number, Barrier[]>()
   function close(p: Point) {
@@ -138,11 +138,10 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
     const j = s.j, m = j.moored, type = j.ship?.type
     const hull = s.sailing ? null : m ? m : type !== undefined && j.hull > 0 && island < 8 ? { ...at(island, berth(type), -11), yaw: 0, type } : null
     const key = hull ? `${hull.x.toFixed(1)},${hull.z.toFixed(1)},${hull.type}` : ''
-    // `turns` is the simulation's count of cuts and additions: a list changed in place keeps its length
-    if (solid === s.barriers && counted === s.barriers.length && turned === solid.turns && moored === key) return
+    if (solid === s.barriers && counted === s.barriers.length && turned === changes.n && moored === key) return
     solid = s.barriers
     counted = solid.length
-    turned = solid.turns
+    turned = changes.n
     bins.clear()
     moored = key
     walls = s.barriers

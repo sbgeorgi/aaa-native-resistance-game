@@ -9,7 +9,7 @@ import { campaign } from './missions'
 import { markers, populateMap } from './places'
 import { killXp } from './progression'
 import type { Barrier, Coffer, Prompt, Simulation } from './simulation'
-import { part, reach as radius } from './solids'
+import { changes, part, reach as radius } from './solids'
 import { sound } from './sound'
 import { wildSites } from './wilds'
 import { clamp, dist, ground, islands, mouth, nearSite, outpost, place, rand, road, smooth, step, tau, temple, village, type Point, type Site } from './world'
@@ -325,6 +325,7 @@ export class Props {
     const stands = breakable(o) ? o.state === 'ready' : o.kind !== 'hoard' || o.state === 'spent'
     if (seen.get(o) === stands) return
     seen.set(o, stands)
+    changes.n++
     const had = map.get(o.id)
     if (had && !stands) {
       list.splice(list.indexOf(had), 1)

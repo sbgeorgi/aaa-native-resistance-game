@@ -1,5 +1,5 @@
 import { around, height, shape } from './shapes'
-import { gap as partGap, part as boxPart, rock as stonePart, type Part } from './solids'
+import { changes, gap as partGap, part as boxPart, rock as stonePart, type Part } from './solids'
 import { stoneForm, stoneWide } from './moulds'
 import * as T from 'three'
 import type { Assets } from './assets'
@@ -888,6 +888,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     plants, // understory sub-cells still holding a plant
     // A hit made this session: the same edit a reload would have made at build
     apply(ev: ScarEvent) {
+      changes.n++
       if (ev.k === 'cut') {
         const keys = new Set(ev.cut)
         for (const key of keys) {

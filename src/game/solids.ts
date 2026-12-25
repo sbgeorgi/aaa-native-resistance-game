@@ -23,6 +23,8 @@ export type Part = {
  *  along z (`lo` where there is no stone). `sides` is worked out from it: at LEVELS heights from lo to hi, how far each point is from the stone */
 export type Mould = { n: number; half: number; lo: number; hi: number; top: number[]; sides: number[] }
 export type Girth = { r: number; tall: number }
+/** Whoever adds, takes out or reshapes a solid of a list in use counts here: lists kept by place are then looked up again */
+export const changes = { n: 0 }
 export const HERO: Girth = { r: 0.34, tall: 1.7 }
 export const STEP = 0.42 // a knee-high edge is walked up, a higher one stops the body
 const SKIN = 0.002
@@ -44,8 +46,9 @@ export function mould(n: number, half: number, lo: number, top: number[]): Mould
       if (h > 0 !== b > 0) { ex.push(i); ez.push(k + h / (h - b)) }
     }
     for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
-      let near = 4 * n
-      for (let e = 0; e < ex.length; e++) near = Math.min(near, Math.hypot(ex[e] - i, ez[e] - k))
+      let near = 16 * n * n
+      for (let e = 0; e < ex.length; e++) { const x = ex[e] - i, z = ez[e] - k; near = Math.min(near, x * x + z * z) }
+      near = Math.sqrt(near)
       sides.push((top[k * n + i] > level ? -near : near) * cell)
     }
   }

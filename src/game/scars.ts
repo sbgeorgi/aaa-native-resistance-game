@@ -4,7 +4,7 @@ import { angle, delta, dist, ground, islands, rand, step, type Point } from './w
 import type { Journey } from './journey'
 import type { Barrier, Simulation } from './simulation'
 import type { Zone } from './zones'
-import { ray, type Part } from './solids'
+import { changes, ray, type Part } from './solids'
 import { sound } from './sound'
 
 export const KIND = { palm: 0, plant: 1, boulder: 2, hut: 3, prop: 4, column: 5, stall: 6 } as const
@@ -226,6 +226,7 @@ export class World {
         const e: ScarEvent = { island, id: w.id!, k, state: next, x: w.x, z: w.z, y: s.floor(w), size: w.r, yaw: facing }
         if (next > was) {
           w.s = next
+          changes.n++
           if (k === 'palm' && next === 2) { w.r = 0.25; w.h = s.floor(w) + 0.6 } // a stump is a low circle
           if (k === 'prop') s.barriers.splice(s.barriers.indexOf(w), 1)
           scarId(j, island, w.id!, next, this.keep)

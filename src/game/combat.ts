@@ -582,7 +582,7 @@ export class Combat {
     return 1
   }
   /** Is a blow or a shot from a to b stopped: by a solid between them at chest height, or for a blade by feet too far apart in height */
-  barred(a: Point, b: Point, melee: boolean) {
+  barred(a: Point, b: Point, melee: boolean): boolean {
     const s = this.sim
     if (s.below || (a as Mob).y !== undefined || (b as Mob).y !== undefined) return s.blocked(a, b, melee)
     const ya = this.feet(a), yb = this.feet(b)

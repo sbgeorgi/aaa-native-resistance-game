@@ -17,7 +17,7 @@ import {
   zone,
   type Point,
 } from './world'
-import { deckAt, deepest, gap, HERO, part, PASSES, push, reach, roofAt, slide, STEP, topAt, type Girth, type Part } from './solids'
+import { changes, deckAt, deepest, gap, HERO, part, PASSES, push, reach, roofAt, slide, STEP, topAt, type Girth, type Part } from './solids'
 import {
   add,
   advance,
@@ -2019,25 +2019,13 @@ export class Simulation {
     this.kicks = 0
     this.apex = this.y
   }
-  // The island's list is cut into and grown in place: its own count of those calls says when the cells are stale
-  private turns(list: Barrier[] & { turns?: number }) {
-    if (list.turns === undefined) {
-      Object.defineProperty(list, 'turns', { value: 0, writable: true })
-      for (const name of ['push', 'pop', 'shift', 'unshift', 'splice'] as const)
-        Object.defineProperty(list, name, { configurable: true, writable: true, value(this: { turns: number }, ...a: unknown[]) {
-          this.turns++
-          return (Array.prototype[name] as (...a: unknown[]) => unknown).apply(this, a)
-        } })
-    }
-    return list.turns!
-  }
   // An island holds thousands of barriers and every walker asks each tick: each 8 m cell keeps the few in reach (flora widens a few trunks after loading, by less than the margin)
   private cells = new Map<number, Barrier[]>()
   private celled: Barrier[] = []
   private count = 0
   private turn = 0
   private around(p: Point) {
-    const all = this.barriers, turn = this.turns(all)
+    const all = this.barriers, turn = changes.n
     if (all !== this.celled || turn !== this.turn || all.length !== this.count) { this.cells.clear(); this.celled = all; this.turn = turn; this.count = all.length }
     const x = Math.round(p.x / 8), z = Math.round(p.z / 8), key = x * 65536 + z
     let near = this.cells.get(key)
@@ -2065,7 +2053,7 @@ export class Simulation {
   confine(next: Point, from?: Point, y = this.y, body: Girth = HERO) {
     next.x = clamp(next.x, -LIMIT, LIMIT)
     next.z = clamp(next.z, -LIMIT, LIMIT)
-    if (this.below) return this.temple.confine(next)
+    if (this.below) return this.temple.confine(next, from)
     if (from) slide(this.near(next), from, next, y, body)
     else for (let n = 0; n < PASSES && push(this.near(next), next, y, body); n++); // looked up again after each push: one may lead out of the cell
   }
@@ -2089,6 +2077,7 @@ export class Simulation {
   // Cover: a solid circle above the strike height between a and b, or (melee) a step of 1.6 m or more between their floors
   blocked(a: Point, b: Point, melee: boolean) {
     if (this.below) return this.temple.sight(a, b)
+    if ((a as { y?: number }).y === undefined && (b as { y?: number }).y === undefined) return this.combat.barred(a, b, melee)
     const base = a === this.j ? this.y : this.floor(a), swimmer = (a as { y?: number }).y ?? (b as { y?: number }).y
     const apart = swimmer === undefined ? Math.abs(this.floor(a) - this.floor(b)) >= 1.6 : Math.abs(swimmer - this.y) > 1.8 || this.y > this.surface(this.j) - 1.2 // head up, nothing below bites
     return (melee && apart) || !!blocker(this.barriers, a, b, base + 0.9)
@@ -2100,7 +2089,7 @@ export class Simulation {
       d.confine(to)
       return !d.sight(m, to) // a long knock must not jump a thin wall
     } else {
-      this.confine(to, m, (m as { y?: number }).y ?? this.floor(m))
+      this.confine(to, m, (m as { y?: number }).y ?? (m as { on?: number }).on ?? this.floor(m))
       if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
     return true
