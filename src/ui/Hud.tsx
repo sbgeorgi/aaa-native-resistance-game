@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Anchor, BookOpen, ChevronDown, ChevronsDown, Crosshair, Footprints, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
+import { Anchor, BookOpen, ChevronDown, ChevronUp, ChevronsDown, Crosshair, Footprints, Map as MapIcon, Menu, Mouse, MoveUp, PackageOpen } from 'lucide-react'
 import type { Engine, Frame } from '@/game/engine'
 import { has, maxHp, maxSpirit, maxStamina, objective, target, timeStamp } from '@/game/journey'
 import { EXTENT, angle, clamp, delta, dist } from '@/game/world'
@@ -189,6 +189,7 @@ function SeaButtons({ s }: { s: Engine['sim'] }) {
     </div>
   )
 }
+const LEAD_SHOW = 8 // seconds
 export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: Frame; coached: () => void; seen: (tip: string) => void }) {
   const s = engine.sim,
     j = s.j,
@@ -210,6 +211,12 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
     stormNeed = ownsNode(j, 49) ? 60 : 100,
     floor = s.below ? s.delve : null,
     run = floor?.run // a story visit keeps the mission's own card
+  // Phones: the quest card folds to its diamond after LEAD_SHOW s, and unfolds when there is news. A count going up is not news
+  const text = run ? floor.objective.text : objectiveText,
+    news = [j.mission, run?.depth, run?.seals, ...[text, ...s.errands.view.map((q) => q.name + q.step)].map((v) => v.replace(/\d+/g, ''))].join('|'),
+    [lead, setLead] = useState({ news, at: s.time })
+  if (lead.news !== news || lead.at > s.time) setLead({ news, at: s.time })
+  const folded = s.time - lead.at > LEAD_SHOW
   const bearing = active ? delta(j.yaw, angle(j, active)) : 0,
     offset = clamp(bearing * 38, -48, 48)
   const marker = !s.delve?.run ? frame.marker : active && engine.project(active, Math.max(0.01, s.floor(active)) + 2.06)
@@ -309,7 +316,7 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
       <div className="hit-flash" style={{ opacity: clamp(c.flash * 2) }} />
       <div className="sky-shade" />
       <CombatText engine={engine} />
-      <div className="lead">
+      <div className={'lead' + (folded ? ' folded' : '')}>
       <button className="quest" onClick={() => engine.pause('journal')} aria-label="Open quest journal">
         <span className="chapter-tag">
           <GoldDiamond size={17} />
@@ -336,6 +343,14 @@ export function Hud({ engine, frame, coached, seen }: { engine: Engine; frame: F
         )}
       </button>
       <Board sim={s} />
+      <button
+        className="lead-fold"
+        aria-expanded={!folded}
+        aria-label={folded ? 'Show quest' : 'Hide quest'}
+        onClick={() => setLead({ news, at: folded ? s.time : -Infinity })}
+      >
+        {folded ? <GoldDiamond size={20} /> : <ChevronUp />}
+      </button>
       </div>
       <div className="compass-bar">
         <div className="bearings">

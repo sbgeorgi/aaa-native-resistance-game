@@ -192,6 +192,7 @@ assert(atlas.includes('onPointerCancel') && hud.includes('setTip(null)'), 'a can
     assert(V.compassPins([pin('a', ahead), pin('b', -ahead), pin('c', ahead, 'spent')], at).every((v) => Math.abs(v.at) <= 46 && v.pin.id !== 'c'), 'the compass marks only what lies ahead and is not spent')
     assert(V.places(sim, 0).some((p) => V.pinGroup(p.kind) === 'wild'), 'the Atlas shows the wild sites')
     const out = html(h(Hud, { engine: { sim, pause() {} }, frame: { labels: [], fps: 0 }, coached() {}, seen() {} }))
+    assert(/class="lead".*class="lead-fold" aria-expanded="true"/s.test(out), 'the quest card starts open, with its hide button')
     assert.equal((out.match(/class="slot[ "]/g) || []).length, 4, 'four keys on the bar')
     assert(out.includes('aria-label="Action bar"') && out.includes('aria-label="Recent loot"') && out.includes('A point to spend') && out.includes('bag ') && / of 60/.test(out), 'bar, feed, banner and bag count are on screen')
   }
