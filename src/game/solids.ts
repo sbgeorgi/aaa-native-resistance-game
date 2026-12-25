@@ -198,7 +198,7 @@ export function ray(list: Part[], ax: number, ay: number, az: number, bx: number
     const off = Math.hypot(ax + dx * t0 - o.x, az + dz * t0 - o.z), all = Math.hypot(len, dy)
     if (all < 1e-9) continue
     let t = len > 1e-9 ? Math.max(0, t0 - Math.sqrt(far * far - off * off) / len) : 0
-    for (let n = 0; n < 64 && t < best; n++) {
+    for (let n = 0; n < 128 && t < best; n++) {
       const x = ax + dx * t, z = az + dz * t, y = ay + dy * t, side = gap(o, x, z, y) - r, top = o.mould ? o.hi : topAt(o, x, z)
       if (side <= 0.01 && y >= o.lo - r && y <= top + r) { best = t; break }
       const above = Math.max(o.lo - r - y, y - top - r, 0)
