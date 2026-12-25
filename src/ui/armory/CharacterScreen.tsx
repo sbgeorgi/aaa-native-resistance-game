@@ -311,7 +311,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   function pickSlot(slot: Slot, it?: ItemInstance) {
     setConfirm('')
     setSel(it?.uid ?? '')
-    setSlotSel(slot === 'weapon' && (docked || slotSel === slot) ? null : slot) // phones: the schools open from the weapon's card
+    setSlotSel(slot === 'weapon' && ((docked && it) || slotSel === slot) ? null : slot) // phones: the schools open from the weapon's card
     setCat('gear')
     setFilter(isRing(slot) ? 'ring1' : slot)
   }
@@ -520,6 +520,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     pageOf = cat + filter + sort,
     page = turned.of === pageOf ? Math.min(turned.page, pages - 1) : 0,
     shown = <T,>(all: T[]) => (docked ? all.slice(page * per, (page + 1) * per) : all)
+  if (turned.of !== pageOf) setTurned({ of: pageOf, page: 0 }) // coming back to a list starts it over
   // The arrows of the phone's card: the next piece worn, or the next one of the list
   const step = (by: number) => {
     if (selSlot) {
@@ -774,12 +775,24 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     opener.current?.focus()
     opener.current = null
   }, [modal])
+  // Phones: the card covers what was tapped, so focus goes into it and back when it closes
+  const cardBox = useRef<HTMLDivElement>(null),
+    cardOpen = docked && !!(selGear || selStack)
+  useEffect(() => {
+    if (!cardOpen) return
+    const from = document.activeElement as HTMLElement | null
+    cardBox.current?.focus({ preventScroll: true })
+    return () => from?.focus({ preventScroll: true })
+  }, [cardOpen])
+  const selBase = selGear && BASE_BY_ID[selGear.baseId]
   const body = detail()
   const detailCard = body && (
     <div
       className={'chr-detail' + (selGear || selStack ? ' open' : '')}
       style={docked && selGear ? ({ '--rc': RARITY_COLORS[selGear.rarity].hex } as CSSProperties) : undefined}
       inert={docked && modal}
+      ref={cardBox}
+      {...(docked ? { role: 'group', tabIndex: -1, 'aria-label': selGear ? itemName(selGear) : stackName(selStack) } : {})}
     >
       {docked && (
         <>
@@ -791,7 +804,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               <b>{selGear ? itemName(selGear) : stackName(selStack)}</b>
               <span className="chr-meta">
                 {selGear
-                  ? `${rarityLabel(selGear)} ${slotName(selSlot ?? baseSlot(selGear)).toLowerCase()} · item level ${selGear.ilvl}${selSlot ? ' · worn' : ''}`
+                  ? `${rarityLabel(selGear)} ${selBase?.weight ? selBase.weight + ' ' : ''}${slotName(selSlot ?? baseSlot(selGear)).toLowerCase()}${selBase && !itemName(selGear).includes(selBase.name) ? ` · ${selBase.name}` : ''} · item level ${selGear.ilvl}${selSlot ? ' · worn' : ''}`
                   : `${stackKind(selStack)} · held ${j.inventory[selStack]}`}
               </span>
             </span>

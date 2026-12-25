@@ -526,6 +526,12 @@
   position: sticky;
   bottom: 0;
 }
+/* it floats over the stats, so when it is off it dims without turning see-through */
+:scope .trd-detail > .chr-btn:disabled {
+  opacity: 1;
+  color: #a8977a;
+  background: #1d150d;
+}
 @media (max-width: 700px) {
   :scope .fg-scrim .fg-card:not(.wide) {
     width: 100%;

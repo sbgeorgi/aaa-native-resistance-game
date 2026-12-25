@@ -531,51 +531,51 @@
     gap: 8px;
     padding: 6px 0 0;
   }
-  :scope .chr-left {
+  :scope .chr .chr-left {
     display: grid;
     grid-template: auto auto minmax(96px, 1fr) auto / auto minmax(0, 1fr);
     gap: 5px;
   }
-  :scope .chr-right {
+  :scope .chr .chr-right {
     gap: 8px;
   }
-  :scope .chr-id {
+  :scope .chr .chr-id {
     display: contents;
   }
-  :scope .chr-name {
+  :scope .chr .chr-name {
     display: none;
   }
-  :scope .chr-badge {
+  :scope .chr .chr-badge {
     width: 36px;
     height: 36px;
     font-size: 14px;
   }
-  :scope .chr-head {
+  :scope .chr .chr-head {
     grid-column: 2;
     grid-row: 1;
     padding: 0;
     border: 0;
   }
-  :scope .chr-head strong {
+  :scope .chr .chr-head strong {
     font-size: 19px;
   }
-  :scope .chr-head span {
+  :scope .chr .chr-head span {
     font-size: 12px;
     letter-spacing: 0;
     text-transform: none;
   }
-  :scope .chr-head span svg {
+  :scope .chr .chr-head span svg {
     display: none;
   }
-  :scope .chr-xp,
-  :scope .chr-attrs,
-  :scope .chr-doll {
+  :scope .chr .chr-xp,
+  :scope .chr .chr-attrs,
+  :scope .chr .chr-doll {
     grid-column: 1 / -1;
   }
-  :scope .chr-xp {
+  :scope .chr .chr-xp {
     height: 16px;
   }
-  :scope .chr-attrs {
+  :scope .chr .chr-attrs {
     position: relative;
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
@@ -583,7 +583,7 @@
     gap: 4px;
     font-size: 12px;
   }
-  :scope .chr-attr {
+  :scope .chr .chr-attr {
     position: relative;
     display: grid;
     align-content: center;
@@ -593,14 +593,14 @@
     padding: 0;
     line-height: 1.3;
   }
-  :scope .chr-attr b {
+  :scope .chr .chr-attr b {
     font: 600 15px/1.2 var(--brand);
   }
   /* with points to spend the whole cell adds one; the mark sits beside the value */
-  :scope .chr-attr:has(.chr-plus) b {
+  :scope .chr .chr-attr:has(.chr-plus) b {
     margin-right: 22px;
   }
-  :scope .chr-plus {
+  :scope .chr .chr-plus {
     position: absolute;
     inset: -1px;
     width: auto;
@@ -610,7 +610,7 @@
     border: 0;
     background: none;
   }
-  :scope .chr-plus svg {
+  :scope .chr .chr-plus svg {
     width: 16px;
     height: 16px;
     padding: 2px;
@@ -619,16 +619,16 @@
     border-radius: 2px;
     background: linear-gradient(180deg, #5b4322, #2b1c0e);
   }
-  :scope .chr-sheet svg {
+  :scope .chr .chr-sheet svg {
     display: none;
   }
-  :scope .chr-btn.chr-sheet {
+  :scope .chr .chr-btn.chr-sheet {
     justify-content: center;
     min-width: 48px;
     min-height: 44px;
     padding: 0;
   }
-  :scope .chr-points {
+  :scope .chr .chr-points {
     position: absolute;
     right: 2px;
     bottom: 33px;
@@ -644,46 +644,46 @@
     pointer-events: none;
   }
   /* hero, then all ten slots in two rows */
-  :scope .chr-doll {
+  :scope .chr .chr-doll {
     height: 100%;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
   }
-  :scope .chr-hero {
+  :scope .chr .chr-hero {
     order: -1;
   }
-  :scope .chr-col {
+  :scope .chr .chr-col {
     --sg: 4px;
     --slot: clamp(44px, min((100cqh - 4px) / 2, (100cqw - 104px) / 5), 96px);
     grid-template: repeat(2, var(--slot)) / repeat(3, var(--slot));
   }
-  :scope .chr-hero ~ .chr-col {
+  :scope .chr .chr-hero ~ .chr-col {
     grid-template-columns: repeat(2, var(--slot));
   }
-  :scope .chr-gap {
+  :scope .chr .chr-gap {
     display: none;
   }
-  :scope .chr-slot > .chr-tile::after {
+  :scope .chr .chr-slot > .chr-tile::after {
     border-width: 6px;
     border-image: url('/ui/kit/slot.webp') 36 stretch;
   }
-  :scope .chr-slot .chr-art {
+  :scope .chr .chr-slot .chr-art {
     inset: 11%;
   }
   /* slim like the desktop's; the touch area reaches 4 px past the edge, into the gap */
-  :scope .chr-btn {
+  :scope .chr .chr-btn {
     position: relative;
     min-height: 36px;
     font-size: 13px;
   }
-  :scope .chr-btn::before,
-  :scope .chr-chip::before {
+  :scope .chr .chr-btn::before,
+  :scope .chr .chr-chip::before {
     content: '';
     position: absolute;
     inset: -4px 0;
   }
-  :scope .chr-cats button {
+  :scope .chr .chr-cats button {
     flex: 1 1 auto;
     gap: 3px;
     min-width: 0;
@@ -693,40 +693,40 @@
     font-size: clamp(12px, 3vw, 14px);
     letter-spacing: 0;
   }
-  :scope .chr-cats button svg {
+  :scope .chr .chr-cats button svg {
     display: none;
   }
-  :scope .chr-chips {
+  :scope .chr .chr-chips {
     flex: none;
     overflow: visible;
   }
-  :scope .chr-chip {
+  :scope .chr .chr-chip {
     position: relative;
     min-width: 44px;
     height: 36px;
   }
-  :scope .chr-chip:not(:first-child):not([aria-pressed='true']) {
+  :scope .chr .chr-chip:not(:first-child):not([aria-pressed='true']) {
     display: none;
   }
-  :scope .chr-tools > .chr-btn {
+  :scope .chr .chr-tools > .chr-btn {
     flex: 1 1 auto;
     justify-content: center;
     padding-inline: 6px;
   }
-  :scope .chr-gridbox {
+  :scope .chr .chr-gridbox {
     flex: 1;
     overflow: hidden;
   }
-  :scope .chr-gridbox > .chr-grid {
+  :scope .chr .chr-gridbox > .chr-grid {
     height: 100%;
     align-content: stretch;
   }
-  :scope .chr-grid .chr-tile {
+  :scope .chr .chr-grid .chr-tile {
     height: 100%;
     min-height: 0;
     aspect-ratio: auto;
   }
-  :scope .chr-turn {
+  :scope .chr .chr-turn {
     display: grid;
     place-content: center;
     justify-items: center;
@@ -735,11 +735,11 @@
     border-color: #8a6c3b;
     background: linear-gradient(180deg, #4a371c, #22170b);
   }
-  :scope .chr-turn svg {
+  :scope .chr .chr-turn svg {
     width: 20px;
     height: 20px;
   }
-  :scope .chr-schools {
+  :scope .chr .chr-schools {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-auto-rows: minmax(0, 1fr);
@@ -747,48 +747,48 @@
     height: 100%;
     margin: 0;
   }
-  :scope .chr-schools button > span:nth-child(2) {
+  :scope .chr .chr-schools button > span:nth-child(2) {
     min-width: 0;
     max-width: 100%;
   }
-  :scope .chr-schools button {
+  :scope .chr .chr-schools button {
     min-height: 0;
     padding: 0 6px;
     line-height: 1.2;
     overflow: hidden;
   }
-  :scope .chr-schools button > :not(span:nth-child(2)) {
+  :scope .chr .chr-schools button > :not(span:nth-child(2)) {
     display: none;
   }
-  :scope .chr-schools strong,
-  :scope .chr-schools em {
+  :scope .chr .chr-schools strong,
+  :scope .chr .chr-schools em {
     display: block;
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  :scope .chr-foot {
+  :scope .chr .chr-foot {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-  :scope .chr-bulk {
+  :scope .chr .chr-bulk {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     margin: 0;
   }
-  :scope .chr-bulk .chr-btn {
+  :scope .chr .chr-bulk .chr-btn {
     justify-content: center;
     padding: 0 2px;
     font-size: 12px;
     white-space: nowrap;
   }
-  :scope .chr-bulk .chr-btn svg {
+  :scope .chr .chr-bulk .chr-btn svg {
     display: none;
   }
-  :scope .chr-money {
+  :scope .chr .chr-money {
     display: flex;
     justify-content: center;
     gap: 26px;
@@ -796,7 +796,7 @@
   }
 
   /* the tapped piece: its picture and name, what it does and what it changes, its actions */
-  :scope .chr-detail {
+  :scope .chr .chr-detail {
     --rc: #a07c43;
     position: absolute;
     inset: 0 0 auto;
@@ -811,41 +811,41 @@
       var(--stone);
     box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px rgba(194, 162, 99, 0.2), 0 18px 40px 6px #000;
   }
-  :scope .chr-d-nav {
+  :scope .chr .chr-d-nav {
     flex: none;
     display: flex;
     align-items: center;
     gap: 10px;
   }
-  :scope .chr-d-art {
+  :scope .chr .chr-d-art {
     flex: none;
     width: 60px;
     height: 60px;
   }
-  :scope .chr-d-art .chr-tile {
+  :scope .chr .chr-d-art .chr-tile {
     width: 100%;
     height: 100%;
     min-height: 0;
   }
-  :scope .chr-d-art .chr-tile > :not(.chr-art) {
+  :scope .chr .chr-d-art .chr-tile > :not(.chr-art) {
     display: none;
   }
-  :scope .chr-d-title {
+  :scope .chr .chr-d-title {
     flex: 1;
     min-width: 0;
     display: grid;
     gap: 3px;
   }
-  :scope .chr-d-title b {
+  :scope .chr .chr-d-title b {
     font: 600 16px/1.15 var(--brand);
     color: color-mix(in srgb, var(--rc) 78%, #fff);
     text-shadow: 0 2px 5px #000;
   }
-  :scope .chr-d-title .chr-meta {
+  :scope .chr .chr-d-title .chr-meta {
     font-size: 12px;
     line-height: 1.2;
   }
-  :scope .chr-close {
+  :scope .chr .chr-close {
     position: static;
     align-self: flex-start;
     flex: none;
@@ -856,12 +856,12 @@
     margin: -8px -8px 0 -6px;
     color: #cdb88a;
   }
-  :scope .chr-close svg {
+  :scope .chr .chr-close svg {
     width: 18px;
     height: 18px;
   }
   /* the arrows flank the headline number, and take no line of their own */
-  :scope .chr-d-step {
+  :scope .chr .chr-d-step {
     flex: none;
     position: relative;
     z-index: 1;
@@ -870,7 +870,7 @@
     height: 0;
     margin: 0 -10px -8px;
   }
-  :scope .chr-d-step button {
+  :scope .chr .chr-d-step button {
     display: grid;
     place-items: center;
     width: 44px;
@@ -878,12 +878,15 @@
     margin-top: -4px;
     color: var(--gold);
   }
-  :scope .chr-d-step svg {
+  :scope .chr .chr-d-step svg {
     width: 24px;
     height: 24px;
     filter: drop-shadow(0 1px 2px #000);
   }
-  :scope .chr-detail > .fgt {
+  :scope .chr .chr-detail:focus {
+    outline: none; /* focus starts here for screen readers; its buttons keep their rings */
+  }
+  :scope .chr .chr-detail > .fgt {
     flex: 0 1 auto;
     width: 100%;
     max-width: none;
@@ -895,26 +898,144 @@
     font-size: 13px;
     line-height: 1.3;
   }
-  :scope .chr-detail .fgt-head,
-  :scope .chr-detail .fgt .fgt-body::before {
-    display: none;
+  /* gear vault: the tapped piece's stats and its button stay in view over the two bags */
+  :scope .vlt .chr-grid {
+    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
   }
-  :scope .chr-detail .fgt .fgt-body {
+  :scope .panel .trd-detail,
+  :scope .vlt-side:has(.fgt) {
+    position: sticky;
+    bottom: -14px; /* down to the frame: no strip of tiles below the button */
+    flex: none;
+    z-index: 4; /* over the tiles' marks */
+    max-height: 48dvh;
+    padding-top: 8px;
+    overflow: hidden;
+    background: #0c0a08;
+  }
+  :scope .vlt-side:has(.fgt) {
+    bottom: -4px;
+  }
+  :scope .vlt-side > .fgt {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  /* vault and market: picture beside the name, so the numbers start higher */
+  :scope :is(.vlt-side, .trd-detail) > .fgt {
+    width: 100%;
+    max-width: none;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-head {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    justify-items: start;
+    column-gap: 10px;
+    padding: 8px 10px;
+    text-align: left;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-art {
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 56px;
+    height: 56px;
+    min-height: 0;
+    margin: 0;
     padding: 0;
   }
-  :scope .chr-detail .fgt .fgt-big {
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-art .av-icon {
+    width: 56px !important;
+    height: 56px !important;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-band {
+    align-self: end;
+    margin: 0;
+    padding: 0;
+    text-align: left;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt :is(.fgt-name, .fgt-sub, .fgt-type) {
+    margin: 0;
+    padding: 0;
+    text-align: left;
+  }
+  :scope .trd-acts .chr-btn {
+    max-width: 100%;
+    padding-inline: 10px;
+    white-space: normal;
+  }
+  :scope .trd-rack .chr-tile {
+    height: 72px;
+    aspect-ratio: auto;
+  }
+  :scope .panel .trd-detail {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  :scope .panel .trd-detail > .fgt {
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+  :scope .panel .trd-detail > .chr-btn {
+    position: static;
+    max-width: none;
+  }
+  :scope .trd-rack .chr-art {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  :scope .trd-rack .chr-art * {
+    object-fit: contain;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-body::before {
+    display: none;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-big {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: baseline;
+    gap: 16px;
+    padding: 2px 0 6px;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-big .fgt-head-num {
+    flex-basis: auto;
+    font-size: inherit;
+  }
+  :scope :is(.vlt-side, .trd-detail) .fgt .fgt-big b {
+    display: inline;
+    font-size: 24px;
+  }
+  :scope .vlt-side > .chr-btn {
+    flex: none;
+    justify-content: center;
+  }
+  :scope .chr .chr-detail .fgt .fgt-range {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  :scope .chr .chr-detail .fgt-head,
+  :scope .chr .chr-detail .fgt .fgt-body::before {
+    display: none;
+  }
+  :scope .chr .chr-detail .fgt .fgt-body {
+    padding: 0;
+  }
+  :scope .chr .chr-detail .fgt .fgt-big {
     justify-content: center;
     min-height: 36px;
     padding: 0 36px 4px;
   }
-  :scope .chr-detail .fgt .fgt-big .fgt-head-num {
+  :scope .chr .chr-detail .fgt .fgt-big .fgt-head-num {
     flex-basis: auto;
   }
-  :scope .chr-detail .fgt .fgt-big .fgt-head-num b {
+  :scope .chr .chr-detail .fgt .fgt-big .fgt-head-num b {
     display: inline;
     font-size: 24px;
   }
-  :scope .chr-detail .fgt .fgt-verdict span {
+  :scope .chr .chr-detail .fgt .fgt-verdict span {
     display: flex;
     align-items: baseline;
     justify-content: center;
@@ -922,129 +1043,128 @@
     min-width: 0;
     padding: 1px 2px;
   }
-  :scope .chr-detail .fgt .fgt-verdict {
+  :scope .chr .chr-detail .fgt .fgt-verdict {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     font-size: 12px;
   }
-  :scope .chr-detail .fgt .fgt-g {
+  :scope .chr .chr-detail .fgt .fgt-g {
     gap: 1px 10px;
     padding: 3px 0;
   }
   /* what it changes comes first, right under the verdict */
-  :scope .chr-detail .fgt .fgt-body {
+  :scope .chr .chr-detail .fgt .fgt-body {
     display: flex;
     flex-direction: column;
   }
-  :scope .chr-detail .fgt .fgt-big,
-  :scope .chr-detail .fgt .fgt-verdict,
-  :scope .chr-detail .fgt .fgt-cmp {
+  :scope .chr .chr-detail .fgt .fgt-big,
+  :scope .chr .chr-detail .fgt .fgt-verdict,
+  :scope .chr .chr-detail .fgt .fgt-cmp {
     order: -1;
   }
-  :scope .chr-d-actions {
+  :scope .chr .chr-d-actions {
     flex: none;
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px 6px;
   }
-  :scope .chr-d-actions .keypick button {
+  :scope .chr .chr-d-actions .keypick button {
     color: #e8d9b8;
     border: 1px solid #5a4528;
     border-radius: 2px;
     background: linear-gradient(180deg, #2a2118, #14100b);
   }
-  :scope .chr-d-actions .keypick button:is([aria-pressed='true'], .on, .selected) {
+  :scope .chr .chr-d-actions .keypick button:is([aria-pressed='true'], .on, .selected) {
     color: #1b1206;
     background: linear-gradient(180deg, #f0cf8d, #b98a45);
   }
-  :scope .chr-d-actions .chr-btn {
+  :scope .chr .chr-d-actions .chr-btn {
     justify-content: center;
     padding: 0 4px;
     line-height: 1.15;
     white-space: normal;
   }
-  :scope .chr-d-actions .chr-desc,
-  :scope .chr-d-actions .keypick {
+  :scope .chr .chr-d-actions .chr-desc,
+  :scope .chr .chr-d-actions .keypick {
     grid-column: 1 / -1;
   }
-  :scope .chr-d-actions .chr-desc {
+  :scope .chr .chr-d-actions .chr-desc {
     padding: 8px 40px;
     text-align: center;
   }
-  :scope .chr-d-actions .chr-btn.pri {
+  :scope .chr .chr-d-actions .chr-btn.pri {
     font-size: 12px;
     letter-spacing: 0;
-    white-space: nowrap;
   }
-  :scope .chr-detail > .fgt {
+  :scope .chr .chr-detail > .fgt {
     order: 1;
   }
-  :scope .chr-d-craft {
+  :scope .chr .chr-d-craft {
     order: 2;
     flex: none;
     max-height: 40%;
     overflow-y: auto;
   }
-  :scope .chr-d-craft > summary {
+  :scope .chr .chr-d-craft > summary {
     justify-content: center;
     width: 100%;
   }
-  :scope .chr-d-craft .chr-btn {
+  :scope .chr .chr-d-craft .chr-btn {
     margin: 0 4px 4px 0;
   }
-  :scope .chr-d-actions {
+  :scope .chr .chr-d-actions {
     order: 3;
   }
 }
 /* a tall phone or tablet: the hero stands in the alcove between two columns of five, as on a large screen */
 @media (max-width: 899px) and (min-height: 740px) and (orientation: portrait) {
-  :scope .chr-doll {
+  :scope .chr .chr-doll {
     --slot: clamp(44px, 5.6vh, 84px);
     container-type: normal;
     grid-template: repeat(5, var(--slot)) / var(--slot) minmax(0, 1fr) var(--slot);
     grid-auto-flow: dense; /* each side fills from the top, whatever the order */
     gap: 4px 6px;
   }
-  :scope .chr-col {
+  :scope .chr .chr-col {
     --slot: inherit;
     display: contents;
   }
   /* room for the whole line that says how to get a weapon */
-  :scope .chr-schools {
+  :scope .chr .chr-schools {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  :scope .chr-schools em {
+  :scope .chr .chr-schools em {
     white-space: normal;
   }
-  :scope .chr-detail {
+  :scope .chr .chr-detail {
     max-width: 480px;
     margin-inline: auto;
   }
-  :scope .chr-hero {
+  :scope .chr .chr-hero {
     grid-area: 1 / 2 / -1 / 3;
     height: 100%;
   }
-  :scope .chr-col > .chr-slot {
+  :scope .chr .chr-col > .chr-slot {
     grid-column: 1;
     width: var(--slot);
     height: var(--slot);
   }
-  :scope .chr-hero ~ .chr-col > .chr-slot {
+  :scope .chr .chr-hero ~ .chr-col > .chr-slot {
     grid-column: 3;
   }
   /* the weapon stands above the offhand */
-  :scope .chr-doll > .chr-col:first-child > .chr-slot:nth-child(6) {
+  :scope .chr .chr-doll > .chr-col:first-child > .chr-slot:nth-child(6) {
     grid-area: 4 / 3;
   }
-  :scope .chr-hero ~ .chr-col > .chr-slot:last-child {
+  :scope .chr .chr-hero ~ .chr-col > .chr-slot:last-child {
     grid-area: 5 / 3;
   }
 }
 /* a very short phone: the XP bar is a thin line, so the bag keeps a second row */
 @media (max-width: 899px) and (max-height: 600px) and (orientation: portrait) {
-  :scope .chr-xp {
+  :scope .chr .chr-xp {
     height: 6px;
   }
-  :scope .chr-xp em {
+  :scope .chr .chr-xp em {
     display: none;
   }
 }
@@ -1061,46 +1181,82 @@
     justify-content: flex-start;
     gap: 24px;
   }
-  :scope .chr-money {
+  :scope .chr .chr-money {
     position: absolute;
     top: -30px;
     right: 52px;
     gap: 14px;
   }
   /* three rows of slots leave the hero a full figure */
-  :scope .chr-doll > .chr-col {
+  :scope .chr .chr-doll > .chr-col {
     --slot: clamp(44px, min((100cqh - 8px) / 3, (100cqw - 110px) / 4), 96px);
     grid-template: repeat(3, var(--slot)) / repeat(2, var(--slot));
   }
-  :scope .chr-cats button {
+  :scope .chr .chr-cats button {
     gap: 2px;
     font-size: 12px;
     white-space: nowrap;
   }
+  :scope .vlt {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: max-content max-content;
+    align-content: start;
+  }
+  :scope .vlt section {
+    grid-column: 1;
+    min-height: max-content;
+  }
+  :scope .panel .trd {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+  :scope .panel .trd-detail {
+    top: 0;
+    bottom: auto;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    max-height: 43dvh;
+    padding-top: 0;
+  }
+  :scope .vlt-side,
+  :scope .vlt-side:has(.fgt) {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    max-height: 58dvh;
+    padding-top: 0;
+  }
+  :scope .chr:has(> .chr-detail.open) > :is(.chr-left, .chr-right) {
+    visibility: hidden;
+  }
   /* the card takes both halves: name and actions left, every stat and effect right */
-  :scope .chr-detail.open {
+  :scope .chr .chr-detail.open {
     inset: 0;
     display: grid;
     grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 42fr) minmax(0, 58fr);
     gap: 8px 16px;
   }
-  :scope .chr-detail.open > * {
+  :scope .chr .chr-detail.open > * {
     grid-column: 1;
   }
-  :scope .chr-detail > .chr-d-step {
+  :scope .chr .chr-detail > .chr-d-step {
     height: 44px;
     margin: 0;
   }
-  :scope .chr-detail > .chr-d-step button {
+  :scope .chr .chr-detail > .chr-d-step button {
     margin-top: 0;
   }
-  :scope .chr-detail > .fgt {
+  :scope .chr .chr-detail > .fgt {
     grid-area: 1 / 2 / -1 / 3;
   }
-  :scope .chr-detail > .chr-d-craft {
+  :scope .chr .chr-detail > .chr-d-craft {
     max-height: none;
   }
-  :scope .chr-detail > .chr-d-actions {
+  :scope .chr .chr-detail > .chr-d-actions {
     align-self: end;
   }
 }
