@@ -452,109 +452,6 @@
   }
 }
 
-/* ---- phones: hero first, the picked piece in a bottom sheet ---- */
-:scope .chr-close {
-  display: none;
-}
-@media (max-width: 899px) {
-  :scope .chr-left > .chr-doll {
-    order: 1;
-  }
-  :scope .chr-left > .chr-head {
-    order: 2;
-  }
-  :scope .chr-left > .chr-attrs {
-    order: 3;
-  }
-  :scope .chr-head span {
-    font-size: 11px;
-    letter-spacing: 0;
-    gap: 3px;
-  }
-  :scope .chr-head span svg {
-    display: none;
-  }
-  @media (min-height: 501px) {
-    :scope .chr-doll {
-      height: 46vh;
-    }
-  }
-  :scope .chr-slot > .chr-tile::after {
-    border-width: 6px;
-    border-image: url('/ui/kit/slot.webp') 36 stretch;
-  }
-  :scope .chr-slot .chr-art {
-    inset: 11%;
-  }
-  :scope .chr-attrs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
-  }
-  :scope .chr-attr {
-    display: grid;
-    justify-items: center;
-    gap: 1px;
-    padding: 3px 0;
-    font-size: 12px;
-  }
-  :scope .chr-plus {
-    width: 100%;
-    height: 44px;
-  }
-  :scope .chr-points {
-    grid-column: 1 / 3;
-    align-self: center;
-  }
-  :scope .chr-sheet {
-    grid-column: 3 / -1;
-    justify-content: center;
-  }
-  :scope .chr-tools {
-    flex-wrap: wrap;
-  }
-  :scope .chr-chips {
-    flex-basis: 100%;
-  }
-  :scope .chr-tools > .chr-btn {
-    flex: 1;
-    justify-content: center;
-  }
-  :scope .chr-btn {
-    min-height: 44px;
-  }
-  :scope .chr-keys {
-    display: none;
-  }
-  :scope .chr-detail:not(.open) {
-    display: none;
-  }
-  :scope .chr-detail.open {
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
-    max-height: 62vh;
-    overflow-y: auto;
-    border: 0;
-    border-top: 2px solid #a07c43;
-    border-radius: 12px 12px 0 0;
-    background: var(--stone);
-    box-shadow: 0 -16px 36px #000;
-  }
-  :scope .chr-detail.open .chr-d-line {
-    padding-right: 48px;
-    min-height: 32px;
-  }
-  :scope .chr-close {
-    display: inline-flex;
-    justify-content: center;
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    z-index: 2;
-    width: 44px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   :scope .chr-tip,
   :scope .chr-head em,
@@ -586,17 +483,625 @@
   }
 }
 
-/* a short screen (a turned phone): the filters keep their own row, or Rarity and Best gear cover them */
-@media (max-height: 500px) {
-  :scope .chr-tools {
-    flex-wrap: wrap;
+/* ---- phones, upright and turned: the whole screen at once, nothing scrolls ----
+   Numbers and worn gear first, then the bag, which turns pages (CharacterScreen counts the cells that fit). A tapped piece opens its card
+   over the gear, so the bag below or beside it stays in reach. The slots are the filters: only "All" and the active one keep a chip. */
+@media (max-width: 899px), (max-height: 500px) and (orientation: landscape) {
+  /* the tabs take the title's line; the cross closes, so the foot with its Back is not needed */
+  :scope .panel.panel-inventory {
+    width: calc(100vw - 14px);
+    height: calc(100dvh - 14px);
+    max-height: none;
+    padding-block: 12px 16px;
+  }
+  :scope .panel.panel-inventory > .section-head {
+    position: absolute;
+    top: 12px;
+    right: var(--pad);
+    z-index: 4;
+    padding: 0;
+  }
+  :scope .panel.panel-inventory > .section-head > div:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :scope .panel.panel-inventory > .section-head::after,
+  :scope .panel.panel-inventory > .panel-foot {
+    display: none;
+  }
+  :scope .panel.panel-inventory .subnav {
+    justify-content: space-between;
+    gap: 4px;
+    margin-right: 46px;
+    mask-image: none;
+    font-size: clamp(12px, 3vw, 14px);
+    letter-spacing: 0;
+  }
+  :scope .panel.panel-inventory .subnav button {
+    padding-inline: 0;
+    letter-spacing: 0;
+  }
+  :scope .chr {
+    --gap: 4px;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0 0;
+  }
+  :scope .chr-left {
+    display: grid;
+    grid-template: auto auto minmax(96px, 1fr) auto / auto minmax(0, 1fr);
+    gap: 5px;
+  }
+  :scope .chr-right {
+    gap: 8px;
+  }
+  :scope .chr-id {
+    display: contents;
+  }
+  :scope .chr-name {
+    display: none;
+  }
+  :scope .chr-badge {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+  }
+  :scope .chr-head {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 0;
+    border: 0;
+  }
+  :scope .chr-head strong {
+    font-size: 19px;
+  }
+  :scope .chr-head span {
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  :scope .chr-head span svg {
+    display: none;
+  }
+  :scope .chr-xp,
+  :scope .chr-attrs,
+  :scope .chr-doll {
+    grid-column: 1 / -1;
+  }
+  :scope .chr-xp {
+    height: 16px;
+  }
+  :scope .chr-attrs {
+    position: relative;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 4px;
+    font-size: 12px;
+  }
+  :scope .chr-attr {
+    position: relative;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0;
+    min-height: 44px;
+    padding: 0;
+    line-height: 1.3;
+  }
+  :scope .chr-attr b {
+    font: 600 15px/1.2 var(--brand);
+  }
+  /* with points to spend the whole cell adds one; the mark sits beside the value */
+  :scope .chr-attr:has(.chr-plus) b {
+    margin-right: 22px;
+  }
+  :scope .chr-plus {
+    position: absolute;
+    inset: -1px;
+    width: auto;
+    height: auto;
+    place-items: end;
+    padding: 0 calc(50% - 20px) 6px 0;
+    border: 0;
+    background: none;
+  }
+  :scope .chr-plus svg {
+    width: 16px;
+    height: 16px;
+    padding: 2px;
+    color: #f4e4bd;
+    border: 1px solid #a07c43;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #5b4322, #2b1c0e);
+  }
+  :scope .chr-sheet svg {
+    display: none;
+  }
+  :scope .chr-btn.chr-sheet {
+    justify-content: center;
+    min-width: 48px;
+    min-height: 44px;
+    padding: 0;
+  }
+  :scope .chr-points {
+    position: absolute;
+    right: 2px;
+    bottom: 33px;
+    z-index: 2;
+    min-width: 20px;
+    padding: 0 5px;
+    font: 700 12px/18px var(--ui);
+    text-align: center;
+    color: #1b1206;
+    border: 1px solid #1b1206;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #f0cf8d, #b98a45);
+    pointer-events: none;
+  }
+  /* hero, then all ten slots in two rows */
+  :scope .chr-doll {
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+  }
+  :scope .chr-hero {
+    order: -1;
+  }
+  :scope .chr-col {
+    --sg: 4px;
+    --slot: clamp(44px, min((100cqh - 4px) / 2, (100cqw - 104px) / 5), 96px);
+    grid-template: repeat(2, var(--slot)) / repeat(3, var(--slot));
+  }
+  :scope .chr-hero ~ .chr-col {
+    grid-template-columns: repeat(2, var(--slot));
+  }
+  :scope .chr-gap {
+    display: none;
+  }
+  :scope .chr-slot > .chr-tile::after {
+    border-width: 6px;
+    border-image: url('/ui/kit/slot.webp') 36 stretch;
+  }
+  :scope .chr-slot .chr-art {
+    inset: 11%;
+  }
+  /* slim like the desktop's; the touch area reaches 4 px past the edge, into the gap */
+  :scope .chr-btn {
+    position: relative;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  :scope .chr-btn::before,
+  :scope .chr-chip::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+  :scope .chr-cats button {
+    flex: 1 1 auto;
+    gap: 3px;
+    min-width: 0;
+    min-height: 44px;
+    margin-bottom: -4px;
+    padding: 0;
+    font-size: clamp(12px, 3vw, 14px);
+    letter-spacing: 0;
+  }
+  :scope .chr-cats button svg {
+    display: none;
   }
   :scope .chr-chips {
-    flex-basis: 100%;
+    flex: none;
+    overflow: visible;
+  }
+  :scope .chr-chip {
+    position: relative;
+    min-width: 44px;
+    height: 36px;
+  }
+  :scope .chr-chip:not(:first-child):not([aria-pressed='true']) {
+    display: none;
   }
   :scope .chr-tools > .chr-btn {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
+    padding-inline: 6px;
+  }
+  :scope .chr-gridbox {
+    flex: 1;
+    overflow: hidden;
+  }
+  :scope .chr-gridbox > .chr-grid {
+    height: 100%;
+    align-content: stretch;
+  }
+  :scope .chr-grid .chr-tile {
+    height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+  :scope .chr-turn {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    font: 700 12px/1.2 var(--ui);
+    color: var(--gold);
+    border-color: #8a6c3b;
+    background: linear-gradient(180deg, #4a371c, #22170b);
+  }
+  :scope .chr-turn svg {
+    width: 20px;
+    height: 20px;
+  }
+  :scope .chr-schools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 4px;
+    height: 100%;
+    margin: 0;
+  }
+  :scope .chr-schools button > span:nth-child(2) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :scope .chr-schools button {
+    min-height: 0;
+    padding: 0 6px;
+    line-height: 1.2;
+    overflow: hidden;
+  }
+  :scope .chr-schools button > :not(span:nth-child(2)) {
+    display: none;
+  }
+  :scope .chr-schools strong,
+  :scope .chr-schools em {
+    display: block;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :scope .chr-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  :scope .chr-bulk {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0;
+  }
+  :scope .chr-bulk .chr-btn {
+    justify-content: center;
+    padding: 0 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  :scope .chr-bulk .chr-btn svg {
+    display: none;
+  }
+  :scope .chr-money {
+    display: flex;
+    justify-content: center;
+    gap: 26px;
+    line-height: 16px;
+  }
+
+  /* the tapped piece: its picture and name, what it does and what it changes, its actions */
+  :scope .chr-detail {
+    --rc: #a07c43;
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 5;
+    gap: 8px;
+    max-height: 100%;
+    padding: 10px;
+    overflow: hidden;
+    border: 1px solid #a07c43;
+    background:
+      radial-gradient(ellipse 90% 130px at 24% 0, color-mix(in srgb, var(--rc) 34%, transparent), transparent),
+      var(--stone);
+    box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px rgba(194, 162, 99, 0.2), 0 18px 40px 6px #000;
+  }
+  :scope .chr-d-nav {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  :scope .chr-d-art {
+    flex: none;
+    width: 60px;
+    height: 60px;
+  }
+  :scope .chr-d-art .chr-tile {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+  :scope .chr-d-art .chr-tile > :not(.chr-art) {
+    display: none;
+  }
+  :scope .chr-d-title {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+  }
+  :scope .chr-d-title b {
+    font: 600 16px/1.15 var(--brand);
+    color: color-mix(in srgb, var(--rc) 78%, #fff);
+    text-shadow: 0 2px 5px #000;
+  }
+  :scope .chr-d-title .chr-meta {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  :scope .chr-close {
+    position: static;
+    align-self: flex-start;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px 0 -6px;
+    color: #cdb88a;
+  }
+  :scope .chr-close svg {
+    width: 18px;
+    height: 18px;
+  }
+  /* the arrows flank the headline number, and take no line of their own */
+  :scope .chr-d-step {
+    flex: none;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    height: 0;
+    margin: 0 -10px -8px;
+  }
+  :scope .chr-d-step button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: -4px;
+    color: var(--gold);
+  }
+  :scope .chr-d-step svg {
+    width: 24px;
+    height: 24px;
+    filter: drop-shadow(0 1px 2px #000);
+  }
+  :scope .chr-detail > .fgt {
+    flex: 0 1 auto;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    overflow-y: auto;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  :scope .chr-detail .fgt-head,
+  :scope .chr-detail .fgt .fgt-body::before {
+    display: none;
+  }
+  :scope .chr-detail .fgt .fgt-body {
+    padding: 0;
+  }
+  :scope .chr-detail .fgt .fgt-big {
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 36px 4px;
+  }
+  :scope .chr-detail .fgt .fgt-big .fgt-head-num {
+    flex-basis: auto;
+  }
+  :scope .chr-detail .fgt .fgt-big .fgt-head-num b {
+    display: inline;
+    font-size: 24px;
+  }
+  :scope .chr-detail .fgt .fgt-verdict span {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 1px 2px;
+  }
+  :scope .chr-detail .fgt .fgt-verdict {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 12px;
+  }
+  :scope .chr-detail .fgt .fgt-g {
+    gap: 1px 10px;
+    padding: 3px 0;
+  }
+  /* what it changes comes first, right under the verdict */
+  :scope .chr-detail .fgt .fgt-body {
+    display: flex;
+    flex-direction: column;
+  }
+  :scope .chr-detail .fgt .fgt-big,
+  :scope .chr-detail .fgt .fgt-verdict,
+  :scope .chr-detail .fgt .fgt-cmp {
+    order: -1;
+  }
+  :scope .chr-d-actions {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 6px;
+  }
+  :scope .chr-d-actions .keypick button {
+    color: #e8d9b8;
+    border: 1px solid #5a4528;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #2a2118, #14100b);
+  }
+  :scope .chr-d-actions .keypick button:is([aria-pressed='true'], .on, .selected) {
+    color: #1b1206;
+    background: linear-gradient(180deg, #f0cf8d, #b98a45);
+  }
+  :scope .chr-d-actions .chr-btn {
+    justify-content: center;
+    padding: 0 4px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  :scope .chr-d-actions .chr-desc,
+  :scope .chr-d-actions .keypick {
+    grid-column: 1 / -1;
+  }
+  :scope .chr-d-actions .chr-desc {
+    padding: 8px 40px;
+    text-align: center;
+  }
+  :scope .chr-d-actions .chr-btn.pri {
+    font-size: 12px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  :scope .chr-detail > .fgt {
+    order: 1;
+  }
+  :scope .chr-d-craft {
+    order: 2;
+    flex: none;
+    max-height: 40%;
+    overflow-y: auto;
+  }
+  :scope .chr-d-craft > summary {
+    justify-content: center;
+    width: 100%;
+  }
+  :scope .chr-d-craft .chr-btn {
+    margin: 0 4px 4px 0;
+  }
+  :scope .chr-d-actions {
+    order: 3;
+  }
+}
+/* a tall phone or tablet: the hero stands in the alcove between two columns of five, as on a large screen */
+@media (max-width: 899px) and (min-height: 740px) and (orientation: portrait) {
+  :scope .chr-doll {
+    --slot: clamp(44px, 5.6vh, 84px);
+    container-type: normal;
+    grid-template: repeat(5, var(--slot)) / var(--slot) minmax(0, 1fr) var(--slot);
+    grid-auto-flow: dense; /* each side fills from the top, whatever the order */
+    gap: 4px 6px;
+  }
+  :scope .chr-col {
+    --slot: inherit;
+    display: contents;
+  }
+  /* room for the whole line that says how to get a weapon */
+  :scope .chr-schools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :scope .chr-schools em {
+    white-space: normal;
+  }
+  :scope .chr-detail {
+    max-width: 480px;
+    margin-inline: auto;
+  }
+  :scope .chr-hero {
+    grid-area: 1 / 2 / -1 / 3;
+    height: 100%;
+  }
+  :scope .chr-col > .chr-slot {
+    grid-column: 1;
+    width: var(--slot);
+    height: var(--slot);
+  }
+  :scope .chr-hero ~ .chr-col > .chr-slot {
+    grid-column: 3;
+  }
+  /* the weapon stands above the offhand */
+  :scope .chr-doll > .chr-col:first-child > .chr-slot:nth-child(6) {
+    grid-area: 4 / 3;
+  }
+  :scope .chr-hero ~ .chr-col > .chr-slot:last-child {
+    grid-area: 5 / 3;
+  }
+}
+/* a very short phone: the XP bar is a thin line, so the bag keeps a second row */
+@media (max-width: 899px) and (max-height: 600px) and (orientation: portrait) {
+  :scope .chr-xp {
+    height: 6px;
+  }
+  :scope .chr-xp em {
+    display: none;
+  }
+}
+/* turned: gear and card on the left, the bag on the right, the purse beside the tabs */
+@media (max-height: 500px) and (orientation: landscape) {
+  :scope .chr {
+    grid-template: minmax(0, 1fr) / minmax(0, 44fr) minmax(0, 56fr);
+    gap: 10px;
+  }
+  :scope .pack-scroll.chr-host {
+    overflow: visible;
+  }
+  :scope .panel.panel-inventory .subnav {
+    justify-content: flex-start;
+    gap: 24px;
+  }
+  :scope .chr-money {
+    position: absolute;
+    top: -30px;
+    right: 52px;
+    gap: 14px;
+  }
+  /* three rows of slots leave the hero a full figure */
+  :scope .chr-doll > .chr-col {
+    --slot: clamp(44px, min((100cqh - 8px) / 3, (100cqw - 110px) / 4), 96px);
+    grid-template: repeat(3, var(--slot)) / repeat(2, var(--slot));
+  }
+  :scope .chr-cats button {
+    gap: 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  /* the card takes both halves: name and actions left, every stat and effect right */
+  :scope .chr-detail.open {
+    inset: 0;
+    display: grid;
+    grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 42fr) minmax(0, 58fr);
+    gap: 8px 16px;
+  }
+  :scope .chr-detail.open > * {
+    grid-column: 1;
+  }
+  :scope .chr-detail > .chr-d-step {
+    height: 44px;
+    margin: 0;
+  }
+  :scope .chr-detail > .chr-d-step button {
+    margin-top: 0;
+  }
+  :scope .chr-detail > .fgt {
+    grid-area: 1 / 2 / -1 / 3;
+  }
+  :scope .chr-detail > .chr-d-craft {
+    max-height: none;
+  }
+  :scope .chr-detail > .chr-d-actions {
+    align-self: end;
   }
 }
 }

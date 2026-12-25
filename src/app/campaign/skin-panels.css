@@ -932,4 +932,42 @@
     min-height: 44px;
   }
 }
+/* phones: no keyboard, no key hints. The cross closes, so a foot that holds only "Esc Back" is gone and its line goes to the content */
+@media (pointer: coarse) and (max-width: 899px), (pointer: coarse) and (max-height: 500px) {
+  :scope .panel > .panel-foot > button,
+  :scope .panel > .panel-foot:not(:has(> span)) {
+    display: none;
+  }
+  :scope .panel > .panel-foot {
+    justify-content: center;
+    min-height: 34px;
+  }
+  :scope .panel:not(:has(> .panel-foot > span)) {
+    padding-bottom: 16px;
+  }
+  /* a slim bronze ring; the button around it is still 44 px */
+  :scope .panel .head-actions .close {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: radial-gradient(circle closest-side, #17120c 0 70%, #a07c43 74% 77%, transparent 81%);
+  }
+  :scope .panel .head-actions .close svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* the purse sits on the title's line, as on a large screen */
+  :scope .panel:not(.panel-inventory) .subnav div.wallet {
+    position: absolute;
+    top: 9px;
+    right: calc(var(--pad) + 64px);
+    height: 44px;
+    padding: 0;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  :scope .panel:not(.panel-inventory) .subnav div.wallet {
+    right: calc(var(--pad) + 88px);
+  }
+}
 }

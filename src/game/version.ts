@@ -1,4 +1,4 @@
-export const VERSION = '0.32.1'
+export const VERSION = '0.32.2'
 export const BUILD_NAME = 'Solid Ground'
 // Zip lineage SHAs, both present in this repo (git cat-file -t)
 export const LINEAGE = [
@@ -6,6 +6,7 @@ export const LINEAGE = [
   '361b674 Add GAME_INSTRUCTIONS.md campaign and build spec',
 ]
 export const CHANGELOG = [
+  '0.32.2: the inventory fits one phone screen, upright or turned, and nothing scrolls: the bag turns pages. Tap any piece, worn or in the bag, to see its stats, its effects and what changes if you equip it, and step from piece to piece. The phone screens have the framed look of the large ones.',
   '0.32.1: the War Cache works on phones: its cards scroll inside the screen, and Equip now and Keep in bag are always in reach.',
   '0.32.0: solid ground: the world holds. Huts, stalls, columns, temples, piers, rocks, trunks and fallen logs stop you where you see them, and you can stand on what has a top. Slopes and stairs are walked step by step, and what is too steep has to be climbed. Foes look for a way round walls and boulders; villagers, animals and birds keep out of them too. The camera stays out of walls, and ships stop at rocks and shallows. Trees on a hillside no longer hang in the air.',
   '0.31.0: open water: the sea has more to do and the game is sharper. Canoe races have start posts, gusts you can read, a ghost of your best run and a cup against great ships. Fish show their size as shadows, tow you, leap, and cut the line on coral. Dives follow a guide line, with medals. In ship fights you can ram, grapple and fire chain and grape shot, and hunts come in three grades. Fights on land: Focus, target switching, plates and rings that show the next blow, and practice trials with a rank, a personal best and three difficulties. The picture is as sharp as your screen and machine allow, up to 4K, chosen by itself or in Settings, Resolution, and menus grow with a large screen. Phones play turned sideways by default; upright still works. Ground, huts and temple stone are finer, and villages draw faster.',

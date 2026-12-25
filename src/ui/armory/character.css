@@ -806,72 +806,9 @@
   background: #081514;
 }
 
-/* ---- narrow screens: one column, the whole screen scrolls ---- */
-@media (max-width: 899px) {
-  .chr {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 8px 0 0;
-  }
-  .chr-left {
-    flex: none;
-    overflow: visible;
-  }
-  /* the bag's rows join the one scrolling column, so the item strip can stick to its foot from any scroll position */
-  .chr-right {
-    display: contents;
-  }
-  .chr-doll {
-    flex: none;
-    height: 44vh;
-    min-height: 0;
-  }
-  .chr .chr-gridbox {
-    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
-    overflow: visible;
-  }
-  .chr-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .chr-detail {
-    position: sticky;
-    bottom: 0;
-    z-index: 3;
-    max-height: 40vh;
-    background: #0a1716; /* opaque: it rides over the rows behind it */
-  }
-  .chr-chips {
-    flex-basis: 100%;
-  }
-  .chr-btn {
-    min-height: 40px;
-  }
-  .chr-chip {
-    min-width: 40px;
-    height: 40px;
-  }
-  .chr-plus {
-    width: 40px;
-    height: 40px;
-  }
-  .chr-cats button {
-    min-height: 44px;
-  }
-  .chr-sheet {
-    margin-left: 0;
-  }
-}
-@media (max-width: 560px) {
-  .chr-cats button span {
-    display: none;
-  }
-  .chr-head strong {
-    font-size: 24px;
-  }
+/* a wrapper for the phone layout only (skin-char.css) */
+.chr-money {
+  display: contents;
 }
 
 /* ---- gear vault (storage panel) ---- */
@@ -917,6 +854,9 @@
   }
   .vlt section {
     flex: none;
+  }
+  .vlt .chr-btn {
+    min-height: 40px;
   }
   .vlt .chr-gridbox {
     flex: none;
@@ -975,82 +915,10 @@
   }
 }
 
-/* ---- phone landscape (667x375, 844x390): two columns that scroll on their own, so nothing overlaps ----
-   The bag grid and the selected item's actions own the view; the hero and the gear slots sit on the left with the detail card
-   on top of them (CharacterScreen moves it there), so the card never covers the tiles it describes. */
+/* phone landscape: the inspect card takes the whole screen, it is taller than the panel */
 @media (max-height: 500px) and (orientation: landscape) {
-  .chr {
-    display: grid;
-    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
-    grid-template-rows: minmax(0, 1fr);
-    gap: 10px;
-    padding: 4px 0 0;
-    overflow: hidden;
-  }
-  .chr-left,
-  .chr-right {
-    display: flex;
-    flex: none;
-    min-height: 0;
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
-  .chr-left {
-    padding: 4px; /* room for the focus ring of a slot at the edge */
-  }
-  .chr-doll {
-    flex: none;
-    height: auto;
-    min-height: 0;
-    container-type: normal;
-    align-items: stretch;
-  }
-  .chr-col {
-    --sg: 4px;
-    --slot: 44px;
-    align-self: start;
-  }
-  .chr-hero {
-    height: auto;
-    min-height: 150px;
-  }
-  .chr-detail {
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
-  .chr-cats {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    overflow-x: auto;
-    scrollbar-width: none;
-    background: #0a1716; /* opaque: the grid scrolls under it */
-  }
-  .chr-cats button {
-    flex: 1 0 auto;
-    flex-direction: column;
-    gap: 0;
-    padding-inline: 6px;
-    letter-spacing: 0;
-    line-height: 1.15;
-  }
-  .chr-cats button svg {
-    display: none;
-  }
-  .chr-chips {
-    flex-basis: 100%;
-  }
-  .chr .chr-gridbox {
-    flex: none; /* scoped: the gear vault's two boxes keep scrolling on their own */
-    overflow: visible;
-  }
-  .chr-grid {
-    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
-  }
   .chr-pop {
-    position: fixed; /* the whole screen: the inspect card is taller than this short column */
+    position: fixed;
   }
   .chr-pop > div {
     max-height: 96%;

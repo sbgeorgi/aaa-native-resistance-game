@@ -2,9 +2,9 @@
 // The Character tab of the inventory panel (0.19 Armory): the hero wearing the gear in the middle, slots around, headline stats
 // and attributes on the left; category tabs, tools, the item grid and a detail strip on the right.
 import './character.css'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type ReactNode, type RefObject } from 'react'
 import {
-  ArrowDownWideNarrow, ArrowUpFromLine, Diamond, Eye, Feather, Gem, Hammer, Heart, HeartPulse, Lock, Package, Plus, CircleDollarSign, Shield, Sparkles, Swords, Trash2, Waves,
+  ArrowDownWideNarrow, ArrowUpFromLine, ChevronLeft, ChevronRight, Diamond, Eye, Feather, Gem, Hammer, Heart, HeartPulse, Lock, Package, Plus, CircleDollarSign, Shield, Sparkles, Swords, Trash2, Waves,
   Wheat, X,
 } from 'lucide-react'
 import { items, weapons, WEAPON_BASE_BY_INDEX } from '@/game/catalog'
@@ -123,9 +123,8 @@ function Floating({ anchor, root, k, children }: { anchor: HTMLElement; root: Re
   )
 }
 
-// Phone landscape: character.css lays the screen out as two scrolling columns, and the detail card moves to the left one.
 const SHORT = '(max-height: 500px) and (orientation: landscape)'
-// Phones: a floating card would cover nearly the whole screen, so the picked piece's card opens inside the detail sheet.
+// Phones: everything is on one screen without scrolling (end of skin-char.css). The bag turns pages, and a tapped piece opens its card.
 const DOCKED = `(max-width: 899px), ${SHORT}`
 const media = (query: string) =>
   [
@@ -137,6 +136,7 @@ const media = (query: string) =>
     () => matchMedia(query).matches,
     () => false,
   ] as const
+const CELL_GAP = 4 // --gap of the phone layout
 const SHORT_STORE = media(SHORT),
   DOCKED_STORE = media(DOCKED)
 
@@ -191,6 +191,24 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     closeInspect = useCallback(() => setInspect(false), [])
   const short = useSyncExternalStore(...SHORT_STORE),
     docked = useSyncExternalStore(...DOCKED_STORE)
+  // Phones: how many cells the bag's box holds, and the page it shows. Another category, filter or order starts at its first page.
+  const box = useRef<HTMLDivElement>(null),
+    [room, setRoom] = useState({ cols: 6, rows: 3 }),
+    [turned, setTurned] = useState({ of: '', page: 0 })
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!docked || !el) return
+    const ro = new ResizeObserver(() => {
+      const c = getComputedStyle(el),
+        w = el.clientWidth - parseFloat(c.paddingLeft) * 2 + CELL_GAP,
+        h = el.clientHeight - parseFloat(c.paddingTop) * 2 + CELL_GAP,
+        cols = Math.max(1, Math.floor(w / (50 + CELL_GAP))),
+        rows = Math.max(1, Math.min(Math.round((h * cols) / w), Math.floor(h / (44 + CELL_GAP))))
+      setRoom((old) => (old.cols === cols && old.rows === rows ? old : { cols, rows }))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [docked])
   // The button that opened an overlay gets focus back when the overlay closes.
   const opener = useRef<HTMLElement | null>(null)
   const openFrom = (e: { currentTarget: HTMLElement }, open: () => void) => {
@@ -293,7 +311,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   function pickSlot(slot: Slot, it?: ItemInstance) {
     setConfirm('')
     setSel(it?.uid ?? '')
-    setSlotSel(slotSel === slot && slot === 'weapon' ? null : slot)
+    setSlotSel(slot === 'weapon' && (docked || slotSel === slot) ? null : slot) // phones: the schools open from the weapon's card
     setCat('gear')
     setFilter(isRing(slot) ? 'ring1' : slot)
   }
@@ -484,20 +502,47 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         aria-pressed={filter === id}
         aria-label={label}
         title={label}
-        onClick={() => setFilter(id)}
+        onClick={() => {
+          setFilter(id)
+          if (slotSel === 'weapon') setSlotSel(null) // the school list gives way to the bag
+        }}
       >
         {Icon ? <Icon /> : label}
       </button>
     )
   }
 
+  // Phones: when the list is longer than the box, the last cell turns the page
+  const list: (ItemInstance | string)[] = cat === 'gear' ? gearList : stackList,
+    fits = room.cols * room.rows,
+    per = !docked ? Infinity : list.length > fits ? Math.max(1, fits - 1) : fits,
+    pages = Math.max(1, Math.ceil(list.length / per)),
+    pageOf = cat + filter + sort,
+    page = turned.of === pageOf ? Math.min(turned.page, pages - 1) : 0,
+    shown = <T,>(all: T[]) => (docked ? all.slice(page * per, (page + 1) * per) : all)
+  // The arrows of the phone's card: the next piece worn, or the next one of the list
+  const step = (by: number) => {
+    if (selSlot) {
+      const on = [...LEFT, ...RIGHT].filter((sl): sl is Slot => !!sl && !!j.equipped[sl]),
+        slot = on[(on.indexOf(selSlot) + by + on.length) % on.length]
+      return pickSlot(slot, j.equipped[slot])
+    }
+    if (!list.length) return
+    const at = list.findIndex((x) => (typeof x === 'string' ? x : x.uid) === sel),
+      i = at < 0 ? 0 : (at + by + list.length) % list.length,
+      next = list[i]
+    setTurned({ of: pageOf, page: Math.floor(i / per) })
+    if (typeof next === 'string') return setSel(next)
+    see(next.uid)
+    pickGear(next, null)
+  }
+
   const gridCells = () => {
-    const list = cat === 'gear' ? gearList : stackList,
-      total = cat === 'gear' && filter === 'all' ? Math.max(STASH_MAX, Math.ceil(list.length / 30) * 30) : Math.max(30, Math.ceil(list.length / 30) * 30)
+    const total = docked ? per : cat === 'gear' && filter === 'all' ? Math.max(STASH_MAX, Math.ceil(list.length / 30) * 30) : Math.max(30, Math.ceil(list.length / 30) * 30)
     const cells: ReactNode[] =
       cat === 'gear'
-        ? gearList.map((it) => gearTile(it, null))
-        : stackList.map((id) => (
+        ? shown(gearList).map((it) => gearTile(it, null))
+        : shown(stackList).map((id) => (
             <div key={id} className="chr-cell">
             <ItemTile
               stack={{ id, count: j.inventory[id] }}
@@ -519,10 +564,23 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               }}
               {...hoverProps(id)}
             />
-              {barable(id) && <KeyPick j={j} id={id} assign={assign} />}
+              {!docked && barable(id) && <KeyPick j={j} id={id} assign={assign} />}
             </div>
           ))
-    for (let i = list.length; i < total; i++) cells.push(<div key={'e' + i} className="chr-tile chr-empty" aria-hidden />)
+    for (let i = cells.length; i < total; i++) cells.push(<div key={'e' + i} className="chr-tile chr-empty" aria-hidden />)
+    if (docked && pages > 1)
+      cells.push(
+        <button
+          key="turn"
+          type="button"
+          className="chr-tile chr-turn"
+          aria-label={`Page ${page + 1} of ${pages}, next page`}
+          onClick={() => setTurned({ of: pageOf, page: (page + 1) % pages })}
+        >
+          <ChevronRight aria-hidden />
+          {page + 1} / {pages}
+        </button>,
+      )
     return cells
   }
 
@@ -557,6 +615,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
     const f = AFFIX_FAMILY_BY_ID[family]
     return f ? (f.stat ? STAT_LABEL[f.stat] : f.label ?? family) : family
   }
+  const Craft = docked ? 'details' : 'div'
   const detail = () => {
     if (selGear) {
       const it = selGear,
@@ -576,7 +635,18 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             </div>
           )}
           <div className="chr-d-actions">
-            {selSlot ? (
+            {docked && selSlot === 'weapon' ? (
+              <button
+                type="button"
+                className="chr-btn"
+                onClick={() => {
+                  setSel('')
+                  setSlotSel('weapon')
+                }}
+              >
+                Schools
+              </button>
+            ) : selSlot ? (
               <button type="button" className="chr-btn" disabled={selSlot === 'weapon'} title={selSlot === 'weapon' ? 'Equip another weapon to swap' : undefined} onClick={() => unequip(selSlot)}>
                 Unequip
               </button>
@@ -618,7 +688,8 @@ export function CharacterScreen({ j, game, done, note }: Props) {
           {docked && <ItemTooltipCard item={it} j={j} equipped={!!selSlot} slot={ringTo ?? undefined} />}
           {(ORBS.some((o) => (j.inventory[o.id] || 0) > 0) || (it.rarity === 'rare' && (j.inventory.sigil_shard || 0) > 0 && (j.inventory.tidestone || 0) > 0)) && (
             // Crafting (SPEC2 §7.1-7.2): orbs the player holds, and the never-worse sigil reroll per affix on a rare item
-            <div className="chr-d-craft">
+            <Craft className="chr-d-craft">
+              {docked && <summary className="chr-btn">Orbs and sigils</summary>}
               {ORBS.filter((o) => (j.inventory[o.id] || 0) > 0).map((o) => (
                 <button
                   key={o.id}
@@ -652,7 +723,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                     Sigil · {affixName(a.family)}
                   </button>
                 ))}
-            </div>
+            </Craft>
           )}
         </>
       )
@@ -662,12 +733,14 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         h = heal(id)
       return (
         <>
-          <div className="chr-d-line">
-            <b>{stackName(id)}</b>
-            <span className="chr-meta">
-              {stackKind(id)} · Held {j.inventory[id]}
-            </span>
-          </div>
+          {!docked && (
+            <div className="chr-d-line">
+              <b>{stackName(id)}</b>
+              <span className="chr-meta">
+                {stackKind(id)} · Held {j.inventory[id]}
+              </span>
+            </div>
+          )}
           <div className="chr-d-actions">
             <span className="chr-desc">{describe(id)}</span>
             {barable(id) && <KeyPick j={j} id={id} assign={assign} big />}
@@ -703,24 +776,51 @@ export function CharacterScreen({ j, game, done, note }: Props) {
   }, [modal])
   const body = detail()
   const detailCard = body && (
-    <div className={'chr-detail' + (selGear || selStack ? ' open' : '')}>
-      {docked && (selGear || selStack) && (
-        <button
-          type="button"
-          className="chr-btn chr-close"
-          aria-label="Close item"
-          onClick={() => {
-            setSel('')
-            setConfirm('')
-          }}
-        >
-          <X />
-        </button>
+    <div
+      className={'chr-detail' + (selGear || selStack ? ' open' : '')}
+      style={docked && selGear ? ({ '--rc': RARITY_COLORS[selGear.rarity].hex } as CSSProperties) : undefined}
+      inert={docked && modal}
+    >
+      {docked && (
+        <>
+          <div className="chr-d-nav">
+            <span className="chr-d-art" inert>
+              {selGear ? <ItemTile item={selGear} j={j} worn={!!selSlot} /> : selStack && <ItemTile stack={{ id: selStack, count: j.inventory[selStack] }} />}
+            </span>
+            <span className="chr-d-title" aria-live="polite">
+              <b>{selGear ? itemName(selGear) : stackName(selStack)}</b>
+              <span className="chr-meta">
+                {selGear
+                  ? `${rarityLabel(selGear)} ${slotName(selSlot ?? baseSlot(selGear)).toLowerCase()} · item level ${selGear.ilvl}${selSlot ? ' · worn' : ''}`
+                  : `${stackKind(selStack)} · held ${j.inventory[selStack]}`}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="chr-close"
+              aria-label="Close item"
+              onClick={() => {
+                setSel('')
+                setConfirm('')
+              }}
+            >
+              <X />
+            </button>
+          </div>
+          <div className="chr-d-step">
+            <button type="button" aria-label="Previous item" onClick={() => step(-1)}>
+              <ChevronLeft />
+            </button>
+            <button type="button" aria-label="Next item" onClick={() => step(1)}>
+              <ChevronRight />
+            </button>
+          </div>
+        </>
       )}
       {body}
     </div>
   )
-  const card = hover && !drag && !inspect && !forge && !sheet ? hover : null,
+  const card = hover && !docked && !drag && !inspect && !forge && !sheet ? hover : null,
     cardGear = card ? gearOf(card.key) : undefined
   const cardSlot = cardGear && !wornSlotOf(cardGear.uid) && isRing(baseSlot(cardGear)) && slotSel && isRing(slotSel) ? slotSel : undefined
 
@@ -731,7 +831,6 @@ export function CharacterScreen({ j, game, done, note }: Props) {
       onDragEnd={() => setDrag(null)}
     >
       <div className="chr-left" inert={modal}>
-        {short && detailCard}
         <div className="chr-id">
           <span className="chr-badge" aria-label={`Level ${j.level}`}>
             {j.level}
@@ -793,13 +892,13 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             </span>
           ))}
           {points > 0 && (
-            <span className="chr-points">
-              {points} point{points > 1 ? 's' : ''}
+            <span className="chr-points" aria-label={`${points} point${points > 1 ? 's' : ''} to spend`}>
+              {docked ? points : `${points} point${points > 1 ? 's' : ''}`}
             </span>
           )}
           <button type="button" className="chr-btn chr-sheet" onClick={(e) => openFrom(e, () => setSheet(true))}>
             <Sparkles />
-            Stats &amp; Materials
+            {docked ? 'Stats' : 'Stats & Materials'}
           </button>
         </div>
       </div>
@@ -850,6 +949,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
         )}
         <div
           className={'chr-gridbox' + (junkMode && cat === 'gear' ? ' junkmode' : '') + (drag?.from ? ' dropping' : '')}
+          ref={box}
           onDragOver={(e) => {
             if (!drag?.from) return
             e.preventDefault()
@@ -863,9 +963,13 @@ export function CharacterScreen({ j, game, done, note }: Props) {
             unequip(from)
           }}
         >
-          {slotSel === 'weapon' ? schools : <div className="chr-grid">{gridCells()}</div>}
+          {slotSel === 'weapon' ? schools : (
+            <div className="chr-grid" style={docked ? { gridTemplate: `repeat(${room.rows}, minmax(0, 1fr)) / repeat(${room.cols}, minmax(0, 1fr))` } : undefined}>
+              {gridCells()}
+            </div>
+          )}
         </div>
-        {!short && detailCard}
+        {!docked && detailCard}
         <div className="chr-foot">
           {cat === 'gear' && (
             <div className="chr-bulk">
@@ -877,13 +981,14 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                 type="button"
                 className="chr-btn"
                 disabled={!lesser.length}
+                aria-label={`Junk below rare (${lesser.length})`}
                 title="Marks plain and magic pieces that are not an upgrade. Locked ones stay"
                 onClick={() => {
                   lesser.forEach((it) => toggleJunk(j, it.uid))
                   done(`Marked ${lesser.length} as junk`)
                 }}
               >
-                Junk below rare ({lesser.length})
+                {docked ? `Lesser · ${lesser.length}` : `Junk below rare (${lesser.length})`}
               </button>
               <button
                 type="button"
@@ -899,6 +1004,7 @@ export function CharacterScreen({ j, game, done, note }: Props) {
               <button
                 type="button"
                 className="chr-btn"
+                aria-label={confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
                 disabled={!junkCount}
                 onBlur={() => setConfirm((c) => (c === 'junk' ? '' : c))}
                 onClick={() => {
@@ -908,28 +1014,31 @@ export function CharacterScreen({ j, game, done, note }: Props) {
                   done(`Salvaged ${r.count} · +${r.tidestones} tidestones`)
                 }}
               >
-                {confirm === 'junk' ? `Salvage ${junkCount}? Confirm` : `Salvage junk (${junkCount})`}
+                {confirm === 'junk' ? (docked ? `Sure? · ${junkCount}` : `Salvage ${junkCount}? Confirm`) : docked ? `Salvage · ${junkCount}` : `Salvage junk (${junkCount})`}
               </button>
             </div>
           )}
-          <span title="Guanín" aria-label={`${j.gold} guanín`}>
-            <CircleDollarSign />
-            {j.gold}
-          </span>
-          <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
-            <Gem />
-            {j.stones}
-          </span>
-          <span title="Tidestones" aria-label={`${j.inventory.tidestone || 0} tidestones`}>
-            <Waves />
-            {j.inventory.tidestone || 0}
-          </span>
-          <span title="Tide prisms" aria-label={`${j.inventory.prism || 0} prisms`}>
-            <Diamond />
-            {j.inventory.prism || 0}
-          </span>
+          <div className="chr-money">
+            <span title="Guanín" aria-label={`${j.gold} guanín`}>
+              <CircleDollarSign />
+              {j.gold}
+            </span>
+            <span title="Sunstones" aria-label={`${j.stones} sunstones`}>
+              <Gem />
+              {j.stones}
+            </span>
+            <span title="Tidestones" aria-label={`${j.inventory.tidestone || 0} tidestones`}>
+              <Waves />
+              {j.inventory.tidestone || 0}
+            </span>
+            <span title="Tide prisms" aria-label={`${j.inventory.prism || 0} prisms`}>
+              <Diamond />
+              {j.inventory.prism || 0}
+            </span>
+          </div>
         </div>
       </div>
+      {docked && detailCard}
 
       {card && cardGear && !docked && (
         <Floating anchor={card.el} root={root} k={card.key}>
