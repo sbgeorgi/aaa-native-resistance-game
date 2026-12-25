@@ -84,4 +84,11 @@ assert(blocked > 1000, 'the crowd stopped nobody: the test is empty')
     assert(Math.abs(t * 18 - (9 - wide(2 + 0.3 * size) - 0.1)) < 0.12 * size + 0.05, 'ray at the ball ' + t)
     assert(S.ray([o], 5, 2 + 3 * size, -4, 5.01, 2, -4, 0.05) < 0.8 && S.ray([o], -4, 2 + 1.3 * size, -4, 14, 2 + 1.3 * size, -4, 0.05) === 1, 'ray down on the ball and over it')
   } }
+// 8. caught between two walls that are too close: out along the gap, not through a wall. Caught in a big stone: out without being thrown
+{ const walls = [S.part(0, 0.3, 3, 0.05, 0, 0, 0, 3), S.part(0, -0.3, 3, 0.05, 0, 0, 0, 3)], p = { x: 0, z: 0 }
+  for (let k = 0; k < 60; k++) { const next = { x: p.x + 0.08, z: p.z + 0.02 }; S.slide(walls, p, next, 0, H); assert(Math.abs(next.z) < 0.2 || next.x > 3, 'through the wall of a gap'); p.x = next.x; p.z = next.z }
+  assert(p.x > 3.2, 'held in a gap at ' + p.x)
+  const stone = S.part(0, 0, 0, 0, 3, 0, -1, 5), q = { x: 0.4, z: 0.2 }; let n = 0
+  for (; n < 60 && S.deepest([stone], q.x, q.z, 0, H) > 0.003; n++) { const next = { x: q.x + 0.05, z: q.z }; S.slide([stone], q, next, 0, H); assert(Math.hypot(next.x - q.x, next.z - q.z) < 0.31, 'thrown out of a stone'); q.x = next.x; q.z = next.z }
+  assert(n < 20, 'held in a stone') }
 console.log(`solids: ok (${blocked} blocked slices)`)

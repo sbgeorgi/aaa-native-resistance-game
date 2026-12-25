@@ -110,17 +110,17 @@ function stops(o: Part, x: number, z: number, y: number, tall: number) {
   return o.lo < y + tall && topAt(o, x, z) > y + (o.deck ? STEP : 0.02)
 }
 /** Takes the point out of everything it stands in, the deepest first. False: there is no room here */
-export function free(list: Part[], p: Point, y: number, b: Girth) {
-  for (let n = 0; n < PASSES; n++) if (!push(list, p, y, b)) return true
+export function free(list: Part[], p: Point, y: number, b: Girth, keep = 0) {
+  for (let n = 0; n < PASSES; n++) if (!push(list, p, y, b, keep)) return true
   return false
 }
 export const PASSES = 12
-/** One push out of the part it stands deepest in; false when it stands free */
-export function push(list: Part[], p: Point, y: number, b: Girth) {
+/** One push out of the part it stands deepest in, so that it reaches no more than `keep` into it; false when it stands free */
+export function push(list: Part[], p: Point, y: number, b: Girth, keep = 0) {
   let worst: Part | null = null, deep = SKIN
   for (const o of list) {
     if (Math.abs(p.x - o.x) + Math.abs(p.z - o.z) > (reach(o) + b.r) * 1.4143) continue
-    const into = b.r - gap(o, p.x, p.z, y + STEP)
+    const into = b.r - keep - gap(o, p.x, p.z, y + STEP)
     if (into > deep && stops(o, p.x, p.z, y, b.tall)) { deep = into; worst = o }
   }
   if (!worst) return false
@@ -150,8 +150,14 @@ function out(o: Part, p: Point, deep: number, y: number) {
   p.x += (nu * o.c + nv * o.s) * deep
   p.z += (nv * o.c - nu * o.s) * deep
 }
+/** How far the body reaches into the part it stands deepest in; 0 when it stands free */
+export function deepest(list: Part[], x: number, z: number, y: number, b: Girth) {
+  let deep = 0
+  for (const o of list) if (stops(o, x, z, y, b.tall)) deep = Math.max(deep, b.r - gap(o, x, z, y + STEP))
+  return deep
+}
 /** Walks from `from` towards `to` in short slices and slides along what is in the way; `to` becomes the place reached.
- *  A slice that finds no room is not taken. True when something was in the way */
+ *  A slice that finds no room is only taken when it leads further out: a body caught in a gap or a stone can leave it, and is never thrown. True when something was in the way */
 export function slide(list: Part[], from: Point, to: Point, y: number, b: Girth) {
   const dx = to.x - from.x, dz = to.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / SLICE))
   const p = { x: from.x, z: from.z }, q = { x: 0, z: 0 }
@@ -160,8 +166,15 @@ export function slide(list: Part[], from: Point, to: Point, y: number, b: Girth)
     q.x = p.x + dx / n
     q.z = p.z + dz / n
     const x = q.x, z = q.z
-    if (!free(list, q, y, b)) { hit = true; break }
+    const clear = free(list, q, y, b), far = Math.hypot(q.x - p.x, q.z - p.z)
     if (q.x !== x || q.z !== z) hit = true
+    if (!clear || far > 2 * SLICE) {
+      hit = true
+      const held = deepest(list, p.x, p.z, y, b)
+      if (clear) { q.x = p.x + ((q.x - p.x) * 2 * SLICE) / far; q.z = p.z + ((q.z - p.z) * 2 * SLICE) / far }
+      else { q.x = x; q.z = z; if (held <= SKIN || !free(list, q, y, b, held)) break }
+      if (Math.hypot(q.x - p.x, q.z - p.z) > 2.01 * SLICE || deepest(list, q.x, q.z, y, b) > held + SKIN) break
+    }
     p.x = q.x
     p.z = q.z
   }
