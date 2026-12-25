@@ -1717,8 +1717,8 @@ export class Simulation {
       onFoot = !water && !this.glide && this.air < 0.04 && this.vy <= 0, stand = onFoot && Math.abs(floor - this.y) < STEP + 0.05 ? floor : this.y, vx0 = this.vx, vz0 = this.vz,
       grip = !this.below && floor < 0.35 ? 0.7 : 1 // wet sand: longer slides, wider turns
     // too steep to walk: with breath and a will to go up or along she climbs, else she slips down
-    const way = c.dodge > 0.05 ? this.dodgeAngle : norm > 0.05 ? dir : this.facing
-    const steep = onFoot ? this.lie(list, j.x, j.z, stand, LIE, Math.sin(way), -Math.cos(way)) : 0, cliff = steep > (this.climb ? 1.1 : STEEP), able = norm > 0.05 && j.stamina > 0.16,
+    const toward = c.dodge > 0.05 ? this.dodgeAngle : norm > 0.05 ? dir : this.facing
+    const steep = onFoot ? this.lie(list, j.x, j.z, stand, LIE, Math.sin(toward), -Math.cos(toward)) : 0, cliff = steep > (this.climb ? 1.1 : STEEP), able = norm > 0.05 && j.stamina > 0.16,
       upward = steep > 0 ? (Math.sin(dir) * LIE.x - Math.cos(dir) * LIE.z) / steep : 0, cling = cliff && able && upward > -0.3, slip = cliff && !cling
     let ahead = 0
     if (ground && norm > 0.05) {
@@ -1768,7 +1768,7 @@ export class Simulation {
     const tread = onFoot ? this.carry(list, next.x, next.z, stand) : stand
     this.confine(next, j, tread - stand > STEEP * Math.hypot(dx, dz) + 0.02 && steep < 0.2 ? tread : stand) // on stairs the feet are a tread higher at the end of the step
     const shove = Math.hypot(next.x - j.x, next.z - j.z), most = Math.max(0.3, Math.hypot(dx, dz)) // led out of a stone while rolling at it: both together are no throw
-    if (!this.below && shove > most) { next.x = mix(j.x, next.x, most / shove); next.z = mix(j.z, next.z, most / shove) }
+    if (!this.below && shove > most + 1e-6) { next.x = mix(j.x, next.x, most / shove); next.z = mix(j.z, next.z, most / shove) }
     const deep = water && this.y < -1.2 // down there deep.walled() stops her at a face and she rises along it
     if (!deep) this.bar(j, next, stand)
     this.climb = false

@@ -683,6 +683,17 @@ export class Combat {
       const back = step(j, angle(j, m), far)
       if (!this.barred(back, j, false)) return this.round(m, back) ?? back
     }
+    const s = this.sim, y = this.feet(m), low = this.feet(j)
+    if (d < 0.6 && y - low >= APART) { // right above you, on stone that juts out over you: the nearest way down, kept until it is there
+      const b = this.girth(m)
+      this.around(m)
+      for (let k = 0; k < 8; k++) {
+        const yaw = angle(m, j) + (k * tau) / 8
+        if (this.clearWay(m, y, b, yaw, 3, false) < 3 || Math.abs(this.foot - low) >= APART) continue
+        m.wayAt = s.time + 0.9
+        return step(m, yaw, 3)
+      }
+    }
     return this.round(m, j) ?? { x: j.x, z: j.z }
   }
   // Moves a body aside as far as the world lets it, and says how much was left over
@@ -719,7 +730,7 @@ export class Combat {
     if (s.sailing || s.dying > 0 || s.glide || s.climb || act === 'vault') return
     for (const m of all) {
       const into = HERO.r + this.width(m) - dist(m, j), big = this.heavy(m), y = this.feet(m)
-      if (into < 0.01 || (!big && (this.dodge > 0.045 || act === 'slide')) || s.y > y + (SPECIES[m.name]?.creature ? 0.9 : 1.6) || s.y < y - HERO.tall) continue
+      if (into < 0.01 || (!big && (this.dodge > 0.045 || act === 'slide')) || s.y > y + (SPECIES[m.name]?.creature ? 0.9 : 1.6) || s.y <= y - APART) continue
       const yaw = dist(m, j) > 0.01 ? angle(m, j) : s.facing + Math.PI, go = Math.min(into, most), mine = this.coil || s.speed < 0.2 ? 0 : big ? 1 : 0.4
       const left = this.nudge(m, yaw + Math.PI, go * (1 - mine) + this.budge(yaw, go * mine))
       if (!this.coil) this.budge(yaw, left)

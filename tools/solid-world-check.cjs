@@ -10,7 +10,8 @@
 const F = require('./shape-fit.cjs')
 const R = 0.34, DEEP = 0.12, H = 1 / 60, RUN = 270, SUNK = 15 // ticks
 // leap, rise and fell are 0 by the rules (measured 0 over 455 runs on 2026-12-24). inside and stuck are shares of all runs: stuck measured 0;
-// inside 3% allows for the stones, whose height grid is up to 0.3 m off an overhang (tools/shape-fit.cjs rocks)
+// inside 3% is the aim for finished shapes (stones: height grids up to 0.3 m off an overhang), not yet reached: measured 2026-12-24 with
+// shapes unfinished 103 of 360 runs (29%), and with --mutant (no solids) 339 of 375 (90%). Raise it only with new figures written here
 const LIMITS = { inside: 0.03, leap: 0, rise: 0, stuck: 0.01, fell: 0 }
 const args = process.argv.slice(2), MUTANT = args.includes('--mutant'), LIST = args.includes('--list')
 const ISLANDS = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [0, 7, 9, 20]
@@ -147,7 +148,8 @@ async function main() {
       for (let n = 0; n < Math.min(PER_KIND, list.length); n++) {
         const b = list[Math.floor(random() * list.length)]
         // is anything of it drawn where this check looks? sampled over its bounding circle
-        const ground = sim.floor(b), seen = [0, 0.5, 0.85, 1].some((q) => Array.from({ length: q ? 16 : 1 }, (_, k) => k * 0.3927).some((t) => depth(b.x + q * b.r * Math.sin(t), b.z + q * b.r * Math.cos(t), ground) > DEEP))
+        // (at the lowest ground round it: the floor at its centre is the top of a stone or deck, where nothing is in the band)
+        const ground = Math.min(...[0, 1, 2, 3].map((k) => sim.floor({ x: b.x + (b.r + R) * Math.sin(k * 1.5708), z: b.z + (b.r + R) * Math.cos(k * 1.5708) }))), seen = [0, 0.5, 0.85, 1].some((q) => Array.from({ length: q ? 16 : 1 }, (_, k) => k * 0.3927).some((t) => depth(b.x + q * b.r * Math.sin(t), b.z + q * b.r * Math.cos(t), ground) > DEEP))
         for (const gait of GAITS) {
           // a free spot some metres out that looks at it
           let start = null, bearing = 0
