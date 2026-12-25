@@ -27,8 +27,8 @@ export type PoseOptions = {
   aim?: number; both?: boolean; drum?: boolean; sink?: number; own?: number
   // Villagers: how this one walks and stands (a number picks one of the five grown ways by it), and how bent with age (0..0.3)
   gait?: Gait | number; stoop?: number
-  // A limp body: the bare ground under it (else `floor`), the shapes it lies on and against, and the temple's walls
-  bed?: Floor; parts?: Part[]; wall?: (p: { x: number; z: number }, from?: { x: number; z: number }) => void
+  // A limp body: the bare ground under it (else `floor`), and the shapes it lies on and against
+  bed?: Floor; parts?: Part[]
 }
 type Foot = { at: T.Vector3; from: T.Vector3; to: T.Vector3; yaw: number; fromYaw: number; toYaw: number; s: number; pitch: number; tilt: T.Vector3; side: number }
 
@@ -233,7 +233,7 @@ export class Actor {
     this.limp = limp
     if (limp) {
       root.position.add(this.drift)
-      this.rag.step(h, o.bed ?? floor, o.parts ?? [], o.wall)
+      this.rag.step(h, o.bed ?? floor, o.parts ?? [])
       this.rag.tether(root.position.x, root.position.z, 0.9)
       this.wear(S)
       this.finish(h, t, o, S, hurt, 1)

@@ -754,7 +754,7 @@ export class Director implements DelveView {
     const keg = this.carried!,
       j = this.sim.j,
       p = step(j, this.sim.facing, 1.1)
-    this.sim.confine(p)
+    this.sim.confine(p, j)
     Object.assign(keg, p, { y: this.dungeon.plan.floor(p), fuse: 1.6 })
     this.carried = null
     sound.play('tell')

@@ -162,6 +162,8 @@ export function stepped(top: number, bed: number, was: number, under: number, dt
   return Math.abs(rise) > 0.15 && Math.abs(rise) <= STEP + 0.02 ? bed + over + clamp(rise, -5 * dt, 5 * dt) : top
 }
 
+// Outside the cast: the loaded ship materials outlive a game, and patching one twice breaks its shader
+const rigThin = { value: 0 }, thinned = new WeakSet<T.Material>()
 export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const kit = (key: string) => a.models.sovereign.getObjectByName(key)!.clone(),
     shortcut = (s: string) => a.craft.getObjectByName(s)!.clone(),
@@ -306,9 +308,9 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   const carried = (x: number, z: number, y: number) => { spot.x = x; spot.z = z; return sim ? Math.max(sim.floor(spot), deckAt(under, x, z, y)) : ground(spot) }
   // What carries a foot here: the ground, or a top within a step of the body's own height, a step more the further out the foot reaches
   const floorAt: Floor = (x, z) => carried(x, z, level + Math.min(STEP, Math.hypot(x - centre.x, z - centre.z) * 0.8))
-  // A limp body falls to the bare ground: rocks, steps and walls meet it as shapes, the temple's walls push it out
+  // A limp body falls to the bare ground: rocks, steps and walls meet it as shapes, a temple's stone and furniture too
   const bedAt: Floor = (x, z) => { spot.x = x; spot.z = z; return sim ? sim.floor(spot) : ground(spot) }
-  const wallAt = (p: Point, from?: Point) => sim!.temple.confine(p, from)
+  const limpParts = (p: Point) => (sim!.below ? sim!.temple.near(p) : sim!.near(p)).slice()
   // Two samples tilt the shadow to the slope; a step up or down beside them is an edge, not a slope
   const tiltUnder = (act: Actor, p: Point, y: number) => {
     const h = carried(p.x, p.z, y)
@@ -602,13 +604,12 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
     const own = hostile && !options.rowing ? (index * 0.618) % 1 : 0.5
     level = y; centre = p
     // only a body that may go limp this frame is handed the shapes round it
-    const limp = !!options.death || (options.down ?? 0) > 0.6, parts = limp && sim ? under.slice() : undefined
+    const limp = !!options.death || (options.down ?? 0) > 0.6, parts = limp && sim ? limpParts(p) : undefined
     if (parts && options.keep) parts.push(options.keep)
     act.pose(elapsed, t + (hostile ? own * 7 : 0), move, strike, {
       floor: options.rowing ? undefined : floorAt,
       bed: options.rowing ? undefined : bedAt,
       parts,
-      wall: below ? wallAt : undefined,
       act: options.act,
       move: options.move,
       vy: options.vy,
@@ -849,7 +850,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
   // with nobody aboard it is gathered under the yards (_furl, baked per vertex, is the point on the yard above it). The guns are kept so each can kick.
   const gunsOf = new WeakMap<T.Object3D, { node: T.Object3D; x: number; i: number }[]>()
   // your own canvas thins while a gun side is laid, so the target shows through it
-  const sailsOf = new WeakMap<T.Object3D, T.Material[]>(), rigThin = { value: 0 }, thinned = new WeakSet<T.Material>()
+  const sailsOf = new WeakMap<T.Object3D, T.Material[]>()
   // shrouds and yards go to a screen-door ghost with the sails; the hull, the rails, the guns and the masts stay
   const spars = new WeakMap<T.Object3D, T.Object3D[]>()
   const thinRig = (mat: T.Material) => {
@@ -1399,8 +1400,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
       high: s.air > 0.05 ? s.y - s.footing(j, s.y) : 0, // how far down the ground is: knees come up before it
       floor: aboard || water || s.air > 0.05 || (s.slideFrom && gk < 1) ? undefined : floorAt,
       bed: aboard || water ? undefined : bedAt,
-      parts: s.dying > 0 ? s.near(j).slice() : undefined,
-      wall: s.below ? wallAt : undefined,
+      parts: s.dying > 0 ? limpParts(j) : undefined,
       armed: !stowed && j.weapon !== 3,
       bow: !stowed && j.weapon === 3,
       landed: true, // her damage falls as the strike starts

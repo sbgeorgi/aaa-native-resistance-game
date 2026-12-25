@@ -6,7 +6,7 @@ import { glowTexture, smokeTexture } from './assets'
 import { DOLPHIN_SPRAY } from './dolphin-pod'
 import type { Zone } from './zones'
 import { flight, rubble, type ScarEvent, type Shard } from './scars'
-import { deckAt, deepest, type Part } from './solids'
+import { changes, deckAt, deepest, type Part } from './solids'
 
 type Trail = {
   mesh: T.Mesh | T.Sprite
@@ -188,12 +188,13 @@ export function makeFX(scene: T.Scene, low: boolean) {
   const at = { x: 0, z: 0 }, was = { x: 0, z: 0 }, SPARK = { r: 0.03, tall: 0.03 }
   // The parts round one square metre, kept for all the sparks over it; looked up again after half a second or when the list changes
   const spots = new Map<number, Part[]>(), mid = { x: 0, z: 0 }
-  let spotsOf: Barrier[] | null = null, spotsCount = 0, spotsAt = 0
+  let spotsOf: Barrier[] | null = null, spotsCount = 0, spotsTurn = 0, spotsAt = 0
   const spot = (s: Simulation, x: number, z: number) => {
-    if (s.barriers !== spotsOf || s.barriers.length !== spotsCount || clock - spotsAt > 0.5 || clock < spotsAt) {
+    if (s.barriers !== spotsOf || s.barriers.length !== spotsCount || changes.n !== spotsTurn || clock - spotsAt > 0.5 || clock < spotsAt) {
       spots.clear()
       spotsOf = s.barriers
       spotsCount = s.barriers.length
+      spotsTurn = changes.n
       spotsAt = clock
     }
     mid.x = Math.round(x)

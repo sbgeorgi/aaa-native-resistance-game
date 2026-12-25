@@ -102,6 +102,12 @@ const NOTHING: Part[] = []
 const SPOT: Point = { x: 0, z: 0 }, LIE: Point = { x: 0, z: 0 }, LIE2: Point = { x: 0, z: 0 }, EDGE: Point = { x: 0, z: 0 } // scratch, never kept
 const gentler = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b)
 const beside = (p: Point, i: number) => ({ x: p.x + 1.5 + (i % 8) * 0.6, z: p.z + 1.5 + Math.floor(i / 8) * 0.8 })
+/** Where a swimmer beside the pier, or off its end, comes up onto it: the water is too deep and the planks too high to step */
+function pierSide(p: Point): Point | null {
+  const a = nearSite(p), dx = p.x - a.x, z = p.z - a.z + a.rz
+  if (a.id >= 8 || Math.abs(dx) > 3 || z < -15 || z > 2.5 || (Math.abs(dx) < 1.3 && z > -13.4)) return null
+  return { x: a.x + clamp(dx, -1.1, 1.1), z: a.z - a.rz + clamp(z, -13.2, 2) }
+}
 const MOTES = 40
 const PEACE_SECS = 20, PEACE_REACH = 30 // after surfacing: how long nothing roaming notices you, and how far from the temple mouth that holds
 const LEGENDARY = RARITIES_ORDER.indexOf('legendary')
@@ -445,38 +451,36 @@ export class Simulation {
   get temple() {
     return dungeonFor(this.j)
   }
-  floor(p: Point) {
-    return this.below ? this.temple.floor(p) : this.deep.floorAt(p)
+  floor(p: Point, feet = 9) {
+    return this.below ? this.temple.floor(p) : this.deep.floorAt(p, feet)
   }
   /** What carries a body whose feet are at `y`: the ground, or the top of a rock, a step or a deck it can step on */
   footing(p: Point, y: number) {
-    const bed = this.floor(p)
+    const bed = this.floor(p, y)
     return this.below ? bed : Math.max(bed, deckAt(this.near(p), p.x, p.z, y))
   }
   /** The same for the hero, with the parts already looked up */
   private carry(list: Part[], x: number, z: number, y: number, up = STEP) {
     SPOT.x = x
     SPOT.z = z
-    return Math.max(this.floor(SPOT), deckAt(list, x, z, y, up), this.held)
+    return Math.max(this.floor(SPOT, y), deckAt(list, x, z, y, up), this.held)
   }
-  /** Rise per metre along x and z under feet at `y`. A step or an edge is no slope: each axis takes the gentler of its two sides */
-  private lie(list: Part[], x: number, z: number, y: number, out: Point) {
+  /** Rise per metre along x and z under feet at `y`. A step or an edge is no slope: each axis takes the gentler of its two sides. On a crest or in a gully both read flat, so the way she goes (ux, uz) is looked at too */
+  private lie(list: Part[], x: number, z: number, y: number, out: Point, ux = 0, uz = 0) {
     const e = 0.3, h = this.carry(list, x, z, y)
     out.x = gentler(this.carry(list, x + e, z, y, 1.2) - h, h - this.carry(list, x - e, z, y, 1.2)) / e
     out.z = gentler(this.carry(list, x, z + e, y, 1.2) - h, h - this.carry(list, x, z - e, y, 1.2)) / e
+    const along = ux || uz ? gentler(this.carry(list, x + ux * e, z + uz * e, y, 1.2) - h, h - this.carry(list, x - ux * e, z - uz * e, y, 1.2)) / e : 0
+    if (Math.abs(along) > Math.hypot(out.x, out.z)) { out.x = ux * along; out.z = uz * along }
     return Math.hypot(out.x, out.z)
   }
-  /** How far the land jumps up in one place between a and b (EDGE): next to nothing on a slope, all of its height at a riser */
-  private riser(ax: number, az: number, bx: number, bz: number) {
-    SPOT.x = ax; SPOT.z = az
-    let a = this.floor(SPOT)
-    SPOT.x = bx; SPOT.z = bz
-    let b = this.floor(SPOT)
+  /** How far the way jumps up in one place between a and b (EDGE): next to nothing on a slope, all of its height at a riser */
+  private riser(list: Part[], ax: number, az: number, bx: number, bz: number, y: number) {
+    let a = this.carry(list, ax, az, y), b = this.carry(list, bx, bz, y)
     for (let n = 0; n < 8; n++) {
-      SPOT.x = (ax + bx) / 2; SPOT.z = (az + bz) / 2
-      const m = this.floor(SPOT)
-      if (m - a > b - m) { b = m; bx = SPOT.x; bz = SPOT.z }
-      else { a = m; ax = SPOT.x; az = SPOT.z }
+      const x = (ax + bx) / 2, z = (az + bz) / 2, m = this.carry(list, x, z, y)
+      if (m - a > b - m) { b = m; bx = x; bz = z }
+      else { a = m; ax = x; az = z }
     }
     EDGE.x = bx
     EDGE.z = bz
@@ -489,12 +493,12 @@ export class Simulation {
       if (far < 1e-6) return
       const x = next.x + (dx / far) * HERO.r, z = next.z + (dz / far) * HERO.r
       SPOT.x = x; SPOT.z = z
-      if (this.floor(SPOT) <= y + STEP || this.riser(from.x, from.z, x, z) <= STEP) return
+      if (this.floor(SPOT, y) <= y + STEP || this.riser(NOTHING, from.x, from.z, x, z, y) <= STEP) return
       let nx = 0, nz = 0 // up the riser: the high side of a small ring round the place
       for (let k = 0; k < 16; k++) {
         const u = Math.cos(k * 0.3927), v = Math.sin(k * 0.3927)
         SPOT.x = EDGE.x + u * 0.1; SPOT.z = EDGE.z + v * 0.1
-        const h = this.floor(SPOT)
+        const h = this.floor(SPOT, y)
         nx += u * h; nz += v * h
       }
       const len = Math.hypot(nx, nz), into = len > 1e-6 ? (dx * nx + dz * nz) / len : 0
@@ -598,7 +602,9 @@ export class Simulation {
     this.vx = this.vz = this.vy = this.speed = this.air = this.sailSpeed = 0
     this.breath = this.maxBreath
     if (this.below) this.temple.confine(j) // a save may stand in what is now stone
-    this.y = this.drowning ? -3.5 : j.aboard >= 0 ? 0 : Math.max(-0.87, this.floor(j))
+    this.raised = false
+    if (this.drowning || j.aboard >= 0) this.y = this.drowning ? -3.5 : 0
+    else this.alight(-0.87)
     this.swimming = !this.sailing && this.y < -0.58
     this.diving = this.drowning
     this.dove = this.gasped = false
@@ -606,6 +612,11 @@ export class Simulation {
     this.combat.reset()
     this.settle()
     this.refresh()
+  }
+  /** Puts her on what is here: the ground, a deck, or the water, where she floats at `least` */
+  private alight(least: number) {
+    const low = Math.max(least, this.floor(this.j))
+    this.y = Math.max(low, this.footing(this.j, low))
   }
   // The solids of a place come after the hero: a save, a warp or a rebuilt island may find her inside one. Once per list she is put on its top, if it is one she can get up to, or on free ground
   private settle() {
@@ -629,7 +640,7 @@ export class Simulation {
     }
     j.x = at.x
     j.z = at.z
-    if (this.air === 0) this.y = this.footing(j, Math.max(-0.87, this.floor(j)))
+    if (this.air === 0) this.alight(-0.87)
   }
   warp(p: Point, yaw: number, cave = -1) {
     this.water.angling.stop() // a line cannot follow you to another island
@@ -731,7 +742,7 @@ export class Simulation {
     this.sailSpeed = this.vx = this.vz = this.vy = 0
     this.pitch = 0.19
     this.dockTimer = 0.5
-    this.diving = this.swimming = false
+    this.diving = this.swimming = this.raised = false
     this.y = 0
     this.brief(
       (type === 4 ? j.ship.name : vessels[type].name) + ' · ' + this.key('interact') + ' to disembark',
@@ -770,7 +781,7 @@ export class Simulation {
       const free = sides.find((q) => !push(this.near(q), { x: q.x, z: q.z }, Math.max(-0.7, this.floor(q)), HERO))
       Object.assign(j, free ?? sides[0])
     }
-    this.y = Math.max(-0.7, this.floor(j))
+    this.alight(-0.7)
     if (dist(from, j) < 14) this.slideTo(from, 0.6, 0.5, Math.max(0, deckY - this.y)) // vaults the rail from deck height
     this.swimming = this.y < -0.5
     this.vy = 0
@@ -1464,11 +1475,25 @@ export class Simulation {
       offer('Cast a line', () => this.water.angling.start())
       return
     }
+    const ladder = this.swimming && !this.drowning && !this.diving ? pierSide(j) : null
+    if (ladder) {
+      offer('Climb onto the pier', () => this.climbPier(ladder))
+      return
+    }
     if (this.swimming && !this.drowning && !this.diving && this.dockTimer <= 0)
       offer('Call your vessel', () => {
         const type = j.moored?.type ?? j.ship.type, at = berth(this, type, j, j.yaw) // never into rock, pier or shore
         this.board(type, at, at.yaw, !!j.moored)
       })
+  }
+  private climbPier(to: Point) {
+    const j = this.j, from = { x: j.x, z: j.z }, low = this.y
+    j.x = to.x
+    j.z = to.z
+    this.y = this.footing(j, 0.8)
+    this.vx = this.vz = this.vy = this.speed = this.air = 0
+    this.swimming = false
+    this.slideTo(from, 0.7, 0.35, low - this.y) // up the side and over the edge
   }
   // The whole waterline of her hull against shore, pier and rock (water/hull.ts). A hull already touching may still move out, never further in
   hullClear(p: Point, yaw = this.boatYaw) {
@@ -1637,7 +1662,7 @@ export class Simulation {
       if (j.tidePath.includes(13)) c.slow = 3
     }
     if (this.barriers !== this.seated) this.settle()
-    const list = this.below ? NOTHING : this.near(j), bed = this.floor(j), floor = this.carry(list, j.x, j.z, this.y),
+    const list = this.below ? NOTHING : this.near(j), bed = this.floor(j, this.y), floor = this.carry(list, j.x, j.z, this.y),
       prevWater = this.swimming,
       seaHeight = this.surface(j),
       water = !this.below && floor < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
@@ -1692,7 +1717,8 @@ export class Simulation {
       onFoot = !water && !this.glide && this.air < 0.04 && this.vy <= 0, stand = onFoot && Math.abs(floor - this.y) < STEP + 0.05 ? floor : this.y, vx0 = this.vx, vz0 = this.vz,
       grip = !this.below && floor < 0.35 ? 0.7 : 1 // wet sand: longer slides, wider turns
     // too steep to walk: with breath and a will to go up or along she climbs, else she slips down
-    const steep = onFoot ? this.lie(list, j.x, j.z, stand, LIE) : 0, cliff = steep > (this.climb ? 1.1 : STEEP), able = norm > 0.05 && j.stamina > 0.16,
+    const way = c.dodge > 0.05 ? this.dodgeAngle : norm > 0.05 ? dir : this.facing
+    const steep = onFoot ? this.lie(list, j.x, j.z, stand, LIE, Math.sin(way), -Math.cos(way)) : 0, cliff = steep > (this.climb ? 1.1 : STEEP), able = norm > 0.05 && j.stamina > 0.16,
       upward = steep > 0 ? (Math.sin(dir) * LIE.x - Math.cos(dir) * LIE.z) / steep : 0, cling = cliff && able && upward > -0.3, slip = cliff && !cling
     let ahead = 0
     if (ground && norm > 0.05) {
@@ -1741,12 +1767,14 @@ export class Simulation {
     const next = { x: j.x + dx, z: j.z + dz }
     const tread = onFoot ? this.carry(list, next.x, next.z, stand) : stand
     this.confine(next, j, tread - stand > STEEP * Math.hypot(dx, dz) + 0.02 && steep < 0.2 ? tread : stand) // on stairs the feet are a tread higher at the end of the step
+    const shove = Math.hypot(next.x - j.x, next.z - j.z), most = Math.max(0.3, Math.hypot(dx, dz)) // led out of a stone while rolling at it: both together are no throw
+    if (!this.below && shove > most) { next.x = mix(j.x, next.x, most / shove); next.z = mix(j.z, next.z, most / shove) }
     const deep = water && this.y < -1.2 // down there deep.walled() stops her at a face and she rises along it
     if (!deep) this.bar(j, next, stand)
     this.climb = false
     let pace = 0
     if (onFoot) {
-      const far = Math.hypot(next.x - j.x, next.z - j.z), rise = this.carry(list, next.x, next.z, stand) - stand, there = cliff || Math.abs(rise) > 0.5 * far ? this.lie(list, next.x, next.z, stand + rise, LIE2) : 0
+      const far = Math.hypot(next.x - j.x, next.z - j.z), rise = this.carry(list, next.x, next.z, stand) - stand, there = cliff || Math.abs(rise) > 0.5 * far ? this.lie(list, next.x, next.z, stand + rise, LIE2, (next.x - j.x) / Math.max(1e-6, far), (next.z - j.z) / Math.max(1e-6, far)) : 0
       const up = there > STEEP ? LIE2 : LIE, s = there > STEEP ? there : steep
       pace = (s + 0.3) * far
       if (cling || (!cliff && there > STEEP && rise > 0 && able)) {
@@ -1761,7 +1789,11 @@ export class Simulation {
         if (into <= 0 || this.carry(list, next.x, next.z, stand) > stand + 0.05) { next.x = j.x; next.z = j.z }
       }
     }
-    const rise = this.carry(list, next.x, next.z, stand) - stand
+    let rise = this.carry(list, next.x, next.z, stand) - stand
+    if (!onFoot && !water && rise > 0) { // the leap lifts her up a steep hillside, running on in the air does not
+      const far = Math.max(1e-6, Math.hypot(next.x - j.x, next.z - j.z)), over = rise - Math.max(0, (this.vy - 15.7 * dt) * dt - 0.002), s = over > 0 ? this.lie(list, next.x, next.z, stand + rise, LIE2, (next.x - j.x) / far, (next.z - j.z) / far) : 0
+      if (s > STEEP) { next.x -= (LIE2.x * over) / (s * s); next.z -= (LIE2.z * over) / (s * s); rise = this.carry(list, next.x, next.z, stand) - stand }
+    }
     if (rise > STEP && !deep) { // flying or swimming into a hillside: no more of it than a step at a time
       next.x = mix(j.x, next.x, STEP / rise); next.z = mix(j.z, next.z, STEP / rise)
       if (this.carry(list, next.x, next.z, stand) > stand + STEP + 0.01) { next.x = j.x; next.z = j.z }
@@ -1783,12 +1815,14 @@ export class Simulation {
       next.z = j.z
       if (this.diving) this.lift += 8.6 * dt
     }
-    const slope = (this.floor(next) - bed) / Math.max(0.003, Math.hypot(dx, dz)), tilt = LIE.x * (next.x - j.x) + LIE.z * (next.z - j.z)
+    const slope = (this.floor(next, this.y) - bed) / Math.max(0.003, Math.hypot(dx, dz)), tilt = LIE.x * (next.x - j.x) + LIE.z * (next.z - j.z)
+    const ax = j.x, az = j.z
     j.x = next.x
     j.z = next.z
     if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : water ? 10 * this.water.effort : 12))
     let under = this.carry(list, j.x, j.z, stand)
     if (water) {
+      this.raised = false
       const roof = seaHeight - 1.9
       if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6 * this.water.line.sink) * (1 + (i.holding('jump') ? 0.22 : -0.22) * this.water.buoyancy()) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
       const before = this.y
@@ -1870,11 +1904,12 @@ export class Simulation {
         // a step is taken in a tenth of a second, up or down, not in one picture; along a slope the feet stay on it
         const rise = under - from, late = onFoot ? Math.abs(from - stand) > 0.02 || Math.abs(under - stand - tilt) > 0.05 : rise > 0.05
         pace = Math.max(5 * dt, pace, Math.abs(rise) - 0.25, -0.5 * rise)
+        if (late && rise > pace) pace = Math.max(pace, under - stand - this.riser(list, ax, az, j.x, j.z, stand) + 5 * dt)
         this.y = late ? from + clamp(rise, -pace, Math.min(pace, 0.42)) : under
         this.vy = 0
         this.air = 0
       } else this.air += dt
-      this.raised = this.air === 0 && under > this.floor(j) + 0.02
+      this.raised = this.air === 0 && under > this.floor(j, this.y) + 0.02
     }
     if (t - this.staminaTime > 1 && (!water || this.speed < 1.5 || this.water.perk('second_wind'))) j.stamina = Math.min(maxStamina(j), j.stamina + 25 * dt * (1 + gear.staminaRegen / 100))
     if (this.speed > 0.8 && this.air < 0.08 && !this.climb && t - this.stepTime > (water ? 0.62 : 1.56 / this.speed)) {

@@ -204,7 +204,7 @@ export class Ragdoll {
     for (let i = 0; i < 15; i++) { this.p[i].x += ax; this.p[i].z += az; this.q[i].x += ax; this.q[i].z += az }
     if (Math.hypot(ax, az) > 0.004) this.still = 0 // dragged along: let it find the ground again
   }
-  step(dt: number, floor: (x: number, z: number) => number, parts: Part[], wall?: (p: { x: number; z: number }, from?: { x: number; z: number }) => void) {
+  step(dt: number, floor: (x: number, z: number) => number, parts: Part[]) {
     this.age += dt
     if (this.still > 0.4) return
     const n = Math.min(10, Math.max(1, Math.round(dt * 120))), h = 1 / 120
@@ -257,14 +257,6 @@ export class Ragdoll {
             if (q.y < p.y) q.y = mix(q.y, p.y, 0.82)
           }
         }
-      }
-      // after the joints have pulled: out of the temple's stone, taking the speed along, or a limb far inside would be thrown
-      if (wall) for (let i = 0; i < 15; i++) {
-        const p = this.p[i], x = p.x, z = p.z
-        wall(p)
-        // thrown this far, the point alone was led to some other free spot: walk the limb out from the hips instead
-        if (i && Math.abs(p.x - x) + Math.abs(p.z - z) > 0.3) { p.x = x; p.z = z; wall(p, this.p[0]) }
-        this.q[i].x += p.x - x; this.q[i].z += p.z - z
       }
     }
     // at rest only when the last hand has stopped too, so limbs settle one after another

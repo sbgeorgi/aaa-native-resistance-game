@@ -1,5 +1,5 @@
 import { around, height, shape } from './shapes'
-import { changes, gap as partGap, part as boxPart, rock as stonePart, type Part } from './solids'
+import { changes, gap as partGap, HERO, part as boxPart, rock as stonePart, STEP, type Part } from './solids'
 import { stoneForm, stoneWide } from './moulds'
 import * as T from 'three'
 import type { Assets } from './assets'
@@ -82,7 +82,7 @@ export function closeDoors(assets: Assets) {
   let cane: T.Material | undefined
   assets.house.traverse((o) => { if (o instanceof T.Mesh && (o.material as T.Material).name === 'cane') cane = o.material as T.Material })
   cane ??= new T.MeshStandardMaterial({ map: assets.textures.bark })
-  for (const [hut, wide, high, z] of [[assets.house, 2.2, 2.65, 2.68], [assets.models.bohio, 1.75, 2.35, 2.9]] as const) {
+  for (const [hut, wide, high, z] of [[assets.house, 2.2, 2.65, 2.68], [assets.models.bohio, 2.05, 2.35, 2.9]] as const) {
     if (!hut) continue
     const mat = new T.Mesh(leaf, cane)
     mat.name = 'door-mat'
@@ -269,10 +269,22 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   // The exact solids of what is drawn. The circles above still decide where things are scattered, so no island moves: the shapes are put on
   // at the very end, and a thing that never had a circle gets its barrier without being filed.
   const shaped: { b: Barrier; parts: () => Part[] }[] = []
+  // The shapes are measured on flat ground. On a slope: a bohio's eave comes down far enough to stop a body at its lowest side (nobody walks in
+  // under it and climbs up into the thatch), and the fire's stones fall off to a rim that can still be stepped onto from there
+  const seated = (name: string, o: T.Object3D) => {
+    const x = o.position.x, z = o.position.z, parts = shape(name, x, o.position.y, z, o.rotation.y, o.scale.x)
+    if (name !== 'bohio' && name !== 'fire') return parts
+    const q = parts[name === 'fire' ? 0 : 1], r = q.round + HERO.r
+    let low = 999
+    for (let k = 0; k < 16; k++) low = Math.min(low, ground({ x: x + Math.cos((k * Math.PI) / 8) * r, z: z + Math.sin((k * Math.PI) / 8) * r }, a))
+    if (name === 'fire') q.dome = Math.max(0, q.hi - (low + STEP - 0.02))
+    else q.lo = Math.min(q.lo, low + HERO.tall - 0.05)
+    return parts
+  }
   /** Gives a placed model the shape of that name (shapes.ts); without a barrier of its own it gets one */
   const solid = (name: string, o: T.Object3D, b?: Barrier) => {
-    if (!b) barriers.push((b = { x: o.position.x, z: o.position.z, r: 0, h: 99 }))
-    shaped.push({ b, parts: () => shape(name, o.position.x, o.position.y, o.position.z, o.rotation.y, o.scale.x) })
+    if (!b) barriers.push((b = { x: o.position.x, z: o.position.z, r: -99, h: 99 })) // r -99: rebin() files it too, busy() must not see it
+    shaped.push({ b, parts: () => seated(name, o) })
     return b
   }
   /** Gives a barrier parts made on the spot (blocks, rocks) */
@@ -280,7 +292,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   const fit = (b: Barrier, parts: Part[]) => { if (parts.length) Object.assign(b, { parts, r: around(parts, b.x, b.z), h: height(parts) }) }
   /** A thing that never had a circle and is built of blocks: it gets a barrier that is not filed */
   const stand = (p: Point, ...parts: Part[]) => {
-    const b: Barrier = { x: p.x, z: p.z, r: 0, h: 99 }
+    const b: Barrier = { x: p.x, z: p.z, r: -99, h: 99 }
     barriers.push(b)
     form(b, ...parts)
   }
@@ -293,7 +305,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     props: { obj: T.Object3D; k: Kind; r: number; h: number; name: string }[] = []
   const prop = (obj: T.Object3D, k: Kind, r: number, h: number, name: string) => (props.push({ obj, k, r, h, name }), obj)
   /** A hut as it stands now: fallen in, it has the ruin's shape */
-  const hutParts = (h: Hut) => shape((h.bar?.s ?? 0) >= 2 ? 'bohio-ruin' : 'bohio', h.obj.position.x, h.obj.position.y, h.obj.position.z, h.obj.rotation.y, h.size)
+  const hutParts = (h: Hut) => seated((h.bar?.s ?? 0) >= 2 ? 'bohio-ruin' : 'bohio', h.obj)
   const unique = (b: Barrier, taken: Map<number, unknown>) => { while (taken.has(b.id!)) b.id! += 8 }
   const busy = (p: Point, r: number) => {
     const wide = widest + r
@@ -468,13 +480,24 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     }
   }
   if (i === 8 || i === 9 || i === 19 || i === 24) {
-    let top = { x: a.x, z: a.z }
+    // The pyramid is climbed: of the same samples it takes a flat dry one clear of the pickups, and stands so that its stair meets the
+    // ground (at the foot) and its foundation (3.47 m deep) is nowhere left hanging
+    const size = 1.36, c = Math.cos(0.6), s = Math.sin(0.6), at = { x: 0, z: 0 }
+    const under = (t: Point, u: number, v: number) => { at.x = t.x + size * (u * c + v * s); at.z = t.z + size * (v * c - u * s); return bare(at, a) }
+    let top = { x: a.x, z: a.z }, y = bare(top, a) - 1.5, best = Infinity
     for (let k = 0; k < 400; k++) {
       const test = { x: a.x + range(-a.rx * 0.68, a.rx * 0.68), z: a.z + range(-a.rz * 0.68, a.rz * 0.68) }
-      if (bare(test, a) > bare(top, a)) top = test
+      const h = bare(test, a), foot = under(test, 0, 11.6)
+      let low = Math.min(h, foot), high = h
+      for (let n = 0; n < 9; n++) {
+        const g = under(test, ((n % 3) - 1) * 7.82, (Math.floor(n / 3) - 1) * 7.82)
+        low = Math.min(low, g)
+        high = Math.max(high, g)
+      }
+      const score = high - low - 0.1 * h + (h < 1.5 ? 1000 : 0) + (markers.some((o) => o.site === i && dist(o, test) < 18) ? 100 : 0)
+      if (score < best) { best = score; top = test; y = Math.min(foot - 0.15, low + 3.3) }
     }
-    const h = bare(top, a)
-    solid('temple', install(hill, m.temple, top, h - 1.5, 0.6, 1.36))
+    solid('temple', install(hill, m.temple, top, y, 0.6, size))
   }
   if (i < 26) {
     for (let k = 0; k < (volcano ? 75 : main ? 547 : 63); k++) {
@@ -857,7 +880,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const form = stoneForm(name), wide = stoneWide(name)
     for (const q of all) {
       if (q.y + form.hi * q.scale < bare(q, a) + 0.2) continue
-      const b = { r: wide * q.scale, h: q.y + form.hi * q.scale, parts: [stonePart(form, q.x, q.y, q.z, q.yaw, q.scale)] }, round = rounds.get(`${q.x},${q.z}`)
+      const part = stonePart(form, q.x, q.y, q.z, q.yaw, q.scale), b = { r: wide * q.scale, h: part.hi, parts: [part] }, round = rounds.get(`${q.x},${q.z}`)
+      part.lo = q.y + form.lo * q.scale // a stone that juts out of a slope is open below
       if (round) Object.assign(round, b)
       else barriers.push({ x: q.x, z: q.z, ...b })
     }

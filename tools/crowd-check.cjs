@@ -180,8 +180,68 @@ for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : 
     Object.assign(m, W.step(flat, 1, 7))
     for (let t = 0; t < 8; t += DT) { Object.assign(s.j, { x: flat.x, z: flat.z }); s.y = h + 1.2; m.timer = 99; m.range = 1; tick() }
     say('a Raider at the foot of steps: metres it ends below her', h + 1.2 - feet(s, m), 0.45)
+
+    // the fight goes on until she is struck; the seconds it took
+    const struck = (name, foe, hero, y, set = {}, most = 12, dt = DT) => {
+      Object.assign(s.j, hero); s.y = y; s.j.weapon = 2
+      const m = fight(name, 1, W.step(hero, 1, 6))[0]
+      Object.assign(m, foe, { hp: 1e6, max: 1e6 }, set)
+      let t = 0
+      for (; t < most; t += dt) { Object.assign(s.j, hero); s.y = y; s.speed = 0; s.swimming = false; tick(dt); if (s.j.hp < 1e6) break }
+      return { t, m }
+    }
+    const at = (x, z) => ({ x: flat.x + x, z: flat.z + z }), block = (top, hx, hz) => { s.barriers = [...keep, { x: flat.x, z: flat.z, r: Math.hypot(hx, hz), h: h + top, parts: [S.part(flat.x, flat.z, hx, hz, 0, 0, h - 3, h + top, true)] }] }
+    for (const name of ['Raider', 'Ironclad']) for (const top of [1.8, 2.5]) {
+      block(top, 1.2, 1.2)
+      say(`${name} on a ${top} m stone, she at its foot: seconds until it strikes her`, struck(name, at(0, 0.7), at(0, 1.6), s.floor(at(0, 1.6)), { on: h + top }).t, 6)
+    }
+    block(2.4, 1.2, 1.2)
+    say('Marksman close under her stone: seconds until it hits her', struck('Marksman', at(0, 2), at(0, 0), h + 2.4).t, 8)
+    block(2, 2, 3)
+    const same = struck('Raider', at(0, -1.5), at(0, 1.5), h + 2, { on: h + 2, kept: 5.5 })
+    say('a Raider that gave up, now on her deck: seconds until it strikes her', same.t, 6)
     s.barriers = keep
+    for (const name of ['Raider', 'Rodelero', 'Ironclad']) say(`${name} 8 m off at 250 frames a second: seconds until it strikes her`, struck(name, at(0, 7), at(0, -1), s.floor(at(0, -1)), {}, 12, 1 / 250).t, 7)
   }
+
+  // a shooter with a wall further off than it looks ahead comes round it, and does not shoot the wall
+  const dice = W.rand(31 + id)
+  let shooters = 0, silent = 0, wasted = 0
+  for (const w of [...s.barriers.filter((o) => o.h > W.ground(o) + 2.2 && W.ground(o) > 0.6 && o.r > 0.8)].map((w) => [dice(), w]).sort((p, q) => p[0] - q[0]).map((e) => e[1])) {
+    if (shooters >= 20) break
+    const dir = dice() * 6.28, hero = W.step(w, dir, w.r + 0.9), from = W.step(w, dir + Math.PI, w.r + 4.5)
+    if (!clear(hero) || !clear(from)) continue
+    put(hero)
+    const m = fight('Marksman', 1, from)[0]
+    Object.assign(m, from, { on: undefined, hp: 1e6, max: 1e6 })
+    if (!c.barred(m, s.j, false)) continue
+    const d = way(from, hero), limit = (d * 1.8) / 3.15 + 6
+    if (!d || d > 25) continue
+    let t = 0, swings = m.swings
+    for (; t < limit; t += DT) {
+      put(hero); s.speed = 0
+      const shut = c.barred(m, s.j, false)
+      tick()
+      if (shut && m.swings > swings) wasted++
+      swings = m.swings
+      if (s.j.hp < 1e6) break
+    }
+    shooters++
+    if (t >= limit) { silent++; if (process.env.SHOW) console.log('   silent', JSON.stringify({ hero, from, d }), 'left', W.dist(m, s.j).toFixed(1)) }
+  }
+  say(`shooters behind a solid that never hit her, share of ${shooters}`, silent / Math.max(1, shooters), 0.05); say('  shots begun at the wall', wasted, 0)
+
+  // ships are laid clear of hers and of each other
+  let sea = 0, tight = 0
+  for (let k = 0; k < 300; k++) {
+    const p = W.step(a, dice() * 6.28, 60 + dice() * 300)
+    if (s.floor(p) > -1) continue
+    Object.assign(s.j, { x: p.x, z: p.z }); s.j.fights = {}
+    c.mobs = []; c.pack = false; c.start('Corsair', 3, p, 'naval', '', 1); sea++
+    c.mobs.forEach((m, i) => { if (W.dist(m, p) < 10) tight++; for (const o of c.mobs.slice(i + 1)) if (W.dist(m, o) < 10) tight++ })
+  }
+  c.mobs = []
+  if (sea) say(`ships laid within 10 m of another, in ${sea} sea fights`, tight, 0)
 }
 
 // bodies, in the practice fights

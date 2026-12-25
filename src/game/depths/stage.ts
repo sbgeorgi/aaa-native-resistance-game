@@ -888,9 +888,7 @@ function dress({ plan, depth, theme, m, scatter, block, flame, own, low, site, g
     carve('SunRelief', door, sun - 0.9, wall + 0.15, 1.9, 0)
     ring(gold, door, sun, wall + 0.3, 1.15, 0.1, 0, 0)
     // what was left along the walls, between the fires
-    const goods = site === 7 ? ['inv-barrel', 'inv-crate', 'inv-crate-long'] : ['offering-gold-vase', 'pot-lidded', 'offering-copper-urn']
-    for (const s of [-1, 1])
-      goods.forEach((g, i) => put(g, r.x + s * (r.w / 2 - 0.65), y, r.z - 0.5 + (i - 1) * 0.75, i * 2.1 + s, i === 1 ? 1 : 0.7))
+    for (const g of plan.goods) put(g.model, g.x, g.y, g.z, g.yaw, g.s)
   }
 
   // ---------------------------------------------------------------- halls: the middle is not bare

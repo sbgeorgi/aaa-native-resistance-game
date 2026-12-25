@@ -1,6 +1,6 @@
 // 0.32 stones are solid as they are drawn: the forms in src/game/moulds.ts are those of the models (tools/mould-bake.cjs makes them), every stone of an
 // island that stands out of the ground has its form in exactly its place, and a body walks over, onto and round one without being thrown.
-const assert = require('assert'), { game, read, off, N } = require('./mould-bake.cjs')
+const assert = require('assert'), { game, read, off, heights, N } = require('./mould-bake.cjs')
 const pen = new Proxy({}, { get: () => () => pen })
 globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
 ;(async () => {
@@ -11,6 +11,19 @@ globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
     assert(e.top50 < 0.05 && Math.max(-e.thin, e.fat) < 0.07 && Math.abs(e.mid) < 0.03, `${n} is not the drawn stone any more (${JSON.stringify(e)}): run tools/mould-bake.cjs`)
     const wide = Math.max(...tris[n].flat().filter((p) => p[1] > form[n].lo).map((p) => Math.hypot(p[0], p[2])))
     assert(M.stoneWide(n) >= wide - 1e-3 && M.stoneWide(n) < wide + 0.03, `${n} is ${wide} wide`)
+    // on a slope the low side of a stone stands free: what carries a body has drawn stone within 0.12 of it, where there is none nothing does, and it ends below where the drawn stone ends
+    const o = S.rock(form[n], 0, 0, 0, 0, 1), m = 241, half = 1.3, cell = (2 * half) / (m - 1), real = heights(tris[n], m, half, -99), w = Math.ceil(0.12 / cell)
+    let air = 0, bare = 0
+    for (let k = 0; k < m; k += 2) for (let i = 0; i < m; i += 2) {
+      const top = S.deckAt([o], i * cell - half, k * cell - half, 9)
+      if (top < -2) { if (real[k * m + i] > form[n].lo + 0.1) bare++; continue }
+      let h = -99
+      for (let b = Math.max(0, k - w); b <= Math.min(m - 1, k + w); b++) for (let a = Math.max(0, i - w); a <= Math.min(m - 1, i + w); a++) h = Math.max(h, real[b * m + a])
+      if (h < top - 0.1) air++
+    }
+    assert(!air && !bare, `${n}: ${air} places carry a body on air, ${bare} let it into the stone`)
+    const low = tris[n].flat().reduce((l, p) => Math.min(l, p[1]), 9)
+    assert(form[n].lo < low + 0.06 || form[n].lo <= -0.2, `${n} is drawn down to ${low}, solid down to ${form[n].lo}`)
   }
   // 2. islands with stand-ins for all models but the stones: what is drawn is solid
   const box = () => { const o = new T.Group(); o.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial())); return o }
@@ -22,7 +35,7 @@ globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
     const a = W.islands[id], scene = new T.Scene(), land = g.landscape(scene, a, assets, { value: 0 }, fast, { value: 0 }, undefined, undefined, g.wildSites(id))
     const blob = fast ? 'blobLow' : 'blob', own = g.cliffShape(fast).getAttribute('position'), at = new Map()
     const key = (x, y, z) => [x, y, z].map((v) => Math.round(v * 100)).join()
-    for (const b of land.barriers) for (const o of b.parts ?? []) if (o.mould) { assert(b.h === o.hi && b.r >= 0.99 * o.size, 'the circle of a stone'); at.set(key(Math.fround(o.x), Math.fround(o.base), Math.fround(o.z)), o) }
+    for (const b of land.barriers) for (const o of b.parts ?? []) if (o.mould) { assert(b.h === o.hi && b.r >= 0.99 * o.size, 'the circle of a stone'); assert(Math.abs(o.lo - o.base - o.mould.lo * o.size) < 1e-6, 'a wall under a stone where nothing is drawn'); at.set(key(Math.fround(o.x), Math.fround(o.base), Math.fround(o.z)), o) }
     assert(!land.barriers.some((b) => b.k === 'boulder' && !b.parts), 'a barrier without its stone')
     const seen = (n, m) => { // the matrix of a drawn stone: its size and turn in the first column, its place in the last
       const size = Math.hypot(m[0], m[2]), x = m[12], y = m[13], z = m[14], o = at.get(key(x, y, z))

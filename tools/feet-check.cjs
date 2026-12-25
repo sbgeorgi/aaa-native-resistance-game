@@ -51,25 +51,23 @@ const body = () => {
   r.p.forEach((q, i) => { q.x0 = stand[i].x0; q.y0 = stand[i].y0 })
   return r
 }
-const fall = (parts, wall) => { const r = body(); for (let f = 0; f < 240; f++) r.step(1 / 60, () => 0, parts, wall); return r.p }
+const fall = (parts) => { const r = body(); for (let f = 0; f < 240; f++) r.step(1 / 60, () => 0, parts); return r.p }
 const table = fall([part(0, 0, 6, 6, 0, 0, -99, 0.6, true)])
 assert.ok(table.every((p) => p.y > 0.6), `a body lies on a top, not in it: lowest ${Math.min(...table.map((p) => p.y)).toFixed(2)}`)
 const walled = fall([part(0, 1.4, 3, 0.5, 0, 0, -99, 3)])
 assert.ok(walled.every((p) => p.z < 0.91), `a body does not go into a wall: deepest ${Math.max(...walled.map((p) => p.z)).toFixed(2)} past its face at 0.9`)
-const stone = fall([], (p) => { p.z = Math.min(p.z, 0.6) })
-assert.ok(stone.every((p) => p.z < 0.62), `the temple's walls hold a limp body: ${Math.max(...stone.map((p) => p.z)).toFixed(2)}`)
 assert.ok(fall([]).some((p) => p.z > 0.91), 'without the wall the same fall reaches past it')
 
-// Bodies dying beside the walls and furniture of real temples: no limb is carried off to another free spot
-const game = require('esbuild').buildSync({ stdin: { contents: ['dungeon', 'actors', 'loot-beam'].map((f) => `export * from ${JSON.stringify(path.resolve(SRC, 'game', f).replaceAll('\\', '/'))}`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' },
+// Bodies dying beside the walls and furniture of real temples: no limb is carried off to another free spot, none ends in stone
+const game = require('esbuild').buildSync({ stdin: { contents: ['dungeon', 'actors', 'loot-beam', 'solids'].map((f) => `export * from ${JSON.stringify(path.resolve(SRC, 'game', f).replaceAll('\\', '/'))}`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false, external: ['three', 'three/*', '@/ui/*'], loader: { '.css': 'empty' }, tsconfig: path.join(__dirname, '../tsconfig.json'), logLevel: 'error' })
 const mod = { exports: {} }
 Function('module', 'exports', 'require', game.outputFiles[0].text)(mod, mod.exports, (id) => id.startsWith('@/ui') ? {} : require(id))
-const { dungeonFor, stepped, level } = mod.exports
+const { dungeonFor, stepped, level, gap } = mod.exports
 const LINKS = [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [9, 10], [10, 11], [12, 13], [13, 14]]
 const stretched = (cave, only) => {
   const d = dungeonFor({ cave }), rooms = d.plan.rooms
-  let seed = 21, n = 0, worst = 0
+  let seed = 21, n = 0, worst = 0, buried = 0
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   const walled = (p) => [0.45, 0.7].some((r) => Array.from({ length: 16 }, (_, a) => ({ x: p.x + Math.cos(a * 0.3927) * r, z: p.z + Math.sin(a * 0.3927) * r })).some((q) => { const o = { ...q }; d.confine(q); return Math.hypot(q.x - o.x, q.z - o.z) > 0.02 }))
   while (n <= Math.max(...only)) {
@@ -82,14 +80,20 @@ const stretched = (cave, only) => {
     r.begin(stand, fallVelocity(Math.cos(a), Math.sin(a), 'head', speed, 1.1, V(), 1), 1, sd)
     const rest = LINKS.map(([i, j]) => r.p[i].distanceTo(r.p[j]))
     for (let f = 0; f < 240; f++) {
-      r.step(1 / 60, (x, z) => d.floor({ x, z }), [], (q, from) => d.confine(q, from))
+      r.step(1 / 60, (x, z) => d.floor({ x, z }), d.near(p).slice())
       r.tether(p.x, p.z, 0.9)
       LINKS.forEach(([i, j], k) => (worst = Math.max(worst, r.p[i].distanceTo(r.p[j]) - rest[k])))
     }
+    buried += r.p.filter((q) => d.near(q).some((o) => o.hi === 99 && gap(o, q.x, q.z) < -0.03)).length // 99: a stone cell or a gate
   }
-  return worst
+  return [worst, buried]
 }
-for (const [cave, only] of TEMPLE) { const w = stretched(cave, only); assert.ok(w < 0.3, `cave ${cave}: a limp body by a wall is pulled apart, a bone ${w.toFixed(2)} m too long`) }
+const TEMPLE = [[0, [242]], [1, [17, 110]], [2, [361]]] // of 400 seeded deaths a cave, the ones whose bones a whole body's confine() pulled 0.4 to 1.45 m too long
+for (const [cave, only] of TEMPLE) {
+  const [w, buried] = stretched(cave, only)
+  assert.ok(w < 0.3, `cave ${cave}: a limp body by a wall is pulled apart, a bone ${w.toFixed(2)} m too long`)
+  assert.equal(buried, 0, `cave ${cave}: ${buried} joints of a limp body end in the temple's stone`)
+}
 
 // Downhill the drawn figure stays on the ground at any speed and frame rate; onto and off a step it is eased
 for (const [fps, speed] of [[30, 6.4], [30, 8.8], [20, 8.8]]) {

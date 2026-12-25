@@ -155,6 +155,36 @@ for (const r of [0.3, 2, 5]) { // what has no deck carries nobody, and nobody fa
   on.s.barriers.splice(0, 1); on.run(60); assert.equal(on.s.y, 3, 'a top that is gone carries nobody')
   const full = start(() => 3, (g) => [...Array(9)].map((_, k) => ({ ...g.at((k % 3) - 1, Math.floor(k / 3) - 1), r: 0.8, h: 9 }))), at = full.at(0); full.s.warp(at, 0); assert.ok(deepest(full.s.near(full.s.j), full.s.j.x, full.s.j.z, full.s.y, HERO) <= 0.03 && dist(full.s.j, at) < 5, 'a warp into a crowd of posts finds a free place')
 }
+for (const side of [-2.5, 2.5]) for (const turn of [0, 0.3, 0.7, 1.2]) { // along a crest (side -) or a gully the land falls or rises on both sides: it is as steep as the way along it
+  const land = (f, l) => { const u = f * Math.cos(turn) + l * Math.sin(turn), v = l * Math.cos(turn) - f * Math.sin(turn), up = Math.max(0, u - 2); return 40 + 1.6 * up + side * Math.min(Math.abs(v), 1.2) * Math.min(1, up) }
+  for (const hop of [false, true]) for (const breath of [0.1, 100]) {
+    const g = start(land), what = `${side < 0 ? 'crest' : 'gully'} at ${turn}, breath ${breath}${hop ? ', hopping' : ''}`; g.s.j.yaw = g.s.facing = g.a + turn; g.breath = breath; g.go(); let top = 0
+    g.run(240, (k) => { if (hop && k % 6 === 0) g.i.press.add('jump'); top = Math.max(top, g.s.y - 40) })
+    assert.ok(breath > 1 ? top <= 4.3 * 4 : top < (hop ? 2.2 : 0.6), `${what}: ${top} m up`); assert.ok(g.rise < MAX, `${what}: ${g.rise} m in a tick`)
+  }
+}
+for (const dt of [1 / 60, 1 / 250]) for (const keys of ['jump', 'roll', 'both']) { // no mashing of keys climbs faster than she climbs, at any frame rate
+  const g = start((f) => 20 + 1.6 * Math.max(0, f - 2)), every = (s) => Math.round(s / dt); g.dt = dt; g.breath = 100; g.go()
+  g.run(every(4), (k) => { if (keys !== 'roll' && k % every(0.1) === 0) g.i.press.add('jump'); if (keys !== 'jump' && k % every(0.4) === 5) g.i.press.add('dodge') })
+  assert.ok(g.s.y - 20 < 4.3 * 4, `climbing with ${keys} at ${Math.round(1 / dt)}: ${g.s.y - 20} m up in 4 s`)
+}
+for (const way of ['sprint', 'roll', 'hop']) { // a slope that gets steeper is still no step: the feet stay on it
+  const land = (f) => 20 + 0.09 * Math.max(0, f - 1) * Math.max(0, f - 1), g = start((f) => land(Math.min(f, 7))); g.breath = 100; if (way !== 'roll') g.go(); let under = 0
+  g.run(100, (k) => { if (way !== 'sprint' && k % 30 === 5) g.i.press.add(way === 'roll' ? 'dodge' : 'jump'); under = Math.max(under, g.s.floor(g.s.j) - g.s.y) })
+  assert.ok(under < 0.03, `${way} up a hollow slope: feet ${under} m under the ground`)
+}
+{ // from a deck aboard, out to sea where no solids are, and off: she floats and dives. Nothing keeps her up, nothing drops her on the sea bed
+  const g = start(null, (g) => [{ ...g.at(0), r: 3, h: 9, parts: [part(g.at(0).x, g.at(0).z, 2, 2, 0, 0, -9, ground(g.at(0)) + 1.2, true)] }]), { s, i } = g, sea = (n) => { for (let k = 0; k < n; k++) { s.combat.mobs = []; s.barriers = []; s.j.stamina = 100; s.update(1 / 60); i.clean() } }
+  s.y = s.footing(s.j, 9); g.run(5); assert.ok(s.y > s.floor(s.j) + 1, 'stands on the deck')
+  s.board(0, { x: 700, z: -400 }, 0); sea(30); assert.ok(s.floor(s.j) < -10, 'deep water'); s.leave(); assert.ok(s.swimming && s.y > -0.9, `off the boat at ${s.y}`)
+  g.go(); sea(240); assert.ok(s.swimming && s.speed < 5.6, `at sea: ${s.speed} m/s, y ${s.y}`)
+  i.keys.add('dive'); sea(180); assert.ok(s.diving && s.y < -4, `dives to ${s.y}`)
+  s.position(); assert.ok(s.swimming && s.y > -0.9, `a save made at sea: at ${s.y}`)
+}
+{ // caught in the side of a rock and rolling out of it: led out and rolling together are no throw
+  const g = start(() => 3, (g) => [{ ...g.at(-2.2, 0.4), r: 2, h: 9 }]); g.run(5); const p = g.at(-0.2); g.s.j.x = p.x; g.s.j.z = p.z; g.step = 0; g.i.press.add('dodge'); g.run(30)
+  assert.ok(g.step <= 0.31 && g.f() > 2, `rolls out of a rock: ${g.step} m in a tick, at ${g.f()}`)
+}
 { // the real land: the temple's terraces are not walked up from the side, its ramp is; nobody walks into a hillside faster than she climbs
   let seed = 3
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)

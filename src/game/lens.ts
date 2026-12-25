@@ -1,11 +1,11 @@
 // Where the lens may stand: never in or behind a wall, thatch, rock or ground, and it gets there without a jump. Rules only: no drawing,
 // no three.js, so the native game takes this file as it is.
-import { gap, part, ray, reach, topAt, type Part } from './solids'
+import { changes, gap, part, ray, reach, topAt, type Part } from './solids'
 import type { Point } from './world'
 
 export type Spot = { x: number; y: number; z: number }
 /** What stands near the boom: `solid` stops it; a `thin` post may stand between her and the lens, but the lens does not stand in it */
-export type Things = { solid: Part[]; thin: Part[]; rocks: Part[]; x: number; z: number; span: number; left: number } // from where it was gathered, how far, and for how many frames more
+export type Things = { solid: Part[]; thin: Part[]; rocks: Part[]; x: number; z: number; span: number; count: number; turn: number } // from where it was gathered, how far, out of how many, and at which count of changes
 /** Her head, the point the lens looks past, where it looks, how far back and how far to the side it wants to be; under `want` metres it looks for another way */
 export type View = { head: Spot; past: Spot; yaw: number; pitch: number; far: number; side: number; want: number }
 export type Lens = {
@@ -20,9 +20,10 @@ type Floor = (p: Point) => number
 
 const WIDE = 0.2 // the room it keeps round it: the near plane's corners, and what a drawn wall stands out of its shape
 const BARE = 0.12 // less than this it never has; between the two it is on its way in
-const PULL = 28 // metres a second towards her, less her own speed
+const PULL = 26 // metres a second towards her, less her own speed
 const EASE = 5 // and back out
 const THIN = 0.5
+const TURN = 2.5 // radians a second it goes up or round at most
 // the other ways to look: up, round
 const WAYS: number[][] = [[0.4, 0], [0.8, 0], [1.2, 0], [0, 0.4], [0, -0.4], [0, 0.8], [0, -0.8], [0, 1.2], [0, -1.2], [0.5, 0.8], [0.5, -0.8], [1, 0.8], [1, -0.8]]
 const SOON: number[] = [0.04, 0.08, 0.13, 0.18] // seconds ahead
@@ -33,7 +34,7 @@ export function lens(): Lens {
   return { x: 0, y: 0, z: 0, side: 0, climb: 0, swing: 0, room: 0, whole: 0, up: 0, round: 0, turn: 0, free: [], head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, go: { x: 0, y: 0, z: 0 }, run: { x: 0, y: 0, z: 0 }, spin: 0 }
 }
 export function things(): Things {
-  return { solid: [], thin: [], rocks: [], x: 0, z: 0, span: 0, left: 0 }
+  return { solid: [], thin: [], rocks: [], x: 0, z: 0, span: 0, count: -1, turn: 0 }
 }
 /** Sorts one shape in. Low or high, a slim post never fills the picture */
 function add(to: Things, o: Part) {
@@ -41,14 +42,15 @@ function add(to: Things, o: Part) {
   else to.solid.push(o)
   if (o.mould) to.rocks.push(o)
 }
-/** What stands within `span` of the point. An island holds thousands: they are gone through again when she has moved a metre, or after a
- *  quarter of a second (what was felled or burned). Forest trunks stay out (`kept` says which do not): the boom passes them */
+/** What stands within `span` of the point. An island holds thousands: they are gone through again when she has moved a metre or one of
+ *  them has changed. Forest trunks stay out (`kept` says which do not): the boom passes them */
 export function gather(to: Things, all: Solid[], p: Point, span: number, kept: (w: Point) => boolean) {
-  if (to.left-- > 0 && span <= to.span && Math.hypot(p.x - to.x, p.z - to.z) < 1) return
+  if (to.turn === changes.n && to.count === all.length && span <= to.span && Math.hypot(p.x - to.x, p.z - to.z) < 1) return
   to.x = p.x
   to.z = p.z
   to.span = span + 0.5 // a boom on its way out
-  to.left = 15
+  to.count = all.length
+  to.turn = changes.n
   span += 1.5
   to.solid.length = to.thin.length = to.rocks.length = 0
   for (const w of all) {
@@ -101,6 +103,11 @@ function pace(v: Spot, was: Spot, now: Spot, still: boolean, k: number, dt: numb
   was.y = now.y
   was.z = now.z
 }
+/** How far of `rest` it has turned after `t` seconds: at full speed first, then easing in */
+function turns(rest: number, t: number) {
+  const all = Math.abs(rest), full = Math.min(t, Math.max(0, all / TURN - 0.2)), far = TURN * full + (all - TURN * full) * (1 - Math.exp((full - t) * 5))
+  return rest < 0 ? -far : far
+}
 const score = (free: number, want: number, up: number, round: number) => Math.min(free, want) + 1.5 * Math.min(free, 1.2) - 0.9 * up - 1.2 * Math.abs(round)
 
 /** One step of the outdoor lens: from her head to the wanted place, in at once and out slowly; with a wall at her back it looks from higher up or
@@ -140,20 +147,30 @@ export function follow(l: Lens, s: Things, floor: Floor, v: View, dt: number, cu
     l.up = up
     l.round = round
   }
-  const near = cut ? 1 : 1 - Math.exp(-dt * 5), most = cut ? 9 : dt * 3
-  const up = Math.max(-most, Math.min(most, (l.up - l.climb) * near)), round = Math.max(-most, Math.min(most, (l.round - l.swing) * near))
+  const up = cut ? l.up : turns(l.up - l.climb, dt), round = cut ? l.round : turns(l.round - l.swing, dt)
   l.climb += up
   l.swing += round
   // how far it may stand off now, and how far it must be in by when a corner comes round
   const long = Math.max(1, v.far / 6), pull = Math.max(12, PULL - Math.hypot(l.go.x, l.go.y, l.go.z)) * long // a ship's boom is seven times as long
   let soft = 99
   if (!cut) for (let i = 0; i < SOON.length; i++) {
-    const t = SOON[i], on = Math.min(6, t / dt)
-    wish(v, l, l.climb + up * on, l.swing + round * on, t)
+    const t = SOON[i]
+    wish(v, l, l.climb + turns(l.up - l.climb, t), l.swing + turns(l.round - l.swing, t), t)
     soft = Math.min(soft, open(s, floor, v, l, t, WIDE + Math.min(0.1, t)) + (i ? SOON[i - 1] : 0) * pull)
   }
   wish(v, l, l.climb, l.swing, 0)
-  const hard = open(s, floor, v, l, 0, BARE), whole = Math.hypot(at.x - h.x, at.y - h.y, at.z - h.z)
+  let hard = open(s, floor, v, l, 0, BARE)
+  if (!cut && !level && hard < l.room - pull * dt && Math.abs(turned) < dt * 6) { // a corner it did not foresee: it stays on this side until it is close enough to pass
+    const back = l.swing - round - turned, aside = (l.go.x * Math.cos(v.yaw + back) + l.go.z * Math.sin(v.yaw + back)) * dt / Math.max(1, l.room) // she walks on, it stands
+    wish(v, l, l.climb - up, back + aside, 0)
+    const here = open(s, floor, v, l, 0, BARE)
+    if (here > hard) {
+      hard = here
+      l.climb -= up
+      l.swing = back + aside
+    } else wish(v, l, l.climb, l.swing, 0)
+  }
+  const whole = Math.hypot(at.x - h.x, at.y - h.y, at.z - h.z)
   if (cut || l.room >= l.whole - 0.001) l.room = whole
   l.whole = whole
   soft = Math.min(soft, hard)
@@ -180,5 +197,10 @@ export function settle(s: Things, floor: Floor, head: Spot, p: Spot) {
     p.x = head.x + dx * k
     p.y = head.y + dy * k
     p.z = head.z + dz * k
+  }
+  for (let i = 0; i < 4 && p.y < under(s, floor, p.x, p.z) + 0.1; i++) { // in a cleft: closer to her head
+    p.x = (p.x + head.x) / 2
+    p.y = (p.y + head.y) / 2
+    p.z = (p.z + head.z) / 2
   }
 }

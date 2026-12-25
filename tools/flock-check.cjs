@@ -175,8 +175,8 @@ ok(sits && sits.every((b) => b.state === 'ground' && Math.abs(b.y - base - 2.5) 
 const heap = make()
 heap.s.barriers = [stone, { ...crag, r: 3, h: base + 9, k: 'boulder', parts: [part(crag.x, crag.z, 1.6, 1.6, 0.3, 0, base - 1, base + 4, true)] }]
 run(heap, 8)
-const over = heap.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(crag, x) < 2))
-ok(over && over.every((b) => b.state === 'ground' && Math.abs(b.y - base - 4) < 0.05), 'a flock on top of the higher stone')
+const higher = heap.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(crag, x) < 2))
+ok(higher && higher.every((b) => b.state === 'ground' && Math.abs(b.y - base - 4) < 0.05), 'a flock on top of the higher stone')
 // a roof that turns up round a flying bird lifts it at a bird's pace, not in one tick
 const lift = make()
 run(lift, 3)

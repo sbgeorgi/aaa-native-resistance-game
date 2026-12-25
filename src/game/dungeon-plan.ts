@@ -117,6 +117,7 @@ export class Plan {
   gates: Gate[] = []
   solids: Solid[] = []
   watch: (Point & { y: number; h: number; yaw: number })[] = [] // the carved stones in the corners
+  goods: Prop[] = [] // what was left along the walls of the first room
   torches: Torch[] = []
   urns: Urn[] = []
   props: Prop[] = []
@@ -140,7 +141,7 @@ export class Plan {
   private decks = new Map<number, Part[]>() // tops that carry a body, by cell
   private fixtures: Part[] = []
   private extras: Part[] = [] // furniture that is not in `solids`
-  private stones: Part[] = [] // wall cells round the body being moved, reused
+  private stones = new Map<number, Part>() // wall cells as shapes, made when first met; a list that was handed out keeps them
   private list: Part[] = []
   private start = { x: 0, z: 0 }
   private paved = false
@@ -274,7 +275,11 @@ export class Plan {
   }
   /** What is drawn on the floor beyond `solids`: it stops bodies and the lens, but neither the rooms nor the walk grid know of it */
   private furbish() {
-    for (const p of [...this.props, ...this.urns]) {
+    const first = this.rooms[0], left = this.site === 7 ? ['inv-barrel', 'inv-crate', 'inv-crate-long'] : ['offering-gold-vase', 'pot-lidded', 'offering-copper-urn']
+    for (const s of [-1, 1])
+      for (let i = 0; i < 3; i++)
+        this.goods.push({ x: first.x + s * (first.w / 2 - 0.65), z: first.z - 0.5 + (i - 1) * 0.75, y: first.h, model: left[i], yaw: i * 2.1 + s, s: i === 1 ? 1 : 0.7 })
+    for (const p of [...this.props, ...this.urns, ...this.goods]) {
       const rows = BULK[p.model]
       if (!rows) continue
       const [w, d, h] = rows[((p as Prop).node ?? 0) % rows.length], y = this.floor(p),
@@ -302,7 +307,7 @@ export class Plan {
           this.box(x, z, 0.4, 0.55, 0.5, yaw)
         }
     // watch stones in the inner corners of the square rooms
-    const taken: Point[] = [...this.torches, ...this.props, ...this.urns, ...this.chests, ...this.steles]
+    const taken: Point[] = [...this.torches, ...this.props, ...this.urns, ...this.goods, ...this.chests, ...this.steles]
     for (const r of this.rooms) {
       if (r.round) continue
       for (const sx of [-1, 1])
@@ -373,7 +378,6 @@ export class Plan {
       i1 = Math.floor(Math.max(a.x, b.x) - OX) + 2,
       k1 = Math.floor(Math.max(a.z, b.z) - OZ) + 2
     list.length = 0
-    let used = 0
     for (let k = Math.floor(Math.min(a.z, b.z) - OZ) - 2; k <= k1; k++)
       for (let i = Math.floor(Math.min(a.x, b.x) - OX) - 2; i <= i1; i++) {
         if (i >= 0 && k >= 0 && i < W && k < D) {
@@ -382,11 +386,19 @@ export class Plan {
           if (this.grid[k * W + i] === FLOOR) continue
         }
         // a stone cell, its corners rounded so that a body keeps 0.42 m from it
-        const o = (this.stones[used] ??= part(0, 0, 0.5, 0.5, 0.42 - HERO.r, 0, -99, 99))
-        used++
-        o.x = OX + i + 0.5
-        o.z = OZ + k + 0.5
+        let o = this.stones.get(k * 1000 + i)
+        if (!o) this.stones.set(k * 1000 + i, (o = part(OX + i + 0.5, OZ + k + 0.5, 0.5, 0.5, 0.42 - HERO.r, 0, -99, 99)))
         list.push(o)
+      }
+    return list
+  }
+  /** The parts round p, for what only reads them (limp bodies): stone, furniture, fixtures, and the tops that carry. The list is reused by the next look, the parts stay as they are */
+  near(p: Point) {
+    const list = this.around(p, p), i0 = Math.floor(p.x - OX), k0 = Math.floor(p.z - OZ)
+    for (let k = k0 - 2; k <= k0 + 2; k++)
+      for (let i = i0 - 2; i <= i0 + 2; i++) {
+        const tops = i >= 0 && k >= 0 && i < W && k < D ? this.decks.get(k * W + i) : undefined
+        if (tops) for (const o of tops) if (!list.includes(o)) list.push(o)
       }
     return list
   }

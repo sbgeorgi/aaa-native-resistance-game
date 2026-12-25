@@ -348,12 +348,13 @@ export function bare(p: Point, a = nearSite(p)) {
     ? h[k] + dx * (h[k + 1] - h[k]) + dz * (h[k + w] - h[k])
     : h[k + w + 1] + (1 - dx) * (h[k + w] - h[k + w + 1]) + (1 - dz) * (h[k + 1] - h[k + w + 1])
 }
-export function ground(p: Point, a = nearSite(p)) {
+export function ground(p: Point, a = nearSite(p), feet = 9) {
   let y = bare(p, a)
   if (a.id >= 8) return y
   const x = p.x - a.x,
     z = p.z - a.z + a.rz
-  if (Math.abs(x) < 1.67 && z >= -13.9 && z <= 3) y = Math.max(0.79, y)
+  // the pier's planks carry only feet within a step of them (0.79 - STEP): lower down is the beach or the sea under the pier
+  if (feet >= 0.37 && Math.abs(x) < 1.67 && z >= -13.9 && z <= 3) y = Math.max(0.79, y)
   const t = temple(a.id),
     u = Math.abs(p.x - t.x),
     v = t.z - p.z

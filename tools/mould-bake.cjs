@@ -3,7 +3,9 @@
 //   node tools/mould-bake.cjs          writes the file and prints how far each form is from its model
 //   (tools/rocks-check.cjs uses read() and off() to compare the file with the models)
 const fs = require('fs'), path = require('path'), { buildSync } = require('esbuild'), ROOT = path.join(__dirname, '..')
-const LO = 0.1 // a boulder's ground is at 0.28 of its model (0.37 for a scan): under this the stone is in the earth, also on a slope
+// Where each stone ends below: a blob draws in under this, a scan has nothing under it. A boulder's ground is at 0.28 of its model (0.37 for a scan), but on a slope its low side stands free
+const LO = { blob: -0.2, blobLow: -0.2, rock_face_01: 0, rock_face_02: -0.05, namaqualand_boulder_02: 0.15, rock_moss_set_01: 0.2 }
+const NONE = -9 // height where there is no stone: far under any ground, so that nobody stands on it
 const FINE = 8 // looks a cell
 const N = { blob: 16, blobLow: 16, rock_face_01: 20, rock_face_02: 20, namaqualand_boulder_02: 20, rock_moss_set_01: 18 }
 
@@ -48,9 +50,9 @@ async function read(g = game()) {
   }
   return { tris: out, solids: g.solids }
 }
-/** Highest stone over each point of an m by m grid over [-half, half], LO where there is none */
-function heights(tris, m, half) {
-  const out = new Float64Array(m * m).fill(LO), cell = (2 * half) / (m - 1)
+/** Highest stone over each point of an m by m grid over [-half, half], `none` where there is none */
+function heights(tris, m, half, none) {
+  const out = new Float64Array(m * m).fill(none), cell = (2 * half) / (m - 1)
   for (const [a, b, c] of tris) {
     const det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
     if (Math.abs(det) < 1e-12) continue
@@ -65,11 +67,11 @@ function heights(tris, m, half) {
   return out
 }
 /** The n by n heights that, read between the points, come closest to the drawn stone: a rim is met where it is, not at the next point */
-function fit(tris, n) {
+function fit(tris, n, lo) {
   let far = 0, wide = 0
-  for (const t of tris) for (const p of t) if (p[1] > LO) { far = Math.max(far, Math.abs(p[0]), Math.abs(p[2])); wide = Math.max(wide, Math.hypot(p[0], p[2])) }
+  for (const t of tris) for (const p of t) if (p[1] > lo) { far = Math.max(far, Math.abs(p[0]), Math.abs(p[2])); wide = Math.max(wide, Math.hypot(p[0], p[2])) }
   const half = Math.ceil((far * 1000 * (n - 1)) / (n - 3)) / 1000 // one empty point all round
-  const m = (n - 1) * FINE + 1, real = heights(tris, m, half), peak = Math.max(...real), top = new Float64Array(n * n)
+  const m = (n - 1) * FINE + 1, real = heights(tris, m, half, lo), peak = Math.max(...real), top = new Float64Array(n * n)
   for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) top[k * n + i] = real[k * FINE * m + i * FINE]
   for (let round = 0; round < 300; round++) {
     const push = new Float64Array(n * n), sum = new Float64Array(n * n)
@@ -78,19 +80,25 @@ function fit(tris, n) {
       const w = [(1 - f) * (1 - g), f * (1 - g), (1 - f) * g, f * g], at = [o, o + 1, o + n, o + n + 1], want = real[b * m + a]
       let have = 0
       for (let e = 0; e < 4; e++) have += w[e] * top[at[e]]
-      const off = want <= LO && have <= LO ? 0 : want - have // empty is empty, however low
+      const off = want <= lo && have <= lo ? 0 : want - have // empty is empty, however low
       for (let e = 0; e < 4; e++) { push[at[e]] += w[e] * off; sum[at[e]] += w[e] }
     }
-    for (let e = 0; e < n * n; e++) if (sum[e]) top[e] = Math.max(LO - 0.6, Math.min(peak, top[e] + (1.2 * push[e]) / sum[e]))
+    for (let e = 0; e < n * n; e++) if (sum[e]) top[e] = Math.max(lo - 0.6, Math.min(peak, top[e] + (1.2 * push[e]) / sum[e]))
   }
-  for (let e = 0; e < n; e++) for (const o of [e, (n - 1) * n + e, e * n, e * n + n - 1]) top[o] = Math.min(top[o], LO)
-  return { n, half, lo: LO, wide: Math.ceil(wide * 100) / 100, top: [...top].map((h) => Math.round(h * 1000) / 1000 + 0) }
+  for (let e = 0; e < n; e++) for (const o of [e, (n - 1) * n + e, e * n, e * n + n - 1]) top[o] = Math.min(top[o], lo)
+  const stone = Array.from(real, (h) => h > lo) // a point whose cells hold no stone is empty
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+    let near = false
+    for (let b = Math.max(0, (k - 1) * FINE + 1); b < Math.min(m, (k + 1) * FINE); b++) for (let a = Math.max(0, (i - 1) * FINE + 1); a < Math.min(m, (i + 1) * FINE); a++) near ||= stone[b * m + a]
+    if (!near) top[k * n + i] = NONE
+  }
+  return { n, half, lo, wide: Math.ceil(wide * 100) / 100, top: [...top].map((h) => Math.round(h * 1000) / 1000 + 0) }
 }
 const quantile = (list, q) => list.sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(q * list.length))] ?? 0
 /** How far a form is from its model at size 1. top: height error over the stone; side: metres between the drawn outline and gap() at heights over the ground, + when the form is wider */
 function off(solids, form, tris) {
-  const o = solids.rock(form, 0, 0, 0, 0, 1), m = 181, real = heights(tris, m, form.half), cell = (2 * form.half) / (m - 1), high = [], side = []
-  for (let k = 0; k < m; k++) for (let i = 0; i < m; i++) if (real[k * m + i] > LO + 0.18) high.push(Math.abs(solids.topAt(o, i * cell - form.half, k * cell - form.half) - real[k * m + i]))
+  const o = solids.rock(form, 0, 0, 0, 0, 1), m = 181, real = heights(tris, m, form.half, form.lo), cell = (2 * form.half) / (m - 1), high = [], side = []
+  for (let k = 0; k < m; k++) for (let i = 0; i < m; i++) if (real[k * m + i] > Math.max(form.lo, 0.1) + 0.18) high.push(Math.abs(solids.topAt(o, i * cell - form.half, k * cell - form.half) - real[k * m + i]))
   for (const y of [0.35, 0.45, 0.6, 0.75]) for (let i = 1; i < m; i++) for (let k = 1; k < m; k++) {
     const in0 = real[k * m + i] > y
     if (in0 !== real[k * m + i - 1] > y) side.push(-solids.gap(o, (i - 0.5) * cell - form.half, k * cell - form.half, y))
@@ -98,12 +106,12 @@ function off(solids, form, tris) {
   }
   return { top50: quantile(high, 0.5), top95: quantile(high, 0.95), thin: quantile(side, 0.05), mid: quantile(side, 0.5), fat: quantile(side, 0.95) }
 }
-module.exports = { game, read, off, heights, fit, N, LO }
+module.exports = { game, read, off, heights, N }
 
 if (require.main === module) (async () => {
   const { tris, solids } = await read(), rows = []
   for (const [name, n] of Object.entries(N)) {
-    const f = fit(tris[name], Number(process.env.MOULD_N) || n), form = solids.mould(f.n, f.half, f.lo, f.top), e = off(solids, form, tris[name])
+    const f = fit(tris[name], Number(process.env.MOULD_N) || n, LO[name]), form = solids.mould(f.n, f.half, f.lo, f.top), e = off(solids, form, tris[name])
     console.log(name.padEnd(24), 'n', f.n, 'half', f.half, 'hi', form.hi.toFixed(3), ...Object.entries(e).map(([k, v]) => `${k} ${v.toFixed(3)}`))
     const lines = Array.from({ length: f.n }, (_, k) => '    ' + f.top.slice(k * f.n, k * f.n + f.n).join(', ') + ',')
     rows.push(`  ${name}: { n: ${f.n}, half: ${f.half}, lo: ${f.lo}, wide: ${f.wide}, top: [\n${lines.join('\n')}\n  ] },`)
@@ -113,7 +121,7 @@ if (require.main === module) (async () => {
 // Rules only, no three.js: the native game takes this file as it is.
 import { mould, type Mould } from './solids'
 
-type Form = { n: number; half: number; lo: number; wide: number; top: number[] } // wide: the circle round the stone
+type Form = { n: number; half: number; lo: number; wide: number; top: number[] } // lo: its underside; wide: the circle round it
 const FORMS: Record<string, Form> = {
 ${rows.join('\n')}
 }

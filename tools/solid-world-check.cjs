@@ -4,9 +4,11 @@
 // Counted, per kind of the nearest solid:
 //   inside  runs that had the body more than 0.12 m into a drawn wall, hut, prop or stone (what grows and is walked through does not count)
 //   leap    ticks that moved the hero over 0.4 m        rise   ticks that lifted her over 0.45 m
-//   stuck   runs that held her for 3 s within 0.3 m although she could have gone on      fell   runs under the ground
+//   stuck   runs that held her for 3 s within 0.3 m although she could have gone on
+//   fell    runs under the ground: 0.15 m under for a quarter second, or ever deeper than a step (easing up a step is neither)
+//   blind   runs at a solid with nothing drawn that this check can see: they say nothing about inside and are left out of its share
 const F = require('./shape-fit.cjs')
-const R = 0.34, DEEP = 0.12, H = 1 / 60, RUN = 270
+const R = 0.34, DEEP = 0.12, H = 1 / 60, RUN = 270, SUNK = 15 // ticks
 // leap, rise and fell are 0 by the rules (measured 0 over 455 runs on 2026-12-24). inside and stuck are shares of all runs: stuck measured 0;
 // inside 3% allows for the stones, whose height grid is up to 0.3 m off an overhang (tools/shape-fit.cjs rocks)
 const LIMITS = { inside: 0.03, leap: 0, rise: 0, stuck: 0.01, fell: 0 }
@@ -27,8 +29,9 @@ class Keys {
 }
 
 // ------------------------------------------------------------------ what is drawn that a body should stay out of
-/** Every drawn wall, hut, prop and stone of the island, unpacked into 1 m squares when a walker first comes near */
-function drawn(T, scene) {
+/** Every drawn wall, hut, prop, stone and trunk of the island, unpacked into 1 m squares when a walker first comes near */
+function drawn(T, scene, barriers) {
+  const spot = (x, z) => Math.round(x * 10) * 100000 + Math.round(z * 10), stands = new Set(barriers.map((b) => spot(b.x, b.z)))
   const waiting = new Map(), squares = new Map(), box = new T.Box3(), mat = new T.Matrix4(), inst = new T.Matrix4()
   const key = (i, k) => i * 8192 + k
   scene.updateMatrixWorld(true)
@@ -37,12 +40,14 @@ function drawn(T, scene) {
     const m = [mesh.material].flat()[0], names = []
     for (let p = mesh; p && p !== scene; p = p.parent) names.push(p.name)
     if (m.transparent || m.alphaTest > 0 || /flame|conuco|yuca|stem|leaf|leaves|frond|vine/i.test(m.name + ' ' + names.join(' '))) return // cards, glows and what grows
-    // of the instanced things only stone, huts and boards: the rest grows, or is litter on the ground
-    if (mesh.isInstancedMesh && !(mesh.geometry.type === 'IcosahedronGeometry' || /rock|boulder|moss|boards/i.test(m.name) || m.type === 'MeshPhysicalMaterial')) return
+    // of the instanced things: stone, huts, boards and dead wood, and whatever stands on a barrier (the trunks of palms and forest
+    // trees). The rest grows and is walked through, or is litter on the ground
+    const all = !mesh.isInstancedMesh || mesh.geometry.type === 'IcosahedronGeometry' || /rock|boulder|moss|boards|trunk|stump|root|village-props/i.test(m.name) || m.type === 'MeshPhysicalMaterial'
     mesh.geometry.computeBoundingBox()
     for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
       mat.copy(mesh.matrixWorld)
       if (mesh.isInstancedMesh) { mesh.getMatrixAt(i, inst); mat.multiply(inst) }
+      if (!all && !stands.has(spot(mat.elements[12], mat.elements[14]))) continue
       box.copy(mesh.geometry.boundingBox).applyMatrix4(mat)
       const entry = { mesh, matrix: mat.clone(), done: false }
       for (let x = Math.floor(box.min.x / 8); x <= Math.floor(box.max.x / 8); x++) for (let z = Math.floor(box.min.z / 8); z <= Math.floor(box.max.z / 8); z++) {
@@ -111,13 +116,13 @@ function kinds(lib, id, barriers) {
 async function main() {
   const t0 = Date.now(), lap = (what) => process.env.LAP && console.error(`${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`)
   const game = await F.boot({ land: true }), lib = game.lib, S = lib.solids
-  const total = {}, tally = (kind) => (total[kind] ??= { runs: 0, inside: 0, deepest: 0, leap: 0, rise: 0, stuck: 0, fell: 0, at: '' })
+  const total = {}, tally = (kind) => (total[kind] ??= { runs: 0, blind: 0, inside: 0, deepest: 0, leap: 0, rise: 0, stuck: 0, fell: 0, at: '' })
   const notes = []
   for (const id of ISLANDS) {
     lap('island ' + id)
     const { a, scene, land, barriers } = await game.island(id)
     lap('built')
-    const depth = drawn(lib.T, scene)
+    const depth = drawn(lib.T, scene, barriers)
     const keys = new Keys()
     seed = 7001 + id * 131
     const j = Object.assign(lib.fresh(), { x: a.x, z: a.z, cave: -1 }), sim = new lib.Simulation(j, keys, () => {})
@@ -141,6 +146,8 @@ async function main() {
     for (const [target, list] of [...byKind].sort()) {
       for (let n = 0; n < Math.min(PER_KIND, list.length); n++) {
         const b = list[Math.floor(random() * list.length)]
+        // is anything of it drawn where this check looks? sampled over its bounding circle
+        const ground = sim.floor(b), seen = [0, 0.5, 0.85, 1].some((q) => Array.from({ length: q ? 16 : 1 }, (_, k) => k * 0.3927).some((t) => depth(b.x + q * b.r * Math.sin(t), b.z + q * b.r * Math.cos(t), ground) > DEEP))
         for (const gait of GAITS) {
           // a free spot some metres out that looks at it
           let start = null, bearing = 0
@@ -156,7 +163,8 @@ async function main() {
           keys.reset()
           const row = tally(target)
           row.runs++
-          let inside = 0, where = '', what = '', stuck = false, fell = false, anchor = { x: j.x, z: j.z }, since = 0, last = { x: j.x, z: j.z }
+          if (!seen) row.blind++
+          let inside = 0, where = '', what = '', stuck = false, fell = false, under = 0, anchor = { x: j.x, z: j.z }, since = 0, last = { x: j.x, z: j.z }
           for (let t = 0; t < RUN; t++) {
             keys.clean()
             keys.z = gait === 'walk' ? 0.4 : 1
@@ -174,7 +182,9 @@ async function main() {
             const moved = Math.hypot(j.x - bx, j.z - bz), rose = sim.y - by
             if (moved > 0.4) { row.leap++; notes.push(`leap ${moved.toFixed(2)} m ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(1)},${j.z.toFixed(1)}`) }
             if (rose > 0.45) { row.rise++; notes.push(`rise ${rose.toFixed(2)} m ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(1)},${j.z.toFixed(1)}`) }
-            if (!sim.swimming && sim.y < sim.floor(j) - 0.15) fell = true
+            const low = sim.swimming ? 0 : sim.floor(j) - sim.y
+            under = low > 0.15 ? under + 1 : 0
+            if (under >= SUNK || low > S.STEP) fell = true
             if (t % 5 === 4 && sim.act?.id !== 'vault') {
               const d = depth(j.x, j.z, sim.y)
               if (d > inside) { inside = d; what = depth.hit; where = `${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}` }
@@ -202,16 +212,17 @@ async function main() {
     for (const b of barriers) if (!b.parts) without.set(kind.get(b) ?? 'added', (without.get(kind.get(b) ?? 'added') ?? 0) + 1)
     console.log(`island ${id}: ${barriers.length} barriers; still a bare circle: ${[...without].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`)
   }
-  console.log(`\n${'kind'.padEnd(14)} runs inside deepest leap rise stuck fell`)
-  const sum = { runs: 0, inside: 0, leap: 0, rise: 0, stuck: 0, fell: 0 }
+  console.log(`\n${'kind'.padEnd(14)} runs blind inside deepest leap rise stuck fell`)
+  const sum = { runs: 0, blind: 0, inside: 0, leap: 0, rise: 0, stuck: 0, fell: 0 }
   for (const [k, r] of Object.entries(total).sort()) {
     for (const f in sum) sum[f] += r[f]
-    console.log(`${k.padEnd(14)} ${String(r.runs).padStart(4)} ${String(r.inside).padStart(6)} ${r.deepest.toFixed(2).padStart(7)} ${String(r.leap).padStart(4)} ${String(r.rise).padStart(4)} ${String(r.stuck).padStart(5)} ${String(r.fell).padStart(4)}${r.at ? '   worst ' + r.at : ''}`)
+    console.log(`${k.padEnd(14)} ${String(r.runs).padStart(4)} ${String(r.blind).padStart(5)} ${String(r.inside).padStart(6)} ${r.deepest.toFixed(2).padStart(7)} ${String(r.leap).padStart(4)} ${String(r.rise).padStart(4)} ${String(r.stuck).padStart(5)} ${String(r.fell).padStart(4)}${r.at ? '   worst ' + r.at : ''}`)
   }
   if (LIST) console.log('\n' + notes.join('\n'))
-  const over = Object.entries(LIMITS).filter(([f, share]) => sum[f] > share * sum.runs)
-  console.log(`\nall: ${sum.runs} runs, inside ${sum.inside}, leap ${sum.leap}, rise ${sum.rise}, stuck ${sum.stuck}, fell ${sum.fell}${MUTANT ? ' (mutant: no solids)' : ''}`)
-  console.log(over.length ? `FAIL: over the limit: ${over.map(([f, share]) => `${f} ${sum[f]} > ${Math.floor(share * sum.runs)}`).join(', ')} (--list shows each)` : 'ok')
+  const of = (f) => (f === 'inside' ? sum.runs - sum.blind : sum.runs)
+  const over = Object.entries(LIMITS).filter(([f, share]) => sum[f] > share * of(f))
+  console.log(`\nall: ${sum.runs} runs (${sum.blind} blind), inside ${sum.inside}, leap ${sum.leap}, rise ${sum.rise}, stuck ${sum.stuck}, fell ${sum.fell}${MUTANT ? ' (mutant: no solids)' : ''}`)
+  console.log(over.length ? `FAIL: over the limit: ${over.map(([f, share]) => `${f} ${sum[f]} > ${Math.floor(share * of(f))}`).join(', ')} (--list shows each)` : 'ok')
   return over.length
 }
 /** Could she have gone on: a swept step of 0.8 m that ends at least 0.5 m off, over no rise, in any of 16 directions */

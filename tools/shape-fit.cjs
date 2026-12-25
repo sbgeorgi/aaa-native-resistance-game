@@ -1,9 +1,10 @@
 // How well the solid shapes (shapes.ts, shapes-wild.ts, moulds.ts) match the drawn models, on the real meshes.
+//   node tools/shape-fit.cjs --mutant             breaks rows on purpose: each must be caught
 //   node tools/shape-fit.cjs [name...] [-v]      name: a row of SHAPES or a mould; "rocks" for all moulds
 // For a standing body (r .34, feet to 1.7):
 //   sink  how deep drawn triangles 0.35..1.6 m over the feet reach into a body that stands as close as the parts allow
 //         (walked in from 72 directions; "deck" is the same for a body standing on top of each walkable part)
-//   air   how far the body is then held from the nearest drawn triangle in that band
+//   air   how far the body is then held from the nearest drawn triangle in that band, here up to the top of her head (1.7)
 //         (a stone counts as solid under its top, so for moulds everything above 0.35 m is in the band)
 //   top   how far a walkable top is from the drawn surface under it
 // What camps use stands on raw slopes: sink and air are also measured with the ground 0.3 and 0.5 m under the model (worst counts).
@@ -277,7 +278,8 @@ function surface(tris) {
 function measure(S, tris, parts, out, size, filled) {
   const box = bounds(tris)
   for (const o of parts) { const far = Math.hypot(o.w, o.d) + o.round; box[0] = Math.min(box[0], o.x - far); box[1] = Math.max(box[1], o.x + far); box[2] = Math.min(box[2], o.z - far); box[3] = Math.max(box[3], o.z + far) }
-  const maps = new Map(), at = (y) => { const k = Math.round(y / 0.05); if (!maps.has(k)) maps.set(k, nearness(tris, box, k * 0.05 + 0.35, filled ? Infinity : k * 0.05 + 1.6)); return maps.get(k) }
+  // what she sinks into counts up to the shoulder (1.6); what may rightly hold her off reaches the top of her head (S.HERO.tall)
+  const maps = new Map(), at = (y, tall = 1.6) => { const k = Math.round(y / 0.05), key = k + ' ' + tall; if (!maps.has(key)) maps.set(key, nearness(tris, box, k * 0.05 + 0.35, filled ? Infinity : k * 0.05 + tall)); return maps.get(key) }
   const note = (list, value, x, y, z) => list.push({ value, at: [x / size, y, z / size] })
   const cx = (box[0] + box[1]) / 2, cz = (box[2] + box[3]) / 2, start = Math.hypot(box[1] - cx, box[3] - cz) + 0.8
   for (const into of out.walk) {
@@ -296,7 +298,7 @@ function measure(S, tris, parts, out, size, filled) {
         if (crossed >= 0 && near > R) crossed = -1 // out in the open again (through a doorway, or past a post)
       }
       note(into.sink, sink, ...where)
-      if (held) note(into.air, Math.max(0, Math.min(3, at(y)(x, z) - R)), x, y, z)
+      if (held) note(into.air, Math.max(0, Math.min(3, at(y, S.HERO.tall)(x, z) - R)), x, y, z)
     }
   }
   const drawn = surface(tris)
@@ -350,7 +352,8 @@ function report(name, out, count) {
 }
 
 // ------------------------------------------------------------------ rocks: moulds.ts against the stone it was taken from
-/** Every stone form the rules have (moulds.ts stoneForm), by the model's name */
+/** Every stone that needs a form in the rules (moulds.ts stoneForm), by the model's name: a lost one fails */
+const ROCKS = ['blob', 'blobLow', 'rock_face_01', 'rock_face_02', 'namaqualand_boulder_02', 'rock_moss_set_01']
 /** The stone as village.ts draws it, at the sizes and depths it lies at (village.ts strew, scan-kit.ts wildScans) */
 function stone(c, name) {
   const boulder = (draw) => [1.2, 2.5, 4].map((size) => [size * draw, -0.28 * size])
@@ -396,8 +399,30 @@ function run(game, names = [], verbose = false) {
   return failed.length
 }
 
+/** --mutant: the gate on shapes broken on purpose. Each row has to pass as written and fail once broken */
+function mutants(game) {
+  const rows = game.lib.SHAPES, map = (i, to) => (list) => list.map((q) => q.map((v, k) => (k === i ? to(v, q) : v))) // a row's piece: x, z, w, d, round, lo, hi, deck
+  const broken = [
+    ['house', 'its row is lost', () => undefined],
+    ['Conuco', 'no part at all', () => []],
+    ['Palisade', '0.5 m too thick', map(3, (d) => d + 0.5)],
+    ['Palisade', 'half as long', map(2, (w) => w * 0.5)],
+    ['pier', 'decks 0.4 m too high', map(6, (hi, q) => (q[7] ? hi + 0.4 : hi))],
+    ['Strongbox', 'a platform with nothing drawn under it', (list) => [...list, [0, 3, 0.5, 0.5, 0, -1, 0.3, 1]]],
+  ]
+  const out = broken.map(([name, what, change]) => {
+    const was = rows[name], sound = !run(game, [name]), now = change(was)
+    if (now) rows[name] = now; else delete rows[name]
+    const caught = run(game, [name]) > 0
+    rows[name] = was
+    return { line: `mutant ${name}, ${what}: ${!sound ? 'NO VERDICT, the row already fails as written' : caught ? 'caught' : 'NOT CAUGHT'}`, ok: sound && caught }
+  })
+  console.log('\n' + out.map((o) => o.line).join('\n'))
+  return out.filter((o) => !o.ok).length
+}
+
 module.exports = { boot, run, context, find, triangles, clip, EXCEPTIONS }
 if (require.main === module) {
   const args = process.argv.slice(2)
-  boot().then((game) => process.exit(run(game, args.filter((a) => a[0] !== '-'), args.includes('-v')) ? 1 : 0), (e) => { console.error(e.stack || e); process.exit(2) })
+  boot().then((game) => process.exit((args.includes('--mutant') ? mutants(game) : run(game, args.filter((a) => a[0] !== '-'), args.includes('-v'))) ? 1 : 0), (e) => { console.error(e.stack || e); process.exit(2) })
 }

@@ -103,8 +103,8 @@ export class Deep {
 
   // ---- What others ask ----
   /** The sea bed, blue holes included; Simulation.floor() reads it */
-  floorAt(p: Point) {
-    const y = ground(p)
+  floorAt(p: Point, feet = 9) {
+    const y = ground(p, nearSite(p), feet)
     return this.hole ? holeFloor(p, this.hole, y) : y
   }
   /** A sheer face under water (a blue hole's shaft, the end of a shelf) is a wall: a step that would pop a swimmer at depth y up it */
@@ -113,21 +113,21 @@ export class Deep {
     const margin = y < PLAIN - .1 ? .1 : .6, j = this.sim.j, mx = p.x - j.x, mz = p.z - j.z, solid = this.solids(p)
     // wrecks, walls and arches: moved out of them, so she slides along
     for (let n = 0; n < PASSES && push(solid, p, y, DIVER); n++);
-    if (this.floorAt(p) <= y + margin) return false
+    if (this.floorAt(p, y) <= y + margin) return false
     // a slope or a lip: back down it, so she slides along; run at steeply it stops her (and lifts a diver)
-    for (let n = 0; n < 6 && this.floorAt(p) > y + margin; n++) {
+    for (let n = 0; n < 6 && this.floorAt(p, y) > y + margin; n++) {
       const x = p.x, z = p.z
-      p.x = x + .2; let gx = this.floorAt(p)
-      p.x = x - .2; gx -= this.floorAt(p)
-      p.x = x; p.z = z + .2; let gz = this.floorAt(p)
-      p.z = z - .2; gz -= this.floorAt(p)
+      p.x = x + .2; let gx = this.floorAt(p, y)
+      p.x = x - .2; gx -= this.floorAt(p, y)
+      p.x = x; p.z = z + .2; let gz = this.floorAt(p, y)
+      p.z = z - .2; gz -= this.floorAt(p, y)
       p.z = z
       const len = Math.hypot(gx, gz)
       if (!len) return true
       p.x -= (gx / len) * .04
       p.z -= (gz / len) * .04
     }
-    return this.floorAt(p) > y + margin || (p.x - j.x) * mx + (p.z - j.z) * mz < (mx * mx + mz * mz) * .7
+    return this.floorAt(p, y) > y + margin || (p.x - j.x) * mx + (p.z - j.z) * mz < (mx * mx + mz * mz) * .7
   }
   private works = new Map<string, Part[]>()
   private round: Part[] = []

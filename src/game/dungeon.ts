@@ -1,6 +1,7 @@
 import { clamp, dist, type Point } from './world'
 import type { POI } from './places'
 import { D, FLOOR, GATE, Plan, SOLID, W, OX, OZ } from './dungeon-plan'
+import type { Part } from './solids'
 
 export type Dungeon = {
   site: number
@@ -15,6 +16,7 @@ export type Dungeon = {
   confine(p: Point, from?: Point): void // walls, pillars, shut gates, furniture; with `from` the whole way is walked
   sight(a: Point, b: Point): boolean // true = stone between
   solid(p: Point, y: number): boolean // camera boom: stone, floor, furniture
+  near(p: Point): Part[] // the parts round p; the list is reused by the next look
   toward(from: Point, to: Point): Point // next point to walk to on the way
   pois(): POI[]
   anchor(missionId: string, beat: number): Point[] | undefined // story points, same count and order as missions.ts
@@ -106,6 +108,7 @@ function build(site: number, seed: number, story: boolean): Dungeon {
       if (t === FLOOR && y < plan.walked(p) + 0.15) return true
       return plan.furnished(p, y)
     },
+    near: (p) => plan.near(p),
     toward,
     pois: () => [
       poi(0, 'exit', 'Return to the surface', plan.exit, 0),

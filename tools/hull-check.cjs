@@ -254,25 +254,88 @@ for (const type of [0, 3, 4]) {
   want(!stuck, `swimmers: ${stuck}/${runs} stuck between rocks`)
 }
 
-// swimmers under and beside the pier deck: some heading always gets her out (the posts come from the village, not loaded here)
+// the pier as the village builds it (deck and posts from shapes.ts, the plank up from the beach)
+const { shape, around, height } = g('shapes.ts')
+function pier(site) {
+  const at = W.place(site, 0, 2.44), up = W.place(site, 0, 2.72), deck = shape('pier', at.x, 0, at.z, Math.PI / 2, 1)
+  return [{ x: at.x, z: at.z, r: around(deck, at.x, at.z), h: height(deck), parts: deck }, { x: up.x, z: up.z, r: 1.6, h: .79, parts: [S.part(up.x, up.z, 1.57, .28, 0, 0, .3, .79, true)] }]
+}
+/** Hold forward on a heading; `watch` sees every tick */
+function walk(s, yaw, secs, watch) {
+  s.j.yaw = yaw; s.pad.z = 1
+  for (let t = 0; t < secs; t += 1 / 30) { s.step(1 / 30); if (watch) watch() }
+  s.pad.z = 0
+}
+// swimmers under and beside the pier: some heading always gets her out
 {
   let stuck = 0, runs = 0
   for (const site of [0, 4, 6]) {
-    const s = world(site), j = s.j
+    const s = world(site, pier(site)), j = s.j
     for (const x of [-2.6, -1.2, 0, 1.2, 2.6]) for (let z = -15; z <= 1; z += 2) {
       const from = W.place(site, x, z)
       if (W.bare(from) > -.9) continue
       let off = 0
       for (let d = 0; d < 8 && off < 2; d++) {
-        Object.assign(j, { x: from.x, z: from.z, hp: 1e6, yaw: d * Math.PI / 4 }); s.swimming = true; s.y = -.74; s.pad.z = 1
-        for (let t = 0; t < 1.5; t += 1 / 30) s.step(1 / 30)
+        Object.assign(j, { x: from.x, z: from.z, hp: 1e6 }); s.swimming = true; s.y = -.74
+        walk(s, d * Math.PI / 4, 1.5)
         off = Math.hypot(j.x - from.x, j.z - from.z)
       }
       runs++
       if (off < 2) stuck++
     }
   }
-  want(runs > 20 && !stuck, `swimmers: ${stuck}/${runs} stuck under or beside the pier deck`)
+  want(runs > 20 && !stuck, `swimmers: ${stuck}/${runs} stuck under or beside the pier`)
+}
+// the deck carries a walker, the space under it takes a swimmer and a diver, and there is a way up
+{
+  let deck = 0, back = 0, side = 0, cross = 0, dive = 0, climb = 0, ashore = 0, load = 0
+  const sites = [0, 1, 2, 3, 4, 5, 6, 7]
+  for (const site of sites) {
+    const s = world(site, pier(site)), j = s.j, zero = W.place(site, 0, 0), dx = () => j.x - zero.x, z = () => j.z - zero.z
+    const stand = (x, v, y) => { Object.assign(j, W.place(site, x, v), { hp: 1e6, stamina: 100 }); s.y = y ?? s.footing(j, s.floor(j)); s.swimming = s.diving = false; s.vx = s.vz = s.vy = s.air = 0; s.slideFrom = null }
+    stand(0, 5)
+    walk(s, 0, 3)
+    let low = 9
+    walk(s, 0, 1, () => { low = Math.min(low, s.y) })
+    if (z() < -6 && Math.abs(s.y - 1.17) < .02 && low > 1.1) deck++
+    walk(s, Math.PI, 6)
+    if (z() > 3.5 && s.y > .3) back++
+    stand(-3.5, 1.5)
+    let worst = false
+    walk(s, Math.PI / 2, 2, () => { if (S.deepest(s.near(j), j.x, j.z, s.y, S.HERO) > .15) worst = true })
+    if (!worst && s.y < .8 && dx() < -1.3) side++
+    stand(-4, -9, -.74); s.swimming = true
+    let high = -9
+    walk(s, Math.PI / 2, 4, () => { high = Math.max(high, s.y) })
+    if (dx() > 3 && high < 0) cross++
+    stand(0, -9, -2.4); s.swimming = true; s.breath = s.maxBreath
+    let top = -9
+    for (let t = 0; t < 4; t += 1 / 30) { s.step(1 / 30); top = Math.max(top, s.y) }
+    walk(s, -Math.PI / 2, 2)
+    if (!s.diving && top > -1 && dx() < -2) dive++
+    stand(2.3, -8, -.74); s.swimming = true; s.dockTimer = 0
+    s.step(1 / 30); s.refresh()
+    if (s.prompt?.label === 'Climb onto the pier') {
+      s.prompt.use()
+      for (let t = 0; t < 1.5; t += 1 / 30) s.step(1 / 30)
+      if (!s.swimming && Math.abs(s.y - 1.17) < .02 && Math.abs(dx()) < 1.57) climb++
+    }
+    stand(0, -13)
+    s.board(0, W.place(site, 4.5, -11), 0); s.leave()
+    if (Math.abs(s.y - 1.17) < .02 && Math.abs(dx()) < 1.57) ashore++
+    Object.assign(j, W.place(site, 0, -11), { aboard: -1 })
+    s.position()
+    if (Math.abs(s.y - 1.17) < .02) load++
+  }
+  const n = sites.length
+  want(deck === n, `pier: walked from the beach along the deck on ${deck}/${n} islands`)
+  want(back === n, `pier: walked back ashore on ${back}/${n}`)
+  want(side === n, `pier: its side stops a walker on the beach on ${side}/${n}`)
+  want(cross === n, `pier: a swimmer passes under it on ${cross}/${n}`)
+  want(dive === n, `pier: a diver under it surfaces and swims out on ${dive}/${n}`)
+  want(climb === n, `pier: a swimmer at its side climbs up on ${climb}/${n}`)
+  want(ashore === n, `pier: stepping off a vessel stands her on the deck on ${ashore}/${n}`)
+  want(load === n, `pier: a save on the deck loads on the deck on ${load}/${n}`)
 }
 
 // ---- divers and the sunken works ----

@@ -520,17 +520,26 @@ export class Combat {
     for (const o of this.mobs) if (o !== m && o.hp > 0 && !o.boat && dist(o, q) < this.width(o) + this.width(m)) return false
     return true
   }
-  // A ship is laid on water deep enough for it
+  // A ship is laid on water deep enough for it, clear of hers and of those laid before it
   private berth(m: Mob) {
     const s = this.sim
+    let tight: Point | undefined // deep enough, but close to another: better than aground
     for (let r = 0; r <= 60; r += 6)
       for (let k = 0; k < (r ? 12 : 1); k++) {
         const q = step(m, (k * tau) / 12, r)
         if (s.floor(q) > -2.5 || deepest(s.near(q), q.x, q.z, -1, { r: 3, tall: 2 }) > 0) continue
+        if (dist(q, s.j) < 10 || this.mobs.some((o) => dist(o, q) < 10)) {
+          tight ??= q
+          continue
+        }
         m.x = q.x
         m.z = q.z
         return
       }
+    if (tight) {
+      m.x = tight.x
+      m.z = tight.z
+    }
   }
   /** A body's radius on the ground */
   width(m: { name: string; size?: number }) {
@@ -604,16 +613,18 @@ export class Combat {
     this.bars.length = 0
     for (const o of this.sim.near(p)) if (Math.hypot(o.x - p.x, o.z - p.z) < reach(o) + AHEAD + 1) this.bars.push(o)
   }
-  // How far (up to `far`) a body could walk this way: up steps, not into a solid and not into deep water
+  private foot = 0
+  // How far (up to `far`) a body could walk this way: up steps, not into a solid and not into deep water. `foot` is the height its feet end at
   private clearWay(p: Point, y: number, b: Girth, yaw: number, far: number, wade: boolean) {
     const s = this.sim, sx = Math.sin(yaw), sz = -Math.cos(yaw), q = this.eye
+    this.foot = y
     for (let d = 0.35; d < far; d += 0.35) {
       q.x = p.x + sx * d
       q.z = p.z + sz * d
       if (deepest(this.bars, q.x, q.z, y, b) > 0.05) return d - 0.35
       const foot = Math.max(s.floor(q), deckAt(this.bars, q.x, q.z, y))
       if (!wade && foot < -0.6 && foot < y) return d - 0.35
-      y = foot
+      this.foot = y = foot
     }
     return far
   }
@@ -662,6 +673,17 @@ export class Combat {
     const turn = this.turnBy(m, y, b, yaw, m.side, wade), to = step(m, yaw + m.side * turn, clamp(this.room, 0.6, 2.4))
     if (this.room < 0.5) m.side = -m.side
     return to
+  }
+  // Where it walks to get at you; undefined: straight on, as its kind does. Stopped by a wall or by the height alone it keeps coming, though it is near enough,
+  // and a shooter too close under your stone goes back to where it sees you
+  private toward(m: Mob, high: boolean, ranged: boolean): Point | undefined {
+    const j = this.sim.j, d = dist(m, j), far = m.range * (ranged ? 0.81 : 1), shut = this.barred(m, j, !ranged)
+    if (!shut) return d <= far ? undefined : this.round(m, j)
+    if (high && ranged && d < far) {
+      const back = step(j, angle(j, m), far)
+      if (!this.barred(back, j, false)) return this.round(m, back) ?? back
+    }
+    return this.round(m, j) ?? { x: j.x, z: j.z }
   }
   // Moves a body aside as far as the world lets it, and says how much was left over
   private nudge(m: Mob, yaw: number, by: number) {
@@ -714,10 +736,20 @@ export class Combat {
     j.z = to.z
     return Math.max(0, by - went)
   }
-  // Up on a stone it cannot climb: is there ground from which its blow would reach you?
+  // Up on a stone it cannot climb: is there ground from which its blow would reach you, or a straight way there from where it stands (you share a deck)?
   private strikeable(m: Mob) {
-    const s = this.sim, j = s.j, q = step(j, angle(j, m), (SPECIES[m.name]?.creature && !SPECIES[m.name].slam ? 1.8 : m.range) * 0.95), h = s.floor(q)
-    return this.feet(j) - h < APART && deepest(s.near(q), q.x, q.z, h, this.girth(m)) < 0.05
+    const s = this.sim, j = s.j, q = step(j, angle(j, m), Math.min(dist(j, m), (SPECIES[m.name]?.creature && !SPECIES[m.name].slam ? 1.8 : m.range) * 0.95)), h = s.floor(q), b = this.girth(m)
+    if (this.feet(j) - h < APART && deepest(s.near(q), q.x, q.z, h, b) < 0.05) return true
+    let p: Point = m, y = this.feet(m)
+    const yaw = angle(m, q)
+    for (let left = dist(m, q); left > 0.05; left -= AHEAD) {
+      const go = Math.min(AHEAD, left)
+      this.around(p)
+      if (this.clearWay(p, y, b, yaw, go, false) < go) return false
+      p = step(p, yaw, go)
+      y = this.foot
+    }
+    return Math.abs(this.feet(j) - y) < APART
   }
   /** A temple guardian: a foe with its own hp row, size and name, whose `script` adds moves to its melee (stages at 66% and 33%) */
   startBoss(name: string, p: Point, o: { hp: number; scale: number; tint: number; title: string; level: number; reward: string; script: NonNullable<Mob['script']> }) {
@@ -1448,7 +1480,7 @@ export class Combat {
     const fast = Math.hypot(gx, gz), cap = fast > speed ? speed / fast : 1,
       dx = gx * cap - (m.vx ?? 0), dz = gz * cap - (m.vz ?? 0), need = Math.hypot(dx, dz), push = need > st.accel * dt ? (st.accel * dt) / need : 1
     let vx = (m.vx ?? 0) + dx * push, vz = (m.vz ?? 0) + dz * push
-    if (Math.hypot(vx, vz) < 0.05) vx = vz = 0
+    if (fast < 0.05 && Math.hypot(vx, vz) < 0.05) vx = vz = 0 // it wants to stand: a first small step at 240 Hz is no less than that
     const to = { x: m.x + vx * dt, z: m.z + vz * dt }, near = dist(to, j)
     if (near < 0.8 && near > 0.001) {
       to.x = j.x + ((to.x - j.x) * 0.8) / near
@@ -2413,7 +2445,7 @@ export class Combat {
           m.wayAt = s.time + 0.18 + 0.01 * (m.index % 5)
           const ranged = isRanged(m)
           if (m.kept === undefined || !high || ranged || (m.kept < PATIENCE && this.feet(j) - this.feet(m) <= STEP) || this.strikeable(m)) m.kept = 0
-          m.way = dist(m, j) <= m.range * (ranged ? 0.81 : 1) && !this.barred(m, j, !ranged) ? undefined : this.round(m, j)
+          m.way = this.toward(m, high, ranged)
         }
       }
       const d = dist(m, j),
@@ -2591,7 +2623,8 @@ export class Combat {
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
       const canSwing = m.boat || m.boss || winding < tokens && (this.mobs.length <= 1 || winding > 0 || s.time >= this.turnReadyAt)
-      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !(m.way && this.barred(m, j, false))) {
+      const afoot = !s.below && m.y === undefined
+      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !((m.way || afoot) && this.barred(m, j, afoot && !isRanged(m)))) {
         m.swings++
         m.heavy = sp?.creature
           ? !!sp.slam || !!sp.heavyEvery && m.swings % sp.heavyEvery === 0

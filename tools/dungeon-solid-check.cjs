@@ -38,7 +38,7 @@ function through(plan, a, b) {
 }
 
 const seeds = [0, 1, 2, 3]
-const res = { gateSteps: 0, gateCrossed: 0, fuzzSteps: 0, throughStone: 0, wall2cm: 0, wallWorst: 0, solid3cm: 0, fallen: 0, fallenWrong: 0, sightPairs: 0, sightFalseClear: 0, things: 0, thingsOpen: 0, lensOpen: 0, stair: 0, stairSlope: 0, cut: 0, cutWhat: [] }
+const res = { gateSteps: 0, gateCrossed: 0, fuzzSteps: 0, throughStone: 0, wall2cm: 0, wallWorst: 0, solid3cm: 0, fallen: 0, fallenWrong: 0, sightPairs: 0, sightFalseClear: 0, things: 0, thingsOpen: 0, lensOpen: 0, stair: 0, stairSlope: 0, nearMissed: 0, cut: 0, cutWhat: [] }
 for (let site = 0; site < 8; site++)
   for (const seed of seeds) {
     const d = dungeon(site, seed, seed === 0), plan = d.plan
@@ -113,8 +113,20 @@ for (let site = 0; site < 8; site++)
       res.sightPairs++
       if (!d.sight(a, b) && through(plan, a, b) > 0.03) res.sightFalseClear++
     }
+    // ---- near(): what a limp body is handed has the stone and the dais round it, and stays good after the next look
+    for (let n = 0; n < 40; n++) {
+      const k = starts[Math.floor(rand() * starts.length)], c = { x: OX + (k % W) + 0.5, z: OZ + Math.floor(k / W) + 0.5 }
+      const i = [-1, 1, -W, W].find((s) => stone(plan, c.x + (Math.abs(s) === 1 ? s : 0), c.z + (Math.abs(s) === W ? s / W : 0)))
+      if (i === undefined) continue
+      const x = c.x + (Math.abs(i) === 1 ? i : 0), z = c.z + (Math.abs(i) === W ? i / W : 0)
+      const held = d.near(c).slice(), wall = held.find((o) => o.x === x && o.z === z)
+      d.near({ x: plan.boss.x, z: plan.boss.z })
+      if (!wall || wall.x !== x || wall.z !== z) res.nearMissed++
+    }
+    const dais = plan.stations.find((s) => s.main)
+    if (dais && !d.near(dais).some((o) => o.hi - plan.floor(dais) > 0.6 && o.hi - plan.floor(dais) < 0.7)) res.nearMissed++
     // ---- everything drawn on the floor stops a body
-    const things = [...plan.props, ...plan.urns, ...plan.chests, ...plan.steles, ...plan.torches.filter((t) => t.kind === 'brazier')]
+    const things = [...plan.props, ...plan.urns, ...plan.goods, ...plan.watch, ...plan.chests, ...plan.steles, ...plan.torches.filter((t) => t.kind === 'brazier')]
     for (const l of plan.links) // door jambs
       for (const s of [-1, 1]) for (const end of [0, 1]) {
         const o = (l.width / 2 + 0.12) * s
@@ -167,6 +179,7 @@ if (res.sightFalseClear) bad.push(`${res.sightFalseClear} lines of sight through
 if (res.thingsOpen) bad.push(`${res.thingsOpen} drawn things a body goes through`)
 if (res.lensOpen) bad.push(`${res.lensOpen} drawn things the lens does not know`)
 if (!(res.stair <= 0.06)) bad.push(`stair treads ${res.stair.toFixed(3)} m from the walked floor`)
+if (res.nearMissed) bad.push(`near() missed ${res.nearMissed} walls or daises`)
 if (res.cut) bad.push(`${res.cut} places cut off by bodies`)
 console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'dungeon solids ok')
 process.exit(bad.length ? 1 : 0)
