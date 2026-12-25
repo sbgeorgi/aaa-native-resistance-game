@@ -72,6 +72,32 @@ export function dressStone<M extends T.MeshStandardMaterial>(m: M, ground = 0.28
   return m
 }
 
+/** A rock face is scanned from its front only: from behind it is a leaning sheet with nothing under it. It gets a back, the same sheet stood upright
+ *  under its upper rim, and sides from rim to rim: what stops a body there is then also seen, and it stays on the ground it had */
+function closeBack(geometry: T.BufferGeometry) {
+  const p = geometry.getAttribute('position'), n = p.count, index = geometry.index!.array, back = geometry.clone(), q = back.getAttribute('position')
+  const edge = Array.from({ length: 22 }, () => 9), at = (v: number) => clamp((p.getX(v) + 1) * 10, 0, 20) // how far back the stone goes, every tenth along it
+  let y0 = 0, z0 = 0, yy = 0, yz = 0
+  for (let v = 0; v < n; v++) { for (const k of [Math.floor(at(v)), Math.ceil(at(v))]) edge[k] = Math.min(edge[k], p.getZ(v)); y0 += p.getY(v) / n; z0 += p.getZ(v) / n }
+  for (let v = 0; v < n; v++) { yy += (p.getY(v) - y0) ** 2; yz += (p.getY(v) - y0) * (p.getZ(v) - z0) }
+  // upright: only what stands out of the leaning plane is kept of its depth
+  for (let v = 0; v < n; v++) {
+    const k = Math.floor(at(v)), far = edge[k] + (edge[k + 1] - edge[k]) * (at(v) - k)
+    q.setZ(v, far + Math.max(0, 0.03 - 0.25 * (p.getZ(v) - z0 - (yz / yy) * (p.getY(v) - y0))))
+  }
+  back.setIndex([...index].reverse()).computeVertexNormals()
+  const first = new Map<string, number>(), same = Array.from({ length: n }, (_, v) => { const key = `${p.getX(v)},${p.getY(v)},${p.getZ(v)}`; return first.get(key) ?? (first.set(key, v), v) }) // seams hold a point twice
+  const all = [...index, ...Array.from(back.index!.array, (v) => v + n)], edges = new Set<number>()
+  const next = (k: number) => index[k - (k % 3) + ((k + 1) % 3)]
+  for (let k = 0; k < index.length; k++) edges.add(same[index[k]] * n + same[next(k)])
+  for (let k = 0; k < index.length; k++) {
+    const a = index[k], b = next(k)
+    if (!edges.has(same[b] * n + same[a])) all.push(b, a, a + n, b, a + n, b + n) // an edge of one triangle only: the rim
+  }
+  const whole = mergeGeometries([geometry, back])!
+  geometry.copy(whole).setIndex(all)
+}
+
 export function bakeScan(source: T.Object3D, name: ScanName): Scan {
   source.updateMatrixWorld(true)
   const parts: T.BufferGeometry[] = []
@@ -104,12 +130,13 @@ export function bakeScan(source: T.Object3D, name: ScanName): Scan {
     const sz = clamp(d / w, 0.72, 1) / d, sy = Math.sqrt(s * sz), high = (max.y - min.y) * sy
     geometry.scale(s, sy, sz).translate(0, 0.28 - high * 0.18, 0) // y 0.28 is where a boulder's ground is
   }
+  if (name.startsWith('rock_face')) closeBack(geometry)
   if (name === 'root_cluster_01') material.color.setRGB(0.6, 0.68, 0.62) // the scan's red earth shouts on jungle grass
   if (!wood(name)) dressStone(material)
   geometry.computeBoundingSphere()
   geometry.userData.sharedAsset = true
   // the scree set is 10 000 triangles of pebbles
-  lighten(geometry, name === 'rock_moss_set_01' ? 0.25 : wood(name) ? 0.5 : 0.24)
+  lighten(geometry, name === 'rock_moss_set_01' ? 0.25 : wood(name) ? 0.5 : name.startsWith('rock_face') ? 0.15 : 0.24)
   material.side = T.DoubleSide // photoscans are open shells
   return { geometry, material }
 }

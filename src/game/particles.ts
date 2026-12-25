@@ -1,11 +1,12 @@
 import * as T from 'three'
-import { type Pulse, type Simulation } from './simulation'
+import { type Barrier, type Pulse, type Simulation } from './simulation'
 import { clamp, dist, ground, rand, step, tau } from './world'
 import { campfire } from './places'
 import { glowTexture, smokeTexture } from './assets'
 import { DOLPHIN_SPRAY } from './dolphin-pod'
 import type { Zone } from './zones'
-import { rubble, type ScarEvent } from './scars'
+import { flight, rubble, type ScarEvent, type Shard } from './scars'
+import { deckAt, deepest, type Part } from './solids'
 
 type Trail = {
   mesh: T.Mesh | T.Sprite
@@ -19,6 +20,8 @@ type Trail = {
   tilt: number
   // An arrow that ends on the ground: where it lands (floor height) it stays, stuck
   arrow?: number
+  loose?: boolean // a shot not yet traced through the solids
+  struck?: boolean // it ends in one
   // Slash shape: across-arc scale (negative mirrors the sweep), roll and yaw sweep
   sy?: number
   roll?: number
@@ -182,6 +185,66 @@ export function makeFX(scene: T.Scene, low: boolean) {
     clock = 0,
     fadeAt = 0
 
+  const at = { x: 0, z: 0 }, was = { x: 0, z: 0 }, SPARK = { r: 0.03, tall: 0.03 }
+  // The parts round one square metre, kept for all the sparks over it; looked up again after half a second or when the list changes
+  const spots = new Map<number, Part[]>(), mid = { x: 0, z: 0 }
+  let spotsOf: Barrier[] | null = null, spotsCount = 0, spotsAt = 0
+  const spot = (s: Simulation, x: number, z: number) => {
+    if (s.barriers !== spotsOf || s.barriers.length !== spotsCount || clock - spotsAt > 0.5 || clock < spotsAt) {
+      spots.clear()
+      spotsOf = s.barriers
+      spotsCount = s.barriers.length
+      spotsAt = clock
+    }
+    mid.x = Math.round(x)
+    mid.z = Math.round(z)
+    const key = mid.x * 65536 + mid.z
+    let list = spots.get(key)
+    if (!list) {
+      spots.set(key, (list = []))
+      for (const o of s.near(mid)) if (Math.hypot(o.x - mid.x, o.z - mid.z) < Math.hypot(o.w, o.d) + o.round + 0.75) list.push(o) // 0.75: half the square's diagonal and the spark
+    }
+    return list
+  }
+  // What a hit spark lands on is what carries things where it is now; it comes back off a wall instead of passing into it
+  const footed = (s: Simulation, i: number, dt: number) => {
+    at.x = pos[i * 3]
+    at.z = pos[i * 3 + 2]
+    const bed = s.floor(at)
+    if (bed < -0.3) return // over water: the height it was thrown from
+    const y = pos[i * 3 + 1]
+    let list = spot(s, at.x, at.z), ground = bed
+    if (deepest(list, at.x, at.z, y, SPARK) > 0) {
+      was.x = at.x - vel[i * 3] * dt
+      was.z = at.z - vel[i * 3 + 2] * dt
+      if (deepest(spot(s, was.x, was.z), was.x, was.z, y, SPARK) <= 0) {
+        pos[i * 3] = at.x = was.x
+        pos[i * 3 + 2] = at.z = was.z
+        vel[i * 3] *= -0.4
+        vel[i * 3 + 2] *= -0.4
+        list = spot(s, was.x, was.z)
+        ground = s.floor(at)
+      }
+    }
+    floor[i] = Math.max(ground, deckAt(list, at.x, at.z, y)) // what footing() says, with the parts already in hand
+  }
+  // A shot is aimed at the ground its target stands on, and ends on the first thing in its way
+  const halt = (s: Simulation, q: Trail) => {
+    const a = q.start, b = q.end!
+    at.x = b.x
+    at.z = b.z
+    if (s.floor(at) > -0.3) {
+      const foot = s.footing(at, b.y)
+      b.y = foot + 0.89
+      if (q.arrow !== undefined) q.arrow = foot
+    }
+    const t = flight(s, a.x, a.y, a.z, b.x, b.y, b.z, 0.72)
+    if (t >= 1) return
+    b.set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + Math.sin(Math.PI * t) * 0.72, a.z + (b.z - a.z) * t)
+    q.span = Math.max(0.03, q.span * t)
+    q.struck = true
+  }
+
   const spark = (
     x: number, y: number, z: number,
     vx: number, vy: number, vz: number,
@@ -284,10 +347,15 @@ export function makeFX(scene: T.Scene, low: boolean) {
   arrowMesh.count = 0
   arrowMesh.frustumCulled = false
   scene.add(arrowMesh)
-  const stick = (from: T.Vector3, to: T.Vector3, floorY: number) => {
+  const stick = (from: T.Vector3, to: T.Vector3, floorY?: number) => {
     const aim = new T.Object3D()
-    aim.position.set(to.x, floorY + 0.12, to.z)
-    aim.lookAt(to.x + (to.x - from.x), floorY - 0.5, to.z + (to.z - from.z)) // in at a downward slant
+    if (floorY === undefined) { // in a wall: the point went in and the shaft stands out the way it came
+      aim.position.copy(to).sub(from).normalize().multiplyScalar(-0.3).add(to)
+      aim.lookAt(to)
+    } else {
+      aim.position.set(to.x, floorY + 0.12, to.z)
+      aim.lookAt(to.x + (to.x - from.x), floorY - 0.5, to.z + (to.z - from.z)) // in at a downward slant
+    }
     if (stuck.length >= ARROWS) stuck.shift()
     stuck.push({ at: aim.position.clone(), quat: aim.quaternion.clone(), born: clock })
   }
@@ -303,15 +371,36 @@ export function makeFX(scene: T.Scene, low: boolean) {
   scene.add(shardMesh)
   if (sootMesh) { sootMesh.count = 0; sootMesh.frustumCulled = false; scene.add(sootMesh) }
   let shardAt = 0, sootAt = 0
+  const piece = new T.Object3D(), unlaid: { ev: ScarEvent; from: number; shards: Shard[] }[] = []
+  const rest = (i: number, q: Shard, x: number, y: number, z: number) => {
+    piece.position.set(x, y + q.sy * 0.5, z)
+    piece.rotation.set(0, q.yaw, 0)
+    piece.scale.set(q.sx, q.sy, q.sz)
+    piece.updateMatrix()
+    shardMesh.setMatrixAt(i, piece.matrix)
+  }
+  // Rubble comes to rest on what carries it and outside what stands, once the solids of its island are the ones in hand
+  const settle = (s: Simulation) => {
+    for (let n = unlaid.length - 1; n >= 0; n--) {
+      const { ev, from, shards } = unlaid[n]
+      if (ev.island !== s.islandId || !s.barriers.length) continue
+      unlaid.splice(n, 1)
+      shards.forEach((q, k) => {
+        if (shardAt - from - k > SHARDS) return // its place holds newer rubble
+        const p = { x: ev.x + q.dx, z: ev.z + q.dz }
+        s.confine(p, undefined, s.floor(p), { r: Math.max(q.sx, q.sz) / 2, tall: 0.1 })
+        rest((from + k) % SHARDS, q, p.x, s.footing(p, s.floor(p)), p.z)
+      })
+      shardMesh.instanceMatrix.needsUpdate = true
+    }
+  }
   const debris = (ev: ScarEvent) => {
     const { shards, soot } = rubble(ev), o = new T.Object3D(), tint = new T.Color()
+    unlaid.push({ ev, from: shardAt, shards })
+    if (unlaid.length > 64) unlaid.shift()
     for (const s of shards) {
       const x = ev.x + s.dx, z = ev.z + s.dz, i = shardAt++ % SHARDS
-      o.position.set(x, ground({ x, z }) + s.sy * 0.5, z)
-      o.rotation.set(0, s.yaw, 0)
-      o.scale.set(s.sx, s.sy, s.sz)
-      o.updateMatrix()
-      shardMesh.setMatrixAt(i, o.matrix)
+      rest(i, s, x, ground({ x, z }), z)
       shardMesh.setColorAt(i, tint.set(s.color))
     }
     shardMesh.count = Math.min(SHARDS, shardAt)
@@ -444,6 +533,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
         angle,
         tilt,
         arrow: ranged && dest && radius <= 1 && color === 0xffac57 && y > -0.2 ? y : undefined, // a foe's arrow, not a gift or a cannon
+        loose: ranged && !!dest,
         ...(shape && { sy: shape[1], roll: shape[2], sweep: shape[3], yaw: shape[5] }),
       })
     }
@@ -523,6 +613,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
     // What stays in the world (for the checks)
     marks: () => ({ decals: Array.from(dLife).filter((life, i) => i < decals.count && clock - dBorn[i] < life).length, arrows: stuck.length, shards: shardMesh.count }),
     tick(s: Simulation, dt: number) {
+      settle(s)
       const j = s.j
       clock += dt
       shade = s.night ? 0.32 : 1
@@ -615,7 +706,8 @@ export function makeFX(scene: T.Scene, low: boolean) {
             if (age[i] <= 0) pos[i * 3 + a] = -1000
             else if (age[i] < 0.20) colors[i * 3 + a] *= Math.max(0, 1 - dt * 11)
           }
-          // a hit spark lands on the ground it came from and skids to a stop there
+          // a hit spark lands on whatever is under it and skids to a stop there
+          if (age[i] > 0 && floor[i] > -1000 && !s.below) footed(s, i, dt)
           if (age[i] > 0 && pos[i * 3 + 1] < floor[i] + 0.02) {
             pos[i * 3 + 1] = floor[i] + 0.02
             vel[i * 3 + 1] = 0
@@ -682,6 +774,10 @@ export function makeFX(scene: T.Scene, low: boolean) {
       for (let i = trails.length - 1; i >= 0; i--) {
         const q = trails[i],
           o = q.mesh
+        if (q.loose) {
+          q.loose = false
+          if (!s.below) halt(s, q)
+        }
         const f = clamp((q.age += dt) / q.span)
         if (q.style === 'slash') {
           const sm = o.material as T.ShaderMaterial
@@ -706,7 +802,7 @@ export function makeFX(scene: T.Scene, low: boolean) {
           }
         }
         if (f >= 1) {
-          if (q.arrow !== undefined && q.end) stick(q.start, q.end, q.arrow)
+          if (q.arrow !== undefined && q.end) stick(q.start, q.end, q.struck ? undefined : q.arrow)
           scene.remove(o)
           ;(o.material as T.Material).dispose()
           trails.splice(i, 1)

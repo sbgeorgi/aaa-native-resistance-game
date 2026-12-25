@@ -152,4 +152,26 @@ for (const species of ['coati', 'tapir']) {
   for (let f = 0; f < 1800; f++) { t += dt; thinkCrab(c, s, t, dt); inside = Math.max(inside, 0.6 - dist(c.p, s.barriers[0])) }
   assert.ok(inside <= 0, `crab in the hut by ${inside.toFixed(2)}`)
 }
+// exact parts: a long wall keeps off only where it stands, not where its circle reaches, and a low top carries the feet
+{
+  const { part, deepest } = require('../src/game/solids.ts')
+  const wall = part(meadow.x, meadow.z, 6, 0.2, 0, 0, -99, ground(meadow) + 4)
+  s.barriers = [{ x: meadow.x, z: meadow.z, r: 6.1, h: ground(meadow) + 4, parts: [wall] }]
+  const a = makeAnimal('tapir', { x: meadow.x, z: meadow.z + 1.5 }, 5), from = { ...a.p }
+  a.state = 'stand'; a.until = t + 1e9
+  hero(step(meadow, 0, 300))
+  run([a], 1)
+  assert.ok(dist(a.p, from) < 0.05, `pushed ${dist(a.p, from).toFixed(2)} m by the empty part of a circle`)
+  let deep = 0
+  hero({ x: meadow.x, z: meadow.z + 7 }, 7)
+  a.yaw = 0
+  run([a], 4, () => { a.fear = 1.5; deep = Math.max(deep, deepest([wall], a.p.x, a.p.z, a.y, { r: KIN.tapir.body, tall: 1 })) })
+  assert.ok(deep < 0.02, `into the wall by ${deep.toFixed(2)} m`)
+  const top = ground(meadow) + 0.3, deck = part(meadow.x, meadow.z, 3, 3, 0, 0, -99, top, true)
+  s.barriers = [{ x: meadow.x, z: meadow.z, r: 4.3, h: top, parts: [deck] }]
+  const c = makeAnimal('coati', meadow, 3)
+  hero(step(meadow, 0, 300))
+  thinkAnimal(c, s, [c], t, dt)
+  assert.ok(Math.abs(c.y - Math.max(top, ground(c.p))) < 0.01, `a coati on a low deck stands at ${c.y.toFixed(2)}, its top is ${top.toFixed(2)}`)
+}
 console.log('wildlife-check ok')

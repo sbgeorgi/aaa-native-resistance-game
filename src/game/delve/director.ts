@@ -653,7 +653,12 @@ export class Director implements DelveView {
     const go = Math.min(r.left, dt * 34),
       to = step(m, r.yaw, go),
       before = { x: m.x, z: m.z }
-    this.sim.confine(to)
+    const { j, combat } = this.sim
+    this.dungeon.confine(to, before)
+    if (combat.dodge <= 0.045 && dist(to, j) < 0.34 + combat.width(m) && dist(to, j) < dist(m, j)) { // it runs into her
+      Object.assign(to, before)
+      r.left = 0
+    }
     Object.assign(m, to)
     r.left -= go
     const keg = this.kegs.find((k) => !k.gone && dist(k, m) < 1.8)

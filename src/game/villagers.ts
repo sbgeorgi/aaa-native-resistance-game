@@ -5,6 +5,7 @@ import { fallOf, type Body } from './combat'
 import { has } from './journey'
 import { campfire, dockPoint, market } from './places'
 import type { Barrier, Simulation } from './simulation'
+import { HERO, deepest, ray, type Girth } from './solids'
 import { angle, clamp, delta, dist, ground, place, rand, step, type Point } from './world'
 
 export type Act = 'pound' | 'gather' | 'carry' | 'sweep' | 'weave' | 'sit' | 'squat' | 'wave' | 'dance' | 'cower' | 'fish' | 'sharpen' | 'drum' | 'stretch' | 'lean' | 'cheer' | 'listen' | 'laugh' | 'greet' | 'point' | 'jar' | 'dust' | 'scold'
@@ -74,9 +75,15 @@ type Mind = {
   lie: number // which way a knocked-down body stretches out from where it stood
 }
 
-// A hut's thatch reaches this far past its wall barrier (measured on the drawn houses)
+// A hut's thatch reaches this far past its wall barrier (measured on the drawn houses); a hut with exact parts needs no such guess
 const EAVE = 1.32
-
+const ROOM: Girth = { r: 0, tall: HERO.tall }, ASIDE = [0.5, 1, -0.5, -1, 1.5, -1.5, 2.1, -2.1]
+/** A grown body at p stays `gap` clear of what is exact in w */
+function outside(w: Barrier, p: Point, gap: number) {
+  if (Math.abs(w.x - p.x) >= w.r + gap || Math.abs(w.z - p.z) >= w.r + gap) return true
+  ROOM.r = gap
+  return deepest(w.parts!, p.x, p.z, ground(p), ROOM) <= 0
+}
 export function createVillagers() {
   let guarded = false
   let site = -1, last = 0, swept = -99
@@ -90,6 +97,7 @@ export function createVillagers() {
   const set = (p: Point, x: number, z: number) => { p.x = x; p.z = z; return p }
   const clear = (p: Point, gap: number) => {
     for (const w of near) {
+      if (w.parts) { if (!outside(w, p, gap)) return false; continue }
       const r = w.k === 'hut' ? Math.max(w.r + gap, w.r * EAVE) : w.r + gap
       if (Math.abs(w.x - p.x) < r && Math.abs(w.z - p.z) < r && dist(w, p) < r) return false
     }
@@ -105,8 +113,9 @@ export function createVillagers() {
   const sweep = (s: Simulation) => {
     near.length = 0
     for (const w of s.barriers) if (Math.abs(w.x - centre.x) < 80 && Math.abs(w.z - centre.z) < 80) near.push(w)
-    // the old weaver's bench (village.ts) has no barrier, so nobody would walk round it
-    near.push({ ...place(site, -9, 24), r: 1, h: 1 })
+    // the old weaver's bench (village.ts) had no barrier, so nobody would walk round it
+    const bench = place(site, -9, 24)
+    if (!near.some((w) => w.parts && dist(w, bench) < 1.5)) near.push({ ...bench, r: 1, h: 1 })
   }
   /** Somebody else's work place: idlers keep out of it, so each trade reads by itself */
   const taken = (p: Point, own: Point) => works.some((w) => dist(w, own) > 0.5 && dist(w, p) < 2)
@@ -530,6 +539,12 @@ export function createVillagers() {
     return null
   }
 
+  /** How near w's middle a body comes along heading a, walking in from outside: up to the wall or the counter of an exact one */
+  const front = (w: Barrier, a: number) => {
+    let d = w.r + 0.4
+    while (d > 0.55 && outside(w, step(w, a, d - 0.15), 0.38)) d -= 0.15
+    return d
+  }
   /** The nearest free place under anyone's eaves, facing out */
   function shelter(v: Villager, j: Simulation['j']) {
     let best: (Point & { face: number; low: boolean }) | null = null, reach = 30
@@ -537,7 +552,7 @@ export function createVillagers() {
       if ((w.k !== 'hut' && w.k !== 'stall') || dist(v, w) - w.r > reach) continue
       for (let n = 0; n < 9; n++) {
         const a = angle(w, v) + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * (0.85 / (w.r + 0.4))
-        const low = w.k === 'hut', p = step(w, a, low ? w.r * EAVE + 0.05 : w.r + 0.38), far = dist(v, p)
+        const low = w.k === 'hut', p = step(w, a, w.parts ? front(w, a) : low ? w.r * EAVE + 0.05 : w.r + 0.38), far = dist(v, p)
         if (far < reach && dry(p, 0.1, 14, 0.34) && !inShot(p, j) && !minds.some((o) => o.covered && o.cover && dist(o.cover, p) < 1)) {
           reach = far
           best = { ...p, face: a, low }
@@ -626,12 +641,32 @@ export function createVillagers() {
         const k = Math.min(pace, far * 2.2) / far
         dx = (v.goal.x - v.x) * k
         dz = (v.goal.z - v.z) * k
+        // exact things in the straight way: the first heading beside it that is open, the same side until it is clear
+        const look = Math.min(far - 0.3, 1.6)
+        let turned = false
+        if (look > 0.1) {
+          const parts = s.near(v), y = ground(v) + 0.5, straight = Math.atan2(dx, -dz), size = Math.hypot(dx, dz)
+          const open = (a: number) => ray(parts, v.x, y, v.z, v.x + Math.sin(a) * look, y, v.z - Math.cos(a) * look, 0.3) >= 1
+          if (!open(straight)) {
+            const side = m.side || (v.k % 2 ? 1 : -1)
+            for (const off of ASIDE) {
+              const a = straight + off * side
+              if (!open(a)) continue
+              dx = Math.sin(a) * size
+              dz = -Math.cos(a) * size
+              m.side = off < 0 ? -side : side
+              turned = true
+              break
+            }
+          }
+        }
         // round the huts rather than into them; let go near the end so a spot by a wall can be reached
         const give = clamp((far - 0.4) / 1.2)
         if (give > 0) {
           const heading = Math.atan2(dx, -dz)
           let walls = 0
           for (const w of near) {
+            if (w.parts) continue // those are walked round above, by looking
             const reach = (w.k === 'hut' ? w.r * 1.2 : w.r) + 1.5
             if (Math.abs(w.x - v.x) > reach || Math.abs(w.z - v.z) > reach) continue
             const g = dist(v, w)
@@ -644,7 +679,7 @@ export function createVillagers() {
             dx += (Math.sin(a) * 1.4 + (round ? Math.sin(a + round * 1.4) * 1.1 : 0)) * f
             dz -= (Math.cos(a) * 1.4 + (round ? Math.cos(a + round * 1.4) * 1.1 : 0)) * f
           }
-          if (!walls) m.side = 0
+          if (!walls && !turned) m.side = 0
         }
       }
     }

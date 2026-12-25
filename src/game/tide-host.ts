@@ -19,6 +19,7 @@ import { fieldJourney } from './field'
 import { expedition, fresh, maxHp, maxSpirit, maxStamina, target, type Journey } from './journey'
 import { cutGrass, touch } from './foliage'
 import { clamp, dist, ground, rand, step, type Point } from './world'
+import { follow, gather, lens, settle as clearLens, things, type View } from './lens'
 import { isScenario, type LabQuality, type ScenarioId } from '@/lib/trials'
 import type { Frame, ScreenMarker } from './engine'
 import { ASPECTS, GEMS, INVOCATIONS, MATERIALS, ORBS, RITES, rollItem, SLOTS, TEMPER_MANUALS, type Rarity } from './items'
@@ -230,6 +231,9 @@ export class SlotRuntime {
   }
   private anchor = new T.Vector3()
   private lookAhead = new T.Vector3()
+  private lens = lens()
+  private things = things()
+  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, want: 0 }
   private _tmpV1 = new T.Vector3()
   private _tmpV2 = new T.Vector3()
   private _ray = new T.Vector3()
@@ -491,8 +495,8 @@ export class SlotRuntime {
     if (!s) return
     const j = s.j
     const eye = this.eye
-    const rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0)
-    const pitch = s.diving ? clamp(s.pitch, -0.5, 0.24) : s.pitch
+    let rad = j.yaw - (s.sailing && j.aboard >= 4 && !s.first ? 0.28 : 0)
+    let pitch = s.diving ? clamp(s.pitch, -0.5, 0.24) : s.pitch
     const aboard = s.sailing
     const swim = s.swimming
     const big = aboard && j.aboard >= 4
@@ -511,7 +515,8 @@ export class SlotRuntime {
     this.lookAhead.lerp(targetAhead, clamp(1 - Math.exp(-dt * 5.5)))
 
     const aim = this._tmpV2.set(j.x + this.lookAhead.x, s.y + viewHeight, j.z + this.lookAhead.z)
-    if (!this.locked || this.anchor.distanceTo(aim) > 7) {
+    const cut = !this.locked || this.anchor.distanceTo(aim) > 7
+    if (cut) {
       this.anchor.copy(aim)
       this.locked = true
     }
@@ -519,11 +524,11 @@ export class SlotRuntime {
 
     let d = person ? 0.036 : big ? 43 : aboard ? 8.6 : swim ? 4.65 : s.inBattle ? 5.35 : 4.05
     if (s.diving && !person) d *= 0.8
-    if (!person) {
+    if (!person && s.below) {
       for (let k = 0.61; k < d; k += 0.31) {
         const p = step(j, rad + Math.PI, k * Math.cos(pitch))
         const y = this.anchor.y + Math.sin(pitch) * k
-        if (s.below ? s.temple.solid(p, y) || y > s.temple.floor(p) + 7 : ground(p) > y - 0.29) {
+        if (s.temple.solid(p, y) || y > s.temple.floor(p) + 7) {
           d = Math.max(0.76, k - 0.48)
           break
         }
@@ -536,8 +541,20 @@ export class SlotRuntime {
       this.anchor.y + Math.sin(pitch) * d,
       this.anchor.z + Math.cos(rad) * d * Math.cos(pitch) + pan * Math.sin(rad),
     )
+    const outside = !person && !s.below, l = this.lens, v = this.view, floor = (p: Point) => s.floor(p)
+    if (outside) { // the campaign's own rules (lens.ts)
+      gather(this.things, s.barriers, j, d + pan + 1.5, () => false)
+      Object.assign(v.head, { x: j.x, y: s.y + viewHeight, z: j.z })
+      Object.assign(v.past, { x: this.anchor.x, y: this.anchor.y, z: this.anchor.z })
+      Object.assign(v, { yaw: rad, pitch, far: d, side: pan, want: d * 0.6 })
+      follow(l, this.things, floor, v, dt, cut, s.diving)
+      rad += l.swing
+      pitch += l.climb
+      eye.position.set(l.x, l.y, l.z)
+    } else l.climb = l.swing = l.room = l.whole = 0
     if (!s.below && !s.diving) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
     else if (s.diving && s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
+    if (outside) clearLens(this.things, floor, v.head, eye.position)
     eye.rotation.set(-pitch, -rad, this.camRoll, 'YXZ')
     const fov = person ? 69 : this.width < this.height ? 68 : 53
     if (Math.abs(eye.fov - fov) > 1e-4) {

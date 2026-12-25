@@ -108,7 +108,7 @@ export class FieldTrial {
     const j = s.j
     this.last = { x: j.x, z: j.z }
     this.startX = j.x; this.startZ = j.z
-    if (battle(mode)) s.combat.rng = rand(20903 + Array.from(mode).reduce((n, char) => n + char.charCodeAt(0) * 41, 0))
+    if (battle(mode)) s.combat.rng = rand(20903 + mode.split('').reduce((n, char) => n + char.charCodeAt(0) * 41, 0))
     if (s.sailing) { s.y = s.surface(j) + 2.8; s.pitch = .27 }
     if (mode === 'sail') {
       const origin = { ...this.last }

@@ -2,6 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { glowTexture } from './assets'
 import { flame } from './flame'
+import { around, height, shape } from './shapes'
+import type { Barrier } from './simulation'
 import { clamp, ground, step, type Point } from './world'
 
 /**
@@ -295,7 +297,7 @@ function mossCourt(root: T.Group, paving: T.MeshStandardMaterial, center: Point,
   root.add(tufts)
 }
 
-export type Court = { root: T.Group; update(t: number): void; barriers: { x: number; z: number; r: number; h: number }[]; douse(p: { x: number; z: number }, r: number, t: number): number }
+export type Court = { root: T.Group; update(t: number): void; barriers: Barrier[]; douse(p: { x: number; z: number }, r: number, t: number): number }
 
 export function buildCourt(
   parent: T.Object3D,
@@ -392,7 +394,7 @@ export function buildCourt(
   const flames: { mesh: T.Mesh; phase: number; fire: number }[] = []
   const firePoints: { x: number; y: number; z: number; scale: number; out: number }[] = [] // out: the time a doused fire relights
   const lights: T.PointLight[] = [], lightFire: number[] = []
-  const barriers: { x: number; z: number; r: number; h: number }[] = [] // the bowls are solid
+  const barriers: Barrier[] = [] // the bowls and the steles are solid
   for (let i = 0; i < braziers; i++) {
     const a = (i / braziers) * Math.PI * 2 + 0.62
     const p = step(center, a, RADIUS - 0.95)
@@ -404,7 +406,7 @@ export function buildCourt(
     const fire = copy.getObjectByName('CourtFlame') as T.Mesh | undefined
     if (fire) flames.push({ mesh: fire, phase: i * 1.37, fire: i })
     firePoints.push({ x: p.x, y: ground(p) + 2.05 * scale, z: p.z, scale, out: 0 })
-    barriers.push({ x: p.x, z: p.z, r: 0.5 * scale, h: 99 })
+    barriers.push({ x: p.x, z: p.z, r: 0.65 * scale, h: 99 }) // the drawn bowl's octagon
     // Point lights add a cost to every lit shader in the scene: two fires carry the glow (one on low)
     if (i % (braziers / (low ? 1 : 2)) === 0 && lights.length < (low ? 1 : 2)) {
       const light = new T.PointLight(0xff7a35, 16, 16, 2)
@@ -424,6 +426,8 @@ export function buildCourt(
     const toward = Math.atan2(center.x - p.x, center.z - p.z)
     alignToGround(copy, p, toward + 0.1 * Math.sin(i * 4.1), 0.02)
     root.add(copy)
+    const parts = shape('stele', p.x, copy.position.y, p.z, toward + 0.1 * Math.sin(i * 4.1), copy.scale.x)
+    barriers.push({ x: p.x, z: p.z, r: around(parts, p.x, p.z), h: height(parts), parts })
   }
 
   // Drifting embers: one additive point cloud for every brazier, cheapest possible life in the air.

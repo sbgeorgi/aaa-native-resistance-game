@@ -12,7 +12,7 @@ build({
 const mod = { exports: {} }
 Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require)
 const { makeFX } = mod.exports
-const world = () => ({ j: { x: 0, z: 0, yaw: 0 }, y: 5, night: false, below: false, diving: false, storm: false, sailing: false, location: 99, speed: 0, marine: { wind: { from: 0, strength: 0 } } })
+const world = () => ({ floor: () => 1, footing: () => 1, near: () => [], confine: () => {}, barriers: [], j: { x: 0, z: 0, yaw: 0 }, y: 5, night: false, below: false, diving: false, storm: false, sailing: false, location: 99, speed: 0, marine: { wind: { from: 0, strength: 0 } } })
 const run = (fx, s, seconds, dt = 0.05) => { for (let n = 0; n < Math.round(seconds / dt); n++) fx.tick(s, dt) }
 const pulse = (kind, extra = {}) => ({ kind, p: { x: 3, z: 4 }, y: 1, radius: 1, color: 0xffac57, angle: 0.5, ...extra })
 
@@ -71,6 +71,30 @@ for (const [low, cap] of [[false, 128], [true, 32]]) {
     for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > -500) low = Math.min(low, pos[i + 1])
   }
   assert(low >= 0.99, `no live spark below the ground at y=1 (lowest ${low.toFixed(2)})`)
+}
+// 4b. A wall in the way (0.32): the arrow sticks in it at the height of the hit, and no spark passes through
+{
+  const wall = (x) => () => [{ x, z: 4, w: 0.1, d: 30, round: 0, c: 1, s: 0, lo: 0, hi: 20, tilt: 0, dome: 0, deck: false, mould: null, base: 0, size: 1 }]
+  const scene = new T.Scene(), fx = makeFX(scene, false), s = { ...world(), near: wall(8) }
+  fx.pulse(pulse('shot', { radius: 0.55, dest: { x: 13, z: 4 }, span: 0.5 }))
+  run(fx, s, 1)
+  const arrows = scene.children.find((o) => o.isInstancedMesh && o.geometry.parameters?.depth === 0.9), m = new T.Matrix4()
+  arrows.getMatrixAt(0, m)
+  const at = new T.Vector3().setFromMatrixPosition(m)
+  assert(fx.marks().arrows === 1 && at.x > 7.3 && at.x < 7.9 && at.y > 2, `the arrow stands in the wall (x ${at.x.toFixed(2)}, y ${at.y.toFixed(2)})`)
+  const room = new T.Scene(), sparks = makeFX(room, false), there = { ...world(), near: wall(4) }
+  sparks.pulse(pulse('burst', { radius: 5 }))
+  const pos = room.children.find((o) => o.isPoints).geometry.attributes.position.array
+  const thrown = [...Array(pos.length / 3).keys()].filter((i) => pos[i * 3 + 1] > -500) // the hit's own, not the motes in the air
+  let far = -Infinity, looks = 0
+  const at4 = there.near
+  there.near = (p) => { looks++; return at4(p) }
+  for (let n = 0; n < 40; n++) {
+    sparks.tick(there, 0.02)
+    for (const i of thrown) if (pos[i * 3 + 1] > -500) far = Math.max(far, pos[i * 3])
+  }
+  assert(thrown.length > 5 && far < 3.95, `no spark beyond the wall's face at 3.9 (furthest ${far.toFixed(2)})`)
+  assert(looks < thrown.length * 8, `sparks share what they look up: ${looks} looks for ${thrown.length} sparks over 40 ticks`)
 }
 // 5. A ship's gun (0.23): a flash gone in a quarter second, smoke that hangs for seconds, swells and rides the wind; a ball in the sea throws a column that falls back
 {

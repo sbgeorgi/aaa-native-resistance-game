@@ -1,13 +1,14 @@
 import type { Act, Gesture, Species } from './quadruped'
-import type { Barrier, Simulation } from './simulation'
+import type { Simulation } from './simulation'
+import { deepest, type Girth } from './solids'
 import { angle, delta, dist, ground, rand, step, tau, type Point } from './world'
 
 // What the wild animals decide: graze, look about, take fright together, bolt round walls and water, drift home. Pure and repeatable.
-export const KIN: Record<Species, { hip: number; walk: number; top: number; accel: number; see: number; hear: number; turn: number; body: number; leash: number }> = {
-  coati: { hip: 0.3, walk: 0.75, top: 4.4, accel: 7, see: 13, hear: 9, turn: 7, body: 0.24, leash: 30 },
-  tapir: { hip: 0.68, walk: 0.8, top: 5.6, accel: 9, see: 14, hear: 11, turn: 4.2, body: 0.5, leash: 30 },
+export const KIN: Record<Species, { hip: number; walk: number; top: number; accel: number; see: number; hear: number; turn: number; body: number; tall: number; leash: number }> = {
+  coati: { hip: 0.3, walk: 0.75, top: 4.4, accel: 7, see: 13, hear: 9, turn: 7, body: 0.24, tall: 0.45, leash: 30 },
+  tapir: { hip: 0.68, walk: 0.8, top: 5.6, accel: 9, see: 14, hear: 11, turn: 4.2, body: 0.5, tall: 1, leash: 30 },
   // it dashes, but never far from the place the field guide sends you to
-  iguana: { hip: 0.1, walk: 0.35, top: 3.2, accel: 14, see: 7, hear: 4.5, turn: 9, body: 0.2, leash: 3.2 },
+  iguana: { hip: 0.1, walk: 0.35, top: 3.2, accel: 14, see: 7, hear: 4.5, turn: 9, body: 0.2, tall: 0.2, leash: 3.2 },
 }
 export type State = 'stand' | 'graze' | 'walk' | 'rest' | 'alert' | 'hop' | 'flee' | 'skid' | 'sniff' | 'look' | 'shake' | 'scratch' | 'rear' | 'bob'
 const ACTS: State[] = ['sniff', 'look', 'shake', 'scratch', 'rear', 'bob']
@@ -16,32 +17,23 @@ export type Animal = ReturnType<typeof makeAnimal>
 export function makeAnimal(species: Species, at: Point, seed: number, troop = 0) {
   const rng = rand(Math.floor(seed * 7919) + 17)
   return {
-    species, troop, seed, rng, near: nothing(), p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, goal: { x: at.x, z: at.z },
+    species, troop, seed, rng, y: ground(at), p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, goal: { x: at.x, z: at.z },
     yaw: rng() * tau, speed: 0, fear: 0, state: 'stand' as State, t0: 0, until: rng() * 3, side: rng() < 0.5 ? -1 : 1,
     g: { speed: 0, turn: 0, graze: false, alert: false, lie: false, flee: false, skid: false, act: '' as Act, k: 0, look: 0, hop: -1 } as Gesture,
   }
 }
 
-// A world holds thousands of barriers: each animal keeps the few around it and looks again after 3 m
-type Near = { list: Barrier[]; of: Barrier[] | null; size: number; x: number; z: number }
-const nothing = (): Near => ({ list: [], of: null, size: 0, x: 0, z: 0 })
-function around(n: Near, p: Point, s: Simulation) {
-  if (n.of === s.barriers && n.size === s.barriers.length && Math.abs(p.x - n.x) < 3 && Math.abs(p.z - n.z) < 3) return n.list
-  n.of = s.barriers; n.size = s.barriers.length; n.x = p.x; n.z = p.z
-  n.list.length = 0
-  for (const w of s.barriers) if (Math.abs(w.x - p.x) < w.r + 8 && Math.abs(w.z - p.z) < w.r + 8) n.list.push(w) // 8: the longest look ahead and the 3 m
-  return n.list
-}
-// Dry, not a cliff, and no wall or trunk in the way, from p out to d along yaw
-function clear(p: Point, yaw: number, d: number, body: number, near: Barrier[]) {
+// Dry, not a cliff, and nothing solid in the way, from p out to d along yaw; `up` is what the feet stand above the ground
+function clear(p: Point, yaw: number, d: number, body: Girth, up: number, s: Simulation) {
   const h0 = ground(p)
   for (let k = 1; k <= 3; k++) {
-    const r = Math.max(body, (d * k) / 3), q = step(p, yaw, r), h = ground(q)
+    const r = Math.max(body.r, (d * k) / 3), q = step(p, yaw, r), h = ground(q)
     if (h < 0.12 || Math.abs(h - h0) > r * 0.9 + 0.08) return false
-    for (const w of near) if (w.h > h + 0.15 && dist(q, w) < w.r + body) return false
+    if (deepest(s.near(q), q.x, q.z, h + up, body) > 0) return false
   }
   return true
 }
+const GIRTH: Girth = { r: 0, tall: 0 }, FROM = { x: 0, z: 0 }
 
 const go = (a: Animal, state: State, t: number, span: number) => { a.state = state; a.t0 = t; a.until = t + span }
 
@@ -125,13 +117,17 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
   if (skid) pace = 0
 
   // ---- whiskers: look ahead and go round
-  const near = around(a.near, a.p, s)
+  GIRTH.r = k.body; GIRTH.tall = k.tall
+  FROM.x = a.p.x; FROM.z = a.p.z
   if (pace > 0) {
+    const up = Math.max(0, a.y - ground(a.p))
+    // whoever already stands in something is led out below, whichever way it goes
+    const caught = deepest(s.near(a.p), a.p.x, a.p.z, a.y, GIRTH) > 0.01
     const probe = 1.2 + 0.55 * a.speed
     let found = false
     for (const off of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.7]) {
       const yaw = want + off * a.side
-      if (!clear(a.p, yaw, probe, k.body, near)) continue
+      if (!caught && !clear(a.p, yaw, probe, GIRTH, up, s)) continue
       want = yaw; found = true
       if (Math.abs(off) > 0.5) a.side = Math.sign(off * a.side) // keeps to the side it chose
       break
@@ -154,12 +150,6 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
   // the lizard's place is where the field guide sends you: it never gets out of reach of it
   const out = a.species === 'iguana' ? dist(a.p, a.home) : 0
   if (out > k.leash) { a.p.x = a.home.x + ((a.p.x - a.home.x) * k.leash) / out; a.p.z = a.home.z + ((a.p.z - a.home.z) * k.leash) / out }
-  for (const w of near) {
-    const r = w.r + k.body
-    if (Math.abs(a.p.x - w.x) >= r || Math.abs(a.p.z - w.z) >= r || w.h <= ground(a.p) + 0.15) continue
-    const gap = dist(a.p, w)
-    if (gap < r && gap > 1e-4) { a.p.x = w.x + ((a.p.x - w.x) * r) / gap; a.p.z = w.z + ((a.p.z - w.z) * r) / gap }
-  }
   // bodies do not share a spot
   for (const o of herd) {
     if (o === a) continue
@@ -168,6 +158,9 @@ export function thinkAnimal(a: Animal, s: Simulation, herd: Animal[], t: number,
     const next = { x: a.p.x + ((a.p.x - o.p.x) / gap) * (r - gap) * 0.5, z: a.p.z + ((a.p.z - o.p.z) / gap) * (r - gap) * 0.5 }
     if (ground(next) > 0.08) { a.p.x = next.x; a.p.z = next.z }
   }
+  // the whole way of this tick against the solids, then onto whatever carries it there
+  if (!s.below) s.confine(a.p, FROM, a.y, GIRTH)
+  a.y = s.footing(a.p, a.y)
 
   const span = Math.max(0.01, a.until - a.t0), kk = Math.max(0, Math.min(1, (t - a.t0) / span))
   g.speed = a.speed
@@ -205,10 +198,11 @@ export function perIsland<V, S extends { time: number } = Simulation>(make: (sit
 }
 
 // Shore crabs scuttle sideways in bursts, then sit. Come close and one squares up with its claws raised; closer still and it runs.
-export type Crab = { p: Point; home: Point; yaw: number; dir: number; speed: number; threat: number; until: number; moving: boolean; rng: () => number; near: Near }
+export type Crab = { p: Point; home: Point; yaw: number; dir: number; speed: number; threat: number; until: number; moving: boolean; rng: () => number; y: number }
+const CRAB: Girth = { r: 0.3, tall: 0.15 }
 export function makeCrab(at: Point, seed: number): Crab {
   const rng = rand(Math.floor(seed * 6151) + 5)
-  return { p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, yaw: rng() * tau, dir: rng() < 0.5 ? -1 : 1, speed: 0, threat: 0, until: rng() * 2, moving: false, rng, near: nothing() }
+  return { p: { x: at.x, z: at.z }, home: { x: at.x, z: at.z }, yaw: rng() * tau, dir: rng() < 0.5 ? -1 : 1, speed: 0, threat: 0, until: rng() * 2, moving: false, rng, y: ground(at) }
 }
 export function thinkCrab(c: Crab, s: Simulation, t: number, dt: number, scared = false) {
   if (dt <= 0) return
@@ -227,17 +221,20 @@ export function thinkCrab(c: Crab, s: Simulation, t: number, dt: number, scared 
   c.threat += ((threat ? 1 : 0) - c.threat) * Math.min(1, dt * 8)
   // away from a foot it goes in bursts with a short stop between, and does not stop with the hero on top of it
   c.speed = flee ? (d < 2 || t % 0.8 < 0.62 ? 1.9 : 0) : threat || !c.moving ? 0 : 0.55
+  c.y = s.footing(c.p, c.y)
   if (!c.speed) return
-  const near = around(c.near, c.p, s), from = angle(s.j, c.p)
+  const from = angle(s.j, c.p)
   // fleeing with water or a wall in the way, it slides off to one side of it
   for (const off of flee ? AWAY : AHEAD) {
     const heading = flee ? from + off * c.dir : c.yaw + (c.dir * Math.PI) / 2, next = step(c.p, heading, c.speed * dt), h = ground(next)
-    if (h < -0.22 || dist(next, c.home) > 20 || near.some((w) => w.h > h && Math.abs(w.x - next.x) < w.r + 0.3 && dist(next, w) < w.r + 0.3)) continue
+    if (h < -0.22 || dist(next, c.home) > 20 || deepest(s.near(next), next.x, next.z, Math.max(h, c.y), CRAB) > 0) continue
     if (flee) {
       const left = delta(c.yaw, heading - Math.PI / 2), right = delta(c.yaw, heading + Math.PI / 2)
       c.yaw += (Math.abs(left) < Math.abs(right) ? left : right) * Math.min(1, dt * 12)
     }
+    if (!s.below) s.confine(next, c.p, c.y, CRAB)
     c.p = next
+    c.y = s.footing(next, c.y)
     return
   }
   c.dir = -c.dir; c.speed = 0

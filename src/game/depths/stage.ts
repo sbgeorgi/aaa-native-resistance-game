@@ -3,7 +3,7 @@
 import { flame as fireCard } from '../flame'
 import * as T from 'three'
 import { batch, install } from '../village'
-import { D, FLOOR, GATE, OX, OZ, PIT, SOLID, W, type Room } from '../dungeon-plan'
+import { D, FLOOR, GATE, OX, OZ, PIT, SOLID, STEPS, W, type Room } from '../dungeon-plan'
 import type { Dungeon } from '../dungeon'
 import type { Point } from '../world'
 import type { Simulation } from '../simulation'
@@ -236,17 +236,7 @@ function bedrock(m: Mesher, material: T.Material, plan: Dungeon['plan']) {
 }
 
 function floors(m: Mesher, material: T.Material, ceiling: T.Material, plan: Dungeon['plan']) {
-  const stair = (x: number, z: number) => {
-    const n = plan.at(x, z), l = n < 0 ? undefined : plan.links[plan.owner[n] - 1000]
-    return l && Math.abs(l.h1 - l.h0) > 0.05 && Math.abs(plan.high[n] - l.h0) > 0.01 && Math.abs(plan.high[n] - l.h1) > 0.01 ? l : undefined
-  }
-  // on a stair the tread under (x, z); elsewhere the floor the hero walks
-  const tread = (x: number, z: number) => {
-    const l = stair(x, z)
-    const cz = l && l.dir === 0 ? (Math.floor((z - OZ) * 3) + 0.5) / 3 + OZ : z, cx = l && l.dir !== 0 ? (Math.floor((x - OX) * 3) + 0.5) / 3 + OX : x
-    const y = plan.floor({ x: cx, z: cz })
-    return l ? l.h0 + Math.round((y - l.h0) / 0.17) * 0.17 : y
-  }
+  const stair = (x: number, z: number) => plan.stair(x, z), tread = (x: number, z: number) => plan.tread(x, z)
   for (let k = 0; k < D; k++)
     for (let i = 0; i < W; i++) {
       const t = plan.grid[k * W + i]
@@ -262,8 +252,8 @@ function floors(m: Mesher, material: T.Material, ceiling: T.Material, plan: Dung
         continue
       }
       const along = l.dir === 0
-      for (let s = 0; s < 3; s++) {
-        const a = s / 3, b = (s + 1) / 3
+      for (let s = 0; s < STEPS; s++) {
+        const a = s / STEPS, b = (s + 1) / STEPS
         const [x0, x1, z0, z1] = along ? [x, x + 1, z + a, z + b] : [x + a, x + b, z, z + 1]
         const y = tread((x0 + x1) / 2, (z0 + z1) / 2)
         quad(m, material, [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], 0.5, 1)
@@ -1476,15 +1466,7 @@ export function buildStage({ dungeon, depth, kit, theme, mural, low }: StageInpu
     }
   }
   // watch stones in the inner corners of the rooms
-  for (const r of plan.rooms) {
-    if (r.round) continue
-    for (const sx of [-1, 1])
-      for (const sz of [-1, 1]) {
-        const x = r.x + sx * (r.w / 2 - 0.55), z = r.z + sz * (r.d / 2 - 0.55)
-        if (plan.tile(x, z) !== FLOOR || plan.tile(x + sx, z) !== SOLID || plan.tile(x, z + sz) !== SOLID || !free(x, z, 1.1)) continue
-        carve('WatchStone', x, floorAt(x, z) - 0.12, z, r.kind === 'boss' || r.kind === 'arena' ? 3.4 : 2.3, Math.atan2(-sx, -sz))
-      }
-  }
+  for (const w of plan.watch) carve('WatchStone', w.x, w.y - 0.12, w.z, w.h, w.yaw)
 
   // ---------------------------------------------------------------- seals, mural, the way out
   const disc = (p: Point, radius: number) => {

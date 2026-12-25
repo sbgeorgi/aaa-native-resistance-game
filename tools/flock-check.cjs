@@ -160,6 +160,17 @@ market.s.barriers = [{ ...stand, r: 1.1, h: 99, k: 'stall', top: ridgeY, yaw: 0.
 run(market, 8)
 const sat = market.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(stand, x) < 2))
 ok(sat && sat.every((b) => b.state === 'ground' && Math.abs(b.y - ridgeY) < 0.05 && Math.abs((b.x - stand.x) * Math.sin(0.6) + (b.z - stand.z) * Math.cos(0.6)) < 0.05), 'a flock along the stall ridge')
+// exact parts: thatch overhead is flown under, and macaws sit on a rock's real top, not on its circle
+const { part } = require('../src/game/solids.ts')
+const crag = { x: HOME.x + 30, z: HOME.z }, base = ground(crag), stone = { ...crag, r: 3, h: base + 2.5, k: 'boulder', parts: [part(crag.x, crag.z, 1.5, 1.5, 0.3, 0, base - 1, base + 2.5, true)] }
+const thatch = { ...crag, r: 3, h: base + 5, parts: [part(crag.x, crag.z, 0, 0, 3, 0, base + 3, base + 5)] }
+ok(solidAt(thatch, crag.x, base + 1, crag.z) === -Infinity && solidAt(thatch, crag.x, base + 3.5, crag.z) === base + 5, 'under the thatch is open air')
+ok(solidAt(stone, crag.x + 2.5, base + 1, crag.z) === -Infinity && solidAt(stone, crag.x, base + 1, crag.z) === base + 2.5, 'a rock is as wide as it is drawn')
+const perch = make()
+perch.s.barriers = [stone]
+run(perch, 8)
+const sits = perch.sim.flocks.filter((f) => f.kind === 'macaw').map((f) => f.birds).find((b) => b.every((x) => dist(crag, x) < 2))
+ok(sits && sits.every((b) => b.state === 'ground' && Math.abs(b.y - base - 2.5) < 0.05), 'a flock on top of a rock')
 const sea = make()
 Object.assign(sea.s, { sailing: true, barriers: [] })
 run(sea, 20)

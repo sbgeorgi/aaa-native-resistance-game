@@ -668,7 +668,8 @@ export class Gunnery {
     if (mark?.heat && s.j.settings.difficulty !== 'Story') mark.heat-- // a loss takes the corsairs here down a step
     this.queue.length = this.balls.length = this.taken = 0
     s.combat.reset()
-    const b = this.w.board(site)
+    const at = this.w.board(site), b = { x: at.x, z: at.z }
+    s.confine(b, undefined, Math.max(-0.7, s.floor(b)))
     s.j.x = b.x
     s.j.z = b.z
     s.y = Math.max(-0.7, s.floor(b))
@@ -813,7 +814,7 @@ export class Gunnery {
     const mine = j.aboard >= 4, share = mine ? (v.big ? 0.5 : 0.2) : v.big ? 0.85 : 0.5, nx = (K.x / K.gap) * over, nz = (K.z / K.gap) * over
     P.x = j.x + nx * share
     P.z = j.z + nz * share
-    if (s.floor(P) < -1.4) (j.x = P.x), (j.z = P.z)
+    if (s.floor(P) < -1.4 && s.hullClear(P)) (j.x = P.x), (j.z = P.z)
     P.x = m.x - nx * (1 - share)
     P.z = m.z - nz * (1 - share)
     if (s.floor(P) < -1.4) (m.x = P.x), (m.z = P.z)

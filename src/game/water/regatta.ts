@@ -71,7 +71,7 @@ function ghostOf(t: Trial, best: number): Ghost | undefined {
   if (!best) return
   try {
     const g = JSON.parse(localStorage.getItem(GHOST + t.id) ?? 'null') as Ghost | null
-    const list = (a: unknown) => Array.isArray(a) && a.length <= 6000 && a.every(Number.isFinite)
+    const list = (a: unknown) => Array.isArray(a) && a.length <= 6000 && a.every((v) => Number.isFinite(v))
     return g && g.t === best && list(g.s) && g.s.length === t.marks.length && list(g.p) ? g : undefined
   } catch {
     return
@@ -461,7 +461,10 @@ export class Regatta {
     if (to.y && s.diving && dist(to, s.j) < 12) s.y = Math.max(s.y, to.y - 0.5)
     r.tide += ((offLeg(s.j, from, to) < LANE ? 1 : 0) - r.tide) * (1 - Math.exp(-dt * 3))
     const at = step(s.j, angle(from, to), r.tide * dt)
-    if (ground(at) < -0.8) Object.assign(s.j, at)
+    if (ground(at) < -0.8) {
+      s.confine(at, s.j, s.y)
+      Object.assign(s.j, at)
+    }
   }
   private launch(r: Run, how: NonNullable<Run['launch']>) {
     const s = this.s, perk = this.w.perk('clean_start')
@@ -543,7 +546,7 @@ export class Regatta {
     if (deep > 0.2 && !swim && s.time - this.bumpT > 0.9) {
       this.bumpT = s.time
       const me = { x: s.j.x - (p.x - x) * 0.5, z: s.j.z - (p.z - z) * 0.5 }
-      if (ground(me) < -0.8) Object.assign(s.j, me)
+      if (ground(me) < -0.8 && s.hullClear(me)) Object.assign(s.j, me)
       s.sailSpeed *= 0.9
       o.v *= 0.9
       s.shake = Math.max(s.shake, 0.14)

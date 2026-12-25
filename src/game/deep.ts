@@ -10,6 +10,8 @@ import type { Pin, PinKind } from './living'
 import { killXp } from './progression'
 import type { Coffer, Prompt, Simulation } from './simulation'
 import { sound } from './sound'
+import { gap, PASSES, push, STEP, type Girth, type Part } from './solids'
+import { sunken } from './water/deep-shapes'
 import { angle, clamp, dist, ground, nearSite, step, tau, type Point } from './world'
 
 /** Depth is metres under the surface */
@@ -28,6 +30,7 @@ export type Ink = Point & { y: number; r: number; left: number; total: number }
 export const OLD_TOOTH = 'The Old Tooth'
 const COURT = '4:ruin:0', FREED = 'oldtooth' // Guaní's ball court
 const RANGE = 90, REACH = 2.5, HEIGHT = 2.2, UNDER = -1.2
+const DIVER: Girth = { r: 0.4, tall: 0.8 } // she lies along the water
 const GRIP: Partial<Record<ThingKind, number>> = { oyster: 0.6, clam: 0.8, chest: 1.2, carved: 1.2, sungold: 1.2, strongbox: 2, conch: 0.5 }
 // Seconds until it is back; a sun-gold chest opens once. All but a ray's count on over a reload
 const BACK: Partial<Record<ThingKind, number>> = { oyster: 300, clam: 600, chest: 600, carved: 1800, strongbox: 1800, ray: 60 }
@@ -106,7 +109,48 @@ export class Deep {
   }
   /** A sheer face under water (a blue hole's shaft, the end of a shelf) is a wall: a step that would pop a swimmer at depth y up it */
   walled(p: Point, y: number) {
-    return y < UNDER && this.floorAt(p) > y + (y < PLAIN - .1 ? .1 : .6)
+    if (y >= UNDER) return false
+    const margin = y < PLAIN - .1 ? .1 : .6, j = this.sim.j, mx = p.x - j.x, mz = p.z - j.z, solid = this.solids(p)
+    // wrecks, walls and arches: moved out of them, so she slides along
+    for (let n = 0; n < PASSES && push(solid, p, y, DIVER); n++);
+    if (this.floorAt(p) <= y + margin) return false
+    // a slope or a lip: back down it, so she slides along; run at steeply it stops her (and lifts a diver)
+    for (let n = 0; n < 6 && this.floorAt(p) > y + margin; n++) {
+      const x = p.x, z = p.z
+      p.x = x + .2; let gx = this.floorAt(p)
+      p.x = x - .2; gx -= this.floorAt(p)
+      p.x = x; p.z = z + .2; let gz = this.floorAt(p)
+      p.z = z - .2; gz -= this.floorAt(p)
+      p.z = z
+      const len = Math.hypot(gx, gz)
+      if (!len) return true
+      p.x -= (gx / len) * .04
+      p.z -= (gz / len) * .04
+    }
+    return this.floorAt(p) > y + margin || (p.x - j.x) * mx + (p.z - j.z) * mz < (mx * mx + mz * mz) * .7
+  }
+  private works = new Map<string, Part[]>()
+  private round: Part[] = []
+  /** The solid boxes of the sunken works round a point */
+  solids(p: Point) {
+    const out = this.round
+    out.length = 0
+    for (const a of this.near) {
+      if (dist(p, a) > a.r + 8) continue
+      let list = this.works.get(a.id)
+      if (!list) this.works.set(a.id, (list = sunken(a, (q) => this.floorAt(q))))
+      for (const o of list) if (Math.abs(o.x - p.x) < 5 && Math.abs(o.z - p.z) < 5) out.push(o)
+    }
+    return out
+  }
+  /** A diver comes to rest on top of them and stops under them */
+  private rest() {
+    const s = this.sim, j = s.j
+    for (const o of this.solids(j)) {
+      if (gap(o, j.x, j.z) > 0) continue
+      if (s.y < o.hi && o.hi - s.y <= STEP) (s.y = o.hi), (s.vy = Math.max(0, s.vy))
+      else if (s.y < o.lo && s.y + DIVER.tall > o.lo && s.y + DIVER.tall - o.lo <= STEP) (s.y = o.lo - DIVER.tall), (s.vy = Math.min(0, s.vy))
+    }
   }
   gulp(seconds: number) {
     this.bonus = seconds
@@ -193,7 +237,7 @@ export class Deep {
   update(dt: number) {
     const s = this.sim, j = s.j
     this.air = false
-    if (this.submerged) this.dived = true
+    if (this.submerged) (this.dived = true), this.rest()
     else if (this.dived && this.bonus) {
       this.bonus = 0
       s.breath = Math.min(s.breath, s.maxBreath)
@@ -347,7 +391,9 @@ export class Deep {
     // a bite that kills: nothing ticks while he falls, so the hand is still "held" when he stands up at home
     if (p && dist(j, p) > 3) this.pinned = null
     else if (p) {
-      Object.assign(j, { x: p.x, z: p.z })
+      const back = { x: p.x, z: p.z }
+      s.confine(back, j, p.y)
+      Object.assign(j, back)
       s.y = p.y
       s.vx = s.vz = s.vy = 0
       if ((p.left -= dt) <= 0 || s.dying > 0) this.pinned = null

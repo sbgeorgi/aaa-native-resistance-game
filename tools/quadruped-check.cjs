@@ -104,6 +104,18 @@ for (const n of ['coati', 'tapir', 'iguana']) {
       for (let i = 0; i < 4; i++) assert.ok(sole(q, i, P).y > -0.03, `${n}: paw ${i} at ${P.y.toFixed(3)} during ${JSON.stringify(g)}`)
     }
 }
+// on a 40 degree slope, up and down, a standing foot is on the ground: the body comes down until every leg reaches
+for (const n of ['coati', 'tapir']) for (const way of [1, -1]) {
+  const floor = (x, z) => -z * way * 0.839, q = bindQuadruped(shipped(n), n, floor)
+  let worst = 0
+  for (let f = 0; f < 480; f++) {
+    q.root.position.set(0, floor(0, -f / 60), -f / 60)
+    animateQuadruped(q, 1 / 60, f / 60, { speed: 1, turn: 0 })
+    q.root.updateMatrixWorld(true)
+    if (f > 120) q.legs.forEach((l, i) => { if (!l.swing) { sole(q, i, P); worst = Math.max(worst, Math.abs(P.y - floor(P.x, P.z))) } })
+  }
+  assert.ok(worst < 0.06, `${n}: a foot ${(worst * 100).toFixed(0)} cm off a slope`)
+}
 // a grown or shrinking animal keeps its tail: the lengths once compounded the scale every frame and knotted it
 for (const scale of [0.5, 1.3]) {
   const root = shipped('coati'), q = bindQuadruped(root, 'coati', () => 0), length = () => q.tail[q.tail.length - 1].o.getWorldPosition(P).distanceTo(q.tail[0].o.getWorldPosition(new T.Vector3()))

@@ -1,10 +1,10 @@
 // World damage: what a swing leaves behind in the scenery. Only small integers are saved (per island,
 // keyed by a 2 m cell and the kind), the rubble is regenerated from them. Hits here change visuals only.
-import { angle, delta, dist, islands, rand, step, type Point } from './world'
+import { angle, delta, dist, ground, islands, rand, step, type Point } from './world'
 import type { Journey } from './journey'
 import type { Barrier, Simulation } from './simulation'
 import type { Zone } from './zones'
-import { ray } from './solids'
+import { ray, type Part } from './solids'
 import { sound } from './sound'
 
 export const KIND = { palm: 0, plant: 1, boulder: 2, hut: 3, prop: 4, column: 5, stall: 6 } as const
@@ -92,7 +92,7 @@ export const SURFACE: Record<Kind, { color: number; sound: 'chop' | 'clink' | 'c
   stall: { color: 0x9a7b4f, sound: 'chop', chips: 3 },
 }
 
-export type ScarEvent = { island: number; id: number; k: Kind | 'cut'; state: number; x: number; z: number; y: number; size: number; cut?: number[] }
+export type ScarEvent = { island: number; id: number; k: Kind | 'cut'; state: number; x: number; z: number; y: number; size: number; cut?: number[]; yaw?: number } // yaw: the way the blow went, a felled tree goes with it
 export type Shard = { dx: number; dy: number; dz: number; sx: number; sy: number; sz: number; yaw: number; color: number }
 // The loose pieces a scar leaves, from its id alone so a reload draws the same heap
 export function rubble(e: Pick<ScarEvent, 'id' | 'k' | 'state' | 'size'>) {
@@ -111,22 +111,52 @@ export function rubble(e: Pick<ScarEvent, 'id' | 'k' | 'state' | 'size'>) {
   return { shards: out, soot: e.k === 'hut' ? r * (e.state >= 2 ? 1.2 : 0.85) : e.k === 'prop' || (e.k === 'palm' && e.state === 2) ? 0.5 + r * 0.3 : 0 }
 }
 
-// First solid circle crossing the segment a-b that stands above the strike height (an end inside a circle is not cover)
-export function blocker(bs: Barrier[], a: Point, b: Point, y: number) {
-  const dx = b.x - a.x, dz = b.z - a.z, len = dx * dx + dz * dz
+// First solid on the straight line from a, `y` high, to b, `to` high (chest height over b's own feet where b tells them, else level:
+// the bare ground under a foe on a rock is inside the rock): exact parts where a thing has them, else its circle, and an end inside a circle is not cover
+export function blocker(bs: Barrier[], a: Point, b: Point, y: number, to?: number) {
+  const on = (b as { on?: number }).on
+  to ??= on === undefined ? y : on + 0.9
+  const dx = b.x - a.x, dz = b.z - a.z, len = dx * dx + dz * dz, low = Math.min(y, to)
   let best: Barrier | undefined, bt = 2
   for (const w of bs) {
-    if (w.h <= y) continue
+    if (w.h <= low) continue
     if (w.parts) {
-      const t = ray(w.parts, a.x, y, a.z, b.x, y, b.z)
+      const t = ray(w.parts, a.x, y, a.z, b.x, to, b.z)
       if (t < bt && t < 1) { bt = t; best = w }
       continue
     }
     const t = len ? clamp(((w.x - a.x) * dx + (w.z - a.z) * dz) / len, 0, 1) : 0
-    if (Math.hypot(a.x + dx * t - w.x, a.z + dz * t - w.z) >= w.r || dist(a, w) < w.r || dist(b, w) < w.r) continue
+    if (w.h <= y + (to - y) * t || Math.hypot(a.x + dx * t - w.x, a.z + dz * t - w.z) >= w.r || dist(a, w) < w.r || dist(b, w) < w.r) continue
     if (t < bt) { bt = t; best = w }
   }
   return best
+}
+
+const mid = { x: 0, z: 0 }
+/** A shot or a throw from a to b that bows `lift` metres upward: the share of the way flown to the first part in it, 1 when it gets there */
+export function flight(s: Simulation, ax: number, ay: number, az: number, bx: number, by: number, bz: number, lift = 0) {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2)) // short pieces: near() looks only round one spot
+  let x = ax, y = ay, z = az
+  for (let k = 1; k <= n; k++) {
+    const f = k / n, nx = ax + (bx - ax) * f, ny = ay + (by - ay) * f + Math.sin(Math.PI * f) * lift, nz = az + (bz - az) * f
+    mid.x = (x + nx) / 2
+    mid.z = (z + nz) / 2
+    const t = ray(s.near(mid), x, y, z, nx, ny, nz, 0.03)
+    if (t < 1) return (k - 1 + t) / n
+    x = nx; y = ny; z = nz
+  }
+  return 1
+}
+
+// How far a swing gets before it meets the exact shape, looking every few degrees across its arc; `at` is where. Infinity: it misses
+function met(parts: Part[], from: Point, y: number, facing: number, cone: number, far: number) {
+  let d = Infinity, at = from
+  const n = Math.ceil(cone / 0.15)
+  for (let i = -n; i <= n; i++) {
+    const yaw = facing + (n ? (cone * i) / n : 0), end = step(from, yaw, far), t = ray(parts, from.x, y, from.z, end.x, y, end.z, 0.2)
+    if (t < 1 && t * far < d) { d = t * far; at = step(from, yaw, d) }
+  }
+  return { d, at }
 }
 
 export class World {
@@ -158,8 +188,8 @@ export class World {
     const s = this.s, j = s.j, island = s.islandId
     if (s.below || s.sailing || s.swimming || !s.barriers.length && !this.plants.size) return 0
     const strike = s.y + 0.9, cone = zone === 'thrust' ? 0.5 : 1.05
-    const feel = (w: Point, k: Kind, ring = true) => {
-      const at = step(w, angle(w, origin), (w as Barrier).r ?? 0), c = SURFACE[k]
+    const feel = (w: Point, k: Kind, ring = true, at = step(w, angle(w, origin), (w as Barrier).r ?? 0)) => {
+      const c = SURFACE[k]
       const stone = c.sound === 'clink'
       for (let n = stone ? 3 : 1; n--;) s.pulse('step', 0.9, at, c.color) // a rock throws up a heavier puff of dust
       if (ring) s.pulse('spark', 0.5 + c.chips * 0.1, at, c.color, undefined, undefined, undefined, stone ? 0 : undefined)
@@ -167,21 +197,33 @@ export class World {
     }
     let edits = 0
     if (reach > 5) { // an arrow or bolt that ends in the scenery: chip, ring, no damage
-      const wall = blocker(s.barriers, origin, step(origin, facing, reach), strike)
-      if (wall?.k) { feel(wall, wall.k); edits++ }
+      const end = step(origin, facing, reach)
+      let wall = blocker(s.barriers, origin, end, strike, Math.max(0, ground(end)) + 0.9)
+      // stone drawn by one solid for many circles (the temple, the Lintel) has no kind: the circle the shot ends at answers for it
+      if (!wall?.k) wall = s.barriers.find((w) => !!w.k && !!w.parts && !w.parts.length && dist(end, w) < w.r + 0.3)
+      if (wall?.k) {
+        const hit = wall.parts?.length ? met(wall.parts, origin, strike, facing, 0, reach) : undefined
+        feel(wall, wall.k, true, hit && hit.d < Infinity ? hit.at : undefined)
+        edits++
+      }
     } else {
-      const near = s.barriers
+      const near: { w: Barrier; d: number; at?: Point }[] = []
+      for (const w of s.barriers) {
         // a blade reaches down to a pot (0.8 m) though a pot is no cover: anything above the shins can be struck
-        .filter((w) => w.k && w.h > s.y + 0.3 && !(w.k === 'palm' && w.s === 2) && dist(origin, w) < reach + w.r + 0.25 &&
-          Math.abs(delta(facing, angle(origin, w))) < cone + Math.atan2(w.r, Math.max(0.5, dist(origin, w))))
-        .sort((u, v) => dist(origin, u) - dist(origin, v))
-      for (const w of near.slice(0, 3)) {
+        if (!w.k || w.h <= s.y + 0.3 || (w.k === 'palm' && w.s === 2) || dist(origin, w) >= reach + w.r + 0.25) continue
+        if (w.parts?.length) { // the drawn shape, not the circle round it: a corner is there, the air beside a wall is not
+          const hit = met(w.parts, origin, s.y + 0.5, facing, cone, reach + 0.25)
+          if (hit.d < Infinity) near.push({ w, d: hit.d, at: hit.at })
+        } else if (Math.abs(delta(facing, angle(origin, w))) < cone + Math.atan2(w.r, Math.max(0.5, dist(origin, w)))) near.push({ w, d: dist(origin, w) - w.r })
+      }
+      near.sort((u, v) => u.d - v.d)
+      for (const { w, at } of near.slice(0, 3)) {
         const k = w.k!, was = w.s ?? 0
         let next = was
         if (k === 'palm') next = was === 0 ? 1 : 2
         else if (k === 'prop') next = 2
         else if (k === 'stall') { const n = (this.hits.get(w.id!) ?? 0) + 1; this.hits.set(w.id!, n); if (n >= 2 && was === 0) next = 1 }
-        const e: ScarEvent = { island, id: w.id!, k, state: next, x: w.x, z: w.z, y: s.floor(w), size: w.r }
+        const e: ScarEvent = { island, id: w.id!, k, state: next, x: w.x, z: w.z, y: s.floor(w), size: w.r, yaw: facing }
         if (next > was) {
           w.s = next
           if (k === 'palm' && next === 2) { w.r = 0.25; w.h = s.floor(w) + 0.6 } // a stump is a low circle
@@ -190,7 +232,7 @@ export class World {
           this.events.push(e)
           s.persist()
         }
-        feel(w, k, next === was)
+        feel(w, k, next === was, at)
         edits++
         if (k !== 'prop') break // a solid thing stops the swing
       }

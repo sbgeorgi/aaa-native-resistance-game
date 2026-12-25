@@ -8,6 +8,9 @@ import { dressCourtProp } from './sanctum'
 import { DEPTH_THEMES } from './depths/themes'
 import { shrineSpot, steleSpots } from './places'
 import { lighten, type ScanSpots } from './scan-kit'
+import { height, shape } from './shapes'
+import { stoneForm } from './moulds'
+import { rock } from './solids'
 import type { Barrier } from './simulation'
 import { digSite, islands, rand, roadX, smooth, type Point, type Site } from './world'
 
@@ -244,7 +247,12 @@ type Ctx = {
 export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { assets, stone, y, busy, mark, scans }: Ctx) {
   const i = a.id, d = digSite(i), at = (x: number, z: number) => ({ x: d.x + x, z: d.z + z }), rng = rand(6007 + i * 17)
   // each stands at its own height: the camera clears the low ones and comes round in front of the tall ones
-  const post = (o: T.Object3D, p: Point, r: number) => { mark(p, r, new T.Box3().setFromObject(o).max.y - y(p), 'column') }
+  // the drawn shape goes on as parts alone: r stays the circle that the scatter after this asks busy() about, so no island moves
+  const post = (o: T.Object3D, p: Point, r: number, name: string) => {
+    const b = mark(p, r, new T.Box3().setFromObject(o).max.y - y(p), 'column'), lean = -Math.sin(o.rotation.z) * o.scale.x // a leaning marker's slab is off its foot
+    b.parts = shape(name, o.position.x + lean * Math.cos(o.rotation.y), o.position.y, o.position.z - lean * Math.sin(o.rotation.y), o.rotation.y, o.scale.x)
+    b.h = height(b.parts)
+  }
   const put = (source: T.Object3D, p: Point, yaw = 0, size = 1, dy = 0, lean = 0) => {
     const o = source.clone()
     // the lowest corner of its foot, so nothing hangs in the air on a slope
@@ -296,20 +304,20 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
     for (const side of [-1, 1]) {
       const p = at(side * 3.7 + pavingBend(i, z), z)
       if (busy(p, 0.6)) continue
-      post(put(court.marker, p, (side * -Math.PI) / 2, 0.66, -0.15, n++ % 3 === 2 ? side * 0.16 : 0), p, 0.55)
+      post(put(court.marker, p, (side * -Math.PI) / 2, 0.66, -0.15, n++ % 3 === 2 ? side * 0.16 : 0), p, 0.55, 'marker')
     }
   const look = lookOf(i, court.brazier), glyph = (spiral ??= glyphGeometry())
   const carve = (o: T.Object3D) => o.add(new T.Mesh(glyph, look.glow))
   for (const p of steleSpots(i)) {
     const stele = put(court.stele, p, Math.PI, 1, -0.05)
     carve(stele)
-    post(stele, p, 0.6)
+    post(stele, p, 0.6, 'stele')
   }
   // the shrine: a squat stele with a turquoise heart that turns
   const shrine = shrineSpot(i)
   const altar = put(court.stele, shrine, Math.PI, 0.55, -0.05)
   carve(altar)
-  post(altar, shrine, 0.45)
+  post(altar, shrine, 0.45, 'stele')
   // the temple's own silhouette, a pair either side of its mouth
   const shapes = crest(i), stoneOf = (court.stele.getObjectByName('CourtStone') as T.Mesh | undefined)?.material as T.Material | undefined
   for (const side of [-1, 1]) {
@@ -322,7 +330,7 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
       mesh.receiveShadow = true
       group.add(mesh)
     }
-    post(put(group, p, side < 0 ? Math.PI : 0, 1.05, -0.1), p, 1)
+    post(put(group, p, side < 0 ? Math.PI : 0, 1.05, -0.1), p, 1, `crest${i}`)
   }
   const gem = new T.Mesh(new T.OctahedronGeometry(0.28), new T.MeshStandardMaterial({ color: 0x8ff5e4, emissive: 0x25c9b4, emissiveIntensity: 1.6, roughness: 0.25 }))
   gem.position.set(shrine.x, y(shrine) + 2.25, shrine.z)
@@ -352,7 +360,7 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
     fire.position.set(p.x, y(p) + 1.7, p.z)
     live.add(fire)
     fires.push(fire)
-    post(bowl, p, 0.58)
+    post(bowl, p, 0.58, 'brazier')
     sprite(p, 2.1, 2.2, flameGlow) // a glow at the coals, not a lamp the size of the stele
     // firelight on the ground, without a light: a lit point light here would recompile every material
     // laid on the ground: a flat sheet is cut by every rise into a hard-edged slab
@@ -374,8 +382,11 @@ export function templeApproach(still: T.Object3D, live: T.Object3D, a: Site, { a
       if (busy(p, size * 0.6)) continue
       // the lowest corner again: a cliff sized from its centre alone hangs over the downhill side
       const foot = Math.min(y(p), ...[-0.7, 0.7].flatMap((e) => [y({ x: p.x + e * size, z: p.z }), y({ x: p.x, z: p.z + e * size })]))
-      scans[side < 0 ? 'rock_face_01' : 'rock_face_02'].push({ ...p, y: foot - size * 0.35, yaw: Math.PI - side * 0.35, scale: size, light: 1.1, reach: 80 })
-      mark(p, size * 0.72, size, undefined, true)
+      const face = side < 0 ? 'rock_face_01' : 'rock_face_02', yaw = Math.PI - side * 0.35
+      scans[face].push({ ...p, y: foot - size * 0.35, yaw, scale: size, light: 1.1, reach: 80 })
+      const cliff = mark(p, size * 0.72, size, undefined, true)
+      cliff.parts = [rock(stoneForm(face), p.x, foot - size * 0.35, p.z, yaw, size)]
+      cliff.h = height(cliff.parts)
     }
 
   return {

@@ -6,6 +6,8 @@ import { angle, clamp, delta, dist, ground, mix, onPier, place, step, type Point
 import { BAITS, FISHES, fishById, fishLength, LEGENDS, weigh, type Bait, type Fish, type Habitat, type Legend } from './species'
 import { allJobs } from './jobs'
 import type { Waters } from './waters'
+import { gather, things } from '../lens'
+import { ray } from '../solids'
 
 export type Phase = 'idle' | 'ready' | 'aim' | 'fly' | 'wait' | 'take' | 'fight' | 'landed' | 'lost'
 export type Mood = 'run' | 'dive' | 'leap' | 'circle' | 'spent'
@@ -354,14 +356,12 @@ export class Angling {
     const s = this.s, across = bearing + Math.PI / 2
     this.camSide = s.sailing ? (Math.cos(delta(s.boatYaw, across)) > 0 ? -1 : 1) : ground(step(s.j, across, 3)) <= ground(step(s.j, across, -3)) ? 1 : -1
   }
+  private round = things()
   /** On foot a trunk or a hut must not stand between the lens and her */
   private hidden(x: number, y: number, z: number) {
-    const s = this.s, j = s.j, dx = x - j.x, dz = z - j.z, len2 = dx * dx + dz * dz || 1
-    for (const w of s.barriers) {
-      const t = clamp(((w.x - j.x) * dx + (w.z - j.z) * dz) / len2, 0.15, 1)
-      if (w.h > mix(s.y + 1, y, t) && Math.hypot(j.x + dx * t - w.x, j.z + dz * t - w.z) < w.r + (w.r > 1.2 ? 1.5 : 0.35)) return true // a hut's eaves reach out past its wall
-    }
-    return false
+    const s = this.s, j = s.j, near = this.round
+    gather(near, s.barriers, j, Math.hypot(x - j.x, z - j.z), () => true)
+    return ray(near.solid, j.x, s.y + 1.3, j.z, x, y, z, 0.25) < 1 || ray(near.thin, j.x, s.y + 1.3, j.z, x, y, z, 0.25) < 1
   }
   /** Which way she turns with the catch: toward the sun so the paint is lit, well off the bow so sail and yard stay behind her */
   private show(bearing: number) {
@@ -528,7 +528,7 @@ export class Angling {
     const s = this.s
     for (const m of [s.j.moored, ...s.traffic.vessels]) {
       if (!m || m.type < 3) continue
-      // the same waterline as her own hull in Simulation.hullClear
+      // a berth round her planks, wider than the drawn hull the rules sail (water/hull.ts)
       const [bow, stern, beam] = m.type >= 4 ? [12, 10, 5] : [4, 3, 1.3], fx = Math.sin(m.yaw), fz = -Math.cos(m.yaw)
       const dx = p.x - m.x, dz = p.z - m.z, along = dx * fx + dz * fz, across = dz * fx - dx * fz
       if (along < -stern || along > bow || Math.abs(across) >= beam) continue
@@ -545,7 +545,8 @@ export class Angling {
     if (this.tow < 0.15) return
     const b = angle(j, this.float), p = step(j, b, this.tow * dt)
     if (ground(p) < -1.4 && s.hullClear(p)) j.x = p.x, j.z = p.z
-    s.boatYaw += Math.sin(b - s.boatYaw) * dt * 0.5
+    const yaw = s.boatYaw + Math.sin(b - s.boatYaw) * dt * 0.5
+    if (s.hullClear(j, yaw)) s.boatYaw = yaw
     // the hull's wake and spray follow this
     s.speed = Math.max(s.speed, this.tow)
     if (Math.floor(this.t * 3) !== Math.floor((this.t - dt) * 3)) s.pulse('spray', 0.8 + this.tow * 0.4, step(j, s.boatYaw, 1.6), 0xeafff8)

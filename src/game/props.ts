@@ -9,6 +9,7 @@ import { campaign } from './missions'
 import { markers, populateMap } from './places'
 import { killXp } from './progression'
 import type { Barrier, Coffer, Prompt, Simulation } from './simulation'
+import { part, reach as radius } from './solids'
 import { sound } from './sound'
 import { wildSites } from './wilds'
 import { clamp, dist, ground, islands, mouth, nearSite, outpost, place, rand, road, smooth, step, tau, temple, village, type Point, type Site } from './world'
@@ -22,6 +23,16 @@ export type Prop = Point & { id: string; site: number; kind: PropKind; yaw: numb
 
 export const BREAKABLES: readonly PropKind[] = ['urn', 'crate', 'barrel', 'basket', 'bones', 'trap']
 const breakable = (o: Prop) => BREAKABLES.includes(o.kind)
+// What stands in the way: half width, half depth, corner and height of the drawn model (public/props) at size 1
+type Box = readonly [number, number, number, number]
+const CARVED: Box = [0.54, 0.31, 0, 0.59]
+// One box a prop and island list, however many read the list (the test host's slots share it): each moves it only when its own view changes
+const BOXES = new WeakMap<Barrier[], Map<string, Barrier>>()
+const BOX: Partial<Record<PropKind, Box>> = {
+  urn: [0, 0, 0.19, 0.47], crate: [0.23, 0.23, 0, 0.52], barrel: [0, 0, 0.22, 0.54], basket: [0, 0, 0.21, 0.34], bones: [0.37, 0.17, 0, 0.14], trap: [0.32, 0.2, 0, 0.4],
+  chest: [0.49, 0.33, 0, 0.44], carved: CARVED, locked: CARVED, cursed: CARVED, sungold: [0.69, 0.37, 0, 0.77],
+  hoard: [0.42, 0.28, 0, 0.27], // the dug-up chest, drawn at one size and sunk a little
+}
 // Seconds until it is back
 const BREAK_BACK = 360, CHEST_BACK = 720, SPRING_BACK = 240
 const KEPT = 300 // emptied chests the journey remembers; a damaged record counts as none
@@ -204,6 +215,7 @@ export class Props {
   private heard = -1
   private barriers: Barrier[] | null = null
   private rocks: Barrier[] = []
+  private readonly stood = new WeakMap<Barrier[], Map<Prop, boolean>>() // what this one last saw of each, per island list
   constructor(protected readonly sim: Simulation) {}
 
   // Played seconds until each emptied chest is full again: a reload or a night's rest must not refill it
@@ -262,7 +274,9 @@ export class Props {
           o.open = 0
           this.until.delete(o)
         }
-      this.nearby = this.list(nearSite(j).id).filter((o) => dist(j, o) < RANGE)
+      const here = this.list(nearSite(j).id)
+      this.nearby = here.filter((o) => dist(j, o) < RANGE)
+      if (!s.below) for (const o of here) this.settle(o)
       for (const o of this.nearby) if (PIN[o.kind] && dist(j, o) < 45) this.seen.add(o)
     }
     const vision = s.combat.vision > 0
@@ -300,9 +314,33 @@ export class Props {
   private one<V>(list: readonly V[]) {
     return list[Math.floor(this.sim.combat.rng() * list.length)]
   }
+  // Gives a thing its solid, or takes it out: a smashed pot is gone, an opened chest stays, a hoard lies flat until dug.
+  // Pushed and spliced, never changed in place, so that everything that keeps a list by its length sees it
+  private settle(o: Prop) {
+    const list = this.barriers, box = BOX[o.kind]
+    if (!list || !box) return
+    let seen = this.stood.get(list), map = BOXES.get(list)
+    if (!seen) this.stood.set(list, (seen = new Map()))
+    if (!map) BOXES.set(list, (map = new Map()))
+    const stands = breakable(o) ? o.state === 'ready' : o.kind !== 'hoard' || o.state === 'spent'
+    if (seen.get(o) === stands) return
+    seen.set(o, stands)
+    const had = map.get(o.id)
+    if (had && !stands) {
+      list.splice(list.indexOf(had), 1)
+      map.delete(o.id)
+    }
+    if (had || !stands) return
+    const [w, d, round, h] = box, k = o.kind === 'hoard' ? 1 : o.size, y = ground(o) + o.y
+    const shape = part(o.x, o.z, w * k, d * k, round * k, o.yaw, y - 0.5, y + h * k, true)
+    const b = { x: o.x, z: o.z, r: radius(shape), h: y + h * k, parts: [shape] }
+    list.push(b)
+    map.set(o.id, b)
+  }
   private smash(o: Prop) {
     const s = this.sim, rng = s.combat.rng, al = s.life.al(o), give: Record<string, number> = {}
     o.state = 'spent'
+    this.settle(o)
     this.until.set(o, s.time + BREAK_BACK)
     s.life.did('break', o, { name: NAME[o.kind] })
     if (s.time - this.heard > 0.06) {

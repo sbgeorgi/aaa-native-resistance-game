@@ -325,4 +325,18 @@ const who = (v) => `#${v.k} ${v.role} ${v.state} at u ${(v.x - place(0).x).toFix
   ok(market(0).x, 'market')
 }
 
+
+// ---- exact parts: a long wall across the plaza is a wall, and the open ground inside its circle is open ----
+{
+  const { part, deepest } = require('../src/game/solids.ts')
+  const sim = village(0, 62), at = place(0, 0, 27), wall = part(at.x, at.z, 9, 0.3, 0, 0, -99, ground(at) + 4)
+  sim.s.barriers.push({ x: at.x, z: at.z, r: 9.3, h: ground(at) + 4, parts: [wall] })
+  const fresh = { ...sim, life: createVillagers() }
+  tick(fresh, 1 / 60)
+  const roomy = fresh.folk.filter((v) => dist(v.home, at) < 8).length
+  let deep = 0
+  tick(fresh, 60, (when) => { if (when === 'after') for (const v of fresh.folk) deep = Math.max(deep, deepest([wall], v.x, v.z, ground(v), { r: 0.34, tall: 1.7 })) })
+  ok(deep < 0.05, `a villager ${deep.toFixed(2)} m into the wall`)
+  ok(roomy >= 4, `only ${roomy} at home inside the wall's circle, where the ground is open`)
+}
 console.log(`villagers: ${checks} checks passed`)

@@ -1,4 +1,5 @@
-import { angle, clamp, delta, dist, step, type Point } from './world'
+import { angle, clamp, delta, dist, step, tau, type Point } from './world'
+import { deckAt, deepest, HERO, ray, reach, STEP, type Girth, type Part } from './solids'
 import { add, earn, flag, has, maxHp, maxSpirit, maxStamina, storyLevel, unity, xp } from './journey'
 import { bosses, enemies, items, type Action, vessels, weapons } from './catalog'
 import { campaign } from './missions'
@@ -82,6 +83,16 @@ const LEASH = 46, LEASH_HOME = 75 // metres: from the nearest foe, and from wher
 // A blow gives momentum that dies away: the whole travel is v0 / KNOCK_DRAG, whatever the frame rate
 const KNOCK_DRAG = 9
 const WALL_SLAM = true // a heavy knock into a wall staggers (no damage, but a staggered foe takes more): false turns it off
+// Bodies: how wide each one is on the ground where it is not a person's width
+const BULK: Record<string, number> = {
+  Alano: 0.36, 'Feral hog': 0.42, 'Old Tusker': 0.46, 'American crocodile': 0.5, Jaguar: 0.42, 'Land crab': 0.3, 'Cave bat': 0.26, Boa: 0.3, 'Giant crab': 0.75,
+  Picúa: 0.3, Morena: 0.3, Tiburón: 0.6, Pulpo: 0.6, 'The Old Tooth': 1.1,
+}
+const DROP: Girth = { r: 0.25, tall: 0.4 } // a thing on the ground
+const APART = 1.6 // feet this far apart in height are out of a blade's reach, both ways
+const AHEAD = 3.2 // metres a foe looks along its way
+const PATIENCE = 5 // seconds it tries to get at someone up on a stone before it backs off
+type Walker = Point & { name: string; size?: number; y?: number; on?: number; loose?: number }
 const KICK_DUR = 0.5, KICK_AT = 0.42, KICK_STAMINA = 12
 // How each kind carries itself. circle: m/s round you while it waits; retreat: how long it gives ground after its own swing; accel: m/s2, its weight
 type Style = { circle: number; retreat: number; accel: number }
@@ -166,6 +177,14 @@ export type Mob = Point & {
   y?: number
   // A grapple takes the hull whole, so no wreck or corpse is left behind
   claimed?: boolean
+  // Height of a walker's feet: the ground, or the step, rock or deck it has walked onto (walk). loose: when it is next looked at for being caught in a solid
+  on?: number
+  loose?: number
+  // Going round a solid: by which side (1 its right hand), kept until sideUntil, taken at sideAt. kept: seconds you have stood where it cannot get at you
+  side?: number
+  sideUntil?: number
+  sideAt?: number
+  kept?: number
   // Which of this fight's foes it is, so a fight left behind can be remembered per foe
   slot?: number
   // 0.24: magicFind, goldFind and xpGain sampled when the foe was first damaged; the kill pays out on these, not on what is worn at death
@@ -193,7 +212,7 @@ export type Mob = Point & {
   calls?: number
 }
 // A defeated foe left in the world (session only, never saved). Outside `mobs`, so the fight ends on the same frame as before.
-export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number; y?: number; force?: number }
+export type Body = Point & { yaw: number; name: string; index: number; boss: boolean; boat: boolean; max: number; hitZone?: Zone; knockDir: number; t0: number; spray?: number; type?: number; keep?: boolean; tint?: number; size?: number; fling?: number; y?: number; on?: number; loose?: number; force?: number }
 // A wreck of your own ship (keep) lies on the surface for the whole session
 export const bodyHold = (b: Body) => (b.keep ? Infinity : b.boat ? 60 : 25)
 // Fall direction in the figure's frame (0 onto the back, PI/2 toward its right, PI onto the face): a cleave drops it on its knees and face,
@@ -254,7 +273,8 @@ export class Combat {
   hazards: Hazard[] = []
   pack = false // the current fight is a roaming pack's: it leaves no record in j.fights, has a leash, and more packs may join
   // Ranged shots in flight: they hurt when they arrive (distance / 22 m/s), and a dodge during the flight still avoids them
-  volleys: { delay: number; total: number; power: number; from: Mob }[] = []
+  // at: where it is now; a solid on its way ends it
+  volleys: { delay: number; total: number; power: number; from: Mob; at?: Point & { y: number } }[] = []
   impact = 0
   chain = false
   vision = 0
@@ -390,7 +410,7 @@ export class Combat {
     if (n >= 1 || word) this.float(s.j, s.j, s.y + (s.sailing ? 4 : 1.9), kind, n, word)
   }
   private foeFloat(m: Mob, kind: FloatKind, n: number, word?: string) {
-    this.float(m, m, (m.y ?? Math.max(0, this.sim.floor(m))) + (m.boat ? 6 : m.boss ? 2.7 : 1.8), kind, n, word)
+    this.float(m, m, (m.y ?? Math.max(0, this.feet(m))) + (m.boat ? 6 : m.boss ? 2.7 : 1.8), kind, n, word)
   }
   // Every healing goes through here, so healInc makes all of it larger (food is scaled in simulation.ts)
   heal(n: number, S: Stats = this.gear().stats) {
@@ -466,12 +486,238 @@ export class Combat {
     const j = this.sim.j, r = j.delve?.run
     return r && r.site === j.cave ? r : undefined
   }
-  // below, a body stands on floor it could have walked to: never past stone from where it was placed
+  // below, a body stands on floor it could have walked to: never past stone from where it was placed. In the open it gets the nearest free place
   seat(m: Point, from: Point) {
     const s = this.sim
-    if (!s.below) return
-    if (s.blocked(from, m, false)) Object.assign(m, { x: from.x, z: from.z })
-    s.confine(m)
+    if (s.below) {
+      if (s.blocked(from, m, false)) Object.assign(m, { x: from.x, z: from.z })
+      s.confine(m)
+      return
+    }
+    const mob = (m as Mob).hp === undefined ? undefined : (m as Mob), want = { x: m.x, z: m.z }, yaw = angle(from, m)
+    for (let r = 0; r < 9; r += 0.6)
+      for (let k = 0; k < (r ? 12 : 1); k++) {
+        const q = step(want, yaw + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * tau) / 12, r)
+        if (!this.fits(q, from, mob)) continue
+        m.x = q.x
+        m.z = q.z
+        if (mob) mob.on = undefined
+        return
+      }
+    m.x = from.x
+    m.z = from.z
+    s.confine(m, undefined, this.feet(from), mob ? this.girth(mob) : DROP)
+  }
+  // Can a foe (or a dropped thing) be put here: dry, not on a cliff, in no solid and on nobody. A thing also has to be able to fly there
+  private fits(q: Point, from: Point, m?: Mob) {
+    const s = this.sim, bed = s.floor(from), h = s.floor(q)
+    if (h < Math.min(m ? 0.2 : -0.3, bed - (bed < -0.6 ? 1.5 : 0.1)) || Math.abs(h - bed) > 0.6 + 1.2 * dist(from, q)) return false
+    for (let k = 0; k < 4; k++) if (Math.abs(s.floor(step(q, (k * tau) / 4, 0.5)) - h) > 0.7) return false
+    const y = m ? h : s.footing(q, this.feet(from))
+    if (deepest(s.near(q), q.x, q.z, y, m ? this.girth(m) : DROP) > 0) return false
+    if (!m) return this.open(from.x, this.feet(from) + 0.6, from.z, q.x, y + 0.6, q.z) === 1
+    if (dist(q, s.j) < 1.2) return false
+    for (const o of this.mobs) if (o !== m && o.hp > 0 && !o.boat && dist(o, q) < this.width(o) + this.width(m)) return false
+    return true
+  }
+  // A ship is laid on water deep enough for it
+  private berth(m: Mob) {
+    const s = this.sim
+    for (let r = 0; r <= 60; r += 6)
+      for (let k = 0; k < (r ? 12 : 1); k++) {
+        const q = step(m, (k * tau) / 12, r)
+        if (s.floor(q) > -2.5 || deepest(s.near(q), q.x, q.z, -1, { r: 3, tall: 2 }) > 0) continue
+        m.x = q.x
+        m.z = q.z
+        return
+      }
+  }
+  /** A body's radius on the ground */
+  width(m: { name: string; size?: number }) {
+    return (BULK[m.name] ?? HERO.r) * (m.size ?? 1)
+  }
+  private readonly body: Girth = { r: 0, tall: 0 }
+  // What the world has to let through: the widest still get past a hut
+  private girth(m: { name: string; size?: number }) {
+    this.body.r = Math.min(0.6, this.width(m))
+    this.body.tall = (SPECIES[m.name]?.creature ? 0.9 : HERO.tall) * (m.size ?? 1)
+    return this.body
+  }
+  /** The height a body's feet are at. In a jump yours count as on what is under you: a leap takes nobody out of reach */
+  feet(p: Point) {
+    const s = this.sim, m = p as Mob
+    if (p === s.j) return s.below || s.swimming ? s.floor(p) : s.footing(p, s.y)
+    return m.y ?? (s.below || m.on === undefined ? s.floor(p) : m.on)
+  }
+  /** Every step, slide and throw of a foe: stopped or led along by what stands in its way at the height of its feet. False: it stays (deep water, or stone below) */
+  walk(m: Walker, to: Point) {
+    const s = this.sim
+    if (s.below || m.y !== undefined) return s.shove(m, to)
+    const y = this.feet(m)
+    s.confine(to, m, y, this.girth(m))
+    const foot = s.footing(to, y)
+    if (foot < -0.6 && foot < y) return false
+    m.on = foot < y - STEP ? y : foot // over an edge: settle() brings it down
+    return true
+  }
+  // Feet over an edge come down, and a body that a solid was built round is led out of it
+  private settle(m: Walker, dt: number) {
+    const s = this.sim
+    if (s.below || m.y !== undefined) return
+    const y = m.on ?? s.floor(m), bed = s.floor(m)
+    m.on = y <= bed + 0.01 ? (m.on === undefined ? s.footing(m, bed) : bed) : Math.max(s.footing(m, y), y - 8 * dt)
+    if (s.time < (m.loose ?? 0)) return
+    const to = { x: m.x, z: m.z }
+    s.confine(to, m, m.on, this.girth(m))
+    if (dist(to, m) < 0.001) m.loose = s.time + 0.5
+    else { m.x = to.x; m.z = to.z }
+  }
+  // How much of a line in the open (0 to 1) is free of solids
+  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+    const s = this.sim, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8)), dx = (bx - ax) / n, dy = (by - ay) / n, dz = (bz - az) / n
+    for (let k = 0; k < n; k++) {
+      const x = ax + dx * k, y = ay + dy * k, z = az + dz * k, t = ray(s.near({ x: x + dx / 2, z: z + dz / 2 }), x, y, z, x + dx, y + dy, z + dz)
+      if (t < 1) return (k + t) / n
+    }
+    return 1
+  }
+  /** Is a blow or a shot from a to b stopped: by a solid between them at chest height, or for a blade by feet too far apart in height */
+  barred(a: Point, b: Point, melee: boolean) {
+    const s = this.sim
+    if (s.below || (a as Mob).y !== undefined || (b as Mob).y !== undefined) return s.blocked(a, b, melee)
+    const ya = this.feet(a), yb = this.feet(b)
+    return (melee && Math.abs(ya - yb) >= APART) || this.open(a.x, (a === s.j ? s.y : ya) + 0.9, a.z, b.x, yb + 0.9, b.z) < 1
+  }
+  // Where a shot at nobody ends: its reach, or the first solid
+  private shotEnd(p: Point, yaw: number, d: number) {
+    const s = this.sim, end = step(p, yaw, d)
+    if (s.below) {
+      for (let r = 0.5; r < d; r += 0.5) if (s.blocked(p, step(p, yaw, r), false)) return step(p, yaw, r - 0.5)
+      return end
+    }
+    const y = (p === s.j ? s.y : this.feet(p)) + 0.9
+    return step(p, yaw, d * this.open(p.x, y, p.z, end.x, y, end.z))
+  }
+  private readonly bars: Part[] = [] // the solids near the place it looks from
+  private readonly eye = { x: 0, z: 0 }
+  private around(p: Point) {
+    this.bars.length = 0
+    for (const o of this.sim.near(p)) if (Math.hypot(o.x - p.x, o.z - p.z) < reach(o) + AHEAD + 1) this.bars.push(o)
+  }
+  // How far (up to `far`) a body could walk this way: up steps, not into a solid and not into deep water
+  private clearWay(p: Point, y: number, b: Girth, yaw: number, far: number, wade: boolean) {
+    const s = this.sim, sx = Math.sin(yaw), sz = -Math.cos(yaw), q = this.eye
+    for (let d = 0.35; d < far; d += 0.35) {
+      q.x = p.x + sx * d
+      q.z = p.z + sz * d
+      if (deepest(this.bars, q.x, q.z, y, b) > 0.05) return d - 0.35
+      const foot = Math.max(s.floor(q), deckAt(this.bars, q.x, q.z, y))
+      if (!wade && foot < -0.6 && foot < y) return d - 0.35
+      y = foot
+    }
+    return far
+  }
+  private room = 0
+  // The smallest turn to one side that opens a way, and how far that way goes (room)
+  private turnBy(p: Point, y: number, b: Girth, yaw: number, side: number, wade: boolean) {
+    let turn = 0
+    this.room = -1
+    for (let a = 0.35; a < 2.9; a += 0.35) {
+      const free = this.clearWay(p, y, b, yaw + side * a, AHEAD, wade)
+      if (free > this.room) { turn = a; this.room = free }
+      if (free > AHEAD * 0.75) break
+    }
+    return turn
+  }
+  // Metres to the goal by one side, as far as it can be seen: it walks the way in thought
+  private scout(m: Mob, goal: Point, side: number, b: Girth, wade: boolean) {
+    const s = this.sim
+    let p: Point = m, y = this.feet(m), gone = 0
+    for (let k = 0; k < 14; k++) {
+      this.around(p)
+      const yaw = angle(p, goal), left = dist(p, goal)
+      if (this.clearWay(p, y, b, yaw, Math.min(AHEAD, left - 0.7), wade) >= Math.min(AHEAD, left - 0.7)) return gone + left
+      const turn = this.turnBy(p, y, b, yaw, side, wade), go = Math.min(1.6, this.room)
+      if (go < 0.3) return gone + left + 40
+      p = step(p, yaw + side * turn, go)
+      y = Math.max(s.floor(p), deckAt(this.bars, p.x, p.z, y))
+      gone += go
+    }
+    return gone + dist(p, goal) + 10
+  }
+  /** In the open: the next point to walk to when something stands on the straight line to the goal. It takes the shorter side and keeps to it */
+  round(m: Mob, goal: Point): Point | undefined {
+    const s = this.sim, yaw = angle(m, goal), far = Math.min(AHEAD, dist(m, goal) - 0.7), wade = s.floor(goal) < -0.6, b = this.girth(m), y = this.feet(m)
+    this.around(m)
+    if (this.clearWay(m, y, b, yaw, far, wade) >= far) return
+    if (!m.side || s.time >= (m.sideUntil ?? 0)) {
+      m.side = this.scout(m, goal, 1, b, wade) < this.scout(m, goal, -1, b, wade) ? 1 : -1
+      m.sideAt = s.time
+      this.around(m)
+    } else if (s.time - (m.sideAt ?? 0) > 9) { // no way round by here
+      m.side = -m.side
+      m.sideAt = s.time
+    }
+    m.sideUntil = s.time + 1.5
+    const turn = this.turnBy(m, y, b, yaw, m.side, wade), to = step(m, yaw + m.side * turn, clamp(this.room, 0.6, 2.4))
+    if (this.room < 0.5) m.side = -m.side
+    return to
+  }
+  // Moves a body aside as far as the world lets it, and says how much was left over
+  private nudge(m: Mob, yaw: number, by: number) {
+    if (by < 0.001) return 0
+    const to = step(m, yaw, by)
+    if (!this.walk(m, to)) return by
+    const went = dist(m, to)
+    m.x = to.x
+    m.z = to.z
+    return Math.max(0, by - went)
+  }
+  private heavy(m: Mob) {
+    return m.boss || !!m.unique || m.name === 'Ironclad' || this.width(m) > 0.45
+  }
+  private readonly herd: Mob[] = []
+  // Bodies make room for each other: the lighter one goes further, a leaping one not at all. You push the light ones aside as you walk and stop at the heavy ones;
+  // standing still you are not moved. A roll or a slide passes the light ones, as the fight is built on
+  private crowd(dt: number) {
+    const s = this.sim, j = s.j, all = this.herd, most = 10 * dt
+    all.length = 0
+    for (const m of this.mobs) if (m.hp > 0 && !m.boat) all.push(m)
+    for (const m of s.packs.idle) if (m.hp > 0) all.push(m)
+    for (const m of all) this.settle(m, dt)
+    for (let i = 0; i < all.length; i++)
+      for (let k = i + 1; k < all.length; k++) {
+        const a = all[i], b = all[k], ra = this.width(a), rb = this.width(b), d = dist(a, b), into = ra + rb - d
+        if (into < 0.01 || Math.abs(this.feet(a) - this.feet(b)) >= APART) continue
+        const yaw = d > 0.01 ? angle(a, b) : (a.index - b.index) * 2.4, go = Math.min(into, most), share = a.dash ? 0 : b.dash ? 1 : (rb * rb) / (ra * ra + rb * rb)
+        const left = this.nudge(a, yaw + Math.PI, go * share)
+        this.nudge(a, yaw + Math.PI, this.nudge(b, yaw, go * (1 - share) + left))
+      }
+    const act = s.act?.id
+    if (s.sailing || s.dying > 0 || s.glide || s.climb || act === 'vault') return
+    for (const m of all) {
+      const into = HERO.r + this.width(m) - dist(m, j), big = this.heavy(m), y = this.feet(m)
+      if (into < 0.01 || (!big && (this.dodge > 0.045 || act === 'slide')) || s.y > y + (SPECIES[m.name]?.creature ? 0.9 : 1.6) || s.y < y - HERO.tall) continue
+      const yaw = dist(m, j) > 0.01 ? angle(m, j) : s.facing + Math.PI, go = Math.min(into, most), mine = this.coil || s.speed < 0.2 ? 0 : big ? 1 : 0.4
+      const left = this.nudge(m, yaw + Math.PI, go * (1 - mine) + this.budge(yaw, go * mine))
+      if (!this.coil) this.budge(yaw, left)
+    }
+  }
+  // The same for you
+  private budge(yaw: number, by: number) {
+    const s = this.sim, j = s.j
+    if (by < 0.001) return 0
+    const to = step(j, yaw, by)
+    s.confine(to, j)
+    const went = dist(j, to)
+    j.x = to.x
+    j.z = to.z
+    return Math.max(0, by - went)
+  }
+  // Up on a stone it cannot climb: is there ground from which its blow would reach you?
+  private strikeable(m: Mob) {
+    const s = this.sim, j = s.j, q = step(j, angle(j, m), (SPECIES[m.name]?.creature && !SPECIES[m.name].slam ? 1.8 : m.range) * 0.95), h = s.floor(q)
+    return this.feet(j) - h < APART && deepest(s.near(q), q.x, q.z, h, this.girth(m)) < 0.05
   }
   /** A temple guardian: a foe with its own hp row, size and name, whose `script` adds moves to its melee (stages at 66% and 33%) */
   startBoss(name: string, p: Point, o: { hp: number; scale: number; tint: number; title: string; level: number; reward: string; script: NonNullable<Mob['script']> }) {
@@ -639,6 +885,7 @@ export class Combat {
       if (naval) {
         m.max = m.hp = this.reward.startsWith('hunt_') ? 170 : mode === 'bounty' ? 340 : (campaign[j.mission]?.act || 1) === 4 ? 290 : 145
         Object.assign(m, { boat: true, range: 48, power: 15, interval: 4.7 }) // naval foes keep their live numbers
+        this.berth(m)
       }
       this.mobs.push(m)
     }
@@ -928,7 +1175,7 @@ export class Combat {
     } else {
       s.pulse('burst', 2.2, m, 0xb9b2a6)
       const to = step(j, s.facing + Math.PI, 2.4)
-      if ((s.below || s.floor(to) > 0.2) && s.shove(m, to)) Object.assign(m, { x: to.x, z: to.z, yaw: angle(to, j) })
+      if (s.below ? s.shove(m, to) : s.floor(to) > 0.2 && this.fits(to, j, m) && !this.barred(j, to, true)) Object.assign(m, { x: to.x, z: to.z, yaw: angle(to, j), on: undefined })
       m.timer = 0.55 // the wind-up that follows is the warning
     }
     return !!m.root
@@ -1002,7 +1249,7 @@ export class Combat {
   readonly tripped = new Set<Mob>() // one slide takes a body's legs once
   trip() {
     const s = this.sim
-    for (const m of [...this.live]) if (!m.boat && !m.boss && m.name !== 'Ironclad' && m.staggered <= 0 && !this.tripped.has(m) && dist(m, s.j) < 1.15 && !s.blocked(s.j, m, true)) {
+    for (const m of [...this.live]) if (!m.boat && !m.boss && m.name !== 'Ironclad' && m.staggered <= 0 && !this.tripped.has(m) && dist(m, s.j) < 1.15 && !this.barred(s.j, m, true)) {
       this.tripped.add(m)
       m.hitZone = 'low'
       this.smite(m, 0.3, s.j, { knock: 3 })
@@ -1145,7 +1392,7 @@ export class Combat {
   // Knockback slides out as momentum. A wall stops it (a hard enough knock staggers), water just holds, and a body in the way takes some
   private coast(m: Mob, dt: number) {
     const s = this.sim, kx = m.kx ?? 0, kz = m.kz ?? 0, v = Math.hypot(kx, kz), k = Math.exp(-KNOCK_DRAG * dt), go = (1 - k) / KNOCK_DRAG,
-      to = { x: m.x + kx * go, z: m.z + kz * go }, want = { x: to.x, z: to.z }, ok = s.shove(m, to)
+      to = { x: m.x + kx * go, z: m.z + kz * go }, want = { x: to.x, z: to.z }, ok = this.walk(m, to)
     // a temple's wall refuses the step; a trunk or a house pushes it back out
     const wall = ok ? dist(want, to) > 0.5 * v * go : s.below
     if (ok) Object.assign(m, to)
@@ -1215,7 +1462,7 @@ export class Combat {
           to.z += (to.z - a.z) * (1.07 - sep) * 0.5
         }
       }
-    if (s.shove(m, to)) Object.assign(m, to)
+    if (this.walk(m, to)) Object.assign(m, to)
     else {
       vx *= -0.2
       vz *= -0.2
@@ -1247,7 +1494,7 @@ export class Combat {
   private kickLands() {
     const s = this.sim, j = s.j
     for (const m of [...this.live]) {
-      if (m.boat || dist(m, j) > 1.5 || Math.abs(delta(s.facing, angle(j, m))) > 1 || s.blocked(j, m, true)) continue
+      if (m.boat || dist(m, j) > 1.5 || Math.abs(delta(s.facing, angle(j, m))) > 1 || this.barred(j, m, true)) continue
       const guarding = !!m.guard && m.wind <= 0 && m.stun <= 0 && m.staggered <= 0
       m.guard = null
       m.hitZone = 'thrust'
@@ -1286,7 +1533,7 @@ export class Combat {
     const knocked = m.boat ? 0 : Math.hypot(m.kx ?? 0, m.kz ?? 0) / KNOCK_DRAG
     const thrown = m.boat || (!this.sim.living && !beast) ? 0 : (!this.sim.living ? 0.5 : isFodder(m) ? 3 : m.rank ? 0.6 : 1) * (beast && knock > 4 ? 1.8 : 1)
     const fling = thrown + knocked || undefined
-    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling, y: m.y, force: (knock > 4 ? 3.8 : 3) * (m.boss ? 0.7 : 1) }) // m/s: how hard it drops
+    this.bodies.push({ x, z, yaw: m.yaw, name: m.name, index: m.index, boss: m.boss, boat: m.boat, max: m.max, hitZone: m.hitZone, knockDir, t0: t, tint: m.tint, size: m.size, fling, y: m.y, on: m.on, force: (knock > 4 ? 3.8 : 3) * (m.boss ? 0.7 : 1) }) // m/s: how hard it drops
   }
   // What a foe on foot carried besides gear: food and, for keys 1-4, charms. A leader always has one
   private spoils(m: Mob) {
@@ -1559,8 +1806,7 @@ export class Combat {
   // A drop flies from where the foe stood to a spot beside it, never off the land into the water
   private land(item: ItemInstance, at: Point) {
     const s = this.sim, a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 1.1
-    let to: Point = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }
-    if (s.floor(to) < -0.3 && s.floor(at) >= -0.3) to = at
+    const to: Point = { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }
     this.seat(to, at)
     s.groundItems.push({ item, x: to.x, z: to.z, age: 0, from: { x: at.x, z: at.z } })
   }
@@ -1632,7 +1878,7 @@ export class Combat {
     // Soft-lock forward step-in magnetism so melee combos flow cleanly into close targets
     if (melee && (!s.swimming || s.diving)) {
       const cand = this.live
-        .filter((m) => !m.boat && dist(m, j) < d + 1.1 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.62 : 1.05) && !s.blocked(j, m, true))
+        .filter((m) => !m.boat && dist(m, j) < d + 1.1 && Math.abs(delta(s.facing, angle(j, m))) < (this.lock ? 1.62 : 1.05) && !this.barred(j, m, true))
         .sort((u, v) => (dist(u, j) - (u === this.focus ? .8 : 0)) - (dist(v, j) - (v === this.focus ? .8 : 0)))[0]
       if (cand) {
         const toAng = angle(j, cand)
@@ -1648,7 +1894,7 @@ export class Combat {
     const cone = (this.lock ? 1.46 : 1.06) * (named?.arc ?? 1)
     const list = this.live.filter((m) => dist(m, j) < d + (naval || energy || surge ? 1.1 : .52) &&
       (!committed || naval || surge || Math.abs(delta(s.facing, angle(j, m))) < cone) &&
-      (naval || m.boat || !s.blocked(j, m, melee)))
+      (naval || m.boat || !this.barred(j, m, melee)))
       .sort((u, v) => (dist(u, j) - (u === this.counterFoe && master ? 1.3 : u === this.focus ? .5 : 0)) - (dist(v, j) - (v === this.counterFoe && master ? 1.3 : v === this.focus ? .5 : 0)))
     const focus = list[0]
     if (focus && !naval) s.facing = angle(j, focus)
@@ -1656,7 +1902,7 @@ export class Combat {
       s.pulse('wave', d)
       this.shield = Math.max(this.shield, (j.tidePath.includes(3) ? 3 : 1.25) * (1 + S.shieldDur / 100))
     } else if (d > 5) {
-      s.pulse('shot', 1, j, energy ? sea : sun, focus ?? step(j, s.facing, d))
+      s.pulse('shot', 1, j, energy ? sea : sun, focus ?? (naval ? step(j, s.facing, d) : this.shotEnd(j, s.facing, d)))
     } else s.pulse('slash', d * (finisher ? 0.98 : 0.84), j, heavy || finisher ? sun : this.counter > 0 ? sea : 0xffedd9, undefined, s.facing, energy ? undefined : this.strikeZone)
     if (melee) s.props.strike(step(j, s.facing, 1.6), 2.2)
     if (melee) { s.cut(step(j, s.facing, 1.5)); s.cut(step(j, s.facing, 2.7)) }
@@ -1879,20 +2125,27 @@ export class Combat {
     const s = this.sim,
       j = s.j,
       i = s.input
+    this.crowd(dt)
     if (this.bodies.length) {
       this.bodies = this.bodies.filter((b) => s.time - b.t0 < bodyHold(b) + bodySink(b))
       for (const b of this.bodies) {
         if (dist(b, j) > (b.boat ? 150 : 90)) this.sinkOut(b)
+        if (!b.boat && s.time - b.t0 < 4) this.settle(b, dt)
         if (!b.fling) continue
         const go = Math.min(b.fling, Math.max(0.6, b.fling * 9) * dt), to = step(b, b.knockDir, go)
-        b.fling = s.shove(b, to) && b.fling > go ? b.fling - go : 0
-        if (s.floor(to) > -0.6) Object.assign(b, to)
+        const ok = this.walk(b, to)
+        b.fling = ok && b.fling > go ? b.fling - go : 0
+        if (ok && s.floor(to) > -0.6) Object.assign(b, to)
       }
     }
     const grip = this.coil
     if (grip) {
       if ((grip.left -= dt) <= 0 || this.dodge > 0 || grip.by.hp <= 0 || grip.by.stun > 0 || !this.mobs.includes(grip.by)) this.coil = null
-      else Object.assign(j, { x: grip.x, z: grip.z })
+      else {
+        const to = { x: grip.x, z: grip.z }
+        s.confine(to, j)
+        Object.assign(j, to)
+      }
     }
     this.flash = Math.max(0, this.flash - dt)
     this.dodge = Math.max(0, this.dodge - dt)
@@ -1969,6 +2222,14 @@ export class Combat {
       } else if (manual) this.guardZone = this.aim
     }
     this.volleys = this.volleys.filter((v) => {
+      if (v.at) {
+        const at = v.at, k = clamp(dt / Math.max(dt, v.delay)), to = { x: at.x + (j.x - at.x) * k, z: at.z + (j.z - at.z) * k, y: at.y + (s.y + 0.9 - at.y) * k }
+        if (s.below ? s.blocked(at, to, false) : this.open(at.x, at.y, at.z, to.x, to.y, to.z) < 1) { // you got behind something
+          s.pulse('spark', 0.5, at, fire)
+          return false
+        }
+        v.at = to
+      }
       if ((v.delay -= dt) > 0) return true
       if (this.dodge <= .045) this.damage(v.power, v.from)
       else this.slip(v.from)
@@ -2086,8 +2347,9 @@ export class Combat {
       this.event('tick')
     }
     const nearest = this.nearest!
-    // Deep water is no free shooting stand: a pack with no one near enough to bite or shoot gives up and heals
-    this.afloat = this.pack && s.swimming && !this.live.some((m) => dist(m, j) < (isRanged(m) ? Math.max(12, m.range) + 1 : 4)) ? this.afloat + dt : 0
+    const high = !s.below && !s.swimming && !s.sailing && this.feet(j) - s.floor(j) > STEP // you stand on something
+    // Deep water or a high stone is no free shooting stand: a pack with no one near enough to bite or shoot gives up and heals
+    this.afloat = this.pack && (high ? this.live.every((m) => (m.kept ?? 0) > PATIENCE) : s.swimming && !this.live.some((m) => dist(m, j) < (isRanged(m) ? Math.max(12, m.range) + 1 : 4))) ? this.afloat + dt : 0
     // ships that have all struck are beaten: sailing off does not end that fight, they founder and it pays (gunnery.wear)
     if ((this.afloat > 5 || dist(nearest, j) > (nearest.boat ? 150 : this.pack ? LEASH : 83) || (this.pack && dist(j, this.at) > LEASH_HOME && !s.packs.holds(LEASH_HOME))) && !this.live.every((m) => m.boat && s.water.guns.ship(m).struck)) {
       return this.disband()
@@ -2141,11 +2403,18 @@ export class Combat {
         m.guard = m.boat || isRanged(m) || m.name === 'Cage Shade' || sp?.creature || (m.recoverAt ?? 0) <= s.time && s.time < (m.recoverUntil ?? 0) ? null
           : this.rng() < m.brain.guard ? MIRROR[this.aim] : ZONES[Math.floor(this.rng() * ZONES.length)]
       }
-      // below, a foe that cannot walk straight at you takes the temple's way round, re-aimed three times a second
-      if (s.below && s.time >= (m.wayAt ?? 0)) {
-        m.wayAt = s.time + 0.33
-        const w = s.temple.toward(m, j)
-        m.way = w === j ? undefined : w
+      // a foe that cannot walk straight at you takes the way round, the temple's or the one it finds, re-aimed a few times a second
+      if (s.time >= (m.wayAt ?? 0)) {
+        if (s.below) {
+          m.wayAt = s.time + 0.33
+          const w = s.temple.toward(m, j)
+          m.way = w === j ? undefined : w
+        } else if (m.y === undefined) {
+          m.wayAt = s.time + 0.18 + 0.01 * (m.index % 5)
+          const ranged = isRanged(m)
+          if (m.kept === undefined || !high || ranged || (m.kept < PATIENCE && this.feet(j) - this.feet(m) <= STEP) || this.strikeable(m)) m.kept = 0
+          m.way = dist(m, j) <= m.range * (ranged ? 0.81 : 1) && !this.barred(m, j, !ranged) ? undefined : this.round(m, j)
+        }
       }
       const d = dist(m, j),
         turn = m.way ? angle(m, m.way) : angle(m, j),
@@ -2157,6 +2426,18 @@ export class Combat {
         if (m.lurk > 0) continue
       }
       if (this.signature(m, d, dt)) continue
+      // You stand on a stone it can neither climb nor strike at: it backs off out of your reach and waits there
+      if (high && m.kept !== undefined && m.y === undefined && !m.dash && m.wind <= 0 && (m.kept += d < 6 || m.kept > PATIENCE ? dt : 0) > PATIENCE) {
+        const room = weapons[j.weapon].reach + 2.5 - d
+        m.yaw += delta(m.yaw, angle(m, j)) * clamp(dt * 7)
+        m.vx = m.vz = 0
+        if (room > 0) {
+          const back = step(m, angle(m, this.round(m, step(j, angle(j, m), d + 5)) ?? step(j, angle(j, m), d + 5)), Math.min(room, dt * speed * rate))
+          m.speed = speed * rate
+          if (this.walk(m, back)) Object.assign(m, back)
+        }
+        continue
+      }
       if (m.wind <= 0) m.yaw += delta(m.yaw, approach) * clamp(dt * (m.boat ? 1.12 : 7))
       m.timer -= dt * rate * this.aura(m)
       if (m.dash) {
@@ -2165,7 +2446,7 @@ export class Combat {
         m.yaw = m.intent = D.dir
         m.speed = D.v
         const to = step(m, D.dir, D.v * dt)
-        const advanced = s.shove(m, to)
+        const advanced = this.walk(m, to) && (to.x - m.x) * Math.sin(D.dir) - (to.z - m.z) * Math.cos(D.dir) > 0.7 * D.v * dt // a wall ends it, a glance does not
         if (advanced) Object.assign(m, to)
         else D.left = 0
         D.left -= dt
@@ -2174,8 +2455,9 @@ export class Combat {
         if (D.left <= 0 || near < 1.15) {
           m.dash = undefined
           this.turnReadyAt = Math.max(this.turnReadyAt, s.time + .13)
-          const hits = near < 1.9 && !s.blocked(m, j, true) && (s.air < 0.35 || !!sp?.leap)
+          const hits = near < 1.9 && !this.barred(m, j, true) && (s.air < 0.35 || !!sp?.leap)
           if (hits && this.dodge < .045) {
+            m.kept = 0
             this.damage(m.power * (m.heavy ? 1.37 : 1), m)
             if (sp?.holds && m.stun <= 0 && !this.guard && s.dying <= 0) {
               this.coil = { x: j.x, z: j.z, by: m, left: sp.holds }
@@ -2222,7 +2504,7 @@ export class Combat {
             s.pulse('burst', 4.6, m, fire)
             sound.play('burst')
           } else if (ranged) {
-            s.pulse('shot', 0.55, m, fire, step(m, m.intent, d), s.facing, undefined, d / 22)
+            s.pulse('shot', 0.55, m, fire, m.boat ? step(m, m.intent, d) : this.shotEnd(m, m.intent, d), s.facing, undefined, d / 22)
             if (m.boat) { // a swivel gun: you see and hear which hull fired
               s.emit({ kind: 'gun', p: m, y: s.surface(m), angle: m.intent, color: fire, radius: .6 })
               sound.play('report')
@@ -2233,9 +2515,9 @@ export class Combat {
             }
           } else s.pulse('slash', 1.6, m, fire, undefined, m.intent, m.zone)
           const reach = strikeRange(m.range, m.heavy, ranged), halfArc = strikeWidth(m.heavy, ranged, d)
-          const connects = (m.boat || !s.blocked(m, j, !ranged)) && d <= reach &&
+          const connects = (m.boat || !this.barred(m, j, !ranged)) && d <= reach &&
             (m.heavy ? s.air < .22 : Math.abs(delta(m.intent, turn)) <= halfArc)
-          if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, total: d / 22, power: m.power, from: m })
+          if (connects && ranged && !m.heavy) this.volleys.push({ delay: d / 22, total: d / 22, power: m.power, from: m, at: m.boat ? undefined : { x: m.x, z: m.z, y: this.feet(m) + 0.9 } })
           else if (connects && this.dodge <= .045) this.damage(m.power * (m.heavy ? 1.37 : 1), m)
           else {
             const from = this.evadeFrom, escaped = from && dist(m, from) <= reach && Math.abs(delta(m.intent, angle(m, from))) <= halfArc
@@ -2255,7 +2537,7 @@ export class Combat {
           if (dist(m, m.post) > 0.6) {
             m.speed = speed * rate * 0.7
             const to = step(m, angle(m, m.post), dt * m.speed)
-            if (s.shove(m, to)) Object.assign(m, to)
+            if (this.walk(m, to)) Object.assign(m, to)
           }
           continue
         }
@@ -2263,15 +2545,15 @@ export class Combat {
       // A big beast stands off by its own length: walked into, it gives ground, so the two bodies do not cross
       if (sp?.stand && d < sp.stand) {
         const back = step(m, angle(j, m), Math.min(sp.stand - d, dt * 5))
-        if (s.shove(m, back)) Object.assign(m, back)
-        }
+        if (this.walk(m, back)) Object.assign(m, back)
+      }
       const human = !m.boat && m.y === undefined && !sp?.creature
       if (m.hop) {
         const H = m.hop, k = (s.time - H.t0) / H.dur
         if (k < 1) {
           m.speed = 6.4 * (1 - 0.8 * k)
           const to = step(m, H.dir, m.speed * dt)
-          if (s.shove(m, to)) Object.assign(m, to)
+          if (this.walk(m, to)) Object.assign(m, to)
           continue
         }
         m.hop = undefined
@@ -2303,13 +2585,13 @@ export class Combat {
               to.z += (to.z - a.z) * (1.07 - sep) * 0.5
             }
           }
-        if (m.boat ? s.floor(to) < -0.13 : s.shove(m, to)) Object.assign(m, to)
+        if (m.boat ? s.floor(to) < -0.13 : this.walk(m, to)) Object.assign(m, to)
       }
       // Whiff punish: a swing that hit nothing lets nearby mobs swing soon
       if (s.time < this.whiffUntil && !isRanged(m) && m.timer > WHIFF_PUNISH && d < 4) m.timer = WHIFF_PUNISH
       // Attack-token coordination: avoid unfair simultaneous 3-enemy frame-1 swings
       const canSwing = m.boat || m.boss || winding < tokens && (this.mobs.length <= 1 || winding > 0 || s.time >= this.turnReadyAt)
-      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !(m.way && s.blocked(m, j, false))) {
+      if (canSwing && m.timer <= 0 && d <= (m.phase > 1 ? 12 : m.range) + 0.12 && !(m.way && this.barred(m, j, false))) {
         m.swings++
         m.heavy = sp?.creature
           ? !!sp.slam || !!sp.heavyEvery && m.swings % sp.heavyEvery === 0

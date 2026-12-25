@@ -5,6 +5,7 @@ import type { Barrier, Pulse, Simulation } from './simulation'
 import { moving } from './look'
 import { soften } from './materials'
 import { berth } from './places'
+import { STEP, deepest, free, gap, topAt, type Part as Solid } from './solids'
 import { perIsland } from './wildlife'
 import { clamp, dist, ground, islands, nearSite, rand, step, tau, type Point } from './world'
 
@@ -42,8 +43,24 @@ const bearing = (a: Point, b: Point) => Math.atan2(b.x - a.x, a.z - b.z)
 const ROOF = { house: [5.16, 4.9, 0.76], bohio: [6.56, 6.65, 1.15] }
 const size = (w: Barrier) => (w.k === 'hut' ? w.r / 3.04 : w.r / 0.19)
 const lopped = (w: Barrier) => w.h - ground(w) < 3
+// a rock or a post with an exact top, high enough to be out of reach and low enough to be seen
+const stone = (w: Barrier) => (w.k === 'boulder' || w.k === 'column') && !!w.parts && w.h - ground(w) > 0.8 && w.h - ground(w) < 6
 export const perchable = (w: Barrier, island: number) =>
-  w.k === 'palm' ? !lopped(w) : !((w.s ?? 0) > 0) && (w.k === 'hut' ? island !== 7 : w.k === 'stall' && w.top !== undefined)
+  w.k === 'palm' ? !lopped(w) : !((w.s ?? 0) > 0) && (w.k === 'hut' ? island !== 7 : (w.k === 'stall' && w.top !== undefined) || stone(w))
+/** The highest real top over (x, z), or -Infinity */
+function topOf(parts: Solid[], x: number, z: number) {
+  let top = -Infinity
+  for (const o of parts) if (gap(o, x, z) < 0) top = Math.max(top, topAt(o, x, z))
+  return top
+}
+/** Nothing of w comes within `room` of a sandpiper at q */
+const BESIDE = { r: 0, tall: 0.3 }
+function offOf(w: Barrier, q: Point, room: number) {
+  if (!w.parts) return dist(w, q) >= w.r + room
+  if (Math.abs(w.x - q.x) >= w.r + room || Math.abs(w.z - q.z) >= w.r + room) return true
+  BESIDE.r = room
+  return deepest(w.parts, q.x, q.z, ground(q), BESIDE) <= 0
+}
 
 /** The roof height of a hut at distance d from its post */
 export function roofAt(w: Barrier, d: number) {
@@ -54,7 +71,16 @@ export function roofAt(w: Barrier, d: number) {
 /** How high the solid thing under (x, z) reaches for a bird at height y; -Infinity in open air */
 export function solidAt(w: Barrier, x: number, y: number, z: number, crown?: Crown): number {
   let cx = w.x, cz = w.z
-  if (Math.abs(x - cx) > 6 || Math.abs(z - cz) > 6) return -Infinity
+  const far = Math.max(6, w.r * 1.8)
+  if (Math.abs(x - cx) > far || Math.abs(z - cz) > far) return -Infinity
+  // a stall roof, wider than what the hero bumps into; with exact parts under it, it carries only what comes from above
+  if (w.top !== undefined && Math.hypot(x - cx, z - cz) < w.r * (w.parts ? 0.72 : 1.8) && (!w.parts || y > w.top - 1.5)) return w.top
+  if (w.parts) {
+    // only what reaches down to the bird: thatch and lintels overhead are flown under
+    let top = -Infinity
+    for (const o of w.parts) if (o.lo <= y + 0.1 && gap(o, x, z, y) < 0.02) top = Math.max(top, topAt(o, x, z))
+    return top
+  }
   if (w.k === 'palm') {
     // the trunk leans out towards its crown, as the drawn one does (x = 1.25 t²)
     const top = crown?.(w)
@@ -65,18 +91,19 @@ export function solidAt(w: Barrier, x: number, y: number, z: number, crown?: Cro
     }
   }
   const d = Math.hypot(x - cx, z - cz)
-  if (w.top !== undefined) return d < w.r * 1.8 ? w.top : -Infinity // a stall roof, wider than what the hero bumps into
   if (w.k === 'hut') return d < w.r * 1.1 ? roofAt(w, d) : -Infinity
   if (d >= w.r) return -Infinity
   // a forest trunk runs up into its canopy: birds go round it, never over
   return w.tree ? ground(w) + 30 : w.h - ground(w) > 40 ? ground(w) + 4.5 : w.h
 }
 
+const BIRD = { r: 0.15, tall: STEP + 0.1 } // for push(): feet a step under the bird, so that every top above it stops it
 function collide(b: Bird, walls: Barrier[], crown?: Crown) {
   for (const w of walls) {
     const top = solidAt(w, b.x, b.y, b.z, crown)
     if (b.y >= top) continue
     if (top - b.y < 1.2 || w.k === 'hut') b.y = top // over it
+    else if (w.parts) free(w.parts, b, b.y - STEP, BIRD)
     else {
       // round it: out to the bark, and keep only the speed that runs along it
       const a = Math.atan2(b.z - w.z, b.x - w.x)
@@ -98,22 +125,24 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
   const flocks: Flock[] = []
   const noises: { p: Point; r: number }[] = []
   // what is solid this tick: the island's barriers and the hull tied up at the pier
-  let walls: Barrier[] = [], solid: Barrier[] | null = null, moored = '', counted = 0
+  let walls: Barrier[] = [], solid: (Barrier[] & { turns?: number }) | null = null, moored = '', counted = 0, turned: number | undefined
   // an island has thousands of trunks: each 8 m square keeps the few within 16 m of its middle
   const bins = new Map<number, Barrier[]>()
   function close(p: Point) {
     const x = Math.floor(p.x / 8), z = Math.floor(p.z / 8), k = x * 65536 + z
     let list = bins.get(k)
-    if (!list) bins.set(k, (list = walls.filter((w) => Math.abs(w.x - x * 8 - 4) < 16 && Math.abs(w.z - z * 8 - 4) < 16)))
+    if (!list) bins.set(k, (list = walls.filter((w) => Math.abs(w.x - x * 8 - 4) < 12 + Math.max(4, w.r) && Math.abs(w.z - z * 8 - 4) < 12 + Math.max(4, w.r))))
     return list
   }
   function obstacles(s: World) {
     const j = s.j, m = j.moored, type = j.ship?.type
     const hull = s.sailing ? null : m ? m : type !== undefined && j.hull > 0 && island < 8 ? { ...at(island, berth(type), -11), yaw: 0, type } : null
     const key = hull ? `${hull.x.toFixed(1)},${hull.z.toFixed(1)},${hull.type}` : ''
-    if (solid === s.barriers && counted === s.barriers.length && moored === key) return
+    // `turns` is the simulation's count of cuts and additions: a list changed in place keeps its length
+    if (solid === s.barriers && counted === s.barriers.length && turned === solid.turns && moored === key) return
     solid = s.barriers
     counted = solid.length
+    turned = solid.turns
     bins.clear()
     moored = key
     walls = s.barriers
@@ -150,14 +179,14 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
   function shore(near: Point, lo: number, hi: number, hero: Point, clear: number): Point | null {
     for (let n = 0; n < 90; n++) {
       const p = step(near, random() * tau, between(lo, hi)), h = ground(p)
-      if (h > 0.05 && h < 0.6 && dist(p, hero) >= clear && !close(p).some((w) => dist(w, p) < w.r + 0.8)) return p
+      if (h > 0.05 && h < 0.6 && dist(p, hero) >= clear && close(p).every((w) => offOf(w, p, 0.8))) return p
     }
     return null
   }
   // dry tideline, clear of every barrier
   const sand = (q: Point) => {
     const h = ground(q)
-    return h > 0.03 && h < 0.8 && !close(q).some((w) => dist(w, q) < w.r + 0.3)
+    return h > 0.03 && h < 0.8 && close(q).every((w) => offOf(w, q, 0.3))
   }
   const beach = (p: Point, face: number, taken: (Point | null)[]): Spot | null => {
     for (let n = 0; n < 40; n++) {
@@ -191,9 +220,11 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
   function roost(f: Flock, s: World, clear: number): Spot[] | null {
     const taken = flocks.filter((o) => o !== f).map((o) => o.birds[0].goal ?? o.birds[0].spot)
     const all = walls.filter((w) => perchable(w, island) && dist(w, s.j) > clear && dist(w, s.j) < 75 && !taken.some((t) => dist(t, w) < 6) && !s.combat.live.some((m) => dist(m, w) < 18))
-    const stalls = all.filter((w) => w.k === 'stall'), high = all.filter((w) => w.k !== 'stall'), huts = high.filter((w) => w.k === 'hut')
+    const stalls = all.filter((w) => w.k === 'stall'), high = all.filter((w) => w.k === 'hut' || w.k === 'palm'), huts = high.filter((w) => w.k === 'hut')
+    const stones = all.filter(stone)
     // stalls first: the lowest perch, where the game camera still finds a macaw
-    const list = stalls.length && (!high.length || random() < 0.75) ? stalls : huts.length && (random() < 0.7 || huts.length === high.length) ? huts : high.filter((w) => w.k === 'palm')
+    const list = stones.length && ((!stalls.length && !high.length) || random() < 0.2) ? stones
+      : stalls.length && (!high.length || random() < 0.75) ? stalls : huts.length && (random() < 0.7 || huts.length === high.length) ? huts : high.filter((w) => w.k === 'palm')
     if (!list.length) return null
     // the nearer of a few picks: a flock the hero can see is worth more than one behind the hill
     let w = list[Math.floor(random() * list.length)]
@@ -202,7 +233,7 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
       if (dist(o, s.j) < dist(w, s.j)) w = o
     }
     const turn = random() * tau, top = w.k === 'palm' ? crown(w) ?? { x: w.x, y: ground(w) + 7.7 * size(w), z: w.z } : null
-    return f.birds.map((b) => {
+    const spots = f.birds.map((b) => {
       if (w.k === 'stall') {
         // in a row along the ridge, looking off one side or the other
         const u = (b.k - (f.birds.length - 1) / 2) * 0.8, yaw = w.yaw!
@@ -215,9 +246,12 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
         const lx = Math.sin(leaf) * out, lz = Math.cos(leaf) * out, x = lx * Math.cos(yaw) + lz * Math.sin(yaw), z = lz * Math.cos(yaw) - lx * Math.sin(yaw)
         return { x: top.x + x, y: top.y + size(w) * (0.18 + (1.25 + tier * 3.85) * u - (6.2 - tier * 3.1) * u * u), z: top.z + z, face: Math.atan2(x, -z) }
       }
-      const d = b.k ? (0.75 + 0.3 * (b.k % 3)) * size(w) : 0, p = step(w, a, d)
-      return { x: p.x, y: roofAt(w, d), z: p.z, face: a + between(-0.6, 0.6) }
+      // on the real top: a roof, a rock or a post; inwards where it is too narrow
+      let d = b.k ? (w.k === 'hut' ? (0.75 + 0.3 * (b.k % 3)) * size(w) : 0.3 + 0.2 * b.k) : 0, p = step(w, a, d), y = w.parts ? topOf(w.parts, p.x, p.z) : roofAt(w, d)
+      for (let n = 0; w.parts && y < w.h - (w.k === 'hut' ? 2.5 : 0.5) && n < 4; n++) { d *= 0.6; p = step(w, a, d); y = topOf(w.parts, p.x, p.z) }
+      return { x: p.x, y, z: p.z, face: a + between(-0.6, 0.6) }
     })
+    return spots.every((o) => o.y > ground(o)) ? spots : null
   }
 
   function place(f: Flock, s: World) {
@@ -315,9 +349,12 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
     for (const d of [1.5, 4, 7.5]) {
       const p = { x: b.x + fx * d, z: b.z + fz * d }
       floor = Math.max(floor, ground(p) + (g && dist(p, g) < 3 ? 0.3 : 1.4))
+      // exact walls ahead are climbed over (their circle may be mostly air); what it is coming to sit on is not
+      if (!g || dist(p, g) > 3) for (const w of close(p)) if (w.parts) floor = Math.max(floor, solidAt(w, p.x, b.y, p.z) + 0.7)
     }
     let nearest = 9
     for (const w of close(b)) {
+      if (w.parts) continue
       const dx = w.x - b.x, dz = w.z - b.z
       if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue
       const along = dx * fx + dz * fz, across = dz * fx - dx * fz, wide = w.k === 'hut' ? w.r * 1.1 : w.r
@@ -450,7 +487,7 @@ export function createBirds(compact: boolean, crown: Crown = () => null) {
     } else if (b.act === 'run') {
       const yaw = b.yaw + clamp(wrap(b.turn - b.yaw), -8 * dt, 8 * dt), p = step(b, yaw, 0.95 * dt), h = ground(p)
       b.yaw = yaw
-      if (h > 0.03 && h < 0.8 && !close(p).some((w) => dist(w, p) < w.r + 0.15) && !f.birds.some((o) => o !== b && dist(o, p) < GAP && dist(o, p) < dist(o, b))) {
+      if (h > 0.03 && h < 0.8 && close(p).every((w) => offOf(w, p, 0.15)) && !f.birds.some((o) => o !== b && dist(o, p) < GAP && dist(o, p) < dist(o, b))) {
         b.x = p.x
         b.z = p.z
         b.y = h

@@ -12,9 +12,9 @@ export type Dungeon = {
   exit: Point
   objective: Point
   floor(p: Point): number
-  confine(p: Point, r?: number): void // walls, pillars, shut gates, furniture
+  confine(p: Point, from?: Point): void // walls, pillars, shut gates, furniture; with `from` the whole way is walked
   sight(a: Point, b: Point): boolean // true = stone between
-  solid(p: Point, y: number): boolean // camera boom
+  solid(p: Point, y: number): boolean // camera boom: stone, floor, furniture
   toward(from: Point, to: Point): Point // next point to walk to on the way
   pois(): POI[]
   anchor(missionId: string, beat: number): Point[] | undefined // story points, same count and order as missions.ts
@@ -97,14 +97,14 @@ function build(site: number, seed: number, story: boolean): Dungeon {
     spawnYaw: 0,
     exit: plan.exit,
     objective: ruin,
-    floor: (p) => clamp(plan.floor(p), -0.3, 18),
-    confine: (p, r) => void plan.confine(p, r),
+    floor: (p) => clamp(plan.walked(p), -0.3, 18),
+    confine: (p, from) => void plan.confine(p, from),
     sight: (a, b) => !plan.sees(a, b),
     solid: (p, y) => {
       const t = plan.tile(p.x, p.z)
       if (t === SOLID || t === GATE) return true
-      if (t === FLOOR && y < plan.floor(p) + 0.15) return true
-      return plan.pillars.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 0.7 * c.s && y < c.y + 6)
+      if (t === FLOOR && y < plan.walked(p) + 0.15) return true
+      return plan.furnished(p, y)
     },
     toward,
     pois: () => [

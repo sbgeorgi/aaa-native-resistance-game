@@ -1,0 +1,216 @@
+// Foes obey the world: they spawn on free ground, walk round what stands in their way, keep out of each other and of her, are thrown and leap no further
+// than the next wall, and shots stop at stone. Usage: node tools/crowd-check.cjs [island ...]
+const fs = require('node:fs'), ts = require('typescript')
+const old = process.env.OLD // a folder with other versions of combat.ts, packs.ts, field.ts to measure instead
+require.extensions['.ts'] = (module, path) => {
+  const name = path.replace(/.*[\\/]/, ''), from = old && fs.existsSync(`${old}/${name}`) ? `${old}/${name}` : path
+  module._compile(ts.transpileModule(fs.readFileSync(from, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, path)
+}
+const T = require('three'), W = require('../src/game/world.ts'), S = require('../src/game/solids.ts')
+const { landscape } = require('../src/game/village.ts'), { wildSites } = require('../src/game/wilds.ts'), { packSpots } = require('../src/game/packs.ts')
+const { Simulation } = require('../src/game/simulation.ts'), { fieldJourney } = require('../src/game/field.ts')
+const pen = new Proxy({}, { get: () => () => pen })
+globalThis.document ??= { createElement: () => ({ getContext: () => pen }) }
+const mesh = () => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial())); return g }
+const lib = () => new Proxy({ getObjectByName: () => mesh() }, { get: (o, k) => o[k] ?? mesh() })
+const assets = { textures: new Proxy({}, { get: () => new T.Texture() }), models: new Proxy({}, { get: (_, k) => (k === 'sovereign' ? lib() : mesh()) }), legacy: lib(), house: mesh(), frontier: lib(), court: { brazier: mesh(), stele: mesh() } }
+const input = { x: 0, z: 0, spin: 0, pitch: 0, wheel: 0, equip: -1, keys: new Set(), press: new Set(), release: new Set(), holding: () => false, hit: () => false, lifted: () => false, up() {}, reset() {}, clean() {} }
+const DT = 1 / 60, MAN = { r: 0.34, tall: 1.7 }, bad = []
+const say = (name, value, limit) => { const over = !(value <= limit); console.log(`  ${over ? 'FAIL' : 'ok  '} ${name}: ${+value.toFixed(3)} (at most ${limit})`); if (over) bad.push(name) }
+const game = (mode = 'duel') => { const s = new Simulation(fieldJourney(mode, 'Balanced'), input, () => {}, mode); s.paused = false; return s }
+const feet = (s, m) => m.y ?? m.on ?? s.floor(m)
+const depth = (s, m, b = MAN, y = feet(s, m)) => S.deepest(s.near(m), m.x, m.z, y, b)
+const steep = (s, p) => [0, 1, 2, 3].some((k) => Math.abs(s.floor(W.step(p, k * 1.5708, 0.5)) - s.floor(p)) > 0.75)
+
+for (const id of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [0, 7])) {
+  const a = W.islands[id], s = game(), c = s.combat, rng = W.rand(5 + id)
+  c.rng = W.rand(9 + id)
+  s.barriers = landscape(new T.Scene(), a, assets, { value: 0 }, false, { value: 0 }, undefined, undefined, wildSites(a.id)).barriers
+  for (const w of s.barriers) if (!w.r && !w.parts) w.r = 0.3 // trunks get their width when the forest is drawn
+  s.field = undefined
+  const put = (p) => { Object.assign(s.j, { x: p.x, z: p.z }); s.y = s.footing(s.j, s.floor(s.j)); s.swimming = false }
+  const clear = (p, y) => s.floor(p) > 0.5 && !steep(s, p) && depth(s, p, { r: 0.5, tall: 1.7 }, y ?? s.floor(p)) <= 0
+  const fight = (name, n, p) => { c.mobs = []; c.bodies = []; c.pack = false; s.j.fights = {}; c.start(name, n, p, 'optional', '', 1); return c.mobs }
+  const tick = (dt = DT) => { s.time += dt; s.j.hp = 1e6; s.paused = false; s.dying = 0; c.update(dt) }
+  const some = (list, count) => { const out = [], from = [...list]; while (from.length && out.length < count) out.push(from.splice(Math.floor(rng() * from.length), 1)[0]); return out }
+  console.log(`island ${id}: ${s.barriers.length} barriers, ${s.barriers.filter((w) => w.parts).length} shaped`)
+
+  // spawns: every pack spot, and a story ring laid right at every kind of solid
+  let n = 0, inside = 0, wet = 0, cliff = 0
+  const spawned = (list) => { for (const m of list) { n++; if (depth(s, m) > 0.03) inside++; if (s.floor(m) < 0.1) wet++; if (steep(s, m)) cliff++ } }
+  put(a)
+  for (const spot of packSpots(id)) { const p = { spot, gen: 0, drawn: 0, foes: [], until: 0 }; s.packs.spawn(p, ['Raider', 'Raider', 'Raider', 'Raider', 'Raider']); spawned(p.foes) }
+  say(`pack spawns inside a solid, of ${n}`, inside, 0); say('  in water', wet, 0); say('  on a cliff', cliff, 0)
+  n = inside = wet = cliff = 0
+  const kinds = {}
+  for (const w of s.barriers) (kinds[w.k ?? 'plain'] ??= []).push(w)
+  for (const k in kinds) for (const w of some(kinds[k].filter((o) => W.ground(o) > 0.6), 25)) spawned(fight('Officer', 3, W.step(w, rng() * 6.28, w.r)))
+  say(`fights begun at a solid, foes inside of ${n}`, inside, 0); say('  in water', wet, 0)
+
+  // Metres of the shortest way round between two points on a half-metre grid, no more than 20 m off to a side; 0: there is none
+  const way = (from, to) => {
+    const at = (x, z) => ({ x: from.x + x / 2, z: from.z + z / 2 }), seen = new Map([['0,0', from]]), todo = [[0, 0, 0]], gx = Math.round((to.x - from.x) * 2), gz = Math.round((to.z - from.z) * 2)
+    const open = (x, z) => { const p = at(x, z), y = s.floor(p); return y > -0.6 && depth(s, p, MAN, s.footing(p, y)) < 0.02 }
+    for (let head = 0; head < todo.length; head++) {
+      const [x, z, gone] = todo[head]
+      if (Math.abs(x - gx) < 5 && Math.abs(z - gz) < 5) return (gone * 1.1 + Math.hypot(x - gx, z - gz)) / 2
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const key = `${x + dx},${z + dz}`
+        if (seen.has(key) || Math.abs(x + dx) > 60 || Math.abs(z + dz) > 60 || !open(x + dx, z + dz)) continue
+        seen.set(key, true)
+        todo.push([x + dx, z + dz, gone + Math.hypot(dx, dz)])
+      }
+    }
+    return 0
+  }
+  // a foe on the far side of a solid gets to her
+  let chases = 0, late = 0, far = 0
+  for (const k in kinds) {
+    let tried = 0, stuck = 0, sunk = 0, time = 0, par = 0, run = 0
+    for (const w of some(kinds[k].filter((o) => o.h > W.ground(o) + 0.9 && W.ground(o) > 0.6), k === 'plain' ? 150 : 60)) {
+      const dir = rng() * 6.28, hero = W.step(w, dir, w.r + 2.5), from = W.step(w, dir + Math.PI, w.r + 2.5)
+      if (!clear(hero) || !clear(from) || Math.abs(W.ground(hero) - W.ground(from)) > 6) continue
+      put(hero)
+      const m = fight('Raider', 1, from)[0]
+      Object.assign(m, from, { hp: 1e6, max: 1e6 })
+      const d = way(from, hero), limit = (d * 1.8) / 3.15 + 1.5
+      if (!d) continue
+      if (d > 25) { far++; continue } // round a whole row of houses: more than a look ahead can find
+      run = 0
+      let t = 0
+      for (; t < limit && !(W.dist(m, s.j) < 2.3); t += DT) { m.timer = 99; put(hero); tick(); run = depth(s, m) > 0.1 ? run + 1 : 0; if (run > 6) sunk++ }
+      tried++; time += t; par += d / 3.15
+      if (t >= limit) { stuck++; if (process.env.SHOW) console.log('   stuck', k, JSON.stringify({ dir, x: w.x, z: w.z, r: w.r, parts: w.parts?.length }), 'left', W.dist(m, s.j).toFixed(1)) }
+    }
+    chases += tried; late += stuck
+    if (tried) console.log(`       behind ${k}: ${stuck} of ${tried} stuck, in ${(time / par).toFixed(2)} x the shortest walk`), say('  ticks inside a solid, after a tenth of a second', sunk, 0)
+  }
+
+  say(`stuck share, of ${chases} (${far} more had over 25 m to go round)`, late / chases, 0.03)
+
+  // thrown and lunging bodies stop at walls, also on a slow phone (20 frames a second)
+  let crossed = 0, held = 0, runs = 0
+  for (const w of some(s.barriers.filter((o) => o.h > W.ground(o) + 1.8 && W.ground(o) > 0.6 && o.r > 0.25), 200)) {
+    const dir = rng() * 6.28, from = W.step(w, dir, w.r + 1.2)
+    if (!clear(from)) continue
+    put(W.step(w, dir + Math.PI, w.r + 9))
+    const m = fight('Raider', 1, from)[0], aim = W.angle(from, w)
+    Object.assign(m, from, { stun: 1, timer: 99 })
+    if (runs++ % 2) { m.stun = 0; m.dash = { dir: aim, left: 0.4, total: 0.4, v: 34 } } else { m.kx = Math.sin(aim) * 60; m.kz = -Math.cos(aim) * 60 }
+    let last = { x: m.x, z: m.z }, through = false
+    for (let t = 0; t < 0.4; t += 0.05) {
+      tick(0.05)
+      if (S.ray(s.near(m), last.x, feet(s, m) + 1, last.z, m.x, feet(s, m) + 1, m.z) < 0.98) through = true
+      last = { x: m.x, z: m.z }
+    }
+    if (through) crossed++
+    for (let t = 0; t < 0.2; t += 0.05) tick(0.05)
+    if (depth(s, m) > 0.05) held++
+  }
+  say(`knocks and lunges through a solid, of ${runs}`, crossed, 0); say('  ending inside, share', held / runs, 0.01)
+
+  // loot rests on free ground
+  let drops = 0, lost = 0, wall = 0
+  for (const k of ['hut', 'boulder', 'column', 'prop', 'plain']) for (const w of some((kinds[k] ?? []).filter((o) => W.ground(o) > 0.6), 60)) {
+    const at = W.step(w, rng() * 6.28, w.r + 0.5)
+    if (!clear(at)) continue
+    s.groundItems.length = 0
+    c.land({ uid: 'x', rarity: 'common' }, at)
+    const g = s.groundItems[0], y = s.footing(g, s.floor(at))
+    drops++
+    if (depth(s, g, { r: 0.2, tall: 0.4 }, y) > 0.03) lost++
+    if (S.ray(s.near(at), at.x, s.floor(at) + 0.6, at.z, g.x, y + 0.6, g.z) < 1) wall++
+  }
+  s.groundItems.length = 0
+  say(`drops inside a solid, of ${drops}`, lost, 0); say('  thrown through a wall', wall, 0)
+
+  // a shot in the air stops at what she steps behind; one at nobody ends at the first wall
+  let shots = 0, hits = 0, past = 0
+  for (const w of some(s.barriers.filter((o) => o.h > W.ground(o) + 2 && W.ground(o) > 0.6 && o.r > 0.25), 80)) {
+    const dir = rng() * 6.28, hero = W.step(w, dir, w.r + 1), from = W.step(w, dir + Math.PI, w.r + 4)
+    if (!clear(hero) || !clear(from) || Math.abs(W.ground(hero) - W.ground(from)) > 0.8) continue
+    put(hero)
+    if (S.ray(s.near(w), s.j.x, s.y + 0.9, s.j.z, w.x, s.y + 0.9, w.z) === 1) continue
+    const m = fight('Marksman', 1, from)[0], d = W.dist(from, hero)
+    Object.assign(m, from, { timer: 99, stun: 1 }); c.safe = 0
+    c.volleys = [{ delay: d / 22, total: d / 22, power: 20, from: m, at: { x: m.x, z: m.z, y: feet(s, m) + 0.9 } }]
+    let hit = false
+    for (let t = 0; t < d / 22 + 0.05; t += DT) { put(hero); tick(); if (s.j.hp < 1e6 - 1) hit = true }
+    shots++
+    if (hit) hits++
+    c.mobs = []
+    s.j.weapon = 3
+    let end; const pulse = s.pulse
+    s.pulse = (kind, r, p, color, to) => { if (kind === 'shot') end = to }
+    s.facing = W.angle(s.j, w); c.strikeDelay = 0; s.j.stamina = 100
+    c.action(false, false, true)
+    s.pulse = pulse
+    if (!end || W.dist(s.j, end) > W.dist(s.j, w) + 0.02) past++
+  }
+  say(`shots that hit through a solid, of ${shots}`, hits, 0); say('  her own at nobody drawn through it', past, 0)
+
+  // she stands on a stone nobody can climb
+  const flat = packSpots(id).find((p) => [2, 5, 8].every((r) => [0, 1, 2, 3, 4, 5].every((k) => { const q = W.step(p, k, r); return Math.abs(W.ground(q) - W.ground(p)) < 0.4 + r * 0.15 && depth(s, q, MAN, s.floor(q)) <= 0 })))
+  if (!flat) say('no flat ground found for the stone', 1, 0)
+  else {
+    const h = W.ground(flat), keep = s.barriers
+    for (const [high, r] of [[1.2, 2.2], [2.4, 1.2]]) {
+      s.barriers = [...keep, { x: flat.x, z: flat.z, r, h: h + high, parts: [S.part(flat.x, flat.z, 0, 0, r, 0, h - 3, h + high, true)] }]
+      for (const name of ['Raider', 'Alano']) {
+        put(flat); s.y = h + high; s.j.weapon = 2
+        const m = fight(name, 1, W.step(flat, 1, 7))[0]
+        let last = 0, free = 0, stood = 0
+        Object.assign(m, { hp: 1e6, max: 1e6 })
+        for (let t = 0; t < 25; t += DT) {
+          Object.assign(s.j, { x: flat.x, z: flat.z }); s.y = h + high; s.speed = 0
+          tick()
+          if (s.j.hp < 1e6) last = t
+          if (feet(s, m) > h + high - 0.1) stood++
+          // from the rim she could strike it, and it has not touched her for a good while
+          if (t - last > 10 && W.dist(m, s.j) - r < 3.7 && Math.abs(feet(s, m) - s.y) < 1.6) free++
+        }
+        say(`${name} under a ${high} m stone: ticks she could strike it for nothing`, free, 0); if (high > 2) say('  ticks it stood on top', stood, 0)
+      }
+    }
+    // and one it can: two steps lead up
+    const rise = [0.4, 0.8, 1.2].map((y, k) => S.part(flat.x, flat.z, 1.2 + (2 - k) * 0.6, 1.2 + (2 - k) * 0.6, 0, 0, h - 3, h + y, true))
+    s.barriers = [...keep, { x: flat.x, z: flat.z, r: 3.4, h: h + 1.2, parts: rise }]
+    put(flat); s.y = h + 1.2
+    const m = fight('Raider', 1, W.step(flat, 1, 8))[0]
+    Object.assign(m, W.step(flat, 1, 7))
+    for (let t = 0; t < 8; t += DT) { Object.assign(s.j, { x: flat.x, z: flat.z }); s.y = h + 1.2; m.timer = 99; m.range = 1; tick() }
+    say('a Raider at the foot of steps: metres it ends below her', h + 1.2 - feet(s, m), 0.45)
+    s.barriers = keep
+  }
+}
+
+// bodies, in the practice fights
+for (const mode of ['duel', 'gauntlet', 'pack', 'muster', 'sounder', 'tierra', 'shore']) for (const walk of [0, 1]) {
+  const s = game(mode), body = (m) => s.combat.width?.(m) ?? 0.34
+  let frames = 0, hero = 0, foes = 0, worst = 0, jump = 0
+  for (let t = 0; t < 20; t += DT) {
+    const j = s.j, live = s.combat.live, near = [...live].sort((p, q) => W.dist(p, j) - W.dist(q, j))[0], x = j.x, z = j.z
+    j.hp = 1e6
+    if (near) j.yaw = W.angle(j, near)
+    input.z = walk
+    s.paused = false; s.update(DT)
+    if (!live.length) continue
+    frames++
+    jump = Math.max(jump, Math.hypot(j.x - x, j.z - z))
+    let one = false, two = false
+    for (const [i, m] of live.entries()) {
+      const into = 0.34 + body(m) - W.dist(m, j)
+      if (into > 0.08) one = true
+      worst = Math.max(worst, into)
+      for (const o of live.slice(i + 1)) if (body(o) + body(m) - W.dist(m, o) > 0.08) two = true
+    }
+    if (one) hero++
+    if (two) foes++
+  }
+  input.z = 0
+  if (!frames) continue
+  say(`${mode}, she ${walk ? 'walks into them' : 'stands'}: share of ${frames} frames with her in a foe (deepest ${worst.toFixed(2)} m, her longest tick ${jump.toFixed(2)} m)`, hero / frames, 0.01)
+  if (s.combat.live.length > 1) say('  two foes in each other', foes / frames, 0.02)
+}
+if (bad.length) { console.error(`crowd-check: ${bad.length} over the limit`); process.exit(1) }
+console.log('crowd-check: ok')

@@ -1,5 +1,6 @@
 import { around, height, shape } from './shapes'
-import type { Part } from './solids'
+import { gap as partGap, part as boxPart, rock as stonePart, type Part } from './solids'
+import { stoneForm, stoneWide } from './moulds'
 import * as T from 'three'
 import type { Assets } from './assets'
 import {
@@ -26,7 +27,7 @@ import type { Barrier } from './simulation'
 import { wildCuts, wildProps } from './wild-scenery'
 import type { WildSite } from './wilds'
 import { weatheredStone } from './materials'
-import { floraFill } from './flora-fill'
+import { floraFill, type FillKind } from './flora-fill'
 import { atLandmark, landmarks, trailAt } from './flora-trails'
 import { boulderScan, dressStone, SCANS, scanSpots, wildScans } from './scan-kit'
 import { approachCuts, onPaving, templeApproach } from './temple-approach'
@@ -70,6 +71,31 @@ export function texturedBlock(
   obj.receiveShadow = obj.castShadow = true
   parent.add(obj)
   return obj
+}
+const matted = new WeakSet<Assets>()
+/** The huts' doorways are drawn open and nobody gets in: a woven mat of the house's cane hangs in each. It is part of the model, so every copy has it, the charred one too */
+export function closeDoors(assets: Assets) {
+  if (matted.has(assets)) return
+  matted.add(assets)
+  const leaf = new T.BoxGeometry(1, 1, 0.08)
+  leaf.userData.sharedAsset = true
+  let cane: T.Material | undefined
+  assets.house.traverse((o) => { if (o instanceof T.Mesh && (o.material as T.Material).name === 'cane') cane = o.material as T.Material })
+  cane ??= new T.MeshStandardMaterial({ map: assets.textures.bark })
+  for (const [hut, wide, high, z] of [[assets.house, 2.2, 2.65, 2.68], [assets.models.bohio, 1.75, 2.35, 2.9]] as const) {
+    if (!hut) continue
+    const mat = new T.Mesh(leaf, cane)
+    mat.name = 'door-mat'
+    mat.position.set(0, high / 2 - 0.1, z)
+    mat.scale.set(wide, high, 1)
+    mat.castShadow = mat.receiveShadow = true
+    hut.add(mat)
+  }
+}
+/** The solid a drawn block is */
+const blockPart = (o: T.Mesh, deck = false) => {
+  const g = (o.geometry as T.BoxGeometry).parameters
+  return boxPart(o.position.x, o.position.z, g.width / 2, g.depth / 2, 0, o.rotation.y, o.position.y - g.height / 2, o.position.y + g.height / 2, deck)
 }
 const ash = new WeakMap<T.MeshStandardMaterial, T.MeshStandardMaterial>() // Ceniza's stone is dark
 function darkened(m: T.MeshStandardMaterial) {
@@ -209,6 +235,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     rng = rand(3641 + i * 63),
     range = (x: number, y: number) => x + (y - x) * rng()
   weatherHuts(assets)
+  closeDoors(assets)
   const pots = potCluster(assets) ?? old('pots'), bloom = heliconia()
   const barriers: Barrier[] = [],
     palms: Scatter[] = [],
@@ -251,14 +278,22 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   /** Gives a barrier parts made on the spot (blocks, rocks) */
   const form = (b: Barrier, ...parts: Part[]) => { shaped.push({ b, parts: () => parts }) }
   const fit = (b: Barrier, parts: Part[]) => { if (parts.length) Object.assign(b, { parts, r: around(parts, b.x, b.z), h: height(parts) }) }
+  /** A thing that never had a circle and is built of blocks: it gets a barrier that is not filed */
+  const stand = (p: Point, ...parts: Part[]) => {
+    const b: Barrier = { x: p.x, z: p.z, r: 0, h: 99 }
+    barriers.push(b)
+    form(b, ...parts)
+  }
   // a market stall's ridge runs along the model's x, 3.33 m up at size 1
   const ridge = (b: Barrier, o: T.Object3D) => Object.assign(b, { top: o.position.y + 3.33 * o.scale.y, yaw: o.rotation.y })
   // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
   type Hut = { obj: T.Object3D; p: Point; y: number; rot: number; size: number; par: T.Group; bar?: Barrier }
   const huts = new Map<number, Hut>(), hillWatch = new Set<T.Object3D>()
   const palmOf = new Map<number, Scatter>(), targets = new Map<number, T.Object3D>(), watch = new Set<T.Object3D>(),
-    props: { obj: T.Object3D; k: Kind; r: number; h: number }[] = []
-  const prop = (obj: T.Object3D, k: Kind, r: number, h: number) => (props.push({ obj, k, r, h }), obj)
+    props: { obj: T.Object3D; k: Kind; r: number; h: number; name: string }[] = []
+  const prop = (obj: T.Object3D, k: Kind, r: number, h: number, name: string) => (props.push({ obj, k, r, h, name }), obj)
+  /** A hut as it stands now: fallen in, it has the ruin's shape */
+  const hutParts = (h: Hut) => shape((h.bar?.s ?? 0) >= 2 ? 'bohio-ruin' : 'bohio', h.obj.position.x, h.obj.position.y, h.obj.position.z, h.obj.rotation.y, h.size)
   const unique = (b: Barrier, taken: Map<number, unknown>) => { while (taken.has(b.id!)) b.id! += 8 }
   const busy = (p: Point, r: number) => {
     const wide = widest + r
@@ -290,19 +325,23 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     if (fort) {
       const h = range(5.3, 9.5),
         y = bare(p, a)
-      texturedBlock(village, stone, p.x, y + h * 0.5 - 1.4, p.z, s * 6, h, s * 6)
-      texturedBlock(village, stone, p.x, y + h - 1.45, p.z, s * 6.71, 0.58, s * 6.71)
+      const walls = texturedBlock(village, stone, p.x, y + h * 0.5 - 1.4, p.z, s * 6, h, s * 6)
+      const roof = texturedBlock(village, stone, p.x, y + h - 1.45, p.z, s * 6.71, 0.58, s * 6.71)
+      form(hb, blockPart(walls), blockPart(roof, true))
     } else {
       const hut = put(small ? m.bohio : assets.house, u, v, rot, s, small ? -0.18 : -0.03)
       if (small) {
         hb.b = true
         unique(hb, huts)
-        huts.set(hb.id!, { obj: hut, p, y: bare(p, a) - 0.18, rot, size: s, par: village, bar: hb })
+        const entry: Hut = { obj: hut, p, y: bare(p, a) - 0.18, rot, size: s, par: village, bar: hb }
+        huts.set(hb.id!, entry)
+        shaped.push({ b: hb, parts: () => hutParts(entry) })
         watch.add(hut)
       }
       if (!small) {
-        prop(put(pots, u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8)
-        if (rng() < 0.48) prop(put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2)), 'prop', 0.4, 0.9)
+        solid('house', hut, hb)
+        prop(put(pots, u + Math.sin(rot) * 3.61, v + Math.cos(rot) * 3.61, rng() * tau, 0.83), 'prop', 0.5, 0.8, 'pots')
+        if (rng() < 0.48) prop(put(kit('Vessel'), u + 2.81, v + 2.4, rot, range(0.65, 1.2)), 'prop', 0.4, 0.9, 'Vessel')
       }
       if (Math.abs(u) > 28) put(m.column, u, v + 1, 0, 0.56, -2.3)
     }
@@ -311,34 +350,33 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   if (main) {
     const t = temple(i),
       h = bare(t, a)
-    install(hill, m.temple, t, h, Math.PI, 1)
-    mark(t, 1.22, 6, 'column')
+    solid('temple', install(hill, m.temple, t, h, Math.PI, 1))
+    mark(t, 1.22, 6, 'column').parts = [] // the temple's own shape stands here: these circles only keep the scatter off
     for (const dx of [-1, 1])
-      for (const dz of [-1, 1]) mark({ x: t.x + 2.82 * dx, z: t.z + 2.8 * dz }, 0.56, 6, 'column')
+      for (const dz of [-1, 1]) mark({ x: t.x + 2.82 * dx, z: t.z + 2.8 * dz }, 0.56, 6, 'column').parts = []
     const door = digSite(i)
     const dh = bare(door, a)
-    install(hill, kit('Lintel'), door, dh - 0.22, Math.PI, 0.91)
+    solid('Lintel', install(hill, kit('Lintel'), door, dh - 0.22, Math.PI, 0.91))
     const glyph = install(hill, kit('SunRelief'), door, dh + 4.94, Math.PI, 0.96)
     glyph.position.z -= 0.91
     for (const s of [-1, 1]) {
       const p = { x: door.x + 2.32 * s, z: door.z }
-      mark(p, 0.76, 6, 'column')
+      mark(p, 0.76, 6, 'column').parts = [] // the Lintel's legs
       for (const v of [-3, -9]) {
         const q = { x: door.x + s * 3.83, z: door.z + v }
-        install(hill, kit('WatchStone'), q, bare(q, a) - 0.28, Math.PI, 0.81)
-        mark(q, 0.53, 3.5, 'column')
+        solid('WatchStone', install(hill, kit('WatchStone'), q, bare(q, a) - 0.28, Math.PI, 0.81), mark(q, 0.53, 3.5, 'column'))
       }
     }
     for (let k = 0; k < 9; k++) {
       const x = t.x + 10.6 * Math.cos((k / 8) * Math.PI),
         z = t.z + 10.6 * Math.sin((k / 8) * Math.PI)
-      install(hill, m.column, { x, z }, h - 0.17, (-k / 8) * Math.PI, 0.95)
-      mark({ x, z }, 0.59, 4, 'column')
+      solid('column', install(hill, m.column, { x, z }, h - 0.17, (-k / 8) * Math.PI, 0.95), mark({ x, z }, 0.59, 4, 'column'))
     }
-    install(village, m.pier, place(i, 0, 2.44), 0, Math.PI / 2, 1)
+    solid('pier', install(village, m.pier, place(i, 0, 2.44), 0, Math.PI / 2, 1))
+    const step = place(i, 0, 2.72) // the plank up from the beach, where ground() already carries
+    stand(step, blockPart(texturedBlock(village, new T.MeshStandardMaterial({ map: tx.bark, roughness: 0.95 }), step.x, 0.545, step.z, 3.14, 0.49, 0.56), true))
     const f = campfire(i)
-    install(village, m.fire, f, bare(f, a), 0, 1)
-    mark(f, 0.55, 1.04, 'column', true) // the stone ring
+    solid('fire', install(village, m.fire, f, bare(f, a), 0, 1), mark(f, 0.55, 1.04, 'column', true)) // the stone ring
     const shop = market(i)
     const shopObj = install(village, m.stall, shop, bare(shop, a), -0.48)
     const shopBar = mark(shop, 1.11, 2.1, 'stall', true)
@@ -367,10 +405,10 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
           v = 37 + (Math.floor(n / 10) % 6) * 9 + range(-0.6, 1.4)
         if (home(u, v, s * (Math.PI / 2 + range(-0.33, 0.38)), range(0.79, 1.15), true)) remaining--
       }
-      put(old('weaver'), -9, 24, 1.67, 1.06)
-      prop(put(pots, -5.43, 28, 0.41), 'prop', 0.5, 0.8)
-      prop(put(m.stall, -17, 24, 0.33, 1.1), 'stall', 1.1, 2.1)
-      prop(put(kit('Vessel'), 6.33, 23.51, -0.41, 0.72), 'prop', 0.4, 0.9)
+      solid('weaver', put(old('weaver'), -9, 24, 1.67, 1.06))
+      prop(put(pots, -5.43, 28, 0.41), 'prop', 0.5, 0.8, 'pots')
+      prop(put(m.stall, -17, 24, 0.33, 1.1), 'stall', 1.1, 2.1, 'stall')
+      prop(put(kit('Vessel'), 6.33, 23.51, -0.41, 0.72), 'prop', 0.4, 0.9, 'Vessel')
       for (const [u, v, scale, rot] of [
         [-4.73, 38, 1.43, 2.66],
         [5.56, 35.8, 1.12, -2.93],
@@ -391,10 +429,10 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         [-18, 18],
         [23, 24],
       ].entries())
-        put(flags?.[k % flags.length] ?? kit('Banner'), u, v, Math.sign(u) * 0.7, 1.34)
+        solid('banner', put(flags?.[k % flags.length] ?? kit('Banner'), u, v, Math.sign(u) * 0.7, 1.34))
       for (let s = -1; s <= 1; s += 2) {
-        put(m.canoe, s * 12, -3, 0.61 * s, 1, -bare(place(i, s * 12, -3), a))
-        prop(put(m.stall, s * 31, 24, 0.6 * s, 1.1), 'stall', 1.1, 2.1)
+        solid('canoe', put(m.canoe, s * 12, -3, 0.61 * s, 1, -bare(place(i, s * 12, -3), a)))
+        prop(put(m.stall, s * 31, 24, 0.6 * s, 1.1), 'stall', 1.1, 2.1, 'stall')
       }
     }
     if (fort) {
@@ -402,27 +440,29 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         for (let n = 0; n < 7; n++) {
           const p = place(i, k * (10 + 10 * n), 58),
             h = bare(p, a)
-          texturedBlock(town, stone, p.x, h + 2, p.z, 9.88, 10, 4.2)
-          mark(p, 4, 7, 'hut')
+          form(mark(p, 4, 7, 'hut'), blockPart(texturedBlock(town, stone, p.x, h + 2, p.z, 9.88, 10, 4.2), true))
         }
         for (const u of [9, 36, 71]) {
           const p = place(i, k * u, 58),
             h = bare(p, a)
-          texturedBlock(town, stone, p.x, h + 4, p.z, 8, 18, 8)
-          texturedBlock(town, stone, p.x, h + 12.6, p.z, 9, 0.82, 9)
+          const tower = [blockPart(texturedBlock(town, stone, p.x, h + 4, p.z, 8, 18, 8)), blockPart(texturedBlock(town, stone, p.x, h + 12.6, p.z, 9, 0.82, 9), true)]
           for (let v = -4; v < 4; v += 2.2)
-            texturedBlock(town, stone, p.x + v, h + 13.41, p.z - 3.9, 0.92, 1.1, 1.01)
+            tower.push(blockPart(texturedBlock(town, stone, p.x + v, h + 13.41, p.z - 3.9, 0.92, 1.1, 1.01)))
+          stand(p, ...tower)
         }
       }
     }
     if (i < 6) {
       for (let k = 0; k < 2; k++) {
         const p = outpost(i, k)
-        install(hill, m.stall, p, bare(p, a), 0.56, 1.4)
-        install(hill, old('pennant'), p, bare(p, a), 0, 2.16)
+        solid('stall', install(hill, m.stall, p, bare(p, a), 0.56, 1.4))
+        solid('pennant', install(hill, old('pennant'), p, bare(p, a), 0, 2.16))
         const q = { x: p.x + 4, z: p.z - 2 }
         const hut = install(hill, m.bohio, q, bare(q, a) - 0.5, 0.35, 0.86)
-        huts.set(barrierId(i, q.x, q.z, 'hut'), { obj: hut, p: q, y: bare(q, a) - 0.5, rot: 0.35, size: 0.86, par: hill })
+        const bar: Barrier = { ...q, r: 3.04 * 0.86, h: 99, k: 'hut', id: barrierId(i, q.x, q.z, 'hut') }, entry: Hut = { obj: hut, p: q, y: bare(q, a) - 0.5, rot: 0.35, size: 0.86, par: hill, bar }
+        barriers.push(bar) // not filed: no scatter moves
+        huts.set(bar.id!, entry)
+        shaped.push({ b: bar, parts: () => hutParts(entry) })
         hillWatch.add(hut)
       }
     }
@@ -434,7 +474,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
       if (bare(test, a) > bare(top, a)) top = test
     }
     const h = bare(top, a)
-    install(hill, m.temple, top, h - 1.5, 0.6, 1.36)
+    solid('temple', install(hill, m.temple, top, h - 1.5, 0.6, 1.36))
   }
   if (i < 26) {
     for (let k = 0; k < (volcano ? 75 : main ? 547 : 63); k++) {
@@ -504,8 +544,9 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     boulders.push({ ...p, y: h - size * 0.28, yaw: tau * rng(), scale: size, light: range(0.72, 1.11) })
     if (size > 2.2) mark(p, size * 0.69, size * 0.43, 'boulder')
   }
-  for (const { obj, k, r, h } of props) {
+  for (const { obj, k, r, h, name } of props) {
     const b = mark({ x: obj.position.x, z: obj.position.z }, r, h, k, k === 'stall')
+    solid(name, obj, b)
     unique(b, targets)
     targets.set(b.id!, obj)
     watch.add(obj)
@@ -532,7 +573,8 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
         const src = source(o.name)
         if (!src) continue
         install(g, src, o, bare(o, a) - (o.name === 'bohio' ? 0.18 : 0), o.yaw, o.size)
-        for (const b of o.bars) mark(b, b.r, 0, undefined, true)
+        const bars = o.bars.map((b) => mark(b, b.r, 0, undefined, true)) // where things are scattered; a prop with a shape is solid as drawn instead
+        if (shape(o.name, 0, 0, 0, 0, 1).length) { solid(o.name, g.children[g.children.length - 1]).r = -99; for (const b of bars) { b.parts = []; b.h = -99 } } // r -99: rebin() files it too, busy() must not see it
       }
       if (!g.children.length) continue
       const small = new T.Group() // the crates and stakes go at their own range, so they merge apart
@@ -649,7 +691,10 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     h.obj = install(h.par, ruin ? m['bohio-ruin'] : m.bohio, h.p, h.y, ruin ? h.rot + ((id * 0.618) % 1) * tau : h.rot, h.size)
     if (!ruin) h.obj.traverse((o) => { if (o instanceof T.Mesh) o.material = sooty(o.material) })
     if (!live) (h.par === hill ? hillWatch : watch).add(h.obj) // a later fire must be able to take it away: never merged
-    if (h.bar) { h.bar.s = state; if (ruin) { h.bar.r *= 0.75; h.bar.h = ground(h.bar, a) + 2.4 } }
+    if (!h.bar) return
+    h.bar.s = state
+    if (ruin) h.bar.r *= 0.75 // the size of the scar, until the shapes are put on
+    if (live) fit(h.bar, hutParts(h)) // at build the pass below does it
   }
   for (const [id, h] of huts) {
     const s = Math.min(saved.get(id) ?? 0, 2)
@@ -698,22 +743,50 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
   wood.frustumCulled = false
   woods.add(wood)
   let cuttings = 0
-  const lay = (x: number, y: number, z: number, r: number, len: number, yaw: number, lying: boolean) => {
+  const lay = (x: number, y: number, z: number, r: number, len: number, yaw: number, lean: number) => {
     timber.position.set(x, y, z)
-    timber.rotation.set(0, yaw, lying ? Math.PI / 2 : 0, 'YXZ')
+    timber.rotation.set(lean, yaw, 0, 'YXZ') // lean: from upright towards yaw
     timber.scale.set(r, len, r)
     timber.updateMatrix()
     wood.setMatrixAt(cuttings++ % cap, timber.matrix)
     wood.count = Math.min(cap, cuttings)
     wood.instanceMatrix.needsUpdate = true
   }
-  const fell = (p: Scatter) => {
-    const r = 0.2 * p.scale, len = 3.1 * p.scale, d = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) }
-    lay(p.x, p.y + 0.27, p.z, r, 0.55, 0, false)
-    const mid = { x: p.x + d.x * (1.2 + len / 2), z: p.z + d.z * (1.2 + len / 2) }
-    lay(mid.x, bare(mid, a) + r * 0.8, mid.z, r * 0.85, len, Math.atan2(d.x, d.z), true)
+  // 0.32 A felled palm lies along the ground, the way the blow went (its own yaw after a reload: saves hold no direction). Where a hut, a
+  // rock or anything else that stands is in the way, the nearest free way round. The log is a low solid: stepped over, never walked through
+  const fell = (p: Scatter, blow = p.yaw) => {
+    const r = 0.2 * p.scale, len = 3.1 * p.scale
+    lay(p.x, p.y + 0.27, p.z, r, 0.55, 0, 0)
+    const stands = barriers.filter((b) => !b.tree && dist(b, p) < b.r + len + 1.5 && dist(b, p) > 0.3 && b.h > bare(b, a) + 0.4)
+    const taken = (x: number, z: number) => stands.some((b) => (b.parts ? b.parts.some((o) => partGap(o, x, z) < r) : Math.hypot(b.x - x, b.z - z) < b.r + r))
+    let yaw = blow, run = -1
+    for (let k = 0; k < 16 && run < len; k++) {
+      const turn = blow + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8)
+      let free = 0
+      while (free < len && !taken(p.x + Math.sin(turn) * (0.5 + free), p.z - Math.cos(turn) * (0.5 + free))) free += 0.25
+      if (free > run) { run = free; yaw = turn }
+    }
+    const d = { x: Math.sin(yaw), z: -Math.cos(yaw) }, at = (s: number) => ({ x: p.x + d.x * (0.5 + s), z: p.z + d.z * (0.5 + s) })
+    const y0 = bare(at(0), a), slope = (bare(at(len), a) - y0) / len
+    let lift = 0 // it rests on the highest ground under it
+    for (let s = 0; s < len; s += len / 8) lift = Math.max(lift, bare(at(s), a) - y0 - slope * s)
+    const mid = at(len / 2), turn = Math.atan2(d.x, d.z), y = y0 + lift + (slope * len) / 2 + r * 0.8
+    lay(mid.x, y, mid.z, r * 0.85, len * Math.hypot(1, slope), turn, Math.PI / 2 - Math.atan2(slope, 1))
+    for (let n = 0; n < 3; n++) { // three short lengths: what only reads circles keeps close to the log
+      const c = at((len * (n + 0.5)) / 3), round = r * 0.85, side = round + 0.34, end = len / 6 + 0.34 // 0.34: where a body first meets it
+      const lie = (bare(at((len * (n + 1)) / 3), a) - bare(at((len * n) / 3), a)) / (len / 3) // each length follows the ground under it
+      let top = y + slope * len * ((n + 0.5) / 3 - 0.5) + round
+      // never more than a step over the feet of whoever meets it, from either side or end: the lowest ground round it says how high it may be
+      for (let v = -2; v <= 2; v++)
+        for (let u = -1; u <= 1; u++) {
+          const s = (v * end) / 2, p = { x: c.x + d.x * s + d.z * u * side, z: c.z + d.z * s - d.x * u * side }
+          top = Math.min(top, bare(p, a) + 0.41 - lie * Math.max(-len / 6, Math.min(len / 6, s)))
+        }
+      const log = boxPart(c.x, c.z, 0, Math.max(0, len / 6 - round), round, turn, top - 1.5, top, true)
+      log.tilt = lie
+      barriers.push({ x: c.x, z: c.z, r: len / 6 + r, h: top + Math.abs(lie) * (len / 6), parts: [log] })
+    }
   }
-  felled.forEach(fell)
   if (main)
     for (let k = 0; k < (fast ? 16 : 49); k++) {
       const u = (rng() < 0.5 ? -1 : 1) * range(3.2, 16),
@@ -741,14 +814,31 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     plants.add(key)
     return s
   }
-  const fill = short ? floraFill(woods, a, [
-    { geometry: stoneShape, material: rock, per: tries(main ? 2850 : 470, 5.11), reach: 72, plant: (p, r) => {
+  // The stones of the fill are chosen here for the whole island, with the same draws a cell makes when it is filled: only so can they have barriers
+  const lying = new Map<string, Scatter>(), pebbles: FillKind = {
+    geometry: stoneShape, material: rock, per: tries(main ? 2850 : 470, 5.11), reach: 72, plant: (p, r) => {
       const h = bare(p, a), x = p.x - a.x, v = p.z - a.z + a.rz
-      // nothing you could bump into: these have no barrier
       let size = r() ** 3 * (volcano ? 1.3 : 0.93) + 0.17
       if (outside(p, 1.13) || h < -2.5 || (main && dist(p, temple(i)) < 14)) return null
       if (road(a, x, p.z - a.z) < 2.1 || (main && v < 64 && Math.abs(x) < 28)) size *= 0.086
-      return size > 0.31 && shut(p, 0.43, 1, 1.2) ? null : at(p, h - size * 0.28, size, r)
+      if (size > 0.31 && shut(p, 0.43, 1, 1.2)) return null
+      const q = at(p, h - size * 0.28, size, r)
+      lying.set(`${p.x},${p.z}`, q)
+      return q
+    },
+  }
+  if (short) {
+    for (const tree of forest) tree.bar!.r = 1 // the trunks are not in yet: no stone in their place
+    const all = floraFill(new T.Group(), a, [pebbles], 1e9)
+    all.update(new T.Frustum(), a, ((a.rx + a.rz) * 1.2) / pebbles.reach)
+    all.dispose()
+    for (const tree of forest) tree.bar!.r = 0
+  }
+  const fill = short ? floraFill(woods, a, [
+    { ...pebbles, plant: (p, r) => {
+      const q = lying.get(`${p.x},${p.z}`)
+      for (let n = q ? 3 : 1; n--;) r() // the draws the choice took
+      return q ?? null
     } },
     { geometry: shapes[0], material: greens[0], per: tries(main ? 11400 : 1300, 5.02), reach: 130, plant: (p, r) => {
       const h = bare(p, a), x = p.x - a.x, v = p.z - a.z + a.rz
@@ -760,7 +850,24 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     { geometry: shapes[2], material: greens[2], per: tries(main ? 4600 : 1100, 4) * 0.34, reach: 42, plant: tuft(0.99) },
     { geometry: shapes[3], material: greens[3], per: tries(main ? 4600 : 1100, 4) * 0.515, reach: 31, plant: tuft(0.69) },
   ]) : null
+  // Every stone is solid as it is drawn, in the form of its model. The circles of the big ones decided the scatter; the others get a barrier only now.
+  // What stands lower than a hand is left to the ground
+  const rounds = new Map(barriers.map((b) => [`${b.x},${b.z}`, b]))
+  const strew = (name: string, all: Iterable<Scatter>) => {
+    const form = stoneForm(name), wide = stoneWide(name)
+    for (const q of all) {
+      if (q.y + form.hi * q.scale < bare(q, a) + 0.2) continue
+      const b = { r: wide * q.scale, h: q.y + form.hi * q.scale, parts: [stonePart(form, q.x, q.y, q.z, q.yaw, q.scale)] }, round = rounds.get(`${q.x},${q.z}`)
+      if (round) Object.assign(round, b)
+      else barriers.push({ x: q.x, z: q.z, ...b })
+    }
+  }
+  strew(fast ? 'blobLow' : 'blob', blobs)
+  strew(fast ? 'blobLow' : 'blob', lying.values())
+  for (const n of SCANS) if (/rock|boulder/.test(n)) strew(n, spots[n])
+  for (let k = barriers.length - 1; k >= 0; k--) if (barriers[k].k === 'boulder' && !barriers[k].parts) barriers.splice(k, 1) // its stone gave way to a path
   for (const { b, parts } of shaped) fit(b, parts())
+  for (const p of felled) fell(p) // saved logs, once the huts and rocks they keep clear of are solid
   const cullTown = batch(village, watch),
     cullHill = batch(hill, hillWatch)
   // what the instances left single (0.31): fort walls and the like. Nothing watched, so hits and scars work as before
@@ -799,7 +906,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
           trunks.hide(palms.indexOf(p))
           regionalPlants.hideWhere((t) => Math.hypot(t.x - p.x, t.z - p.z) < 0.4)
           felled.add(p)
-          fell(p)
+          fell(p, ev.yaw)
         }
       } else if (ev.k === 'hut') {
         const h = huts.get(ev.id)

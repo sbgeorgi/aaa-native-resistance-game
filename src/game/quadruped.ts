@@ -100,7 +100,7 @@ export function bindQuadruped(root: T.Object3D, species: Species, floor?: (x: nu
     root, species, sprawl, floor: floor ?? (() => root.position.y), hips, spine, chest, neck, head, ears, dewlap, jaw, tail, legs, rest, guide, tailAxis,
     strand: tail.length ? new Strand(rest.slice(), { stiff: 0.16, drag: 5, weight: 0.25 }) : null, // a copy: its lengths are rescaled each frame
     fz: (legs[0].bone[0].at.z + legs[1].bone[0].at.z) / 2, hz: (legs[2].bone[0].at.z + legs[3].bone[0].at.z) / 2, width: Math.max(0.05, Math.abs(legs[1].toe.x)),
-    phase: rnd(), seed: rnd() * 100, rnd, last: new T.Vector3(1e9, 0, 0), vel: new T.Vector3(),
+    phase: rnd(), seed: rnd() * 100, drop: 0, rnd, last: new T.Vector3(1e9, 0, 0), vel: new T.Vector3(),
     weight: new Spring(), lean: new Spring(), ear: [new Spring(), new Spring()], flick: [rnd() * 3, rnd() * 3], lastSpeed: 0,
     b: { gait: 0, graze: 0, alert: 0, lie: 0, rear: 0, scratch: 0, skid: 0, look: 0, flee: 0, sniff: 0, hop: 0 },
   }
@@ -145,7 +145,7 @@ export function animateQuadruped(q: Quad, dt: number, t: number, g: Gesture) {
   // ---- the ground under it
   const at = (x: number, z: number) => q.floor(pos.x + (x * cy + z * sy) * S, pos.z + (-x * sy + z * cy) * S)
   const hf = at(0, q.fz), hb = at(0, q.hz), span = Math.max(0.05, q.hz - q.fz)
-  const slope = clamp(Math.atan2(hf - hb, span * S), -0.6, 0.6), roll = clamp(Math.atan2(at(q.width, 0) - at(-q.width, 0), 2 * q.width * S), -0.3, 0.3)
+  const slope = clamp(Math.atan2(hf - hb, span * S), -0.75, 0.75), roll = clamp(Math.atan2(at(q.width, 0) - at(-q.width, 0), 2 * q.width * S), -0.3, 0.3)
 
   // ---- torso. A long step drops the body until the legs can reach it
   let sinkF = 0, sinkH = 0
@@ -167,7 +167,7 @@ export function animateQuadruped(q: Quad, dt: number, t: number, g: Gesture) {
   const pitch = slope + gal * moving * (heavy ? 0.04 : 0.1) * Math.sin(ph + 2.2) + Math.atan2(sinkH - sinkF, span) + q.lean.x + (sprawl ? 0 : b.rear * 1.15 + sit * 0.2 - b.graze * 0.07)
   const shake = act === 'shake' ? env * 1.5 * Math.sin(t * 31) : 0 // about 5 a second: faster blurs into nothing
   const lieDrop = b.lie * q.hips.at.y * (sprawl ? 0.43 : 0.52) // the lizard's belly just meets the ground
-  const y = ((hf + hb) / 2 - pos.y) / S + bob - (sinkF + sinkH) / 2 - (sprawl ? 0 : L * 0.04) - lieDrop - b.scratch * L * 0.22 - b.skid * L * 0.14 - b.graze * L * (sprawl ? 0 : 0.05) + hop * L * 0.55 + q.weight.x
+  const y = ((hf + hb) / 2 - pos.y) / S + bob - (sinkF + sinkH) / 2 - (sprawl ? 0 : L * 0.04) - lieDrop - b.scratch * L * 0.22 - b.skid * L * 0.14 - b.graze * L * (sprawl ? 0 : 0.05) + hop * L * 0.55 + q.weight.x - q.drop / S
   const lean = clamp(g.turn * v * 0.025, -0.22, 0.22)
   const wave = sprawl ? Math.sin(ph) * moving * mix(0.2, 0.32, clamp(v / 2)) : 0
   const breathe = Math.sin(t * (2.2 + b.flee * 4) + q.seed) * (0.016 + b.lie * 0.024)
@@ -283,12 +283,22 @@ export function animateQuadruped(q: Quad, dt: number, t: number, g: Gesture) {
       } else if (lost > l.top * S * (b.lie > 0.05 ? 0.04 : 0.16) && lifted === 0) { l.swing = true; l.from.copy(l.plant); l.k = 0; l.to.copy(H); lifted++ }
       if (l.swing) { l.at.lerpVectors(l.from, l.to, ease(l.k)); l.at.y = mix(l.from.y, l.to.y, ease(l.k)) + Math.sin(Math.PI * l.k) * lift * (still ? 0.6 : 1) }
       else l.at.copy(l.plant)
+      if (l.swing) l.at.y = Math.max(l.at.y, q.floor(l.at.x, l.at.z)) // over a step's edge, not through it
     }
-    solve(q, l, ry, cy, sy, S, l.swing ? Math.sin(Math.PI * l.k) : 0, hop, t)
   }
+  let short = 0
+  for (const l of legs) short = Math.max(short, solve(q, l, ry, cy, sy, S, l.swing ? Math.sin(Math.PI * l.k) : 0, hop, t))
+  // a foot on the ground that the leg does not reach (downhill, a step down) takes the body down to it, and it comes up again slowly
+  const extra = Math.min(short, legs[0].top * S * 0.45 - q.drop)
+  if (extra > 0.01) {
+    q.drop += extra
+    q.hips.o.position.add(V.set(0, -extra, 0).applyQuaternion(Q.copy(q.hips.pw).invert()).divideScalar(q.hips.ps))
+    root.updateMatrixWorld(true)
+    for (const l of legs) solve(q, l, ry, cy, sy, S, l.swing ? Math.sin(Math.PI * l.k) : 0, hop, t)
+  } else if (short <= 0) q.drop = near(q.drop, 0, 3, h)
 }
 
-// Reaches one leg to its foot
+// Reaches one leg to its foot; returns how many metres too high the hip is for a foot that stands
 function solve(q: Quad, l: Leg, ry: number, cy: number, sy: number, S: number, fold: number, hop: number, t: number) {
   const { b, sprawl } = q, [u, n, f] = l.bone
   u.o.parent!.matrixWorld.decompose(V, PQ, ONE)
@@ -316,6 +326,11 @@ function solve(q: Quad, l: Leg, ry: number, cy: number, sy: number, S: number, f
   }
   if (sprawl) POLE.set(cy * l.side, 1.1, -sy * l.side).addScaledVector(V.set(sy, 0, cy), l.front ? 0.5 : -0.5)
   else POLE.set(sy, 0, cy).multiplyScalar(l.front ? 1 : -1).addScaledVector(V.set(cy, 0, -sy), l.side * (b.lie * (l.front ? 0.5 : 1.3) + scratch * 3))
+  let short = 0
+  if (!l.swing && rear < 0.01 && scratch < 0.01 && hop === 0) {
+    const far = (l.l1 + l.l2) * S * 0.998, flat = Math.hypot(U.x - ANKLE.x, U.z - ANKLE.z), up = U.y - ANKLE.y
+    short = Math.max(0, up - Math.sqrt(Math.max(0, far * far - flat * flat)))
+  }
   reach(U, ANKLE, POLE, l.l1 * S, l.l2 * S, MID, END)
   aim(u, l.axis[0], PQ, H2.copy(MID).sub(U))
   PQ.copy(WQ)
@@ -324,6 +339,7 @@ function solve(q: Quad, l: Leg, ry: number, cy: number, sy: number, S: number, f
   // a lizard's long toes lie flat as they were built; a paw or hoof continues the line of the pastern
   if (sprawl) f.o.quaternion.copy(PQ).invert().multiply(WQ.setFromAxisAngle(UP, ry).multiply(f.q))
   else aim(f, l.axis[2], PQ, H2.copy(H).sub(END))
+  return short
 }
 
 // World position of a paw's sole, from the posed bones (after updateMatrixWorld)

@@ -55,10 +55,10 @@ const { place, bare, angle } = require('../src/game/world.ts')
   s.rest(12); assert(j.hull > 0)
   const d = fieldJourney('duel', 'Balanced'), t = mk(d); t.board(0, place(0, 0, -18), 0); t.dockTimer = 0; t.leave()
   assert.equal(d.moored, null, 'a ship left at the pier is not moored at sea')
-  // the pier deck is solid: a launch whose beam would touch it bounces
+  // the pier deck is solid: a launch whose beam touches it slides off along it and keeps way
   const l = fieldJourney('duel', 'Balanced'), u = mk(l), at = place(0, 3, -15)
   u.board(3, at, Math.PI); u.dockTimer = 0; u.sailSpeed = 8; u.update(0.1)
-  assert(bare({ x: at.x - 1.3, z: at.z + 0.7 }) < -0.12 && u.sailSpeed < 0, 'driving into the pier flips the sign of sailSpeed')
+  assert(bare({ x: at.x - 1.3, z: at.z + 0.7 }) < -0.12 && u.sailSpeed > 0 && u.j.z > at.z && u.j.x > at.x, 'a launch touching the pier side slides along it and off the deck: ' + [u.sailSpeed, u.j.x - at.x, u.j.z - at.z])
 }
 {
   const mkDuel = () => { const s = mk(fieldJourney('duel', 'Balanced')); s.combat.mobs.length = 0; return s }

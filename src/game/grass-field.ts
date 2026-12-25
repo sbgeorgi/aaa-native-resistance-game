@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { touchDecl, touchUniforms } from './foliage'
+import type { Part } from './solids'
 import { onPaving } from './temple-approach'
-import { digSite, groundGrid, type Point, type Site } from './world'
+import { digSite, ground, groundGrid, type Point, type Site } from './world'
 
 // Real blades of grass round the camera (0.29, desktop). One instanced mesh holds a square of clumps; the vertex shader lays each clump on
 // the very triangles of the near ground tile (its heights and turf cover travel in one small float texture), so nothing is placed, culled or
@@ -9,7 +10,35 @@ import { digSite, groundGrid, type Point, type Site } from './world'
 const STEP = 0.34, // metres between clumps
   BLADES = 11,
   ROWS = 3,
-  KEEP_OUT = 14
+  KEEP_OUT = 32
+export type Block = Point & { r: number; k?: string; tree?: unknown; parts?: Part[] }
+export type Keep = { x: number; z: number; w: number; d: number; c: number; s: number; round: number; rank: number }
+/** Where no grass may stand, as turned boxes with rounded corners, the nearest to `at` first: the whole floor of a hut, the footprint of
+ *  every part that stands or lies on the ground, the circle of anything without parts. Trees keep none. Rocks come after all that is built:
+ *  blades under them are mostly inside the stone */
+export function keepOut(blocks: readonly Block[], at: Point, reach: number, room = KEEP_OUT) {
+  const out: Keep[] = []
+  const add = (x: number, z: number, w: number, d: number, c: number, s: number, round: number, later: number) => {
+    const far = Math.hypot(x - at.x, z - at.z) - Math.hypot(w, d) - round
+    if (far < reach) out.push({ x, z, w, d, c, s, round, rank: far + later })
+  }
+  for (const b of blocks) {
+    if (b.tree || Math.abs(b.x - at.x) > reach + b.r || Math.abs(b.z - at.z) > reach + b.r) continue
+    if (b.k === 'hut' || !b.parts) { // a ring of walls keeps its floor bare too
+      if (b.r > 0 && b.r < 9) add(b.x, b.z, 0, 0, 1, 0, b.r * 0.96, 0)
+      continue
+    }
+    for (const o of b.parts) {
+      if (o.mould) { add(o.x, o.z, 0, 0, 1, 0, b.r * 0.7, 1000); continue }
+      // a roof or a rail overhead keeps nothing off; a thin post stands among the blades
+      if (Math.hypot(o.w, o.d) + o.round < 0.25 || o.lo > ground(o) + 1) continue
+      add(o.x, o.z, o.w, o.d, o.c, o.s, o.round, 0)
+    }
+  }
+  out.sort((a, b) => a.rank - b.rank)
+  if (out.length > room) out.length = room
+  return out
+}
 /** Drawn by the hero's eye only: the sea's mirror camera keeps to layer 0 */
 export const LAWN_LAYER = 1
 
@@ -48,7 +77,8 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
     uBox: { value: new T.Vector4(0, 0, 2, 2) },
     uGrid: { value: new T.Vector2() },
     uMid: { value: new T.Vector2() },
-    uOut: { value: Array.from({ length: KEEP_OUT }, () => new T.Vector3(0, 0, -1)) },
+    uOut: { value: Array.from({ length: KEEP_OUT }, () => new T.Vector4()) }, // middle and half sizes
+    uTurn: { value: Array.from({ length: KEEP_OUT }, () => new T.Vector3(1, 0, -1)) }, // cosine, sine, corner
     grassClock: clock,
     grassWind: wind,
   }
@@ -57,7 +87,7 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
     Object.assign(s.uniforms, u, touchUniforms)
     s.vertexShader = `
       attribute vec2 cell; attribute vec4 blade;
-      uniform sampler2D uLand; uniform vec4 uBox; uniform vec2 uGrid, uMid; uniform vec3 uOut[${KEEP_OUT}]; uniform float grassClock, grassWind;
+      uniform sampler2D uLand; uniform vec4 uBox; uniform vec2 uGrid, uMid; uniform vec4 uOut[${KEEP_OUT}]; uniform vec3 uTurn[${KEEP_OUT}]; uniform float grassClock, grassWind;
       ${touchDecl}
       varying vec3 vGrass; varying float vUp;
       vec4 gHash(vec2 p) { vec4 q = fract(vec4(p.xyxy) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
@@ -88,7 +118,10 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
         vec2 toRoot = root - cameraPosition.xz;
         if (dot(toRoot, uMid - cameraPosition.xz) < 0. && dot(toRoot, toRoot) > 4.) grown = 0.;
         if (grown > .004) {
-        for (int i = 0; i < ${KEEP_OUT}; i++) grown *= smoothstep(uOut[i].z, uOut[i].z + .35, distance(root, uOut[i].xy));
+        for (int i = 0; i < ${KEEP_OUT}; i++) {
+          vec2 o = root - uOut[i].xy, q = abs(vec2(o.x * uTurn[i].x - o.y * uTurn[i].y, o.x * uTurn[i].y + o.y * uTurn[i].x)) - uOut[i].zw;
+          grown *= smoothstep(0., .35, length(max(q, 0.)) + min(max(q.x, q.y), 0.) - uTurn[i].z);
+        }
         for (int i = 0; i < uCuts.length(); i++) if (uCuts[i].w > 0. && distance(root, uCuts[i].xy) < 1.) grown *= clamp((grassClock - uCuts[i].z - 40.) * .1, .12, 1.);
         }
         // blades behind the lens or on bare ground stop here: the noise below is most of the shader's cost
@@ -186,7 +219,7 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
       u.uBox.value.set(a.x - rx, a.z - rz, step, step)
     },
     site: () => site,
-    update(cam: T.PerspectiveCamera, on: boolean, blocks: readonly { x: number; z: number; r: number; tree?: unknown }[], now: number) {
+    update(cam: T.PerspectiveCamera, on: boolean, blocks: readonly Block[], now: number) {
       mesh.visible = on && site >= 0
       if (!mesh.visible) return
       cam.layers.enable(LAWN_LAYER)
@@ -197,10 +230,13 @@ export function createGrassField(scene: T.Scene, clock: T.IUniform<number>, wind
       u.uGrid.value.set(Math.floor(x / STEP), Math.floor(z / STEP))
       if (now < next && now > next - 1) return
       next = now + 0.4
-      // huts, wells and posts near by: the floor under them is trodden
-      const near = blocks.filter((b) => b.r < 9 && Math.abs(b.x - x) < reach + b.r && Math.abs(b.z - z) < reach + b.r)
-        .sort((a, b) => b.r - a.r || Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-      u.uOut.value.forEach((v, i) => (near[i] ? v.set(near[i].x, near[i].z, near[i].r * 0.96) : v.set(0, 0, -1)))
+      // huts, decks, wells and posts near by: the floor under them is trodden
+      const near = keepOut(blocks, { x, z }, reach) // only what reaches into the square of grass
+      for (let i = 0; i < KEEP_OUT; i++) {
+        const o = near[i]
+        u.uOut.value[i].set(o ? o.x : 0, o ? o.z : 0, o ? o.w : 0, o ? o.d : 0)
+        u.uTurn.value[i].set(o ? o.c : 1, o ? o.s : 0, o ? o.round : -1)
+      }
     },
   }
 }

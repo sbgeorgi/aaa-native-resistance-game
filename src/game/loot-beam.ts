@@ -20,6 +20,7 @@ interface LootWorld {
   y: number
   motes: readonly Mote[]
   settings: { motion: boolean }
+  footing?(p: { x: number; z: number }, y: number): number
 }
 
 // Beam height runs from 6 m (normal) to 14 m (ancestral) (spec 9.1, DESIGN). Rarities between them are spaced evenly by RARITIES_ORDER.
@@ -106,8 +107,12 @@ function pictureFor(item: ItemInstance): T.SpriteMaterial {
   return made
 }
 
-// At sea a thing floats where the ship went down; a diver's finds stay on the bed
-const level = (p: { x: number; z: number }, heroY: number) => (heroY > -1.5 ? Math.max(0, ground(p)) : ground(p))
+// At sea a thing floats where the ship went down; a diver's finds stay on the bed. On land it lies on what is there: a deck, a step, or
+// the top of a rock no higher than a man's chest, under which it would be lost from sight
+const level = (p: { x: number; z: number }, world?: LootWorld) => {
+  const bed = ground(p), top = world?.footing?.(p, bed + 1.2) ?? bed
+  return !world || world.y > -1.5 ? Math.max(0, top) : bed
+}
 
 type Drop = { sprite: T.Sprite; rank: number; color: T.Color; born: number; base: number }
 
@@ -151,7 +156,7 @@ export function createLootBeams(parent: T.Object3D) {
           const sprite = new T.Sprite(pictureFor(d.item))
           sprite.renderOrder = 3
           parent.add(sprite)
-          drop = { sprite, rank: RARITIES_ORDER.indexOf(d.item.rarity), color: new T.Color(RARITY_COLORS[d.item.rarity].beam), born: d.born ?? now, base: level(d, world?.y ?? 0) }
+          drop = { sprite, rank: RARITIES_ORDER.indexOf(d.item.rarity), color: new T.Color(RARITY_COLORS[d.item.rarity].beam), born: d.born ?? now, base: level(d, world) }
           drops.set(uid, drop)
         }
         const r = drop.rank
@@ -200,7 +205,7 @@ export function createLootBeams(parent: T.Object3D) {
         // out on an arc, a short rest, then pulled into the hero
         const out = Math.min(1, age / 0.45), pull = Math.max(0, (age - 0.8) / (MOTE_S - 0.8)) ** 2
         let x = mote.from.x + (mote.x - mote.from.x) * out, z = mote.from.z + (mote.z - mote.from.z) * out
-        let y = level(mote, world!.y) + 0.25 + Math.sin(out * Math.PI) * 0.9
+        let y = level(mote, world) + 0.25 + Math.sin(out * Math.PI) * 0.9
         x += (world!.j.x - x) * pull
         z += (world!.j.z - z) * pull
         y += (world!.y + 1.1 - y) * pull

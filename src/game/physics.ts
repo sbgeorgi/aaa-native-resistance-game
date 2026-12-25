@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Zone } from './zones'
+import { gap, reach as extent, topAt, type Part } from './solids'
 
 // Shared body physics: springs, limb IK, hanging chains (hair, braids, capes, tails) and a position-based ragdoll.
 export const G = 9.81
@@ -203,12 +204,12 @@ export class Ragdoll {
     for (let i = 0; i < 15; i++) { this.p[i].x += ax; this.p[i].z += az; this.q[i].x += ax; this.q[i].z += az }
     if (Math.hypot(ax, az) > 0.004) this.still = 0 // dragged along: let it find the ground again
   }
-  step(dt: number, floor: (x: number, z: number) => number, solids: { x: number; z: number; r: number; h: number }[]) {
+  step(dt: number, floor: (x: number, z: number) => number, parts: Part[], wall?: (p: { x: number; z: number }) => void) {
     this.age += dt
     if (this.still > 0.4) return
     const n = Math.min(10, Math.max(1, Math.round(dt * 120))), h = 1 / 120
     // the caller hands over every tree and wall of the island: keep the few in reach, or 15 points times 10 steps go through them all
-    const { x: hx, z: hz } = this.p[0], near = solids.filter((w) => Math.abs(w.x - hx) < w.r + 4 * this.size && Math.abs(w.z - hz) < w.r + 4 * this.size)
+    const { x: hx, z: hz } = this.p[0], near = parts.filter((o) => { const far = extent(o) + 4 * this.size; return Math.abs(o.x - hx) < far && Math.abs(o.z - hz) < far })
     const drag = this.age > 1.3 ? 0.97 : 0.9965 // what still twitches after the fall dies away
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < 15; i++) {
@@ -236,7 +237,17 @@ export class Ragdoll {
         if (toneR > 0) this.link(0, 14, this.legs[1], toneR, true)
         this.hinge(9, 10, 11, 1); this.hinge(12, 13, 14, 1); this.hinge(3, 4, 5, -1); this.hinge(6, 7, 8, -1)
         for (let i = 0; i < 15; i++) {
-          const p = this.p[i], r = RADIUS[i] * this.size, y = floor(p.x, p.z) + r
+          const p = this.p[i], r = RADIUS[i] * this.size
+          let y = floor(p.x, p.z) + r
+          for (const o of near) { // on the top it came down on, or out of the side it came in by, whichever is the shorter way
+            const seen = o.mould ? Math.min(p.y, o.hi - 0.01) : p.y, side = gap(o, p.x, p.z, seen)
+            if (side >= r) continue
+            const up = topAt(o, p.x, p.z) + r
+            if (p.y >= up || p.y <= o.lo - r) continue
+            if (up - p.y <= r - side || this.q[i].y >= up - r) { y = Math.max(y, up); continue }
+            const gx = gap(o, p.x + 0.02, p.z, seen) - gap(o, p.x - 0.02, p.z, seen), gz = gap(o, p.x, p.z + 0.02, seen) - gap(o, p.x, p.z - 0.02, seen), len = Math.hypot(gx, gz)
+            if (len > 1e-6) { p.x += (gx / len) * (r - side); p.z += (gz / len) * (r - side) }
+          }
           if (p.y < y) {
             const q = this.q[i], deep = y - p.y
             p.y = y
@@ -245,8 +256,13 @@ export class Ragdoll {
             if (Math.abs(p.x - q.x) + Math.abs(p.z - q.z) < 0.0018) { q.x = p.x; q.z = p.z } // friction holds what barely creeps
             if (q.y < p.y) q.y = mix(q.y, p.y, 0.82)
           }
-          for (const w of near) if (p.y < w.h) { const dx = p.x - w.x, dz = p.z - w.z, d = Math.hypot(dx, dz), m = w.r + r; if (d < m && d > 1e-4) { p.x = w.x + (dx * m) / d; p.z = w.z + (dz * m) / d } }
         }
+      }
+      // after the joints have pulled: out of the temple's stone, taking the speed along, or a limb far inside would be thrown
+      if (wall) for (let i = 0; i < 15; i++) {
+        const p = this.p[i], x = p.x, z = p.z
+        wall(p)
+        this.q[i].x += p.x - x; this.q[i].z += p.z - z
       }
     }
     // at rest only when the last hand has stopped too, so limbs settle one after another

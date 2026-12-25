@@ -1,0 +1,184 @@
+// Where the lens may stand: never in or behind a wall, thatch, rock or ground, and it gets there without a jump. Rules only: no drawing,
+// no three.js, so the native game takes this file as it is.
+import { gap, part, ray, reach, topAt, type Part } from './solids'
+import type { Point } from './world'
+
+export type Spot = { x: number; y: number; z: number }
+/** What stands near the boom: `solid` stops it; a `thin` post may stand between her and the lens, but the lens does not stand in it */
+export type Things = { solid: Part[]; thin: Part[]; rocks: Part[]; x: number; z: number; span: number; left: number } // from where it was gathered, how far, and for how many frames more
+/** Her head, the point the lens looks past, where it looks, how far back and how far to the side it wants to be; under `want` metres it looks for another way */
+export type View = { head: Spot; past: Spot; yaw: number; pitch: number; far: number; side: number; want: number }
+export type Lens = {
+  x: number; y: number; z: number
+  side: number; climb: number; swing: number // turned up and round from where she looks, to see past what stands behind her
+  room: number; whole: number // metres from her head to the lens, and to where it would like to be
+  up: number; round: number; turn: number; free: number[] // the way it is turning to, and how far each other way was open when last looked at
+  head: Spot; past: Spot; yaw: number; go: Spot; run: Spot; spin: number // where these were, and how fast they move (go: her head, run: the point looked past), to see a corner before the lens is round it
+}
+type Solid = { x: number; z: number; r: number; h: number; tree?: boolean; parts?: Part[]; post?: Part }
+type Floor = (p: Point) => number
+
+const WIDE = 0.2 // the room it keeps round it: the near plane's corners, and what a drawn wall stands out of its shape
+const BARE = 0.12 // less than this it never has; between the two it is on its way in
+const PULL = 28 // metres a second towards her, less her own speed
+const EASE = 5 // and back out
+const THIN = 0.5
+// the other ways to look: up, round
+const WAYS: number[][] = [[0.4, 0], [0.8, 0], [1.2, 0], [0, 0.4], [0, -0.4], [0, 0.8], [0, -0.8], [0, 1.2], [0, -1.2], [0.5, 0.8], [0.5, -0.8], [1, 0.8], [1, -0.8]]
+const SOON: number[] = [0.04, 0.08, 0.13, 0.18] // seconds ahead
+const AHEAD = 0.25 // a way round is chosen for where she will be: turning takes about as long
+const one: Part[] = []
+
+export function lens(): Lens {
+  return { x: 0, y: 0, z: 0, side: 0, climb: 0, swing: 0, room: 0, whole: 0, up: 0, round: 0, turn: 0, free: [], head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, go: { x: 0, y: 0, z: 0 }, run: { x: 0, y: 0, z: 0 }, spin: 0 }
+}
+export function things(): Things {
+  return { solid: [], thin: [], rocks: [], x: 0, z: 0, span: 0, left: 0 }
+}
+/** Sorts one shape in. Low or high, a slim post never fills the picture */
+function add(to: Things, o: Part) {
+  if (reach(o) < THIN) to.thin.push(o)
+  else to.solid.push(o)
+  if (o.mould) to.rocks.push(o)
+}
+/** What stands within `span` of the point. An island holds thousands: they are gone through again when she has moved a metre, or after a
+ *  quarter of a second (what was felled or burned). Forest trunks stay out (`kept` says which do not): the boom passes them */
+export function gather(to: Things, all: Solid[], p: Point, span: number, kept: (w: Point) => boolean) {
+  if (to.left-- > 0 && span <= to.span && Math.hypot(p.x - to.x, p.z - to.z) < 1) return
+  to.x = p.x
+  to.z = p.z
+  to.span = span + 0.5 // a boom on its way out
+  to.left = 15
+  span += 1.5
+  to.solid.length = to.thin.length = to.rocks.length = 0
+  for (const w of all) {
+    if (Math.abs(p.x - w.x) > w.r + span || Math.abs(p.z - w.z) > w.r + span || (w.tree && !kept(w))) continue
+    if (w.parts) { for (const o of w.parts) if (Math.abs(p.x - o.x) + Math.abs(p.z - o.z) < (reach(o) + span) * 1.4143) add(to, o); continue }
+    const o = (w.post ??= part(w.x, w.z, 0, 0, w.r, 0, -99, w.h))
+    o.x = w.x
+    o.z = w.z
+    o.round = w.r
+    o.hi = w.h
+    add(to, o)
+  }
+}
+
+const at: Spot = { x: 0, y: 0, z: 0 }, spot: Point = { x: 0, z: 0 }
+/** Where the lens would like to stand, `t` seconds from now, when it looks `climb` further down and `swing` round */
+function wish(v: View, l: Lens, climb: number, swing: number, t: number) {
+  const yaw = v.yaw + swing + l.spin * t, back = v.far * Math.cos(v.pitch + climb)
+  at.x = v.past.x + l.run.x * t - Math.sin(yaw) * back + l.side * Math.cos(yaw)
+  at.y = v.past.y + l.run.y * t + Math.sin(v.pitch + climb) * v.far
+  at.z = v.past.z + l.run.z * t + Math.cos(yaw) * back + l.side * Math.sin(yaw)
+}
+/** The ground under the lens, and the top of a rock it is over */
+function under(s: Things, floor: Floor, x: number, z: number) {
+  spot.x = x
+  spot.z = z
+  let y = floor(spot)
+  for (const o of s.rocks) if (gap(o, x, z) < WIDE) y = Math.max(y, topAt(o, x, z))
+  return y
+}
+/** Metres from her head towards `at` that are open to a lens with `wide` metres round it */
+function open(s: Things, floor: Floor, v: View, l: Lens, t: number, wide: number) {
+  const x = v.head.x + l.go.x * t, y = v.head.y + l.go.y * t, z = v.head.z + l.go.z * t, dx = at.x - x, dy = at.y - y, dz = at.z - z, all = Math.hypot(dx, dy, dz)
+  let k = ray(s.solid, x, y, z, at.x, at.y, at.z, wide), was = 1, from = 0
+  const n = Math.min(12, Math.max(1, Math.ceil((all * k) / 0.7)))
+  for (let i = 1; i <= n; i++) {
+    const q = (k * i) / n, over = y + dy * q - under(s, floor, x + dx * q, z + dz * q) - wide
+    if (over < 0) { k = from + ((q - from) * was) / (was - over); break }
+    was = over
+    from = q
+  }
+  return all * k
+}
+/** Keeps up the speed `v` of a point that was at `was` and is at `now` */
+function pace(v: Spot, was: Spot, now: Spot, still: boolean, k: number, dt: number) {
+  v.x = still ? 0 : v.x + ((now.x - was.x) / dt - v.x) * k
+  v.y = still ? 0 : v.y + ((now.y - was.y) / dt - v.y) * k
+  v.z = still ? 0 : v.z + ((now.z - was.z) / dt - v.z) * k
+  was.x = now.x
+  was.y = now.y
+  was.z = now.z
+}
+const score = (free: number, want: number, up: number, round: number) => Math.min(free, want) + 1.5 * Math.min(free, 1.2) - 0.9 * up - 1.2 * Math.abs(round)
+
+/** One step of the outdoor lens: from her head to the wanted place, in at once and out slowly; with a wall at her back it looks from higher up or
+ *  from the side before it comes close. `cut`: a new picture, nothing is eased. `level`: it may not turn away from where she looks */
+export function follow(l: Lens, s: Things, floor: Floor, v: View, dt: number, cut: boolean, level: boolean) {
+  const h = v.head
+  let turned = v.yaw - l.yaw
+  turned -= Math.round(turned / (2 * Math.PI)) * 2 * Math.PI
+  const k = Math.min(1, dt * 30), still = cut || dt < 1e-4 || Math.hypot(h.x - l.head.x, h.y - l.head.y, h.z - l.head.z) > 40 * dt
+  pace(l.go, l.head, h, still, k, dt)
+  pace(l.run, l.past, v.past, still, k, dt)
+  l.spin = still ? 0 : l.spin + (turned / dt - l.spin) * k
+  l.yaw = v.yaw
+  if (cut) l.climb = l.swing = l.up = l.round = 0
+  // along a wall: less over that shoulder
+  const sx = Math.cos(v.yaw) * v.side, sz = Math.sin(v.yaw) * v.side, side = v.side * ray(s.solid, h.x, h.y, h.z, h.x + sx, h.y, h.z + sz, WIDE + 0.05)
+  l.side += (side - l.side) * (cut ? 1 : 1 - Math.exp(-dt * 9))
+  // another way to look, when straight behind her there is too little room
+  wish(v, l, 0, 0, AHEAD)
+  const straight = open(s, floor, v, l, AHEAD, WIDE + 0.05)
+  if (level || straight >= v.want) {
+    l.up = l.round = 0
+    l.free.length = 0
+  } else {
+    const all = cut || !l.free.length
+    for (let i = 0; i < (all ? WAYS.length : 2); i++) {
+      l.turn = (l.turn + 1) % WAYS.length
+      const w = WAYS[l.turn]
+      wish(v, l, Math.max(0, Math.min(w[0], 1.3 - v.pitch)), w[1], AHEAD)
+      l.free[l.turn] = open(s, floor, v, l, AHEAD, WIDE + 0.05)
+    }
+    let best = score(straight, v.want, 0, 0) + (l.up || l.round ? 0 : 0.25), up = 0, round = 0
+    for (let i = 0; i < WAYS.length; i++) {
+      const w = WAYS[i], a = Math.max(0, Math.min(w[0], 1.3 - v.pitch)), good = score(l.free[i], v.want, a, w[1]) + (a === l.up && w[1] === l.round ? 0.25 : w[1] * l.swing < 0 ? -0.4 : 0)
+      if (good > best) { best = good; up = a; round = w[1] }
+    }
+    l.up = up
+    l.round = round
+  }
+  const near = cut ? 1 : 1 - Math.exp(-dt * 5), most = cut ? 9 : dt * 3
+  const up = Math.max(-most, Math.min(most, (l.up - l.climb) * near)), round = Math.max(-most, Math.min(most, (l.round - l.swing) * near))
+  l.climb += up
+  l.swing += round
+  // how far it may stand off now, and how far it must be in by when a corner comes round
+  const long = Math.max(1, v.far / 6), pull = Math.max(12, PULL - Math.hypot(l.go.x, l.go.y, l.go.z)) * long // a ship's boom is seven times as long
+  let soft = 99
+  if (!cut) for (let i = 0; i < SOON.length; i++) {
+    const t = SOON[i], on = Math.min(6, t / dt)
+    wish(v, l, l.climb + up * on, l.swing + round * on, t)
+    soft = Math.min(soft, open(s, floor, v, l, t, WIDE + Math.min(0.1, t)) + (i ? SOON[i - 1] : 0) * pull)
+  }
+  wish(v, l, l.climb, l.swing, 0)
+  const hard = open(s, floor, v, l, 0, BARE), whole = Math.hypot(at.x - h.x, at.y - h.y, at.z - h.z)
+  if (cut || l.room >= l.whole - 0.001) l.room = whole
+  l.whole = whole
+  soft = Math.min(soft, hard)
+  // a post it stands before holds it; one it is past does not
+  for (const o of s.thin) {
+    one[0] = o
+    const hit = ray(one, h.x, h.y, h.z, at.x, at.y, at.z, WIDE) * whole
+    if (hit < whole && l.room < hit + 2 * (reach(o) + WIDE)) soft = Math.min(soft, hit)
+  }
+  l.room = Math.min(hard, cut ? soft : l.room > soft ? Math.max(soft, l.room - pull * dt) : Math.min(soft, l.room + EASE * long * dt))
+  const part = l.room / whole
+  l.x = h.x + (at.x - h.x) * part
+  l.y = h.y + (at.y - h.y) * part
+  l.z = h.z + (at.z - h.z) * part
+}
+/** The last look, once shake and framing have moved the lens: over the ground, and back towards her head out of anything solid */
+export function settle(s: Things, floor: Floor, head: Spot, p: Spot) {
+  for (let i = 0; i < 3; i++) { // over the ground it may stand in something else: the wall has the last word
+    p.y = Math.max(p.y, under(s, floor, p.x, p.z) + 0.2)
+    const dx = p.x - head.x, dy = p.y - head.y, dz = p.z - head.z
+    let k = ray(s.solid, head.x, head.y, head.z, p.x, p.y, p.z, 0.1)
+    if (i < 2 && head.y + dy * 0.7 < under(s, floor, head.x + dx * 0.7, head.z + dz * 0.7)) k = Math.min(k, 0.5) // a steep bank between
+    if (k === 1) return
+    p.x = head.x + dx * k
+    p.y = head.y + dy * k
+    p.z = head.z + dz * k
+  }
+}

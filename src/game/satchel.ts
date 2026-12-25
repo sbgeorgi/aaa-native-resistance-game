@@ -2,6 +2,7 @@
 // j.inventory (catalog `items`, kind 'Charm'); j.bar names what each key holds. Tidecall, Sunburst and Storm stay on their own keys
 import { items, vessels, type Action } from './catalog'
 import type { Mob } from './combat'
+import { flight } from './scars'
 import { add, consume, maxHp } from './journey'
 import type { Simulation } from './simulation'
 import { sound } from './sound'
@@ -122,7 +123,18 @@ export class Satchel {
   }
   private height(p: Point) {
     const s = this.sim
-    return s.sailing ? s.surface(p) : s.swimming ? (s.diving ? Math.max(s.y, s.floor(p)) : s.surface(p)) : Math.max(-0.35, s.floor(p))
+    return s.sailing ? s.surface(p) : s.swimming ? (s.diving ? Math.max(s.y, s.floor(p)) : s.surface(p)) : Math.max(-0.35, s.footing(p, s.y + 1))
+  }
+  // The gourd bursts on what is in its way: the same bow spell-view draws, from the hand to where it was meant to land
+  private stop(sp: Spell) {
+    const s = this.sim, a = sp.from, far = dist(a, sp)
+    sp.y = this.height(sp)
+    const t = flight(s, a.x, a.y + 1.5, a.z, sp.x, sp.y + 0.3, sp.z, 0.9 + far * 0.11)
+    if (t >= 1) return
+    const f = Math.max(0, t - 0.15 / far)
+    sp.x = a.x + (sp.x - a.x) * f
+    sp.z = a.z + (sp.z - a.z) * f
+    sp.y = this.height(sp)
   }
   // Starts a charm, or says why not and leaves the stack alone
   private cast(id: CharmId) {
@@ -133,7 +145,8 @@ export class Satchel {
       sp.target = this.foe(16, 0.9)
       const to = sp.target ?? step(j, j.yaw, 9)
       Object.assign(sp, { x: to.x, z: to.z })
-      if (!sp.target) s.confine(sp)
+      if (!sp.target) s.confine(sp, undefined, this.height(sp))
+      this.stop(sp)
       s.facing = angle(j, sp)
       sp.hit += clamp(dist(j, sp) / 22, 0.2, 0.6)
       sp.end = sp.hit + AFTER[id]
@@ -177,6 +190,7 @@ export class Satchel {
   private fire_gourd(sp: Spell) {
     const s = this.sim, c = s.combat, q = sp.target
     if (!sp.step && q && q.hp > 0) Object.assign(sp, { x: q.x, z: q.z })
+    if (!sp.step) this.stop(sp)
     const wet = !s.below && s.floor(sp) < -0.3
     this.beats(sp, 0.8, wet ? 1 : 6, (k) => {
       if (k) return void c.blast(sp, sp.r, 0.3, { knock: 0 })
@@ -319,7 +333,7 @@ export class Satchel {
     const s = this.sim
     this.beats(sp, 1, 1, () => {
       const at = step(s.j, s.facing + 2.5, s.sailing ? 9 : 5)
-      s.confine(at)
+      s.confine(at, undefined, this.height(at))
       this.ally = { ...at, y: this.height(at), yaw: angle(at, s.j), speed: 0, left: 14, age: 0, wait: 0, lunge: 0 }
       s.pulse(s.atSea ? 'spray' : 'step', 2, at)
       sound.play('growl')
@@ -350,7 +364,12 @@ export class Satchel {
       this.ally = null
       return
     }
-    if (dist(a, j) > 45) Object.assign(a, step(j, s.facing + 2.5, 5)) // you outran it: it comes up beside you
+    if (dist(a, j) > 45) { // you outran it: it comes up beside you
+      const at = step(j, s.facing + 2.5, 5)
+      a.y = this.height(at)
+      s.confine(at, undefined, a.y)
+      Object.assign(a, { x: at.x, z: at.z })
+    }
     if (!a.prey || a.prey.hp <= 0 || !c.mobs.includes(a.prey) || a.lunge <= 0)
       a.prey = c.live.filter((m) => dist(m, j) < (s.sailing ? 60 : 24)).sort((u, v) => dist(u, a) - dist(v, a))[0]
     const q = a.prey, goal = q ?? step(j, s.facing + 2.3, s.sailing ? 7 : 2.6), d = dist(a, goal), reach = q ? (q.boat ? 3.4 : 1.6) : 0.5, turn = angle(a, goal),
@@ -359,10 +378,10 @@ export class Satchel {
     if (d > 0.3) a.yaw += delta(a.yaw, q || a.speed ? turn : s.facing) * clamp(dt * 9)
     if (a.speed) {
       const to = step(a, turn, Math.min(d - reach + 0.05, a.speed * dt))
-      s.confine(to)
+      s.confine(to, a, a.y) // the whole way, at its own height
       Object.assign(a, { x: to.x, z: to.z })
     }
-    a.y = deep ? (s.diving ? Math.max(s.y, s.floor(a)) : s.surface(a) - 0.22) : s.floor(a)
+    a.y = deep ? (s.diving ? Math.max(s.y, s.floor(a)) : s.surface(a) - 0.22) : s.footing(a, a.y)
     a.wait -= dt
     if (a.lunge > 0) {
       if ((a.lunge -= dt) > 0) return

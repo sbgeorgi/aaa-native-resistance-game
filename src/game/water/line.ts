@@ -115,6 +115,7 @@ export class DeepLine {
     this.w.regatta.quit()
     if (s.sailing) s.leave()
     const at = this.station(spot, site), j = s.j, out = angle(place(site, 0, 0), spot.at)
+    s.confine(at, undefined, s.surface(at) - 0.74)
     Object.assign(j, at, { yaw: out })
     s.facing = out
     s.y = s.surface(at) - 0.74
@@ -153,8 +154,11 @@ export class DeepLine {
   /** The diver's height after this tick under the line. Full lungs carry him near the top; deep down he falls, and has to work to come back */
   swim(dt: number, y: number, sea: number, floor: number, kick: boolean) {
     const d = this.dive!, k = this.w.stroke, j = this.w.sim.j, spot = this.spot(d.site, d.hole)!, at = this.station(spot, d.site)
-    j.x = mix(j.x, at.x, clamp(dt * 3))
-    j.z = mix(j.z, at.z, clamp(dt * 3))
+    at.x = mix(j.x, at.x, clamp(dt * 3))
+    at.z = mix(j.z, at.z, clamp(dt * 3))
+    this.w.sim.confine(at, j, y)
+    j.x = at.x
+    j.z = at.z
     const depth = Math.max(0, -y), b = clamp((NEUTRAL - depth) / NEUTRAL, -1, 1)
     const push = kick ? k.rhythm * (this.w.perk('monofin') ? 1 : 0.6) + k.drive * 0.3 : 0
     // deep down, an idle diver falls faster the deeper she is: the free part of the descent

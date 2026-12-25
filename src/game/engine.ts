@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { loadAssets, type Assets } from './assets'
-import { Simulation, type Barrier, type Overlay, type Panel } from './simulation'
+import { Simulation, type Overlay, type Panel } from './simulation'
 import { idlePlates, plate, plateY, type Plate } from './packs'
 import { Input } from './input'
 import { sound } from './sound'
@@ -55,6 +55,7 @@ import * as PLACES from './places'
 import * as WORLD from './world'
 import { angle, clamp, daylight, delta, digSite, dist, ground, islands, mix, nearSite, step, type Point } from './world'
 import { approachCuts } from './temple-approach'
+import { follow, gather, lens, settle as clearLens, things, type View } from './lens'
 import { campfire } from './places'
 import type { ScenarioId } from '@/lib/trials'
 import { combatRings } from './combat-rings'
@@ -335,7 +336,10 @@ export class Engine {
   private side = 0.34
   private duel?: Point & { size: number; t: number } // the warden last framed: held 3 s past its death, not dropped into the body
   private hoard?: Point & { t: number } // a chest being opened: the shot stays up and aside while the loot comes out
-  private climb = 0 // above ground: pitch added to look over what stands behind her
+  private lens = lens() // above ground: where the boom leaves room (lens.ts)
+  private things = things()
+  private view: View = { head: { x: 0, y: 0, z: 0 }, past: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, far: 0, side: 0, want: 0 }
+  private lensFloor = (p: Point) => this.sim.floor(p) // not ground(): down a blue hole the bed is 12 m under it
   private camRoll = 0
   private camTrauma = 0
   private locked = false
@@ -1239,64 +1243,40 @@ export class Engine {
     this.anchor.lerp(aim, person ? 1 : clamp(1 - Math.exp(-dt * (this.low ? 14 : 18))))
 
     let d = this.boom,
-      climb = 0
-    if (!person && !s.below) {
+      high = pitch,
+      camX = this.anchor.x - Math.sin(rad) * d * Math.cos(high) + this.side * Math.cos(rad),
+      camZ = this.anchor.z + Math.cos(rad) * d * Math.cos(high) + this.side * Math.sin(rad),
+      camUp = Math.sin(high) * d
+    const outside = !person && !s.below, l = this.lens, v = this.view
+    if (outside) {
       // forest trunks let the boom pass; the posts and crests of a temple's approach (no trunk grows there) do not
-      const way = s.islandId >= 0 ? approachCuts(s.islandId) : [], door = s.islandId >= 0 ? digSite(s.islandId) : undefined,
-        // she stands before the temple's mouth: the camera does not go into it
-        mouthed = door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12,
-        // the island's trees and walls run to thousands: only those the boom can touch are tested at each step along it
-        span = this.boom + Math.abs(this.side) + 1.5,
-        near = aboard ? [] : s.barriers.filter((w) => Math.abs(j.x - w.x) < w.r + span && Math.abs(j.z - w.z) < w.r + span),
-        // a hut's thatch hangs a third past its wall barrier (EAVE, villagers.ts): no lens in it. A wild camp's huts carry
-        // no kind, only the radius. The reach grows as she steps away, so the boom does not snap to her back at the eave
-        eave = (w: Barrier, y: number) =>
-          w.h === 99 && (w.k === 'hut' ? s.islandId !== 7 && (w.s ?? 0) < 2 : w.r === 3.04) && y < ground(w) + 3.4
-            ? Math.min(w.r * 0.32, dist(j, w) - w.r - 1.2)
-            : 0
-      const clear = (tilt: number) => {
-        for (let k = 0.61; k < this.boom; k += 0.31) {
-          const p = step(j, rad + Math.PI, k * Math.cos(tilt)),
-            y = this.anchor.y + Math.sin(tilt) * k,
-            pad = mouthed ? 0.45 : 0.07 // the mouth's columns are broader than their barriers: no lens inside them
-          // the lens stands over her shoulder: test where it goes, not the line through her back
-          const out = Math.min(1, k / 1.5) * this.side
-          p.x += Math.cos(rad) * out
-          p.z += Math.sin(rad) * out
-          if (
-            s.floor(p) > y - 0.29 || // not ground(): down a blue hole the bed is 12 m under it
-            (!aboard &&
-              ((mouthed && Math.abs(p.x - door.x) < 6 && p.z > door.z - (y > ground(door) + 3.2 ? 1.7 : 0.4)) || // and under its lintel
-                near.some((w) => {
-                  if (w.h <= y) return false
-                  const r = w.r + Math.max(pad, eave(w, y))
-                  return Math.abs(p.x - w.x) < r && Math.abs(p.z - w.z) < r && dist(p, w) < r && (!w.tree || way.some((c) => dist(w, c) < c.r))
-                })))
-          ) return Math.max(0.76, k - 0.48)
-        }
-        return this.boom
-      }
-      // rather than come into her back it climbs: the lowest pitch that leaves room, else the roomiest
-      if (!aboard && !under) {
-        const want = Math.min(this.boom, mouthed ? 1.9 : 3) // by the lintel: rather close and level than overhead
-        let best = clear(pitch)
-        for (let t = pitch + 0.15; t < 1.25 && best < want; t += 0.15) {
-          const free = clear(t)
-          if (free > best + 0.1) { best = free; climb = t - pitch }
-        }
-      }
-      this.climb += (climb - this.climb) * (cut === 1 ? 1 : clamp(dt * 5))
-      d = clear(pitch + this.climb)
-    } else this.climb = 0
+      const door = s.islandId >= 0 ? digSite(s.islandId) : undefined,
+        mouthed = // she stands before the temple's mouth
+          door && Math.abs(j.x - door.x) < 8 && j.z < door.z && door.z - j.z < 12
+      let way: ReturnType<typeof approachCuts> | undefined
+      gather(this.things, s.barriers, j, this.boom + Math.abs(this.side) + 1.5, (w) => s.islandId >= 0 && (way ??= approachCuts(s.islandId)).some((c) => dist(w, c) < c.r))
+      v.head.x = j.x
+      v.head.y = s.y + viewHeight
+      v.head.z = j.z
+      v.past.x = this.anchor.x
+      v.past.y = this.anchor.y
+      v.past.z = this.anchor.z
+      v.yaw = rad
+      v.pitch = pitch
+      v.far = this.boom
+      v.side = this.side
+      v.want = Math.min(this.boom * 0.6, mouthed ? 1.9 : 9) // by the lintel: rather close and level than overhead
+      follow(l, this.things, this.lensFloor, v, dt, cut === 1, under)
+      rad += l.swing
+      high += l.climb
+      d = l.room
+      camX = l.x
+      camZ = l.z
+      camUp = l.y - this.anchor.y
+    } else l.climb = l.swing = l.room = l.whole = 0
 
     // where the camera stands on the floor plan, how far above the point it follows, and how far down it looks
-    // above ground, held close by what stands behind her: less shoulder, or she leaves a narrow screen
-    const side = s.below || aboard || person || swim ? this.side : this.side * clamp(d / this.boom)
     glow.uWall.value = 99
-    let high = pitch + this.climb,
-      camX = this.anchor.x - Math.sin(rad) * d * Math.cos(high) + side * Math.cos(rad),
-      camZ = this.anchor.z + Math.cos(rad) * d * Math.cos(high) + side * Math.sin(rad),
-      camUp = Math.sin(high) * d
     if (s.below && !person) {
       const rx = Math.cos(rad), rz = Math.sin(rad), eyeLevel = s.temple.floor(j) + 1.3
       // a passage or a doorway: closer and higher, so the jambs stay out of the picture
@@ -1349,6 +1329,7 @@ export class Engine {
     if (s.below) eye.position.y = Math.max(s.temple.floor(eye.position) + 0.35, eye.position.y)
     else if (!under) eye.position.y = Math.max(s.surface(j) + 0.24, eye.position.y)
     else if (s.y < -2.5) eye.position.y = Math.min(s.surface(j) - 0.3, eye.position.y)
+    if (outside) clearLens(this.things, this.lensFloor, v.head, eye.position)
 
     // the warden's ring is long, and at a temple's mouth she stands close: look down until her feet clear the skill bar
     const clearFeet = warden || hoard ? 1 : s.below || person || aboard || swim ? 0 : clamp(3 - d)
@@ -1380,6 +1361,7 @@ export class Engine {
     const shot = s.water.guns.cam.k > 0.001 ? s.water.guns.cam : s.water.angling.shot
     if (shot.k > 0.001 && !person) {
       eye.position.lerp(this._tmpV1.set(shot.x, shot.y, shot.z), shot.k)
+      if (outside) clearLens(this.things, this.lensFloor, v.head, eye.position)
       this._tmpQ.copy(eye.quaternion)
       eye.lookAt(shot.ax, shot.ay, shot.az)
       eye.quaternion.slerp(this._tmpQ, 1 - shot.k)

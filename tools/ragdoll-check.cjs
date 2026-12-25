@@ -91,7 +91,7 @@ for (const zone of ['thrust', 'left', 'right', 'top', 'low'])
 // An island has thousands of obstacles: far ones change nothing and are looked at once a frame, not once per point and step
 {
   let reads = 0
-  const wall = { x: .3, z: .9, r: .4, h: 2 }, far = Array.from({ length: 3000 }, (_, i) => ({ get x() { reads++; return 40 + i }, z: 40, r: 1, h: 9 }))
+  const { part } = load('solids.ts'), wall = part(.3, .9, 0, 0, .4, 0, -99, 2), far = Array.from({ length: 3000 }, (_, i) => Object.defineProperty(part(40, 40, 0, 0, 1, 0, -99, 9), 'x', { get() { reads++; return 40 + i } }))
   const run = (solids) => {
     const r = new Ragdoll()
     r.begin(stand(), fallVelocity(0, 1, 'head', 4, 1.1, V(), 1), 1, 1)

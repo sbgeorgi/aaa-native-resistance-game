@@ -1,6 +1,7 @@
 import { clamp, dist, rand, type Point } from '../world'
 import type { Plan, Room } from '../dungeon-plan'
 import type { Shape } from './hazards'
+import { part, type Part } from '../solids'
 import type { RiteKind, RitePart, RiteView } from './view'
 
 // The eight temple rites. Each is a few parts inside its room, deterministic from the seed and always solvable.
@@ -27,6 +28,22 @@ const Q = Math.PI / 2
 const mirrorYaw = (k: number) => Math.PI / 4 + k * Q
 const NORMALS = [[1, -1], [1, 1], [-1, 1], [-1, -1]] as const // by quarter turn, matching mirrorYaw
 const storm = (p: Point): RiteEvent => ({ hurt: { kind: 'circle', x: p.x, z: p.z, r: 2.6, arm: 0.7, share: 0.12 } })
+
+/** What of a rite stands on the floor (depths/fx-rites.ts draws it); plates, circles and the sun seal are walked over */
+function bodies(p: RitePart, centre: Point, into: Part[]) {
+  const home = Math.atan2(centre.x - p.x, centre.z - p.z), face = Math.PI - p.yaw // the drawing's turn
+  const box = (x: number, z: number, w: number, d: number, round: number, turn: number, h: number) => into.push(part(x, z, w, d, round, turn, p.y - 1, p.y + h))
+  if (p.kind === 'source') box(p.x, p.z, 0, 0, 0.4, 0, 1.5)
+  else if (p.kind === 'mirror') box(p.x, p.z, 0, 0, 0.55, 0, 1.7)
+  else if (p.kind === 'brazier') box(p.x, p.z, 0, 0, 0.55, 0, 1)
+  else if (p.kind === 'stone') box(p.x, p.z, 0.35, 0.09, 0.1, home, 2)
+  else if (p.kind === 'anchor') box(p.x, p.z, 0.31, 0.31, 0.1, home, 1.5)
+  else if (p.kind === 'wheel') box(p.x - Math.sin(face) * 0.18, p.z - Math.cos(face) * 0.18, 0.65, 0.35, 0.05, face, 1.9)
+  else if (p.kind === 'lever') {
+    box(p.x, p.z, 0.13, 0.29, 0.2, 0, 1.1)
+    box(p.x, p.z - 0.75, 0.5, 0.12, 0.05, 0, 2.9) // its thread on the loom behind
+  }
+}
 
 export class Rite implements RiteView {
   readonly room: number
@@ -66,6 +83,7 @@ export class Rite implements RiteView {
     seed: number,
   ) {
     this.room = room.id
+    plan.fix?.([]) // the last rite's fixtures must not move where this one's parts land (rites-check's bare room has none)
     this.rng = rand((seed * 9973 + room.id * 131 + 7) >>> 0)
     for (let i = 0; i < 4; i++) this.rng()
     this.centre = { x: room.x, z: room.z }
@@ -157,6 +175,9 @@ export class Rite implements RiteView {
       this.kegSpots = [[-1.2, 0], [1.2, 0], [0, -1.2], [0, 1.2]].map(([u, v]) => plan.nearest({ x: room.x + u, z: room.z + v }))
       this.goal = 4
     }
+    const stand: Part[] = []
+    for (const p of this.parts) bodies(p, this.centre, stand)
+    plan.fix?.(stand)
     this.glow()
   }
 

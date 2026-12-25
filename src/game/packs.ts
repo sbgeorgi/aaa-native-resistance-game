@@ -266,7 +266,7 @@ export class Packs {
     const s = this.sim, j = s.j
     if (!this.open || s.combat.live.length) return
     const hit = this.idle
-      .filter((m) => dist(m, j) < Math.min(reach, 40) && Math.abs(delta(s.facing, angle(j, m))) <= cone && !s.blocked(j, m, false))
+      .filter((m) => dist(m, j) < Math.min(reach, 40) && Math.abs(delta(s.facing, angle(j, m))) <= cone && !s.combat.barred(j, m, false))
       .sort((a, b) => dist(a, j) - dist(b, j))[0]
     const p = hit && this.all.find((q) => q.foes.includes(hit))
     if (!p || p.off !== undefined || (!p.group && (this.safe(j) || dist(p.home, j) > GROUND))) return
@@ -401,6 +401,7 @@ export class Packs {
     p.foes = squad.map((name, k) => {
       const at = squad.length > 1 ? step(spot, (k / squad.length) * tau, 2.2 + rng() * 1.6) : spot,
         m = c.foe(name, k, ground(at) > 0.2 ? at : spot, spot.level, unique?.hp)
+      c.seat(m, spot)
       m.yaw = rng() * tau
       return m
     })
@@ -432,7 +433,7 @@ export class Packs {
       m.hp = m.max
       m.wind = m.stun = m.staggered = m.poise = m.root = m.calls = 0
       m.guard = m.seen = null
-      m.dash = m.loot = m.goal = undefined
+      m.dash = m.loot = m.goal = m.way = undefined
     }
   }
 
@@ -459,7 +460,9 @@ export class Packs {
     if (gate === 'failed') names = names.map((n) => (SPECIES[n]?.model ? 'Raider' : n))
     const foes = names.map((name, k) => {
       const q = names.length > 1 ? step(start, (k / names.length) * tau, 1.2 + names.length * 0.2) : start
-      return c.foe(name, k, ground(q) > -0.6 && dist(q, j) >= clearOf ? q : { x: start.x + k * 0.1, z: start.z }, level)
+      const m = c.foe(name, k, ground(q) > -0.6 && dist(q, j) >= clearOf ? q : { x: start.x + k * 0.1, z: start.z }, level)
+      c.seat(m, start)
+      return m
     })
     this.raise(foes, level, this.rng, o.rank)
     if (o.title) foes[0].title = o.title
@@ -542,7 +545,7 @@ export class Packs {
     for (let k = 0; k < 48; k++) {
       const yaw = s.facing + ((k % 16) / 16) * tau, q = step(j, yaw, 28 + 4 * Math.floor(k / 16)), h = ground(q)
       if (h < 0.5 || Math.abs(h - ground(j)) > 9 || this.safe(q, SAFE + 8) || !this.dry(q, j)) continue
-      const off = Math.abs(delta(s.facing, yaw)), score = off + (s.blocked(j, q, false) ? 0 : off < 0.9 ? 4 : 1)
+      const off = Math.abs(delta(s.facing, yaw)), score = off + (s.combat.barred(j, q, false) ? 0 : off < 0.9 ? 4 : 1)
       if (score < low) {
         low = score
         best = q
@@ -615,8 +618,13 @@ export class Packs {
       }
       return
     }
-    const v = p.pace === 'hunt' ? 5.2 /* a little over your walk */ : p.pace === 'walk' ? 1.6 : home > 9 ? 3.4 : 0.95, left = dist(m, go), to = step(m, angle(m, go), Math.min(left, v * dt))
-    m.yaw += delta(m.yaw, angle(m, go)) * clamp(dt * 5)
+    const v = p.pace === 'hunt' ? 5.2 /* a little over your walk */ : p.pace === 'walk' ? 1.6 : home > 9 ? 3.4 : 0.95, left = dist(m, go)
+    if (s.time >= (m.wayAt ?? 0)) {
+      m.wayAt = s.time + 0.25 + 0.02 * (m.index % 5)
+      m.way = s.combat.round(m, go)
+    }
+    const next = m.way ?? go, to = step(m, angle(m, next), Math.min(left, dist(m, next), v * dt))
+    m.yaw += delta(m.yaw, angle(m, next)) * clamp(dt * 5)
     // A pack on the move keeps shoulder to shoulder; one at rest just stops
     let crowded = false
     for (const o of p.foes) {
@@ -628,7 +636,7 @@ export class Packs {
         to.z += ((to.z - o.z) / gap) * (1.1 - gap) * 0.5
       }
     }
-    if (left < 0.4 || (moving && home <= 3) || crowded || !s.shove(m, to)) {
+    if (left < 0.4 || (moving && home <= 3) || crowded || !s.combat.walk(m, to)) {
       m.goal = undefined
       if (p.pace === 'walk' && home <= 5) p.pace = 'rest'
     } else {

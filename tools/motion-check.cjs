@@ -141,7 +141,7 @@ const wall = (g, ahead, h, r = 0.5) => { const w = { ...step(g.s.j, g.s.facing, 
     const g = start(), { s, i, foe } = g; sprint(g); s.j.stamina = 50
     Object.assign(foe, step(s.j, s.facing, 2.5), { rank, hp: 9999, max: 9999, stun: 0, staggered: 0 })
     s.combat.mobs = [foe]; Object.defineProperty(s, 'inBattle', { value: true, configurable: true })
-    if (walled) s.blocked = () => true
+    if (walled) s.combat.barred = () => true
     let hits = 0; const smite = s.combat.smite.bind(s.combat); s.combat.smite = (...a) => (hits++, smite(...a))
     s.combat.update = () => {}
     const had = s.j.stamina; i.down('crouch'); run(g, 1); const cost = had - s.j.stamina

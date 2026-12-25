@@ -1,0 +1,352 @@
+// Hulls, swimmers and divers against rock, pier, shore and the sunken works: nothing overlaps by more than 0.15 m and nobody sticks.
+// Seeded, no clock. `node tools/hull-check.cjs` (add `report` to print every number without failing)
+const fs = require('fs'), path = require('path'), ts = require('typescript'), Module = require('module'), assert = require('assert/strict')
+const src = path.join(__dirname, '..', 'src')
+require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: 1, target: 9, esModuleInterop: true, resolveJsonModule: true }, fileName: f }).outputText, f)
+const resolve = Module._resolveFilename
+Module._resolveFilename = function (id, ...rest) { return resolve.call(this, id.startsWith('@/') ? path.join(src, id.slice(2)) : id, ...rest) }
+const store = new Map()
+globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }
+const pen = new Proxy({}, { get: () => () => pen })
+globalThis.document = { createElement: () => ({ getContext: () => pen }) }
+const g = (n) => require(path.join(src, 'game', n))
+const W = g('world.ts'), S = g('solids.ts'), { Simulation } = g('simulation.ts'), { fresh } = g('journey.ts'), { defaults } = g('catalog.ts')
+const report = process.argv[2] === 'report', failed = []
+const want = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failed.push(what) }
+
+class Pad {
+  keys = new Set(); press = new Set(); release = new Set(); x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; flick = { x: 0, z: 0 }; axis = { x: 0, z: 0 }
+  holding(k) { return this.keys.has(k) } hit(k) { return this.press.delete(k) } lifted(k) { return this.release.delete(k) }
+  down(k) { if (!this.keys.has(k)) this.press.add(k); this.keys.add(k) } up(k) { this.keys.delete(k) } reset() { this.keys.clear(); this.press.clear() } clean() { this.press.clear(); this.release.clear() }
+}
+function world(site, barriers = []) {
+  const pad = new Pad(), j = fresh({ ...defaults })
+  Object.assign(j, W.place(site, 0, -6))
+  const s = new Simulation(j, pad, () => {})
+  s.barriers = barriers
+  s.traffic.resolve = () => false
+  s.step = (dt = 1 / 60) => { s.paused = false; s.move(dt); s.time += dt; pad.clean() }
+  s.pad = pad
+  return s
+}
+
+// The outline as drawn (measured off the models), kept here so that the check does not trust the rules' own points
+const CANOE = [[4, .1], [3, .55], [2, 1.98], [-2, 1.98], [-3, .6], [-4, .1]], LAUNCH = [[4.4, .8], [3, 1.15], [1, 1.29], [-2, 1.26], [-4.4, 1]]
+const CARAVEL = [[12, .3], [10, 1.6], [8, 2.7], [6, 3.2], [2, 3.55], [0, 3.6], [-4, 3.5], [-7, 3.3], [-9, 2.65], [-10, 2.15], [-11, .2]]
+const FORMS = [[CANOE, 1], [CANOE, 1.09], [CANOE, 1.35], [LAUNCH, 1], [CARAVEL, 1], [CARAVEL, 1.26]]
+/** Dense outline, drawn in by 0.15 m: a point of it inside anything is an overlap of more than that */
+function rim(type) {
+  const [form, size] = FORMS[type], out = [], line = (a, b, c, d) => { const n = Math.ceil(Math.hypot(c - a, d - b) / .2); for (let i = 0; i <= n; i++) out.push([a + (c - a) * i / n, b + (d - b) * i / n]) }
+  for (const side of [-1, 1]) for (let i = 0; i + 1 < form.length; i++) line(form[i][0] * size, form[i][1] * size * side, form[i + 1][0] * size, form[i + 1][1] * size * side)
+  for (const e of [form[0], form.at(-1)]) line(e[0] * size, -e[1] * size, e[0] * size, e[1] * size)
+  return out.map(([a, b]) => { const h = Math.hypot(a, b); return [a - (a / h) * .15, b - Math.sign(b) * Math.min(Math.abs(b), .15)] })
+}
+const RIMS = FORMS.map((_, t) => rim(t))
+const at = (x, z, yaw, a, b) => ({ x: x + Math.sin(yaw) * a + Math.cos(yaw) * b, z: z - Math.cos(yaw) * a + Math.sin(yaw) * b })
+/** How many points of the drawn-in outline stand in rock, pier or land */
+function inside(s, type) {
+  const j = s.j
+  let rock = 0, pier = 0, land = 0
+  for (const [a, b] of RIMS[type]) {
+    const q = at(j.x, j.z, s.boatYaw, a, b)
+    if (s.barriers.some((w) => w.parts.some((o) => o.hi > -.25 && S.gap(o, q.x, q.z, -.25) < 0))) rock++
+    if (W.onPier(q)) pier++
+    if (W.bare(q) >= -.12) land++
+  }
+  return { rock, pier, land }
+}
+
+// ---- rocks: a mould like a boulder's, half a ball of radius 1 ----
+const N = 17, top = []
+for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) { const x = -1 + i / 8, z = -1 + k / 8, q = 1 - x * x - z * z; top.push(q > 0 ? Math.sqrt(q) : -1) }
+const stone = S.mould(N, 1, -1, top)
+const boulder = (x, z, size, id) => ({ x, z, r: size, h: size * .7, k: 'boulder', id, parts: [S.rock(stone, x, -size * .3, z, id, size)] })
+let seed = 7
+const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)
+// open water: deep for 45 m round
+const SEA = (() => {
+  for (let d = 60; d < 400; d += 10) {
+    const p = W.place(0, 0, -d)
+    let deep = true
+    for (let x = -45; x <= 45; x += 5) for (let z = -45; z <= 45; z += 5) if (W.bare({ x: p.x + x, z: p.z + z }) > -2) deep = false
+    if (deep) return p
+  }
+  throw new Error('no open water')
+})()
+
+function sail(s, type, x, z, yaw, speed) {
+  Object.assign(s.j, { x, z, aboard: type, yaw, hull: 1e6 })
+  s.boatYaw = yaw
+  s.sailing = undefined
+  s.sailSpeed = speed
+  s.marine.reset()
+}
+/** Sails for `secs`, returns the worst count of outline points inside, the way covered and the turn */
+function run(s, type, secs, rudder, watch = 'rock') {
+  let worst = 0, way = 0, x = s.j.x, z = s.j.z
+  s.pad.z = 1; s.pad.x = rudder
+  for (let t = 0; t < secs; t += 1 / 30) {
+    s.step(1 / 30)
+    const i = inside(s, type)
+    worst = Math.max(worst, watch === 'rock' ? i.rock : watch === 'pier' ? i.pier : i.land)
+    way += Math.hypot(s.j.x - x, s.j.z - z); x = s.j.x; z = s.j.z
+  }
+  return { worst, way }
+}
+
+// rocks: aimed at, past and round them
+for (let type = 0; type < 6; type++) {
+  let bad = 0, runs = 0, glance = 0, slid = 0, stuck = 0
+  for (let n = 0; n < 60; n++) {
+    seed = 1000 + n
+    const size = .8 + rnd() * 2.4, th = rnd() * 6.283, off = (rnd() - .5) * 8, rudder = n % 3 === 0 ? (n % 2 ? 1 : -1) : 0
+    const rock = boulder(SEA.x, SEA.z, size, 1 + n), s = world(0, [rock]), yaw = th, far = 16 + size
+    const from = at(SEA.x, SEA.z, yaw, -far, off)
+    sail(s, type, from.x, from.z, yaw, 8)
+    if (inside(s, type).rock) continue
+    runs++
+    const r = run(s, type, 6, rudder)
+    if (r.worst) bad++
+    // whatever stopped her, she can back off and sail on
+    s.pad.z = -1; s.pad.x = 0
+    const held = { x: s.j.x, z: s.j.z }
+    let most = 0
+    for (let t = 0; t < 8 && most < 3; t += 1 / 30) { s.step(1 / 30); most = Math.max(most, Math.hypot(s.j.x - held.x, s.j.z - held.z)) }
+    if (most < 3) stuck++
+  }
+  want(!bad, `type ${type}: rocks: ${bad}/${runs} runs overlap over 0.15 m`)
+  want(!stuck, `type ${type}: rocks: ${stuck}/${runs} cannot back off`)
+  // a rock that only clips her side is slid along, not stuck on
+  const [form, k] = FORMS[type], beam = Math.max(...form.map((f) => f[1])) * k
+  for (let n = 0; n < 20; n++) {
+    seed = 1500 + n
+    const size = .8 + rnd() * 2, off = (n % 2 ? 1 : -1) * (beam + size * .96 - .15 - rnd() * .2), yaw = rnd() * 6.283
+    const s = world(0, [boulder(SEA.x, SEA.z, size, 1 + n)]), from = at(SEA.x, SEA.z, yaw, -16 - size - form[0][0] * k, off)
+    sail(s, type, from.x, from.z, yaw, 8)
+    const r = run(s, type, 6, 0)
+    glance++
+    const open = world(0)
+    sail(open, type, from.x, from.z, yaw, 8)
+    if (!r.worst && r.way > run(open, type, 6, 0).way * .6) slid++
+  }
+  want(slid === glance, `type ${type}: a rock clipping her side is slid along ${slid}/${glance}`)
+}
+// turning beside a rock: the stern and bow may not swing into it
+for (let type = 0; type < 6; type++) {
+  let bad = 0, runs = 0, turned = 0
+  const [form, size] = FORMS[type], beam = Math.max(...form.map((f) => f[1])) * size
+  for (let n = 0; n < 24; n++) {
+    seed = 2000 + n
+    const side = n % 2 ? 1 : -1, along = (rnd() - .5) * form[0][0] * 1.6 * size, r = .8 + rnd() * 1.5, yaw = rnd() * 6.283
+    const p = at(SEA.x, SEA.z, yaw, along, side * (beam + r + .4)), s = world(0, [boulder(p.x, p.z, r, 1 + n)])
+    sail(s, type, SEA.x, SEA.z, yaw, 0)
+    if (inside(s, type).rock) continue
+    runs++
+    s.pad.x = n % 4 < 2 ? 1 : -1
+    const before = s.boatYaw
+    let worst = 0
+    for (let t = 0; t < 6; t += 1 / 30) { s.pad.z = 1; s.step(1 / 30); worst = Math.max(worst, inside(s, type).rock) }
+    if (worst) bad++
+    if (Math.abs(s.boatYaw - before) > .5) turned++
+  }
+  want(!bad, `type ${type}: turning beside a rock: ${bad}/${runs} swung in`)
+  want(turned >= runs * .8, `type ${type}: turning beside a rock: ${turned}/${runs} still came round`)
+}
+// shore: sail in on every side of three islands, then hold the rudder over
+for (const type of [0, 3, 4, 5]) {
+  let bad = 0, runs = 0
+  for (const site of [0, 4, 6]) for (let k = 0; k < 12; k++) {
+    const a = W.islands[site], th = k * Math.PI / 6, s = world(site)
+    let d = Math.max(a.rx, a.rz) * 1.4
+    while (d > 0 && W.bare({ x: a.x + Math.sin(th) * d, z: a.z - Math.cos(th) * d }) < -.12) d -= 1
+    const yaw = th + Math.PI
+    sail(s, type, a.x + Math.sin(th) * (d + 30), a.z - Math.cos(th) * (d + 30), yaw, 7)
+    if (inside(s, type).land) continue
+    runs++
+    const one = run(s, type, 5, 0, 'land'), two = run(s, type, 6, k % 2 ? 1 : -1, 'land')
+    if (one.worst || two.worst) bad++
+  }
+  want(!bad, `type ${type}: shore: ${bad}/${runs} runs overlap over 0.15 m`)
+}
+// pier: abeam and on a slant, from both sides
+for (const type of [0, 3, 4]) {
+  let bad = 0, runs = 0
+  for (let site = 0; site < 4; site++) for (const side of [-1, 1]) for (const slant of [-.5, 0, .5]) {
+    const s = world(site), from = W.place(site, side * 22, -12), yaw = side * -Math.PI / 2 + slant
+    sail(s, type, from.x, from.z, yaw, 6)
+    if (inside(s, type).pier || inside(s, type).land) continue
+    runs++
+    if (run(s, type, 6, 0, 'pier').worst) bad++
+  }
+  want(!bad, `type ${type}: pier: ${bad}/${runs} runs overlap over 0.15 m`)
+}
+// leaving a hull with rocks all round her: never into one
+for (const type of [0, 3, 4]) {
+  let bad = 0
+  for (let n = 0; n < 60; n++) {
+    seed = 3000 + n
+    const list = []
+    for (let k = 0; k < 14; k++) { const a = rnd() * 6.283, d = 2 + rnd() * 9; list.push(boulder(SEA.x + Math.sin(a) * d, SEA.z + Math.cos(a) * d, .7 + rnd() * 1.6, k + 1)) }
+    const s = world(0, list)
+    sail(s, type, SEA.x, SEA.z, rnd() * 6.283, 0)
+    s.leave()
+    if (S.push(s.near(s.j), { x: s.j.x, z: s.j.z }, s.y, S.HERO)) bad++
+  }
+  want(!bad, `type ${type}: leaving: ${bad}/60 put her inside a rock`)
+}
+// calling a vessel beside rocks and the pier: the hull comes to lie clear
+/** Swims at p and takes the "Call your vessel" key */
+function call(s, type, p, yaw) {
+  Object.assign(s.j, { x: p.x, z: p.z, yaw, moored: null })
+  s.j.ship.type = type
+  s.swimming = true; s.diving = false; s.dockTimer = 0
+  s.seek(0)
+  if (s.prompt?.label !== 'Call your vessel') return false
+  s.prompt.use()
+  return true
+}
+for (const type of [0, 3, 4]) {
+  let bad = 0, runs = 0
+  for (let n = 0; n < 30; n++) {
+    seed = 4000 + n
+    const s = world(0, [boulder(SEA.x + (rnd() - .5) * 6, SEA.z + (rnd() - .5) * 6, 1 + rnd() * 2, 1)])
+    if (call(s, type, SEA, rnd() * 6.283)) { runs++; if (inside(s, type).rock) bad++ }
+    const t = world(n % 4), p = W.place(n % 4, (n % 2 ? 1 : -1) * 3, -8 - n % 6)
+    if (call(t, type, p, rnd() * 6.283)) {
+      const i = inside(t, type)
+      runs++
+      if (i.pier || i.land) bad++
+    }
+  }
+  want(!bad && runs >= 30, `type ${type}: calling: ${bad}/${runs} hulls lie in rock, pier or land`)
+}
+
+// swimmers among crowded rocks: the real tick never leaves her inside one, and some heading always gets her out
+{
+  let bad = 0, stuck = 0, runs = 0
+  for (let n = 0; n < 60; n++) {
+    const c = { x: SEA.x + (rnd() - .5) * 20, z: SEA.z + (rnd() - .5) * 20 }
+    const rocks = Array.from({ length: 7 }, (_, i) => boulder(c.x + (rnd() - .5) * 7, c.z + (rnd() - .5) * 7, .6 + rnd() * 1.4, 'w' + n + '.' + i))
+    const s = world(0, rocks), j = s.j, th = rnd() * 6.283
+    Object.assign(j, { x: c.x + Math.sin(th) * 9, z: c.z - Math.cos(th) * 9, hp: 1e6 })
+    s.swimming = true; s.y = -.74
+    let worst = false
+    const go = (dir, secs) => {
+      j.yaw = dir; s.pad.z = 1
+      for (let t = 0; t < secs; t += 1 / 30) {
+        s.step(1 / 30)
+        if (rocks.some((w) => w.parts.some((o) => o.hi > s.y && o.lo < s.y + 1 && S.gap(o, j.x, j.z, Math.max(s.y, -.25)) < S.HERO.r - .15))) worst = true
+      }
+    }
+    go(th + Math.PI + (rnd() - .5) * .6, 4)
+    const from = { x: j.x, z: j.z, y: s.y }
+    let off = 0
+    for (let d = 0; d < 8 && off < 2; d++) {
+      Object.assign(j, { x: from.x, z: from.z }); s.y = from.y
+      go(th + d * Math.PI / 4, 1.5)
+      off = Math.hypot(j.x - from.x, j.z - from.z)
+    }
+    runs++
+    if (worst) bad++
+    if (off < 2) stuck++
+  }
+  want(!bad, `swimmers: ${bad}/${runs} runs among rocks overlap over 0.15 m`)
+  want(!stuck, `swimmers: ${stuck}/${runs} stuck between rocks`)
+}
+
+// swimmers under and beside the pier deck: some heading always gets her out (the posts come from the village, not loaded here)
+{
+  let stuck = 0, runs = 0
+  for (const site of [0, 4, 6]) {
+    const s = world(site), j = s.j
+    for (const x of [-2.6, -1.2, 0, 1.2, 2.6]) for (let z = -15; z <= 1; z += 2) {
+      const from = W.place(site, x, z)
+      if (W.bare(from) > -.9) continue
+      let off = 0
+      for (let d = 0; d < 8 && off < 2; d++) {
+        Object.assign(j, { x: from.x, z: from.z, hp: 1e6, yaw: d * Math.PI / 4 }); s.swimming = true; s.y = -.74; s.pad.z = 1
+        for (let t = 0; t < 1.5; t += 1 / 30) s.step(1 / 30)
+        off = Math.hypot(j.x - from.x, j.z - from.z)
+      }
+      runs++
+      if (off < 2) stuck++
+    }
+  }
+  want(runs > 20 && !stuck, `swimmers: ${stuck}/${runs} stuck under or beside the pier deck`)
+}
+
+// ---- divers and the sunken works ----
+const { deepSites, deepThings } = g('deep-sites.ts')
+const DIVER = { r: .4, tall: .8 }
+/** Is the diver's body more than 0.15 m into a solid box? */
+const sunk = (list, p, y) => list.some((o) => S.gap(o, p.x, p.z) < DIVER.r - .15 && o.lo < y + DIVER.tall - .15 && o.hi > y + .15)
+{
+  let bad = 0, runs = 0, stuck = 0, finds = 0, unreached = 0, works = 0
+  for (const id of [0, 1, 2, 3, 4, 8, 9, 12, 22]) {
+    const sites = deepSites(id), things = deepThings(id), s = world(id)
+    s.deep.near = sites
+    for (const a of sites) {
+      const list = s.deep.solids(a)
+      if (!list.length) continue
+      works++
+      for (const up of [.3, .9, 2, 3.2]) for (let k = 0; k < 24; k++) {
+        const th = k * Math.PI / 12, side = ((k % 5) - 2) * 1.5, j = s.j
+        j.x = a.x + Math.sin(th) * (a.r + 4) + Math.cos(th) * side; j.z = a.z - Math.cos(th) * (a.r + 4) + Math.sin(th) * side
+        const y = () => s.deep.floorAt(j) + up, go = (dir, secs) => {
+          let worst = false
+          for (let t = 0; t < secs; t += 1 / 30) {
+            s.y = y()
+            const next = { x: j.x + Math.sin(dir) * 3.5 / 30, z: j.z - Math.cos(dir) * 3.5 / 30 }
+            if (!s.deep.walled(next, s.y)) { j.x = next.x; j.z = next.z }
+            s.deep.rest()
+            if (sunk(s.deep.solids(j), j, s.y)) worst = true
+          }
+          return worst
+        }
+        if (s.deep.walled({ x: j.x, z: j.z }, y()) || sunk(s.deep.solids(j), j, y())) continue
+        runs++
+        if (go(th + Math.PI, 8)) bad++
+        // stuck: no heading gets her 2 m off
+        const from = { x: j.x, z: j.z }
+        let off = 0
+        for (let d = 0; d < 8 && off < 2; d++) {
+          Object.assign(j, from)
+          go(th + d * Math.PI / 4, 1.5)
+          off = Math.hypot(j.x - from.x, j.z - from.z)
+        }
+        if (off < 2) stuck++
+      }
+      // every find can still be reached: some spot within reach of it is free water
+      for (const o of things.filter((t) => t.place === a.id)) {
+        finds++
+        let ok = false
+        for (let k = 0; k < 40 && !ok; k++) {
+          const q = { x: o.x + Math.sin(k) * (k % 5) * .55, z: o.z + Math.cos(k) * (k % 5) * .55 }, y = s.deep.floorAt(q) + .9
+          ok = !S.push(s.deep.solids(q), { ...q }, y, DIVER)
+        }
+        if (!ok) unreached++
+      }
+    }
+  }
+  want(!bad, `divers: ${bad}/${runs} runs at ${works} sunken works overlap over 0.15 m`)
+  want(!stuck, `divers: ${stuck}/${runs} cannot swim back out`)
+  want(!unreached, `divers: ${unreached}/${finds} finds cannot be reached`)
+}
+// the real tick: a diver finning at a wreck's side stays out of it
+{
+  const nao = deepSites(1).find((p) => p.id === '1:wreck:0'), s = world(1), j = s.j
+  s.deep.near = deepSites(1)
+  const out = nao.yaw + Math.PI / 2 // across her, from seaward
+  Object.assign(j, { x: nao.x + Math.sin(out) * 8 + Math.sin(nao.yaw) * -4, z: nao.z - Math.cos(out) * 8 - Math.cos(nao.yaw) * -4, yaw: out + Math.PI, hp: 1e6 })
+  s.swimming = s.diving = true
+  s.y = s.deep.floorAt(j) + .9
+  s.pad.z = 1; s.pad.down('dive')
+  let worst = false, way = 0
+  const x = j.x, z = j.z
+  for (let t = 0; t < 5; t += 1 / 30) { s.step(1 / 30); if (sunk(s.deep.solids(j), j, s.y)) worst = true }
+  way = Math.hypot(j.x - x, j.z - z)
+  want(!worst && way > 2, `divers: a real tick beside the nao: ${worst ? 'inside her' : 'outside'}, ${way.toFixed(1)} m swum`)
+}
+
+if (failed.length && !report) assert.fail(failed.length + ' rules broken')
+console.log('hull-check ' + (failed.length ? failed.length + ' broken' : 'ok'))

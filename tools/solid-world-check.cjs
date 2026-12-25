@@ -1,0 +1,226 @@
+// Do bodies stay out of what is drawn? Real islands with their real models, the real Simulation and its input: seeded walkers
+// (walk, run, sprint, roll, jump) set off from free land at every kind of solid.
+//   node tools/solid-world-check.cjs [island...] [--list] [--mutant]      default: islands 0 7 9 20; --mutant takes the solids away
+// Counted, per kind of the nearest solid:
+//   inside  runs that had the body more than 0.12 m into a drawn wall, hut, prop or stone (what grows and is walked through does not count)
+//   leap    ticks that moved the hero over 0.4 m        rise   ticks that lifted her over 0.45 m
+//   stuck   runs that held her for 3 s within 0.3 m although she could have gone on      fell   runs under the ground
+const F = require('./shape-fit.cjs')
+const R = 0.34, DEEP = 0.12, H = 1 / 60, RUN = 270
+// leap, rise and fell are 0 by the rules (measured 0 over 455 runs on 2026-12-24). inside and stuck are shares of all runs: stuck measured 0;
+// inside 3% allows for the stones, whose height grid is up to 0.3 m off an overhang (tools/shape-fit.cjs rocks)
+const LIMITS = { inside: 0.03, leap: 0, rise: 0, stuck: 0.01, fell: 0 }
+const args = process.argv.slice(2), MUTANT = args.includes('--mutant'), LIST = args.includes('--list')
+const ISLANDS = args.some((a) => /^\d+$/.test(a)) ? args.filter((a) => /^\d+$/.test(a)).map(Number) : [0, 7, 9, 20]
+const GAITS = ['walk', 'run', 'sprint', 'roll', 'jump'], PER_KIND = 1 // targets of a kind on an island, each in every gait
+
+let seed = 1
+const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+Math.random = random // the simulation's own draws too: the same run every time
+global.localStorage = { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 }
+
+class Keys {
+  x = 0; z = 0; spin = 0; pitch = 0; wheel = 0; equip = -1; flick = null; keys = new Set(); press = new Set(); release = new Set()
+  holding(k) { return this.keys.has(k) } hit(k) { return this.press.delete(k) } lifted(k) { return this.release.delete(k) }
+  down(k) { this.keys.add(k); this.press.add(k) } up(k) { this.keys.delete(k); this.release.add(k) }
+  reset() { this.keys.clear(); this.clean() } clean() { this.press.clear(); this.release.clear() }
+}
+
+// ------------------------------------------------------------------ what is drawn that a body should stay out of
+/** Every drawn wall, hut, prop and stone of the island, unpacked into 1 m squares when a walker first comes near */
+function drawn(T, scene) {
+  const waiting = new Map(), squares = new Map(), box = new T.Box3(), mat = new T.Matrix4(), inst = new T.Matrix4()
+  const key = (i, k) => i * 8192 + k
+  scene.updateMatrixWorld(true)
+  scene.traverse((mesh) => {
+    if (!mesh.isMesh) return
+    const m = [mesh.material].flat()[0], names = []
+    for (let p = mesh; p && p !== scene; p = p.parent) names.push(p.name)
+    if (m.transparent || m.alphaTest > 0 || /flame|conuco|yuca|stem|leaf|leaves|frond|vine/i.test(m.name + ' ' + names.join(' '))) return // cards, glows and what grows
+    // of the instanced things only stone, huts and boards: the rest grows, or is litter on the ground
+    if (mesh.isInstancedMesh && !(mesh.geometry.type === 'IcosahedronGeometry' || /rock|boulder|moss|boards/i.test(m.name) || m.type === 'MeshPhysicalMaterial')) return
+    mesh.geometry.computeBoundingBox()
+    for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
+      mat.copy(mesh.matrixWorld)
+      if (mesh.isInstancedMesh) { mesh.getMatrixAt(i, inst); mat.multiply(inst) }
+      box.copy(mesh.geometry.boundingBox).applyMatrix4(mat)
+      const entry = { mesh, matrix: mat.clone(), done: false }
+      for (let x = Math.floor(box.min.x / 8); x <= Math.floor(box.max.x / 8); x++) for (let z = Math.floor(box.min.z / 8); z <= Math.floor(box.max.z / 8); z++) {
+        if (!waiting.has(key(x, z))) waiting.set(key(x, z), [])
+        waiting.get(key(x, z)).push(entry)
+      }
+    }
+  })
+  const unpack = ({ mesh, matrix }) => {
+    const pos = mesh.geometry.getAttribute('position'), index = mesh.geometry.index, n = index ? index.count : pos.count, v = new T.Vector3()
+    for (let t = 0; t + 2 < n; t += 3) {
+      const p = [0, 1, 2].map((j) => { v.fromBufferAttribute(pos, index ? index.getX(t + j) : t + j).applyMatrix4(matrix); return [v.x, v.y, v.z] })
+      const xs = p.map((q) => q[0]), zs = p.map((q) => q[2]), tri = { p, m: mesh.material.name || mesh.name || mesh.parent?.name || '?', lo: Math.min(p[0][1], p[1][1], p[2][1]), hi: Math.max(p[0][1], p[1][1], p[2][1]) }
+      for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) for (let z = Math.floor(Math.min(...zs)); z <= Math.floor(Math.max(...zs)); z++) {
+        if (!squares.has(key(x, z))) squares.set(key(x, z), [])
+        squares.get(key(x, z)).push(tri)
+      }
+    }
+  }
+  const segment = (x, z, a, b) => {
+    const dx = b[0] - a[0], dz = b[2] - a[2], len = dx * dx + dz * dz, t = len > 1e-12 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / len)) : 0
+    return Math.hypot(a[0] + dx * t - x, a[2] + dz * t - z)
+  }
+  const over = (x, z, poly) => {
+    let sign = 0, area = 0
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], c = (b[0] - a[0]) * (z - a[2]) - (b[2] - a[2]) * (x - a[0])
+      area += a[0] * b[2] - b[0] * a[2]
+      if (c) { if (sign && c > 0 !== sign > 0) return false; sign = c }
+    }
+    return Math.abs(area) > 1e-6 // an upright face is a line seen from above
+  }
+  /** How far a body with its feet at y reaches past the drawn surface: R - the distance to it, 0 when clear */
+  return function depth(x, z, y) { // depth.hit: the material of what it reached
+    for (let i = Math.floor((x - 1) / 8); i <= Math.floor((x + 1) / 8); i++) for (let k = Math.floor((z - 1) / 8); k <= Math.floor((z + 1) / 8); k++) {
+      const list = waiting.get(key(i, k))
+      if (!list) continue
+      for (const e of list) if (!e.done) { e.done = true; unpack(e) }
+      waiting.delete(key(i, k))
+    }
+    const lo = y + 0.35, hi = y + 1.6
+    let near = R
+    for (let i = Math.floor(x - R); i <= Math.floor(x + R); i++) for (let k = Math.floor(z - R); k <= Math.floor(z + R); k++) for (const t of squares.get(key(i, k)) ?? []) {
+      if (t.hi < lo || t.lo > hi) continue
+      const p = t.p
+      if (Math.min(p[0][0], p[1][0], p[2][0]) > x + near || Math.max(p[0][0], p[1][0], p[2][0]) < x - near || Math.min(p[0][2], p[1][2], p[2][2]) > z + near || Math.max(p[0][2], p[1][2], p[2][2]) < z - near) continue
+      const poly = t.lo >= lo && t.hi <= hi ? p : F.clip(F.clip(p, lo, true), hi, false)
+      if (!poly.length) continue
+      if (over(x, z, poly)) { depth.hit = t.m; return R }
+      for (let e = 0; e < poly.length; e++) { const d = segment(x, z, poly[e], poly[(e + 1) % poly.length]); if (d < near) { near = d; depth.hit = t.m } }
+    }
+    return R - near
+  }
+}
+
+// ------------------------------------------------------------------ what kind of solid a barrier is
+function kinds(lib, id, barriers) {
+  const props = lib.wildSites(id).flatMap(lib.wildProps), out = new Map()
+  for (const b of barriers) {
+    const prop = props.find((o) => o.bars.some((q) => Math.hypot(q.x - b.x, q.z - b.z) < 0.05) || Math.hypot(o.x - b.x, o.z - b.z) < 0.05)
+    out.set(b, prop ? prop.name : b.parts?.some((o) => o.mould) ? 'stone' : b.k ?? (b.h === 99 && b.r > 0.25 && b.r < 0.5 && !b.parts ? 'tree' : b.parts ? 'built' : 'circle'))
+  }
+  return out
+}
+
+async function main() {
+  const t0 = Date.now(), lap = (what) => process.env.LAP && console.error(`${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`)
+  const game = await F.boot({ land: true }), lib = game.lib, S = lib.solids
+  const total = {}, tally = (kind) => (total[kind] ??= { runs: 0, inside: 0, deepest: 0, leap: 0, rise: 0, stuck: 0, fell: 0, at: '' })
+  const notes = []
+  for (const id of ISLANDS) {
+    lap('island ' + id)
+    const { a, scene, land, barriers } = await game.island(id)
+    lap('built')
+    const depth = drawn(lib.T, scene)
+    const keys = new Keys()
+    seed = 7001 + id * 131
+    const j = Object.assign(lib.fresh(), { x: a.x, z: a.z, cave: -1 }), sim = new lib.Simulation(j, keys, () => {})
+    sim.barriers = MUTANT ? [] : barriers
+    sim.paused = false
+    sim.update(H)
+    const kind = kinds(lib, id, barriers) // after the first tick: the engine's own solids are in
+    const near = (p) => { sim.barriers = barriers; const list = sim.near(p).slice(); if (MUTANT) sim.barriers = []; return list }
+    // targets: a few of every kind, on land
+    const byKind = new Map()
+    for (const b of barriers) if (sim.floor(b) > 0.3) { const k = kind.get(b) ?? 'added'; if (!byKind.has(k)) byKind.set(k, []); byKind.get(k).push(b) }
+    const nearestKind = (x, z) => {
+      let best = 'open ground', d = 2
+      for (const b of barriers) {
+        if (Math.abs(b.x - x) > b.r + d || Math.abs(b.z - z) > b.r + d) continue
+        const g = b.parts ? Math.min(...b.parts.map((o) => S.gap(o, x, z))) : Math.hypot(b.x - x, b.z - z) - b.r
+        if (g < d) { d = g; best = kind.get(b) ?? 'added' }
+      }
+      return best
+    }
+    for (const [target, list] of [...byKind].sort()) {
+      for (let n = 0; n < Math.min(PER_KIND, list.length); n++) {
+        const b = list[Math.floor(random() * list.length)]
+        for (const gait of GAITS) {
+          // a free spot some metres out that looks at it
+          let start = null, bearing = 0
+          for (let t = 0; t < 40 && !start; t++) {
+            bearing = random() * Math.PI * 2
+            const far = b.r + 1.2 + random() * 3, p = { x: b.x + Math.sin(bearing) * far, z: b.z - Math.cos(bearing) * far }, y = sim.floor(p)
+            if (y > 0.15 && Math.abs(y - sim.floor(b)) < 2 && S.deepest(near(p), p.x, p.z, y, S.HERO) <= 0 && depth(p.x, p.z, y) <= DEEP) start = p
+          }
+          if (!start) continue
+          let heading = bearing + Math.PI + (random() - 0.5) * 0.5 // yaw: x + sin, z - cos
+          sim.warp(start, heading)
+          sim.act = null
+          keys.reset()
+          const row = tally(target)
+          row.runs++
+          let inside = 0, where = '', what = '', stuck = false, fell = false, anchor = { x: j.x, z: j.z }, since = 0, last = { x: j.x, z: j.z }
+          for (let t = 0; t < RUN; t++) {
+            keys.clean()
+            keys.z = gait === 'walk' ? 0.4 : 1
+            if (gait === 'sprint' || gait === 'jump') keys.keys.add('sprint')
+            if (gait === 'roll' && t % 50 === 25) keys.press.add('dodge')
+            if (gait === 'jump' && t % 45 === 20) keys.press.add('jump')
+            j.yaw = heading
+            j.stamina = 100
+            j.health = 100
+            sim.paused = false
+            sim.combat.mobs = []
+            sim.combat.dodge = 0
+            const bx = j.x, bz = j.z, by = sim.y
+            sim.update(H)
+            const moved = Math.hypot(j.x - bx, j.z - bz), rose = sim.y - by
+            if (moved > 0.4) { row.leap++; notes.push(`leap ${moved.toFixed(2)} m ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(1)},${j.z.toFixed(1)}`) }
+            if (rose > 0.45) { row.rise++; notes.push(`rise ${rose.toFixed(2)} m ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(1)},${j.z.toFixed(1)}`) }
+            if (!sim.swimming && sim.y < sim.floor(j) - 0.15) fell = true
+            if (t % 5 === 4 && sim.act?.id !== 'vault') {
+              const d = depth(j.x, j.z, sim.y)
+              if (d > inside) { inside = d; what = depth.hit; where = `${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}` }
+            }
+            // blocked: turn, as a player would; stuck when no turn has brought her anywhere for 3 s
+            if (t % 30 === 29) {
+              if (Math.hypot(j.x - last.x, j.z - last.z) < 0.15) heading += 1.2 + random() * 3.9
+              last = { x: j.x, z: j.z }
+            }
+            if (Math.hypot(j.x - anchor.x, j.z - anchor.z) > 0.3) { anchor = { x: j.x, z: j.z }; since = t }
+            else if (!stuck && t - since >= 180 && roomToGo(sim, j)) { stuck = true; notes.push(`stuck ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}`) }
+          }
+          if (inside > DEEP && nearestKind(...where.split(',').filter((_, i) => i !== 1).map(Number)) !== 'Conuco') { // yuca on mounds is a garden: walked through
+            const by = nearestKind(...where.split(',').filter((_, i) => i !== 1).map(Number)), r = tally(by)
+            r.inside++
+            if (inside > r.deepest) { r.deepest = inside; r.at = `island ${id} at ${where}` }
+            notes.push(`inside ${inside.toFixed(2)} m ${gait} near ${by} (drawn ${what}) island ${id} at ${where}`)
+          }
+          if (stuck) row.stuck++
+          if (fell) { row.fell++; notes.push(`fell ${gait} near ${nearestKind(j.x, j.z)} island ${id} at ${j.x.toFixed(2)},${sim.y.toFixed(2)},${j.z.toFixed(2)}`) }
+        }
+      }
+    }
+    const without = new Map()
+    for (const b of barriers) if (!b.parts) without.set(kind.get(b) ?? 'added', (without.get(kind.get(b) ?? 'added') ?? 0) + 1)
+    console.log(`island ${id}: ${barriers.length} barriers; still a bare circle: ${[...without].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`)
+  }
+  console.log(`\n${'kind'.padEnd(14)} runs inside deepest leap rise stuck fell`)
+  const sum = { runs: 0, inside: 0, leap: 0, rise: 0, stuck: 0, fell: 0 }
+  for (const [k, r] of Object.entries(total).sort()) {
+    for (const f in sum) sum[f] += r[f]
+    console.log(`${k.padEnd(14)} ${String(r.runs).padStart(4)} ${String(r.inside).padStart(6)} ${r.deepest.toFixed(2).padStart(7)} ${String(r.leap).padStart(4)} ${String(r.rise).padStart(4)} ${String(r.stuck).padStart(5)} ${String(r.fell).padStart(4)}${r.at ? '   worst ' + r.at : ''}`)
+  }
+  if (LIST) console.log('\n' + notes.join('\n'))
+  const over = Object.entries(LIMITS).filter(([f, share]) => sum[f] > share * sum.runs)
+  console.log(`\nall: ${sum.runs} runs, inside ${sum.inside}, leap ${sum.leap}, rise ${sum.rise}, stuck ${sum.stuck}, fell ${sum.fell}${MUTANT ? ' (mutant: no solids)' : ''}`)
+  console.log(over.length ? `FAIL: over the limit: ${over.map(([f, share]) => `${f} ${sum[f]} > ${Math.floor(share * sum.runs)}`).join(', ')} (--list shows each)` : 'ok')
+  return over.length
+}
+/** Could she have gone on: a swept step of 0.8 m that ends at least 0.5 m off, over no rise, in any of 16 directions */
+function roomToGo(sim, j) {
+  for (let k = 0; k < 16; k++) {
+    const to = { x: j.x + 0.8 * Math.sin(k * 0.3927), z: j.z - 0.8 * Math.cos(k * 0.3927) }
+    sim.confine(to, j)
+    if (Math.hypot(to.x - j.x, to.z - j.z) > 0.5 && sim.footing(to, sim.y) - sim.y < 0.42 && sim.floor(to) > -0.5) return true
+  }
+  return false
+}
+main().then((bad) => process.exit(bad ? 1 : 0), (e) => { console.error(e.stack || e); process.exit(2) })

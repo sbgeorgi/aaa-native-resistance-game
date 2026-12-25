@@ -3,9 +3,9 @@ import { BRAID, bindFigure, type Joint } from './rig'
 import type { Zone } from './zones'
 import { ACTS, ARM_L, ARM_R, BLADE, CHANNELS, CHEST, CLIPS, CUTS, GRIP, GUARDS, HAND, HEAD, HIP, IDLES, LEG_L, LEG_R, MIRROR_SIDE, PLANT, READY, ROT, SPINE, TWO, hold, swimPose, swing, GAITS, GROWN, MOVING, STEP, type Gait, type Way } from './moves'
 import { G, Inertia, Ragdoll, Spring, Strand, clamp, damp, ease, fallVelocity, frame, mix, noise, reach, span, wrap } from './physics'
+import type { Part } from './solids'
 
 export type Floor = (x: number, z: number) => number
-export type Solid = { x: number; z: number; r: number; h: number }
 // A manoeuvre the simulation is running: its clip, how far in it is (0..1) and the side it goes to
 export type Move = { id: string; k: number; side?: number; at?: { x: number; y: number; z: number } }
 export type PoseOptions = {
@@ -21,12 +21,14 @@ export type PoseOptions = {
   inBattle?: boolean; stun?: number; heavy?: boolean; parry?: number; wind?: number; lookYaw?: number; lookPitch?: number; fatigue?: number
   zone?: Zone; guardZone?: Zone; guarding?: boolean; hitZone?: Zone; blockFx?: number; vy?: number
   down?: number; reach?: number; reachYaw?: number; climbRate?: number; hang?: boolean; helm?: boolean; steer?: number; cast?: number; bite?: boolean; reel?: number; talking?: boolean
-  move?: Move; act?: string; floor?: Floor; solids?: Solid[]; armed?: boolean; bow?: boolean; carry?: number; wet?: number; near?: boolean; flow?: number; high?: number; landed?: boolean
+  move?: Move; act?: string; floor?: Floor; armed?: boolean; bow?: boolean; carry?: number; wet?: number; near?: boolean; flow?: number; high?: number; landed?: boolean
   // Raising a crossbow or a gun to the shoulder (0..1), a piece held in both hands, a drum at the hip, how far a corpse has sunk,
   // and this person's own way of standing (-0.5..0.5)
   aim?: number; both?: boolean; drum?: boolean; sink?: number; own?: number
   // Villagers: how this one walks and stands (a number picks one of the five grown ways by it), and how bent with age (0..0.3)
   gait?: Gait | number; stoop?: number
+  // A limp body: the bare ground under it (else `floor`), the shapes it lies on and against, and the temple's walls
+  bed?: Floor; parts?: Part[]; wall?: (p: { x: number; z: number }) => void
 }
 type Foot = { at: T.Vector3; from: T.Vector3; to: T.Vector3; yaw: number; fromYaw: number; toYaw: number; s: number; pitch: number; tilt: T.Vector3; side: number }
 
@@ -35,6 +37,8 @@ const AIM = { fist: [0.1, 0.16, -0.3], blade: [-0.02, 0.02, -1], body: [-0.06, -
 const V = () => new T.Vector3(), Q = () => new T.Quaternion()
 const va = V(), vb = V(), vc = V(), vd = V(), ve = V(), vf = V(), vg = V(), qa = Q(), qb = Q(), qc = Q(), qd = Q(), eu = new T.Euler(), I = Q(), UP = new T.Vector3(0, 1, 0), AHEAD = new T.Vector3(0, 0, -1), basis = new T.Matrix4()
 const L1 = 0.409, L2 = 0.389 // thigh and shin
+// Where along its own length a foot may be moved to keep off an edge, and where along its path it looks for one
+const SEAT = [0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12, -0.16, 0.16, -0.2, 0.2, -0.24, 0.24], PATH = [-0.1, 0.1, 0.2, 0.3, 0.4]
 // The recoil springs: pitch, twist, tip, head, arms. Each rings at its own rate, so a blow runs through the body as a wave
 const RECOIL: [number, number][] = [[2.6, 0.45], [2.3, 0.42], [2.3, 0.42], [1.8, 0.32], [1.6, 0.38]]
 const turn = (x: number, y: number, z: number, out: T.Quaternion, order: T.EulerOrder = 'XYZ') => out.setFromEuler(eu.set(x, y, z, order))
@@ -229,7 +233,7 @@ export class Actor {
     this.limp = limp
     if (limp) {
       root.position.add(this.drift)
-      this.rag.step(h, floor, o.solids ?? [])
+      this.rag.step(h, o.bed ?? floor, o.parts ?? [], o.wall)
       this.rag.tether(root.position.x, root.position.z, 0.9)
       this.wear(S)
       this.finish(h, t, o, S, hurt, 1)
@@ -470,6 +474,28 @@ export class Actor {
     const x = f.side * (0.098 + 0.095 * bt + this.way.wide), z = (f.side < 0 ? -0.19 : 0.2) * bt, c = Math.cos(yaw), s = Math.sin(yaw)
     return out.set(this.root.position.x + (x * c + z * s) * S, 0, this.root.position.z + (-x * s + z * c) * S)
   }
+  // A spot astride the edge of a tread is slid along the foot until the whole sole is on one side of it
+  private seat(at: T.Vector3, yaw: number, floor: Floor, S: number) {
+    const fx = -Math.sin(yaw) * S, fz = -Math.cos(yaw) * S
+    for (const k of SEAT) {
+      const x = at.x + fx * k, z = at.z + fz * k, toe = floor(x + fx * 0.22, z + fz * 0.22), heel = floor(x - fx * 0.1, z - fz * 0.1)
+      // a slope runs evenly from heel to toe, a step does not
+      if (Math.abs(toe - heel) > 0.08 && Math.abs(floor(x + fx * 0.06, z + fz * 0.06) - (toe + heel) / 2) > 0.035) continue
+      at.x = x; at.z = z
+      break
+    }
+    return at
+  }
+  // The height a swinging foot keeps at (x, z): over the ground there, and over the edge of a step just behind or ahead on its way
+  private over(floor: Floor, f: Foot, x: number, z: number, S: number) {
+    const here = floor(x, z), dx = f.to.x - f.from.x, dz = f.to.z - f.from.z, len = Math.hypot(dx, dz)
+    let edge = -Infinity
+    if (len > 0.05) for (const k of PATH) {
+      const h = floor(x + (dx / len) * k * S, z + (dz / len) * k * S)
+      if (h - here > Math.abs(k) * S + 0.03) edge = Math.max(edge, h - Math.max(0, Math.abs(k) - 0.19) * 1.5 * S) // no slope is that steep: a step
+    }
+    return Math.max(here - 0.02, edge > f.from.y ? mix(f.from.y, edge, clamp(f.s * 8)) : edge) // it lifts to an edge, not in one frame
+  }
   // Footfalls. Moving: each foot is locked to the ground for its share of the stride and then swings to where the body will be. Standing:
   // it stays put until the body has shifted or turned too far, then takes a corrective step. Any direction works: ahead, back, sideways.
   private gait(h: number, S: number, floor: Floor, vx: number, vz: number, sp: number, bt: number, o: PoseOptions, striking: boolean) {
@@ -505,8 +531,10 @@ export class Actor {
           // a fencer's step stays short, or the lead leg kicks out: most of all in the 80 ms glide of a strike, which reads as a sprint
           const cap = Math.min(1, ((striking ? 0.3 : bt > 0.5 && run < 0.5 ? 0.42 : Infinity) * S) / (sp * lead + 1e-6))
           f.to.x += this.vel.x * lead * cap; f.to.z += this.vel.z * lead * cap
+          this.seat(f.to, yaw, floor, S)
           const e = ease(clamp(f.s * 1.06 - 0.03)), y0 = f.from.y, y1 = floor(f.to.x, f.to.z), rise = mix(0.075, 0.2 + spr * 0.13, striking ? 0 : run) * S * (1 + this.crouch * 0.4) * this.way.lift
-          f.at.set(mix(f.from.x, f.to.x, e), Math.max(mix(y0, y1, e), floor(f.at.x, f.at.z) - 0.02) + Math.sin(Math.PI * Math.pow(f.s, mix(0.8, 0.62, run))) * rise, mix(f.from.z, f.to.z, e))
+          const x = mix(f.from.x, f.to.x, e), z = mix(f.from.z, f.to.z, e)
+          f.at.set(x, Math.max(mix(y0, y1, e), this.over(floor, f, x, z, S)) + Math.sin(Math.PI * Math.pow(f.s, mix(0.8, 0.62, run))) * rise, z)
           f.yaw = f.fromYaw + wrap(yaw - f.fromYaw) * e
           f.pitch = ahead > 0 ? mix(-mix(0.62, 1.25, run), mix(0.32, 0.14, run) * heel, span(0.12, 0.92, f.s)) * ahead : -0.25
           return
@@ -516,15 +544,15 @@ export class Actor {
         const other = this.feet[1 - i]
         if (f.s < 1) {
           f.s = Math.min(1, f.s + h / 0.24)
-          this.home(f, bt, f.to, S)
+          this.seat(this.home(f, bt, f.to, S), yaw, floor, S)
           const e = ease(f.s)
           f.at.set(mix(f.from.x, f.to.x, e), mix(f.from.y, floor(f.to.x, f.to.z), e) + Math.sin(f.s * Math.PI) * 0.06 * S, mix(f.from.z, f.to.z, e)); f.yaw = f.fromYaw + wrap(yaw - f.fromYaw) * e; f.pitch = -Math.sin(f.s * Math.PI) * 0.35
           if (f.s >= 1) f.pitch = 0
         } else {
           f.pitch = damp(f.pitch, 0, 0.05, h)
-          this.home(f, bt, va, S)
+          this.seat(this.home(f, bt, va, S), yaw, floor, S)
           const d = Math.hypot(va.x - f.at.x, va.z - f.at.z), a = Math.abs(wrap(yaw - f.yaw))
-          if ((d > 0.1 * S || a > 0.42) && other.s >= 1 && (d > 0.2 * S || Math.hypot(other.at.x - this.home(other, bt, vb, S).x, other.at.z - vb.z) <= d + 0.02)) { f.from.copy(f.at); f.fromYaw = f.yaw; f.s = 0 }
+          if ((d > 0.1 * S || a > 0.42) && other.s >= 1 && (d > 0.2 * S || Math.hypot(other.at.x - this.seat(this.home(other, bt, vb, S), other.yaw, floor, S).x, other.at.z - vb.z) <= d + 0.02)) { f.from.copy(f.at); f.fromYaw = f.yaw; f.s = 0 }
           f.at.y = damp(f.at.y, floor(f.at.x, f.at.z), 0.03, h)
         }
       }
@@ -532,9 +560,15 @@ export class Actor {
       // A strike drags the rear foot up sooner: the glide would otherwise leave it far back and sit her on that knee
       this.home(f, 0, va, S)
       const dx = f.at.x - va.x, dz = f.at.z - va.z, d = Math.hypot(dx, dz), reach = this.moving ? mix(0.42, mix(0.66, 0.5, bt), span(0.8, 1.6, sp)) : 0.42, far = f.s < 1 ? 0.66 * S : Math.max(reach * S, Math.min((striking ? 0.42 : 0.66) * S, d - 2.4 * S * h))
-      if (d > far) { f.at.x = va.x + (dx * far) / d; f.at.z = va.z + (dz * far) / d; f.at.y = floor(f.at.x, f.at.z) }
+      if (d > far) { f.at.x = va.x + (dx * far) / d; f.at.z = va.z + (dz * far) / d; if (f.s >= 1) this.seat(f.at, f.yaw, floor, S); f.at.y = floor(f.at.x, f.at.z) }
     })
-    for (const f of this.feet) if (o.near !== false) { const e = 0.12, y = floor(f.at.x, f.at.z); f.tilt.lerp(va.set(clamp((y - floor(f.at.x + e, f.at.z)) / e, -0.8, 0.8), 1, clamp((y - floor(f.at.x, f.at.z + e)) / e, -0.8, 0.8)).normalize(), 1 - Math.exp(-h * 18)) }
+    for (const f of this.feet) if (o.near !== false) { const y = floor(f.at.x, f.at.z); f.tilt.lerp(va.set(this.grade(floor, f.at, y, 0.12, 0), 1, this.grade(floor, f.at, y, 0, 0.12)).normalize(), 1 - Math.exp(-h * 18)) }
+  }
+  // How the ground falls from the sole towards one side; by an edge it is taken from the other, and a sole on a tread stays level
+  private grade(floor: Floor, at: T.Vector3, y: number, dx: number, dz: number) {
+    let a = (y - floor(at.x + dx, at.z + dz)) / (dx + dz)
+    if (Math.abs(a) > 0.3) { const b = (floor(at.x - dx, at.z - dz) - y) / (dx + dz); if (Math.abs(a - b) > 0.5 && Math.abs(b) < Math.abs(a)) a = b }
+    return clamp(a, -0.8, 0.8)
   }
 
   // Channels to bones: trunk first, then legs reach for the planted feet and the sword arm for its path
@@ -559,6 +593,7 @@ export class Actor {
     let need = 0
     const most = this.way === GAITS.plain ? 0.785 : 0.798
     if (plant > 0.05) goals.forEach(({ g }, i) => { if (this.feet[i].s < 1 && this.moving) return; const hx = (i ? 0.095 : -0.095) + p[HIP], flat = Math.hypot(g.x - hx, g.z - p[HIP + 2]), top = g.y + Math.sqrt(Math.max(0.05, most * most - flat * flat)); need = Math.max(need, base.y - 0.047 + p[HIP + 1] - top) })
+    need = Math.min(need, 0.64) // a foot far below (a ledge, a tall step) hangs instead of pulling her to her knees
     this.drop = need > this.drop ? damp(this.drop, need, 0.018, h) : damp(this.drop, need, 0.06, h)
     b.Hips.position.set(base.x + p[HIP], base.y + p[HIP + 1] - this.drop * plant, base.z + p[HIP + 2])
     turn(p[ROT], p[ROT + 1], p[ROT + 2], b.Hips.quaternion, 'YXZ')
