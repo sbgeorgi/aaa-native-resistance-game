@@ -18,6 +18,7 @@ import {
   zone,
   type Point,
 } from './world'
+import { deckAt, HERO, part, PASSES, push, roofAt, slide, STEP, type Girth, type Part } from './solids'
 import {
   add,
   advance,
@@ -157,7 +158,7 @@ export type Pulse = {
 export type Collected = { o: Point & { y?: number; kind: string; name?: string }; t0: number }
 // k, id and s (0 intact, 1 hit, 2 broken) name scenery a swing can mark; plain circles carry none
 // tree: a forest trunk. It stops feet and shots, and the camera boom passes it
-export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean; tree?: boolean; top?: number; yaw?: number } // top, yaw: a stall's roof ridge (birds perch there)
+export type Barrier = Point & { r: number; h: number; k?: Kind; id?: number; s?: number; b?: boolean; tree?: boolean; top?: number; yaw?: number; parts?: Part[]; post?: Part } // top, yaw: a stall's roof ridge (birds perch there). parts: its exact shape, r is then the circle around it; post: the plain circle as a shape
 // hold: the action needs a held key (dive, reel), so a tap on the prompt cannot do it
 /** A shut chest as a click sees it; near = she can open it from where she stands */
 export type Coffer = Point & { y: number; deep?: boolean; near: () => boolean; open: () => void }
@@ -438,6 +439,11 @@ export class Simulation {
   }
   floor(p: Point) {
     return this.below ? this.temple.floor(p) : this.deep.floorAt(p)
+  }
+  /** What carries a body whose feet are at `y`: the ground, or the top of a rock, a step or a deck it can step on */
+  footing(p: Point, y: number) {
+    const bed = this.floor(p)
+    return this.below ? bed : Math.max(bed, deckAt(this.near(p), p.x, p.z, y))
   }
   get swell() { return this.storm ? 4 : this.field?.mode === 'broadside' ? 2.85 : this.water.sea }
   surface(p: Point) {
@@ -1542,10 +1548,11 @@ export class Simulation {
       sound.play('water')
       if (j.tidePath.includes(13)) c.slow = 3
     }
-    const floor = this.floor(j),
+    const bed = this.floor(j),
       prevWater = this.swimming,
       seaHeight = this.surface(j),
-      water = !this.below && floor < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
+      water = !this.below && bed < (prevWater ? -.59 : -.85) && this.y < seaHeight + (prevWater ? .47 : .18)
+    const floor = water ? bed : this.footing(j, this.y), decked = floor > bed + 0.02
     this.swimming = water
     const line = this.water.line
     if (!water || line.dive) this.dove = this.gasped = false
@@ -1594,11 +1601,11 @@ export class Simulation {
     i.press.delete('crouch')
     if (this.traverse(i, water, norm, dir, sprint)) return
     const sliding = this.act?.id === 'slide', plunging = this.act?.id === 'plunge', ground = !water && !this.glide && this.air <= 0.27 && this.vy <= 0, // a take-off is already flight: a held crouch must not brake the long jump
-      hill = !ground || norm < 0.05 ? 0 : clamp((this.floor(step(j, dir, 0.6)) - floor) / 0.6, -0.9, 0.9), vx0 = this.vx, vz0 = this.vz,
+      hill = !ground || norm < 0.05 ? 0 : clamp((this.footing(step(j, dir, 0.6), this.y) - floor) / 0.6, -0.9, 0.9), vx0 = this.vx, vz0 = this.vz,
       grip = !this.below && floor < 0.35 ? 0.7 : 1 // wet sand: longer slides, wider turns
     const sp = (this.glide ? .61 + .39 * clamp(norm) : Math.min(1, norm)) * moved * (c.pending && !water ? .58 : 1) * (this.act?.id === 'boot' ? .25 : 1) * (ground ? (1 - (hill > 0 ? 0.34 : 0.1) * hill) * (t < this.flow.until ? 1 + Math.min(0.16, this.flow.n * 0.025) : 1) : 1)
     if (sliding) { // momentum, gravity along the slope and friction; steering only bends it
-      const v = Math.hypot(this.vx, this.vz) || 1e-3, head = Math.atan2(this.vx, -this.vz), a = head + clamp(norm ? delta(head, dir) : 0, -1, 1) * dt * 1.5, fall = (floor - this.floor(step(j, a, 0.5))) / 0.5
+      const v = Math.hypot(this.vx, this.vz) || 1e-3, head = Math.atan2(this.vx, -this.vz), a = head + clamp(norm ? delta(head, dir) : 0, -1, 1) * dt * 1.5, fall = (floor - this.footing(step(j, a, 0.5), this.y)) / 0.5
       const v1 = Math.min(15, Math.max(0, v + (9.81 * clamp(fall, -0.9, 0.9) * 0.9 - 4.6 * grip) * dt))
       this.vx = Math.sin(a) * v1; this.vz = -Math.cos(a) * v1; this.facing = a
       if (v1 < 3 || this.air > 0.16 || (!j.settings.toggle && !i.holding('crouch') && t - this.act!.t0 > 0.3)) this.act = null
@@ -1630,7 +1637,7 @@ export class Simulation {
     if ((norm > 0.01 || this.first || c.guard || focal) && !sliding && !plunging && !wheeling && !(roll && this.act?.id !== 'roll'))
       this.facing += delta(this.facing, this.first ? j.yaw : focal ? angle(j, focal) : c.guard ? j.yaw : dir) * clamp(dt * mix(15, 8.5, clamp((this.speed - 5) / 4)))
     const next = { x: j.x + dx, z: j.z + dz }
-    this.confine(next, water)
+    this.confine(next, j)
     if (!roll && !water && Math.hypot(next.x - j.x - dx, next.z - j.z - dz) > 1e-4) { // a wall takes the speed that runs into it
       const len = this.speed * dt, got = Math.hypot(next.x - j.x, next.z - j.z), k = got > len ? len / got : 1, was = this.speed, ox = this.vx, oz = this.vz
       this.vx = ((next.x - j.x) * k) / Math.max(dt, 1e-3); this.vz = ((next.z - j.z) * k) / Math.max(dt, 1e-3)
@@ -1648,9 +1655,9 @@ export class Simulation {
       next.z = j.z
       if (this.diving) this.lift += 8.6 * dt
     }
-    const nextY = this.floor(next),
-      slope = (nextY - floor) / Math.max(0.003, Math.hypot(dx, dz))
-    this.climb = slope > 1.18 && nextY > this.y - 0.12 && norm > 0 && !water
+    const nextY = this.floor(next), onto = water ? nextY : this.footing(next, this.y),
+      slope = (nextY - bed) / Math.max(0.003, Math.hypot(dx, dz))
+    this.climb = slope > 1.18 && !decked && onto < nextY + 0.02 && nextY > this.y - 0.12 && norm > 0 && !water
     if (!this.climb || j.stamina > 0.16) {
       if (this.climb) {
         const f = clamp((dt * 3.8) / Math.max(0.001, nextY - floor))
@@ -1663,7 +1670,7 @@ export class Simulation {
       }
     }
     if ((norm > 0 && sprint && !this.climb) || this.glide) spend(dt * (this.glide ? 10 : water ? 10 * this.water.effort : 12))
-    const under = this.floor(j)
+    const under = water ? this.floor(j) : this.footing(j, this.y)
     if (water) {
       const roof = seaHeight - 1.9
       if (this.diving) this.lift = clamp(this.lift + (i.holding('jump') ? 5 : -3.6 * this.water.line.sink) * (1 + (i.holding('jump') ? 0.22 : -0.22) * this.water.buoyancy()) * dt - Math.max(0, under - floor), 0, Math.max(0, roof - under - .9)) // over a lip the height is already gained
@@ -1718,8 +1725,12 @@ export class Simulation {
       this.vy -= dt * 15.7
       if (this.glide) this.vy = Math.max(-2.55 + .55 * clamp(this.speed / 8) - .4 * Math.abs(this.glideBank), this.vy)
       this.y += this.vy * dt
+      if (this.vy > 0 && !this.below) { // a head stops at what hangs over it
+        const roof = roofAt(this.near(j), j.x, j.z, this.y + HERO.tall - 0.3, 0.2) - HERO.tall
+        if (this.y > roof) { this.y = Math.max(under, roof); this.vy = 0; this.canCut = false }
+      }
       this.apex = this.air > 0 && !this.glide ? Math.max(this.apex, this.y) : this.y
-      if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && this.y - under < 0.22)) {
+      if (this.y <= under || (this.vy <= 0 && this.air < 0.04 && this.y - under < (decked ? STEP + 0.02 : 0.22))) {
         const drop = -this.vy, tuck = !plunging && ((drop > 3 && t - this.wantRoll < 0.45) || (drop > 8.5 && (this.crouch || (sprint && norm > 0.2))))
         const hurt = plunging ? Math.sqrt(31.4 * Math.max(0, this.apex - under)) : drop // the speed this height alone would give
         if (this.act?.id === 'leap') this.act = null
@@ -1733,7 +1744,9 @@ export class Simulation {
           this.shake = Math.max(this.shake, clamp((-this.vy - 6) * 0.015, 0.04, 0.16))
           sound.play(this.y < 0.2 ? 'water' : 'step')
         }
-        this.y = under
+        // a step is taken in a tenth of a second, up or down, not in one picture
+        const from = this.y - this.vy * dt, rise = under - from, edge = this.air < 0.04 && Math.abs(rise) > 0.05 && Math.abs(rise) <= STEP + 0.02 && (decked || onto > nextY + 0.02)
+        this.y = edge ? from + clamp(rise, -5 * dt, 5 * dt) : under
         this.vy = 0
         this.air = 0
       } else this.air += dt
@@ -1849,34 +1862,39 @@ export class Simulation {
     if (all !== this.celled || turn !== this.turn || all.length !== this.count) { this.cells.clear(); this.celled = all; this.turn = turn; this.count = all.length }
     const x = Math.round(p.x / 8), z = Math.round(p.z / 8), key = x * 65536 + z
     let near = this.cells.get(key)
-    // 8: the half cell, a step's reach, and room for being pushed from one circle to the next (further: clearOf starts over)
+    // 8: the half cell, a step's reach, and room for being pushed from one circle to the next (further: confine looks again)
     if (!near) this.cells.set(key, (near = all.filter((w) => Math.abs(w.x - x * 8) < w.r + 8 && Math.abs(w.z - z * 8) < w.r + 8)))
     return near
   }
-  // Out of every barrier stood in, in the list's order
-  private clearOf(next: Point, reach: number, y: number) {
-    const x = next.x, z = next.z, cx = Math.round(x / 8) * 8, cz = Math.round(z / 8) * 8
-    let list = this.around(next)
-    for (let i = 0; i < list.length; i++) {
-      const w = list[i]
-      if (Math.abs(next.x - w.x) >= w.r + reach || Math.abs(next.z - w.z) >= w.r + reach || y >= w.h) continue
-      this.resolve(next, w)
-      // pushed past what the cell is sure to hold (out of a big circle): once more over the whole island
-      if (list !== this.barriers && (Math.abs(next.x - cx) > 7.5 || Math.abs(next.z - cz) > 7.5)) { next.x = x; next.z = z; list = this.barriers; i = -1 }
+  /** The exact shapes near a point. A barrier without parts is a post; its size may change (damage, late trees), so it is read each time */
+  private shapes: Part[] = []
+  near(p: Point) {
+    const list = this.shapes
+    list.length = 0
+    for (const w of this.around(p)) {
+      if (w.parts) { for (const o of w.parts) list.push(o); continue }
+      const o = (w.post ??= part(w.x, w.z, 0, 0, w.r, 0, -99, w.h))
+      o.x = w.x
+      o.z = w.z
+      o.round = w.r
+      o.hi = w.h
+      list.push(o)
     }
+    return list
   }
-  // Walking's bounds, cave walls and pillars, and barriers (not in water); lunges share it
-  confine(next: Point, water: boolean) {
+  // Walking's bounds, cave walls and pillars, and solids; lunges share it. With `from` the whole way is walked, without it only the end is freed
+  confine(next: Point, from?: Point, y = this.y, body: Girth = HERO) {
     next.x = clamp(next.x, -LIMIT, LIMIT)
     next.z = clamp(next.z, -LIMIT, LIMIT)
-    if (this.below) this.temple.confine(next)
-    else if (!water) this.clearOf(next, 0.45, this.y)
+    if (this.below) return this.temple.confine(next)
+    if (from) slide(this.near(next), from, next, y, body)
+    else for (let n = 0; n < PASSES && push(this.near(next), next, y, body); n++); // looked up again after each push: one may lead out of the cell
   }
   // A lunge is a step: same confinement as walking, and it must not end in water or need a climb
   lungeSpot(p: Point): Point | null {
     if (this.below && this.blocked(this.j, p, false)) return null
     const next = { x: p.x, z: p.z }
-    this.confine(next, false)
+    this.confine(next, this.j)
     const here = this.floor(this.j), there = this.floor(next)
     if (!this.below && there < -0.85) return null
     if (there - here > 1.18 * dist(this.j, next)) return null
@@ -1896,18 +1914,10 @@ export class Simulation {
       d.confine(to)
       return !d.sight(m, to) // a long knock must not jump a thin wall
     } else {
-      this.clearOf(to, 0.46, -Infinity)
+      this.confine(to, m, (m as { y?: number }).y ?? this.floor(m))
       if ((m as { y?: number }).y !== undefined ? this.floor(to) > -2.4 || this.deep.walled(to, (m as { y?: number }).y!) : this.floor(to) < -0.6 && this.floor(to) < this.floor(m)) return false
     }
     return true
-  }
-  resolve(p: Point, w: Barrier) {
-    const d = dist(p, w),
-      r = w.r + 0.31
-    if (d < r && d > 0.0001) {
-      p.x = w.x + ((p.x - w.x) * r) / d
-      p.z = w.z + ((p.z - w.z) * r) / d
-    }
   }
   // A Tide trial (SPEC2 §3.4, H7): the tier's trial boss at AL = tier base + 6, once the campaign is won. Winning sets the tier's flag
   startTrial() {

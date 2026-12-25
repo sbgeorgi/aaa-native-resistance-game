@@ -471,7 +471,7 @@ export class Combat {
     const s = this.sim
     if (!s.below) return
     if (s.blocked(from, m, false)) Object.assign(m, { x: from.x, z: from.z })
-    s.confine(m, false)
+    s.confine(m)
   }
   /** A temple guardian: a foe with its own hp row, size and name, whose `script` adds moves to its melee (stages at 66% and 33%) */
   startBoss(name: string, p: Point, o: { hp: number; scale: number; tint: number; title: string; level: number; reward: string; script: NonNullable<Mob['script']> }) {

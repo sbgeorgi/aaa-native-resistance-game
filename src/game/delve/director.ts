@@ -653,7 +653,7 @@ export class Director implements DelveView {
     const go = Math.min(r.left, dt * 34),
       to = step(m, r.yaw, go),
       before = { x: m.x, z: m.z }
-    this.sim.confine(to, false)
+    this.sim.confine(to)
     Object.assign(m, to)
     r.left -= go
     const keg = this.kegs.find((k) => !k.gone && dist(k, m) < 1.8)
@@ -749,7 +749,7 @@ export class Director implements DelveView {
     const keg = this.carried!,
       j = this.sim.j,
       p = step(j, this.sim.facing, 1.1)
-    this.sim.confine(p, false)
+    this.sim.confine(p)
     Object.assign(keg, p, { y: this.dungeon.plan.floor(p), fuse: 1.6 })
     this.carried = null
     sound.play('tell')

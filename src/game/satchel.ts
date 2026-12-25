@@ -133,7 +133,7 @@ export class Satchel {
       sp.target = this.foe(16, 0.9)
       const to = sp.target ?? step(j, j.yaw, 9)
       Object.assign(sp, { x: to.x, z: to.z })
-      if (!sp.target) s.confine(sp, false)
+      if (!sp.target) s.confine(sp)
       s.facing = angle(j, sp)
       sp.hit += clamp(dist(j, sp) / 22, 0.2, 0.6)
       sp.end = sp.hit + AFTER[id]
@@ -319,7 +319,7 @@ export class Satchel {
     const s = this.sim
     this.beats(sp, 1, 1, () => {
       const at = step(s.j, s.facing + 2.5, s.sailing ? 9 : 5)
-      s.confine(at, s.atSea)
+      s.confine(at)
       this.ally = { ...at, y: this.height(at), yaw: angle(at, s.j), speed: 0, left: 14, age: 0, wait: 0, lunge: 0 }
       s.pulse(s.atSea ? 'spray' : 'step', 2, at)
       sound.play('growl')
@@ -359,7 +359,7 @@ export class Satchel {
     if (d > 0.3) a.yaw += delta(a.yaw, q || a.speed ? turn : s.facing) * clamp(dt * 9)
     if (a.speed) {
       const to = step(a, turn, Math.min(d - reach + 0.05, a.speed * dt))
-      s.confine(to, deep)
+      s.confine(to)
       Object.assign(a, { x: to.x, z: to.z })
     }
     a.y = deep ? (s.diving ? Math.max(s.y, s.floor(a)) : s.surface(a) - 0.22) : s.floor(a)

@@ -4,6 +4,7 @@ import { angle, delta, dist, islands, rand, step, type Point } from './world'
 import type { Journey } from './journey'
 import type { Barrier, Simulation } from './simulation'
 import type { Zone } from './zones'
+import { ray } from './solids'
 import { sound } from './sound'
 
 export const KIND = { palm: 0, plant: 1, boulder: 2, hut: 3, prop: 4, column: 5, stall: 6 } as const
@@ -116,6 +117,11 @@ export function blocker(bs: Barrier[], a: Point, b: Point, y: number) {
   let best: Barrier | undefined, bt = 2
   for (const w of bs) {
     if (w.h <= y) continue
+    if (w.parts) {
+      const t = ray(w.parts, a.x, y, a.z, b.x, y, b.z)
+      if (t < bt && t < 1) { bt = t; best = w }
+      continue
+    }
     const t = len ? clamp(((w.x - a.x) * dx + (w.z - a.z) * dz) / len, 0, 1) : 0
     if (Math.hypot(a.x + dx * t - w.x, a.z + dz * t - w.z) >= w.r || dist(a, w) < w.r || dist(b, w) < w.r) continue
     if (t < bt) { bt = t; best = w }

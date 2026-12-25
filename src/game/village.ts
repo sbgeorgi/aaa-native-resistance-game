@@ -1,3 +1,5 @@
+import { around, height, shape } from './shapes'
+import type { Part } from './solids'
 import * as T from 'three'
 import type { Assets } from './assets'
 import {
@@ -237,6 +239,18 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     file(b)
     return b
   }
+  // The exact solids of what is drawn. The circles above still decide where things are scattered, so no island moves: the shapes are put on
+  // at the very end, and a thing that never had a circle gets its barrier without being filed.
+  const shaped: { b: Barrier; parts: () => Part[] }[] = []
+  /** Gives a placed model the shape of that name (shapes.ts); without a barrier of its own it gets one */
+  const solid = (name: string, o: T.Object3D, b?: Barrier) => {
+    if (!b) barriers.push((b = { x: o.position.x, z: o.position.z, r: 0, h: 99 }))
+    shaped.push({ b, parts: () => shape(name, o.position.x, o.position.y, o.position.z, o.rotation.y, o.scale.x) })
+    return b
+  }
+  /** Gives a barrier parts made on the spot (blocks, rocks) */
+  const form = (b: Barrier, ...parts: Part[]) => { shaped.push({ b, parts: () => parts }) }
+  const fit = (b: Barrier, parts: Part[]) => { if (parts.length) Object.assign(b, { parts, r: around(parts, b.x, b.z), h: height(parts) }) }
   // a market stall's ridge runs along the model's x, 3.33 m up at size 1
   const ridge = (b: Barrier, o: T.Object3D) => Object.assign(b, { top: o.position.y + 3.33 * o.scale.y, yaw: o.rotation.y })
   // Huts that scripted fire can reach (bohio in the village, the outpost hut): scorched (1) or fallen in (2), by the id of their cell
@@ -328,6 +342,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     const shop = market(i)
     const shopObj = install(village, m.stall, shop, bare(shop, a), -0.48)
     const shopBar = mark(shop, 1.11, 2.1, 'stall', true)
+    solid('stall', shopObj, shopBar)
     targets.set(shopBar.id!, shopObj)
     ridge(shopBar, shopObj)
     watch.add(shopObj)
@@ -745,6 +760,7 @@ export function landscape(scene: T.Scene, a: Site, assets: Assets, clock: T.IUni
     { geometry: shapes[2], material: greens[2], per: tries(main ? 4600 : 1100, 4) * 0.34, reach: 42, plant: tuft(0.99) },
     { geometry: shapes[3], material: greens[3], per: tries(main ? 4600 : 1100, 4) * 0.515, reach: 31, plant: tuft(0.69) },
   ]) : null
+  for (const { b, parts } of shaped) fit(b, parts())
   const cullTown = batch(village, watch),
     cullHill = batch(hill, hillWatch)
   // what the instances left single (0.31): fort walls and the like. Nothing watched, so hits and scars work as before

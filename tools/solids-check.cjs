@@ -55,4 +55,33 @@ assert(blocked > 1000, 'the crowd stopped nobody: the test is empty')
     assert(S.ray([o], a[0], 2.5, a[1], b[0], 2.5, b[1], 0.1) === 1, 'over')
   }
   assert(S.ray([o], 0, 1, 0, 5, 1, 5) === 1, 'let out') }
+// 7. a rock from a height grid: a ball cut at its middle, steep at the rim and flat on top. Nobody ends in it, every spot under 45 degrees can be stood on, its size counts
+{ const n = 17, top = []
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) { const u = (i / 8 - 1) * 1.2, v = (k / 8 - 1) * 1.2, q = 1 - u * u - v * v; top.push(q > 0 ? Math.sqrt(q) : -0.2) }
+  const m = S.mould(n, 1.2, -0.2, top)
+  for (const size of [0.5, 1, 3]) {
+    const o = S.rock(m, 5, 2, -4, 0.8, size), wide = (y) => Math.sqrt(Math.max(0, 1 - ((y - 2) / size) ** 2)) * size
+    for (let k = 0; k < 400; k++) {
+      const a = span(0, 6.3), y = 2 + span(0, 0.7) * size, d = span(0.1, 1.6) * size, x = 5 + Math.cos(a) * d, z = -4 + Math.sin(a) * d
+      assert(Math.abs(S.gap(o, x, z, y) - (d - wide(y))) < 0.12 * size, `side of the ball: ${S.gap(o, x, z, y)} for ${d - wide(y)} at size ${size}`)
+      if (d < 0.7 * size) assert(Math.abs(S.topAt(o, x, z) - 2 - Math.sqrt(size * size - d * d)) < 0.03 * size, 'top of the ball')
+      // a walk against it from any side
+      const p = { x: 5 + Math.cos(a) * (size + 2), z: -4 + Math.sin(a) * (size + 2) }
+      let y0 = 2
+      for (let t = 0; t < 60; t++) {
+        const next = { x: p.x - Math.cos(a + 0.2) * 0.12, z: p.z - Math.sin(a + 0.2) * 0.12 }
+        S.slide([o], p, next, y0, H); const at = Math.max(2, S.deckAt([o], next.x, next.z, y0))
+        assert(Math.hypot(next.x - p.x, next.z - p.z) < 0.3 && at - y0 < S.STEP + 0.01, 'thrown about by a rock')
+        assert(H.r - S.gap(o, next.x, next.z, y0 + S.STEP) < 0.01, 'inside the rock')
+        p.x = next.x; p.z = next.z; y0 = at
+      }
+    }
+    // where the ball slopes 30 degrees a body stands, and walks on to the middle
+    { const p = { x: 5 + size / 2, z: -4 }; let y0 = S.topAt(o, p.x, p.z)
+      for (let t = 0; t < 40 && p.x > 5; t++) { const next = { x: p.x - 0.05, z: p.z }; S.slide([o], p, next, y0, H); y0 = S.deckAt([o], next.x, next.z, y0); p.x = next.x; p.z = next.z }
+      assert(p.x < 5.01 && Math.abs(y0 - 2 - size) < 0.03 * size, 'walks up the ball') }
+    const t = S.ray([o], 5 - 9, 2 + 0.3 * size, -4, 5 + 9, 2 + 0.3 * size, -4, 0.1)
+    assert(Math.abs(t * 18 - (9 - wide(2 + 0.3 * size) - 0.1)) < 0.12 * size + 0.05, 'ray at the ball ' + t)
+    assert(S.ray([o], 5, 2 + 3 * size, -4, 5.01, 2, -4, 0.05) < 0.8 && S.ray([o], -4, 2 + 1.3 * size, -4, 14, 2 + 1.3 * size, -4, 0.05) === 1, 'ray down on the ball and over it')
+  } }
 console.log(`solids: ok (${blocked} blocked slices)`)
