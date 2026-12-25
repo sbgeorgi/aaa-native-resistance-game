@@ -1549,7 +1549,7 @@ export function createCast(scene: T.Scene, a: Assets, fast: boolean) {
             const role = v.role === 'child' || v.role === 'elder' ? v.role : undefined
             // the occupied village: every fourth figure is a soldier on watch, the rest are its people, heads down
             const guard = captive && v.k % 4 === 0
-            npc(v, v.down ? lieHeight(s, v, v.fall) : ground(v), v.yaw, v.speed, 0, guard, v.k, dt, t, {
+            npc(v, v.down ? lieHeight(s, v, v.fall) : s.footing(v, ground(v)), v.yaw, v.speed, 0, guard, v.k, dt, t, {
               key: 'res' + v.k,
               calm: true,
               fade: v.fade,

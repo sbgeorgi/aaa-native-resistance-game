@@ -1786,7 +1786,7 @@ export class Simulation {
     const next = { x: j.x + dx, z: j.z + dz }
     const tread = onFoot ? this.carry(list, next.x, next.z, stand) : stand
     this.confine(next, j, tread - stand > STEEP * Math.hypot(dx, dz) + 0.02 && steep < 0.2 ? tread : stand, water ? SWIMMER : HERO) // on stairs the feet are a tread higher at the end of the step
-    const shove = Math.hypot(next.x - j.x, next.z - j.z), most = Math.max(0.3, Math.hypot(dx, dz)) // led out of a stone while rolling at it: both together are no throw
+    const shove = Math.hypot(next.x - j.x, next.z - j.z), most = Math.max(4 * dt, Math.hypot(dx, dz)) // led out of a stone while rolling at it: both together are no throw
     if (!this.below && shove > most + 1e-6) { next.x = mix(j.x, next.x, most / shove); next.z = mix(j.z, next.z, most / shove) }
     const deep = water && this.y < -1.2 // down there deep.walled() stops her at a face and she rises along it
     if (!deep) this.bar(j, next, stand)

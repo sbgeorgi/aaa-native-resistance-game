@@ -113,14 +113,14 @@ function stops(o: Part, x: number, z: number, y: number, tall: number) {
   return o.lo < y + tall && topAt(o, x, z) > y + (o.deck ? STEP : 0.02)
 }
 /** Takes the point out of everything it stands in, the deepest first. False: there is no room here */
-export function free(list: Part[], p: Point, y: number, b: Girth, keep = 0) {
-  for (let n = 0; n < PASSES; n++) if (!push(list, p, y, b, keep)) return true
+export function free(list: Part[], p: Point, y: number, b: Girth, keep = 0, slack = SKIN) {
+  for (let n = 0; n < PASSES; n++) if (!push(list, p, y, b, keep, slack)) return true
   return false
 }
 export const PASSES = 12
 /** One push out of the part it stands deepest in, so that it reaches no more than `keep` into it; false when it stands free */
-export function push(list: Part[], p: Point, y: number, b: Girth, keep = 0) {
-  let worst: Part | null = null, deep = SKIN
+export function push(list: Part[], p: Point, y: number, b: Girth, keep = 0, slack = SKIN) {
+  let worst: Part | null = null, deep = slack
   for (const o of list) {
     if (Math.abs(p.x - o.x) + Math.abs(p.z - o.z) > (reach(o) + b.r) * 1.4143) continue
     const into = b.r - keep - gap(o, p.x, p.z, y + STEP)
@@ -164,6 +164,7 @@ export function deepest(list: Part[], x: number, z: number, y: number, b: Girth)
 export function slide(list: Part[], from: Point, to: Point, y: number, b: Girth) {
   const dx = to.x - from.x, dz = to.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / SLICE))
   const p = { x: from.x, z: from.z }, q = { x: 0, z: 0 }
+  const creep = Math.min(SKIN, (0.02 * Math.hypot(dx, dz)) / n) // how much deeper a caught body may get in a slice: by the way it goes, not by the tick
   let hit = false
   for (let k = 0; k < n; k++) {
     q.x = p.x + dx / n
@@ -175,8 +176,8 @@ export function slide(list: Part[], from: Point, to: Point, y: number, b: Girth)
       hit = true
       const held = deepest(list, p.x, p.z, y, b)
       if (clear) { q.x = p.x + ((q.x - p.x) * 2 * SLICE) / far; q.z = p.z + ((q.z - p.z) * 2 * SLICE) / far }
-      else { q.x = x; q.z = z; if (held <= SKIN || !free(list, q, y, b, held)) break }
-      if (Math.hypot(q.x - p.x, q.z - p.z) > 2.01 * SLICE || deepest(list, q.x, q.z, y, b) > held + SKIN) break
+      else { q.x = x; q.z = z; if (held <= SKIN || !free(list, q, y, b, held, creep)) break }
+      if (Math.hypot(q.x - p.x, q.z - p.z) > 2.01 * SLICE || deepest(list, q.x, q.z, y, b) > held + creep + 1e-6) break
     }
     p.x = q.x
     p.z = q.z
@@ -193,7 +194,7 @@ export function ray(list: Part[], ax: number, ay: number, az: number, bx: number
     const far = reach(o) + r, t0 = len > 1e-9 ? Math.max(0, Math.min(1, ((o.x - ax) * dx + (o.z - az) * dz) / (len * len))) : 0
     if (Math.hypot(ax + dx * t0 - o.x, az + dz * t0 - o.z) >= far) continue
     if (inside(o, ax, ay, az, r)) continue
-    // step by the distance to the side: it never jumps over a thin wall. A rock widens downwards, so a falling line looks more often
+    // step by the distance to the side: it never jumps over a thin wall. A rock widens downwards, so a falling line looks more often; outside its grid gap() may read 1.41 times too far
     const off = Math.hypot(ax + dx * t0 - o.x, az + dz * t0 - o.z), all = Math.hypot(len, dy)
     if (all < 1e-9) continue
     let t = len > 1e-9 ? Math.max(0, t0 - Math.sqrt(far * far - off * off) / len) : 0
@@ -201,9 +202,10 @@ export function ray(list: Part[], ax: number, ay: number, az: number, bx: number
       const x = ax + dx * t, z = az + dz * t, y = ay + dy * t, side = gap(o, x, z, y) - r, top = o.mould ? o.hi : topAt(o, x, z)
       if (side <= 0.01 && y >= o.lo - r && y <= top + r) { best = t; break }
       const above = Math.max(o.lo - r - y, y - top - r, 0)
-      const go = side <= 0.01 ? above * 0.5 : o.mould && dy < 0 ? Math.min(side, 0.2) : side
+      const go = side <= 0.01 ? above * 0.5 : o.mould ? Math.min(side * 0.7, dy < 0 ? 0.2 : 99) : side
       t += Math.max(go, 0.02) / all
     }
+    if (t >= 1 && best === 1 && inside(o, bx, by, bz, r)) best = 0.999 // the last step went past an end that is in it
   }
   return best
 }
