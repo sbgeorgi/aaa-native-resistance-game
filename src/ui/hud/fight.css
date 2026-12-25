@@ -136,8 +136,9 @@
 @media (max-width: 680px), (pointer: coarse) and (max-height: 475px) {
   .campaign-theme .hud .lead > .quest, .campaign-theme .hud .board { transition: opacity .5s, display .5s allow-discrete; }
   .campaign-theme .hud .lead-fold { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--gold); border: 1px solid #8a6d3e; border-radius: 5px; background: linear-gradient(180deg, #30281df0, #0e0c0af2); box-shadow: inset 0 0 0 1px #000, 0 3px 10px #0009; }
-  .campaign-theme .hud .lead .chapter-tag { min-height: 44px; padding-left: 54px; }
+  .campaign-theme .hud .lead .chapter-tag { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 44px; margin-bottom: 4px; padding-left: 50px; line-height: 16px; letter-spacing: .03em; }
   .campaign-theme .hud .lead .chapter-tag .gold-diamond { display: none; }
+  .campaign-theme .hud .lead .chapter-tag em { margin: 0; }
   .campaign-theme .hud .lead.folded > .quest, .campaign-theme .hud .folded > .board:not(:has(.board-event)), .campaign-theme .hud .folded > .board > :not(.board-event) { display: none; opacity: 0; }
   .campaign-theme .hud .folded > .board { margin-top: 50px; }
   .campaign-theme .hud.still .lead > * { transition: none; }
